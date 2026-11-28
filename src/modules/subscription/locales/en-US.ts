@@ -124,7 +124,7 @@ export const subscriptionEnUS = {
         },
         description:
           "Connect files from object storage, file services and other sources, keep their content versions, and parse, chunk and locate them in the original text.",
-        name: "Ontology knowledge base",
+        name: "Knowledge base",
       },
       action_governance: {
         bullets: {
