@@ -28,7 +28,8 @@ import { writeTextToClipboard } from "@/framework/compat/clipboard";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
-import type { PermissionCheckMode } from "@/framework/permission/has-permissions";
+import { extensionSlot } from "@/framework/extension/registry";
+import type { HomeBuildStep } from "@/framework/extension/slots/home";
 import { canAccessHomeAction } from "@/modules/home/lib/action-access";
 import { systemAdminPermissions } from "@/modules/system-admin/permissions";
 import {
@@ -46,21 +47,10 @@ type BuildStageId = HomeBuildStage;
 type BuildStage = {
   id: BuildStageId;
   icon: ReactNode;
-  required: Array<{
-    descriptionKey: string;
-    impactKey: string;
-    outcomeKey: string;
-    optional?: boolean;
-    path: string;
-    permissionMode?: PermissionCheckMode;
-    permissions?: string | string[];
-    showDetails?: boolean;
-    summaryKey?: string;
-    titleKey: string;
-  }>;
+  required: HomeBuildStep[];
 };
 
-const PLATFORM_STAGES: BuildStage[] = [
+const COMMUNITY_PLATFORM_STAGES: BuildStage[] = [
   {
     id: "environment",
     icon: <SafetyCertificateOutlined />,
@@ -236,17 +226,6 @@ const PLATFORM_STAGES: BuildStage[] = [
         titleKey: "home.platform.stages.model.required.metric.title",
       },
       {
-        descriptionKey: "home.platform.stages.model.required.metricExecutionTool.description",
-        impactKey: "home.platform.stages.model.required.metricExecutionTool.impact",
-        outcomeKey: "home.platform.stages.model.required.metricExecutionTool.outcome",
-        optional: true,
-        path: "/execution-factory/units",
-        permissionMode: "any",
-        permissions: ["execution-factory:function:view", "execution-factory:toolbox:view"],
-        summaryKey: "home.platform.stages.model.required.metricExecutionTool.summary",
-        titleKey: "home.platform.stages.model.required.metricExecutionTool.title",
-      },
-      {
         descriptionKey: "home.platform.stages.model.required.actionType.description",
         impactKey: "home.platform.stages.model.required.actionType.impact",
         outcomeKey: "home.platform.stages.model.required.actionType.outcome",
@@ -344,6 +323,21 @@ const PLATFORM_STAGES: BuildStage[] = [
   },
 ];
 
+/** The stages with the steps an extending build adds to the model stage, ahead of the action type step. */
+function platformStages(): BuildStage[] {
+  const extra = extensionSlot("homeModelStageSteps") ?? [];
+  if (extra.length === 0) return COMMUNITY_PLATFORM_STAGES;
+  return COMMUNITY_PLATFORM_STAGES.map((stage) => {
+    if (stage.id !== "model") return stage;
+    const at = stage.required.findIndex((step) => step.titleKey.endsWith("actionType.title"));
+    const index = at < 0 ? stage.required.length : at;
+    return {
+      ...stage,
+      required: [...stage.required.slice(0, index), ...extra, ...stage.required.slice(index)],
+    };
+  });
+}
+
 const ENGINEERING_SKILLS = [
   {
     command: "npx skills add https://github.com/openbkn-ai/bkn-engineering --skill bkn-requirement",
@@ -391,7 +385,7 @@ export function HomeScene() {
     ? t(greetingKey(new Date().getHours(), true), { name: userName })
     : t(greetingKey(new Date().getHours(), false));
   const currentStage =
-    PLATFORM_STAGES.find((stage) => stage.id === activeStage) ?? PLATFORM_STAGES[0];
+    platformStages().find((stage) => stage.id === activeStage) ?? COMMUNITY_PLATFORM_STAGES[0];
 
   const copyInstallCommand = (command: string) => {
     void writeTextToClipboard(command).then(
@@ -475,7 +469,7 @@ export function HomeScene() {
               </div>
 
               <ol className={styles.stageRail}>
-                {PLATFORM_STAGES.map((stage, index) => (
+                {platformStages().map((stage, index) => (
                   <li className={styles.stageRailItem} key={stage.id}>
                     <button
                       aria-current={activeStage === stage.id ? "step" : undefined}

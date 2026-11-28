@@ -5,15 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
-  ApiOutlined,
   AppstoreOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
-  FileTextOutlined,
   LockOutlined,
   ReadOutlined,
-  ToolOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -109,10 +107,7 @@ function requestResourceIcon(resourceType: string) {
   if (resourceType === "knowledge_network") return <DeploymentUnitOutlined />;
   if (["catalog", "resource"].includes(resourceType)) return <DatabaseOutlined />;
   if (resourceType === "knowledge_base") return <ReadOutlined />;
-  if (["tool_box", "function"].includes(resourceType)) return <ToolOutlined />;
-  if (resourceType === "mcp") return <ApiOutlined />;
-  if (resourceType === "skill") return <FileTextOutlined />;
-  return <AppstoreOutlined />;
+  return extensionSlot("agentCypherAuthzResources")?.icons?.[resourceType] ?? <AppstoreOutlined />;
 }
 
 export function ResourcePermissionRequestAction({

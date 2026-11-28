@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 /**
  * Extension slots (agent-cypher). Community leaves every slot empty and renders without the feature; a build
@@ -34,6 +34,10 @@ export type AgentCypherSlots = {
 export type AgentCypherAuthzResources = {
   /** The resource types the build adds to the authorization pages (function, tool_box, mcp, skill, action_type, metric). */
   resourceTypes: readonly string[];
+  /** Icons of the types in the top-level resource list. */
+  icons?: Record<string, ReactNode>;
+  /** Groups of the extension's types in the type dropdowns (label: systemAdmin.objectGrants.objectTypeGroups.<key>). */
+  typeGroups?: ReadonlyArray<{ key: string; types: readonly string[] }>;
   /** Display names of the ids of one type (function, tool_box, mcp, skill), by id. */
   resolveNames?: Record<string, (ids: string[]) => Promise<Map<string, string>>>;
   /** Children of a knowledge network by type (action_type, metric), for naming `network/child` grants. */

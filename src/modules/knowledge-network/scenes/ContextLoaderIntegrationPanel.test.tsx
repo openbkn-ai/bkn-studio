@@ -169,8 +169,8 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
     translation.currentT = (key, options) => i18n.t(key, options ?? {});
     const toolDefs = [
       {
-        name: "get_action_info",
-        title: "行动信息",
+        name: "get_kn_detail",
+        title: "详情",
         inputSchema: { type: "object", properties: {} },
       },
     ];
@@ -183,9 +183,7 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
       currentTool: toolDefs[0],
     });
 
-    expect(container.querySelector('[class*="epBusinessName"]')?.textContent).toBe(
-      "行动类详情与参数",
-    );
+    expect(container.querySelector('[class*="epBusinessName"]')?.textContent).toBe("知识网络详情");
     await i18n.changeLanguage("en-US");
     translation.currentT = (key, options) => i18n.t(key, options ?? {});
     rerender(
@@ -194,7 +192,7 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
       </MemoryRouter>,
     );
     expect(container.querySelector('[class*="epBusinessName"]')?.textContent).toBe(
-      "Action details and inputs",
+      "Knowledge network details",
     );
   });
 
@@ -214,10 +212,6 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
         "bkn_start_interaction",
         "search_schema",
         "query_object_instance",
-        "execute_action",
-        "list_skills",
-        "execute_tool",
-        "run_code",
         "bkn_eval_list_suites",
       ];
       const toolDefs = names.map((name) => ({
@@ -232,16 +226,7 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
         toolDefs,
         currentTool: toolDefs[0],
       });
-      const keys = [
-        "lifecycle",
-        "discovery",
-        "query",
-        "action",
-        "skill",
-        "tool",
-        "execution",
-        "evaluation",
-      ] as const;
+      const keys = ["lifecycle", "discovery", "query", "evaluation"] as const;
       const groups = container.querySelectorAll('details[class*="toolTreeGroup"]');
       const expected =
         locale === "zh-CN" ? zh.contextLoaderPanel.toolGroups : en.contextLoaderPanel.toolGroups;
@@ -254,7 +239,6 @@ describe("ContextLoaderIntegrationPanel tool catalog", () => {
       expect(expected.query.label).toBe(
         locale === "zh-CN" ? "知识网络数据查询" : "Knowledge network data queries",
       );
-      expect(expected.tool.label).toBe(locale === "zh-CN" ? "工具" : "Tools");
     },
   );
 });

@@ -6,17 +6,12 @@
  */
 
 import {
-  ApiOutlined,
   ApartmentOutlined,
   AppstoreOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
-  FileTextOutlined,
-  LineChartOutlined,
   ReadOutlined,
   ShareAltOutlined,
-  ThunderboltOutlined,
-  ToolOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -99,14 +94,9 @@ function resourceIcon(resourceType: string) {
   if (resourceType === "concept_group") return <AppstoreOutlined />;
   if (resourceType === "object_type") return <ApartmentOutlined />;
   if (resourceType === "relation_type") return <ShareAltOutlined />;
-  if (resourceType === "action_type") return <ThunderboltOutlined />;
-  if (resourceType === "metric") return <LineChartOutlined />;
   if (["catalog", "resource"].includes(resourceType)) return <DatabaseOutlined />;
   if (resourceType === "knowledge_base") return <ReadOutlined />;
-  if (["tool_box", "function"].includes(resourceType)) return <ToolOutlined />;
-  if (resourceType === "mcp") return <ApiOutlined />;
-  if (resourceType === "skill") return <FileTextOutlined />;
-  return <AppstoreOutlined />;
+  return extensionSlot("agentCypherAuthzResources")?.icons?.[resourceType] ?? <AppstoreOutlined />;
 }
 
 function resourceDetailPath(request: PermissionRequest) {

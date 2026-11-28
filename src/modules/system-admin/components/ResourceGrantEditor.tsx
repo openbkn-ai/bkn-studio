@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { DeleteOutlined, InfoCircleOutlined, LockOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, Empty, Radio, Select, Spin, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -64,7 +65,6 @@ const ROLE_RESOURCE_TYPE_GROUPS = [
     ],
   },
   { key: "model", types: ["small_model", "large_model"] },
-  { key: "execution", types: ["function", "tool_box", "mcp", "skill"] },
   {
     key: "system",
     types: ["admin-user", "admin-dept", "admin-role", "admin-authz", "admin-audit", "safe_admin"],
@@ -131,13 +131,18 @@ export function ResourceGrantEditor({
   );
   const roleResourceTypeOptions = useMemo(() => {
     const available = new Map(availableRoleTypeOptions.map((option) => [option.value, option]));
-    const grouped = ROLE_RESOURCE_TYPE_GROUPS.map((group) => ({
-      label: t(`systemAdmin.objectGrants.objectTypeGroups.${group.key}`),
-      options: group.types.flatMap((type) => {
-        const option = available.get(type);
-        return option ? [option] : [];
-      }),
-    })).filter((group) => group.options.length);
+    const grouped = [
+      ...ROLE_RESOURCE_TYPE_GROUPS,
+      ...(extensionSlot("agentCypherAuthzResources")?.typeGroups ?? []),
+    ]
+      .map((group) => ({
+        label: t(`systemAdmin.objectGrants.objectTypeGroups.${group.key}`),
+        options: group.types.flatMap((type) => {
+          const option = available.get(type);
+          return option ? [option] : [];
+        }),
+      }))
+      .filter((group) => group.options.length);
     return grouped;
   }, [availableRoleTypeOptions, t]);
   const roleTypeValues = useMemo(

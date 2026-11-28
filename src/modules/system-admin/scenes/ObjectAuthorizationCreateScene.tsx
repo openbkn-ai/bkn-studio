@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   ArrowLeftOutlined,
   InfoCircleOutlined,
@@ -70,7 +71,6 @@ const FULL_BUSINESS_ACCESS = "full_business_access" as const;
 const OBJECT_TYPE_GROUPS = [
   { key: "data", types: ["catalog", "knowledge_base"] },
   { key: "knowledge", types: ["knowledge_network"] },
-  { key: "execution", types: ["function", "tool_box", "mcp", "skill"] },
 ] as const;
 
 type ObjectGrantLocationState = {
@@ -324,18 +324,20 @@ export function ObjectAuthorizationCreateScene() {
 
   const objectTypeOptions = useMemo(
     () =>
-      OBJECT_TYPE_GROUPS.map((group) => ({
-        label: t(`systemAdmin.objectGrants.objectTypeGroups.${group.key}`),
-        options: group.types
-          .filter(
-            (type) =>
-              (AUTHZ_OBJECT_PICKER_TYPES as readonly string[]).includes(type) &&
-              (fineGrained || isCommunityObjectGrantType(type)) &&
-              resourceTypeAvailable(type) &&
-              Boolean(catalog?.resourceTypes.some((resourceType) => resourceType.id === type)),
-          )
-          .map((type) => ({ label: resourceTypeLabel(type), value: type })),
-      })).filter((group) => group.options.length > 0),
+      [...OBJECT_TYPE_GROUPS, ...(extensionSlot("agentCypherAuthzResources")?.typeGroups ?? [])]
+        .map((group) => ({
+          label: t(`systemAdmin.objectGrants.objectTypeGroups.${group.key}`),
+          options: group.types
+            .filter(
+              (type) =>
+                (AUTHZ_OBJECT_PICKER_TYPES as readonly string[]).includes(type) &&
+                (fineGrained || isCommunityObjectGrantType(type)) &&
+                resourceTypeAvailable(type) &&
+                Boolean(catalog?.resourceTypes.some((resourceType) => resourceType.id === type)),
+            )
+            .map((type) => ({ label: resourceTypeLabel(type), value: type })),
+        }))
+        .filter((group) => group.options.length > 0),
     [catalog, fineGrained, resourceTypeAvailable, t],
   );
 

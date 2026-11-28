@@ -6,7 +6,9 @@
  */
 
 import type { AgentCypherSlots } from "@/framework/extension/slots/agent-cypher";
+import type { ContextLoaderSlots } from "@/framework/extension/slots/context-loader";
 import type { GraphSlots } from "@/framework/extension/slots/graph";
+import type { EvalSlots, HomeSlots } from "@/framework/extension/slots/home";
 import type { NetworkDataSlots } from "@/framework/extension/slots/network-data";
 import type { ObjectTypeSlots } from "@/framework/extension/slots/object-type";
 import type { WorkspaceSlots } from "@/framework/extension/slots/workspace";
@@ -21,4 +23,7 @@ export type StudioSlots = WorkspaceSlots &
   ObjectTypeSlots &
   GraphSlots &
   NetworkDataSlots &
-  AgentCypherSlots;
+  AgentCypherSlots &
+  ContextLoaderSlots &
+  HomeSlots &
+  EvalSlots;

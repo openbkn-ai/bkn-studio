@@ -13,11 +13,8 @@ export type HomeActionAccess = {
   permissions?: string | string[];
 };
 
-const NAVIGATION_ENTRY_PATHS = new Set([
-  "/knowledge-network",
-  "/knowledge-network/integration",
-  "/execution-factory/units",
-]);
+/** Entry paths every viewer may open. */
+const NAVIGATION_ENTRY_PATHS = new Set(["/knowledge-network", "/knowledge-network/integration"]);
 
 export function canAccessHomeAction(currentPermissions: string[], action: HomeActionAccess) {
   const navigationPath = action.path?.split("?", 1)[0];

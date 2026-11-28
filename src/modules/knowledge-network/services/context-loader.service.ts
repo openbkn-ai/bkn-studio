@@ -12,6 +12,7 @@
  * Send Request performs real HTTP calls, same-origin by default to avoid CORS.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import { parsePrecisionSafeJSON } from "@/framework/request/precision-safe-json";
 
@@ -191,41 +192,6 @@ export const CONTEXT_LOADER_OPS: ContextLoaderOp[] = [
     },
   },
   {
-    id: "query_metric",
-    mcpOnly: true,
-    summary:
-      "Queries a published object metric using its fixed calculation rules. Select metric_id and version from get_object_types related_metrics first. " +
-      "Use get_logic_properties_values only for independently defined logical properties.",
-    path: `${REST_PREFIX}/kn/query_metric`,
-    query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
-    body: { kn_id: "your_kn_id", metric_id: "your_metric_id" },
-    mcpArgs: { kn_id: "your_kn_id", metric_id: "your_metric_id" },
-  },
-  {
-    id: "get_action_info",
-    summary:
-      "Reads the business definition and execution input schema of a specified action type. Target identities are optional for parameter preview.",
-    path: `${REST_PREFIX}/kn/get_action_info`,
-    query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
-    body: {
-      kn_id: "your_kn_id",
-      at_id: "your_action_type",
-    },
-  },
-  {
-    id: "search_capabilities",
-    summary:
-      "Ranks every kind the knowledge network mounted in one space: Skills, Function tools, API tools and MCP tools. Narrow with types, and split Function tools further with metadata_types.",
-    path: `${REST_PREFIX}/kn/search_capabilities`,
-    query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
-    body: {
-      kn_id: "your_kn_id",
-      query: "Example capability search",
-      types: ["skill", "function", "mcp_tool"],
-      limit: 20,
-    },
-  },
-  {
     id: "list_knowledge_networks",
     summary:
       "Lists business knowledge networks accessible to the current account, with filtering, pagination, and sorting.",
@@ -257,39 +223,17 @@ export const CONTEXT_LOADER_OPS: ContextLoaderOp[] = [
     query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
     body: { kn_id: "your_kn_id", ids: ["your_relation_type"] },
   },
-  {
-    id: "execute_action",
-    summary:
-      "Executes an action asynchronously and returns execution_id. Use get_action_info first to obtain the dynamic_params schema.",
-    path: `${REST_PREFIX}/kn/execute_action`,
-    query: [],
-    body: {
-      kn_id: "your_kn_id",
-      at_id: "your_action_type",
-      _instance_identities: [{ id: "instance_000001" }],
-      dynamic_params: {},
-    },
-  },
-  {
-    id: "get_action_execution",
-    summary:
-      "Returns one action execution status and results. execution_id is returned by execute_action.",
-    path: `${REST_PREFIX}/kn/get_action_execution`,
-    query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
-    body: { kn_id: "your_kn_id", execution_id: "your_execution_id" },
-  },
-  {
-    id: "list_action_executions",
-    summary:
-      "Lists action execution history with optional action type, status, trigger, and pagination filters.",
-    path: `${REST_PREFIX}/kn/list_action_executions`,
-    query: [{ name: "response_format", value: "json", options: ["json", "toon"] }],
-    body: { kn_id: "your_kn_id", status: "completed", offset: 0, limit: 20 },
-  },
 ];
 
+/** Operations an installed extension curates for tools only its build reports. */
+function extensionContextLoaderOps(): readonly ContextLoaderOp[] {
+  return extensionSlot("contextLoaderExtraOps") ?? [];
+}
+
 /** The REST console only shows operations with REST workflows. */
-export const REST_CONTEXT_LOADER_OPS = CONTEXT_LOADER_OPS.filter((op) => !op.mcpOnly);
+export function restContextLoaderOps(): ContextLoaderOp[] {
+  return [...CONTEXT_LOADER_OPS, ...extensionContextLoaderOps()].filter((op) => !op.mcpOnly);
+}
 
 export function mcpPathOf(op: ContextLoaderOp): string {
   return op.path.startsWith(REST_PREFIX) ? op.path.slice(REST_PREFIX.length) : op.path;
@@ -341,12 +285,14 @@ const TEST_DATA_OPS = new Set([
   "query_instance_subgraph",
   "get_object_types",
   "get_relation_types",
-  "query_metric",
 ]);
 
 /** Whether this operation supports test-data fill. */
 export function opSupportsTestData(opId: string): boolean {
-  return TEST_DATA_OPS.has(opId);
+  return (
+    TEST_DATA_OPS.has(opId) ||
+    (extensionSlot("contextLoaderTestData")?.opIds.includes(opId) ?? false)
+  );
 }
 
 /** Picks an object type bound to a data resource so sample data can be queried. */
@@ -524,23 +470,6 @@ function buildTestDataBody(
       };
     }
 
-    case "query_metric": {
-      const usableMetrics = (ot?.related_metrics ?? []).filter((item) => Boolean(item.id));
-      const metric = usableMetrics.find((item) => !item.time_dimension) ?? usableMetrics[0];
-      if (!metric) {
-        return {
-          body: exampleBodyText(op, mode, knId),
-          note: "No metrics found in object-type details; call get_object_types first",
-        };
-      }
-      const body: Record<string, unknown> = { kn_id: knId, metric_id: metric.id };
-      if (metric.time_dimension) body.time = { instant: true };
-      return {
-        body: JSON.stringify(body, null, 2),
-        note: `Metric ${metric.name || metric.id} (object type ${ot?.name || ot?.id})`,
-      };
-    }
-
     default:
       return { body: exampleBodyText(op, mode, knId), note: "" };
   }
@@ -590,8 +519,8 @@ export type BknCallScope = {
 /**
  * Length past which a tool summary is collapsed in the UI.
  *
- * Tool descriptions serve the model, not the reader: run_code carries the whole
- * code-mode rulebook at roughly 4.5k characters. Rendering that inline pushes
+ * Tool descriptions serve the model, not the reader: a long one can carry a whole
+ * rulebook at several thousand characters. Rendering that inline pushes
  * the parameters and the run button off the panel, so the operation cannot be
  * exercised at all. Business tools sit at 90-160 characters, hence a threshold
  * with room to spare above them — anything under it keeps rendering as before.
@@ -686,13 +615,15 @@ export function exampleBodyFromSchema(schema: unknown): Record<string, unknown> 
  *
  * `null` means tools/list has not answered — no list yet, rather than the local one. Substituting
  * the local list made the panel announce "loaded N services" for a compiled-in constant, so a
- * stale build and a real surface were indistinguishable: it listed find_skills after that tool was
+ * stale build and a real surface were indistinguishable: it listed a tool after it was
  * retired, while hiding every tool added since the constant was last touched.
  */
 export function mcpOpsFrom(toolDefs: McpToolDef[] | null): ContextLoaderOp[] {
   if (!toolDefs) return [];
   return toolDefs.map((tool) => {
-    const curated = CONTEXT_LOADER_OPS.find((op) => op.id === tool.name);
+    const curated = [...CONTEXT_LOADER_OPS, ...extensionContextLoaderOps()].find(
+      (op) => op.id === tool.name,
+    );
     const op = curated ? withDeclaredExample(curated, tool.inputSchema) : synthesizeOp(tool);
     return {
       ...op,

@@ -5,23 +5,20 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
-  ApiOutlined,
   AppstoreOutlined,
   ArrowLeftOutlined,
-  BulbOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
-  FunctionOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
   LockOutlined,
   PlusOutlined,
   ReadOutlined,
   TeamOutlined,
-  ToolOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { Alert, Drawer, Empty, Segmented, Table, Tag, Tooltip } from "antd";
@@ -100,10 +97,6 @@ const OBJ_ICON: Record<string, ReactNode> = {
   knowledge_network: <DeploymentUnitOutlined />,
   small_model: <AppstoreOutlined />,
   large_model: <AppstoreOutlined />,
-  tool_box: <ToolOutlined />,
-  function: <FunctionOutlined />,
-  mcp: <ApiOutlined />,
-  skill: <BulbOutlined />,
 };
 
 const FULL_BUSINESS_ACCESS = "full_business_access" as const;
@@ -981,7 +974,11 @@ export function ObjectAuthorizeDrawer({
   const grantOverview = (
     <>
       <div className={styles.authzObjHead}>
-        <span className={styles.authzAvatar}>{OBJ_ICON[objType] ?? <AppstoreOutlined />}</span>
+        <span className={styles.authzAvatar}>
+          {OBJ_ICON[objType] ?? extensionSlot("agentCypherAuthzResources")?.icons?.[objType] ?? (
+            <AppstoreOutlined />
+          )}
+        </span>
         <div className={styles.authzObjMeta}>
           <div className={styles.authzObjName}>
             {objName}

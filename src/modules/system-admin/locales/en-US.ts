@@ -742,7 +742,6 @@ export const systemAdminEnUS = {
         data: "Data assets",
         knowledge: "Knowledge networks",
         model: "Model management",
-        execution: "Execution factory",
         system: "System management",
         other: "Other resources",
       },

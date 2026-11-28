@@ -78,6 +78,7 @@ describe("ResourceGrantEditor resource choices", () => {
       slots: {
         agentCypherAuthzResources: {
           resourceTypes: ["action_type", "function", "mcp", "metric", "skill", "tool_box"],
+          typeGroups: [{ key: "execution", types: ["function", "tool_box", "mcp", "skill"] }],
         },
       },
     } as unknown as Parameters<typeof registerExtension>[0]);

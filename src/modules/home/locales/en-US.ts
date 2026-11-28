@@ -385,17 +385,6 @@ export const homeEnUS = {
               summary: "Establish consistent, explainable, reusable business measurements.",
               title: "Configure metrics",
             },
-            metricExecutionTool: {
-              description:
-                "Create or connect callable tools in Execution units and define their inputs and outputs. Then bind them to tool-based logical attributes and action types, and configure parameter mappings.",
-              impact:
-                "Tool-based logical attributes cannot calculate or retrieve results, and action types cannot execute the underlying operation. Data attributes and metrics are unaffected.",
-              outcome:
-                "Logical attributes and action types can reuse configured tools to calculate derived values or perform business operations.",
-              summary:
-                "Provide reusable execution capabilities for tool-based logical attributes and action types.",
-              title: "Configure execution tools",
-            },
             network: {
               description: "Create or select a knowledge network for the business scope.",
               impact:

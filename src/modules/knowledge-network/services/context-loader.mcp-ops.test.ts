@@ -24,23 +24,20 @@ describe("mcpOpsFrom", () => {
   });
 
   it("lists exactly what the deployment reports", () => {
-    const ops = mcpOpsFrom([tool("search_capabilities"), tool("some_tool_only_this_deploy_has")]);
-    expect(ops.map((op) => op.id)).toEqual([
-      "search_capabilities",
-      "some_tool_only_this_deploy_has",
-    ]);
+    const ops = mcpOpsFrom([tool("search_schema"), tool("some_tool_only_this_deploy_has")]);
+    expect(ops.map((op) => op.id)).toEqual(["search_schema", "some_tool_only_this_deploy_has"]);
   });
 
   it("does not add a local op the deployment did not report", () => {
-    const ops = mcpOpsFrom([tool("query_metric")]);
+    const ops = mcpOpsFrom([tool("get_kn_detail")]);
     expect(ops).toHaveLength(1);
     expect(ops.some((op) => op.id === "query_object_instance")).toBe(false);
   });
 
   it("uses the curated op for a reported tool and synthesizes the rest", () => {
-    const curated = CONTEXT_LOADER_OPS.find((op) => op.id === "query_metric");
+    const curated = CONTEXT_LOADER_OPS.find((op) => op.id === "get_kn_detail");
     expect(curated).toBeDefined();
-    const ops = mcpOpsFrom([tool("query_metric"), tool("not_in_catalog")]);
+    const ops = mcpOpsFrom([tool("get_kn_detail"), tool("not_in_catalog")]);
     expect(ops[0].id).toBe(curated?.id);
     expect(ops[1].id).toBe("not_in_catalog");
   });
@@ -143,6 +140,36 @@ describe("mcpOpsFrom", () => {
     expect(
       CONTEXT_LOADER_OPS.some((op) => op.id === "find_skills" || op.id === "search_tools"),
     ).toBe(false);
-    expect(CONTEXT_LOADER_OPS.some((op) => op.id === "search_capabilities")).toBe(true);
+  });
+
+  // The Community catalogue carries only what Community's backend serves; the execution factory
+  // and Dynamic Model tools arrive through the extension slot.
+  it("carries no entry for the tools an extending build adds", () => {
+    const extra = [
+      "query_metric",
+      "get_action_info",
+      "search_capabilities",
+      "execute_action",
+      "get_action_execution",
+      "list_action_executions",
+    ];
+    expect(CONTEXT_LOADER_OPS.some((op) => extra.includes(op.id))).toBe(false);
+  });
+
+  it("curates a reported tool from the extension's ops", async () => {
+    const { registerExtension, resetExtensionsForTesting } =
+      await import("@/framework/extension/registry");
+    resetExtensionsForTesting();
+    registerExtension({
+      id: "ctx-ops",
+      slots: {
+        contextLoaderExtraOps: [
+          { id: "query_metric", summary: "m", path: "/x/query_metric", query: [], body: {} },
+        ],
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+    const ops = mcpOpsFrom([tool("query_metric")]);
+    expect(ops[0].summary).toBe("m");
+    resetExtensionsForTesting();
   });
 });

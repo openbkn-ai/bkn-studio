@@ -674,7 +674,6 @@ export const systemAdminZhCN = {
         data: "数据资产",
         knowledge: "知识网络",
         model: "模型管理",
-        execution: "执行工厂",
         system: "系统管理",
         other: "其他资源",
       },
