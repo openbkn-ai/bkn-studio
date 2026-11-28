@@ -78,6 +78,11 @@ export function syncLogicParameters(input: {
   });
 }
 
+/** A statement on one line, as a table shows it. */
+export function statementPreview(statement?: string) {
+  return (statement ?? "").replace(/\s+/g, " ").trim();
+}
+
 /** What is wrong with a statement before it is sent to the backend, as a message key, or null. */
 export function localStatementProblem(statement: string): string | null {
   if (!statement.trim()) return "objectTypeLogicStatementRequired";

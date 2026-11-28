@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { logicPropertySourceSummary } from "@/modules/knowledge-network/lib/logic-property-source-summary";
 import { ArrowRightOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Input, Segmented, Spin, Table, Tabs, Tag, Tooltip } from "antd";
 import type { TableProps } from "antd";
@@ -1087,11 +1088,14 @@ export function ObjectTypeDetailScene() {
             return "--";
           }
 
+          const source = logicPropertySourceSummary(record.dataSource);
           return (
             <div className={styles.bindResourceCell}>
               <div className={styles.dataResource}>
-                <span className={styles.resourceIconOperator}>T</span>
-                <span className={styles.resourceName}>{record.dataSource.name || "--"}</span>
+                <span className={styles.resourceIconOperator}>{source.badge}</span>
+                <span className={styles.resourceName} title={source.title}>
+                  {source.text}
+                </span>
               </div>
             </div>
           );

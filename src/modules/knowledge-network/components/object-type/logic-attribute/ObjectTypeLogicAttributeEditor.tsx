@@ -14,7 +14,7 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { DEFAULT_RESOURCE_COLOR } from "@/modules/knowledge-network/components/shared/ResourceColorSelect";
 import { renderResourceIcon } from "@/modules/knowledge-network/components/shared/ResourceIconSelect";
-import { deduplicateByName } from "./constants";
+import { deduplicateByName, statementPreview } from "./constants";
 import { ObjectTypeLogicAttributeEditDrawer } from "./ObjectTypeLogicAttributeEditDrawer";
 import type {
   ObjectTypeDataProperty,
@@ -53,11 +53,6 @@ function getLogicTypeLabel(type: ObjectTypeLogicProperty["type"], t: (key: strin
   return type === "tool"
     ? t("knowledgeNetwork.objectTypeLogicAttributeTypeTool")
     : t("knowledgeNetwork.objectTypeLogicAttributeTypeCypher");
-}
-
-/** The first line of a statement, as the table shows it. */
-function statementPreview(statement?: string) {
-  return (statement ?? "").replace(/\s+/g, " ").trim();
 }
 
 export const ObjectTypeLogicAttributeEditor = forwardRef<
