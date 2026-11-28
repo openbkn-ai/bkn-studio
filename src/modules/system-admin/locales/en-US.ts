@@ -240,12 +240,7 @@ export const systemAdminEnUS = {
       resultCount_other: "{{count}} roles",
     },
     resourceCatalog: {
-      descriptions: {
-        tool_box:
-          "Controls API toolsets only. Create adds a set; Modify changes its APIs; Execute runs them.",
-        function:
-          "Controls function sets only. Create adds a set and allows AI function generation; Modify changes its functions; Execute runs them, including temporary code execution.",
-      },
+      descriptions: {},
       operations: {
         "*": "All operations",
         authorize: "Authorize",
@@ -455,61 +450,6 @@ export const systemAdminEnUS = {
           delete:
             "Delete the risk type. Also requires the risk type view permission. When not explicitly granted, access falls back to the parent knowledge network's modify permission.",
         },
-        function: {
-          create: "Create a function set.",
-          modify:
-            "Modify the function set configuration. Also requires the function set view permission.",
-          delete: "Delete the function set. Also requires the function set view permission.",
-          view: "View the function set.",
-          publish:
-            "Publish the function set so other users can use it. Also requires the function set view permission.",
-          unpublish: "Unpublish the function set. Also requires the function set view permission.",
-          authorize:
-            "Configure access permissions for the function set. Also requires the function set view permission.",
-          public_access: "Configure public access to the function set.",
-          execute: "Execute or invoke the function set.",
-        },
-        tool_box: {
-          create: "Create an API toolbox.",
-          modify:
-            "Modify the API toolbox configuration. Also requires the API toolbox view permission.",
-          delete: "Delete the API toolbox. Also requires the API toolbox view permission.",
-          view: "View the API toolbox.",
-          publish:
-            "Publish the API toolbox so other users can use it. Also requires the API toolbox view permission.",
-          unpublish: "Unpublish the API toolbox. Also requires the API toolbox view permission.",
-          authorize:
-            "Configure access permissions for the API toolbox. Also requires the API toolbox view permission.",
-          public_access: "Configure public access to the API toolbox.",
-          execute: "Execute or invoke the API toolbox.",
-        },
-        mcp: {
-          create: "Create an MCP server.",
-          modify:
-            "Modify the MCP server configuration. Also requires the MCP server view permission.",
-          delete: "Delete the MCP server. Also requires the MCP server view permission.",
-          view: "View the MCP server.",
-          publish:
-            "Publish the MCP server so other users can use it. Also requires the MCP server view permission.",
-          unpublish: "Unpublish the MCP server. Also requires the MCP server view permission.",
-          authorize:
-            "Configure access permissions for the MCP server. Also requires the MCP server view permission.",
-          public_access: "Configure public access to the MCP server.",
-          execute: "Execute or invoke the MCP server.",
-        },
-        skill: {
-          create: "Create a skill.",
-          modify: "Modify the skill configuration. Also requires the skill view permission.",
-          delete: "Delete the skill. Also requires the skill view permission.",
-          view: "View the skill.",
-          publish:
-            "Publish the skill so other users can use it. Also requires the skill view permission.",
-          unpublish: "Unpublish the skill. Also requires the skill view permission.",
-          authorize:
-            "Configure access permissions for the skill. Also requires the skill view permission.",
-          public_access: "Configure public access to the skill.",
-          execute: "Execute or invoke the skill.",
-        },
         small_model: {
           create: "Create a small model.",
           display: "View small model configuration and status.",
@@ -591,18 +531,14 @@ export const systemAdminEnUS = {
         knowledge_base: "Knowledge base",
         knowledge_network: "Knowledge network",
         large_model: "Large model",
-        mcp: "MCP service",
         metric: "Metric",
         object_type: "Object type",
         relation_type: "Relation type",
         resource: "Data resource",
         risk_type: "Risk type",
         safe_admin: "bkn-safe management API",
-        skill: "Skill package",
         small_model: "Small model",
         stream_data_pipeline: "Stream data pipeline",
-        tool_box: "API toolset",
-        function: "Function set",
       },
     },
     roleCatalog: {

@@ -36,7 +36,7 @@ import {
 import type { AdminUser } from "@/modules/system-admin/types/admin";
 import type { AuthorizableObject, GrantEffect } from "@/modules/system-admin/types/authz";
 import {
-  AUTHZ_OBJECT_PICKER_TYPES,
+  authzObjectPickerTypes,
   HIDDEN_INSTANCE_OPS,
   isAuthzObjectPickerType,
   isCommunityObjectGrantType,
@@ -330,7 +330,7 @@ export function ObjectAuthorizationCreateScene() {
           options: group.types
             .filter(
               (type) =>
-                (AUTHZ_OBJECT_PICKER_TYPES as readonly string[]).includes(type) &&
+                authzObjectPickerTypes().includes(type) &&
                 (fineGrained || isCommunityObjectGrantType(type)) &&
                 resourceTypeAvailable(type) &&
                 Boolean(catalog?.resourceTypes.some((resourceType) => resourceType.id === type)),

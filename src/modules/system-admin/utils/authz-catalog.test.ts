@@ -11,7 +11,6 @@ import {
   AUTHZ_OBJECT_PICKER_TYPES,
   AUTHZ_OBJECT_TYPES,
   COMMUNITY_OBJECT_GRANT_TYPES,
-  FINE_GRAINED_OBJECT_FILTER_TYPES,
   isAuthzObjectPickerType,
   isAuthzObjectType,
 } from "./authz-catalog";
@@ -50,9 +49,9 @@ describe("object authorization types", () => {
     expect(COMMUNITY_OBJECT_GRANT_TYPES).toContain("knowledge_network");
     expect(COMMUNITY_OBJECT_GRANT_TYPES).not.toContain("resource");
     expect(COMMUNITY_OBJECT_GRANT_TYPES).not.toContain("object_type");
-    expect(FINE_GRAINED_OBJECT_FILTER_TYPES).not.toContain("resource");
-    expect(FINE_GRAINED_OBJECT_FILTER_TYPES).toContain("object_type");
-    expect(FINE_GRAINED_OBJECT_FILTER_TYPES).not.toContain("small_model");
-    expect(FINE_GRAINED_OBJECT_FILTER_TYPES).not.toContain("large_model");
+    expect(AUTHZ_OBJECT_TYPES).not.toContain("resource");
+    expect(AUTHZ_OBJECT_TYPES).toContain("object_type");
+    expect(AUTHZ_OBJECT_TYPES).not.toContain("small_model");
+    expect(AUTHZ_OBJECT_TYPES).not.toContain("large_model");
   });
 });

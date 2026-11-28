@@ -21,17 +21,11 @@ import {
 
 const opById = (id: string) => CONTEXT_LOADER_OPS.find((o) => o.id === id)!;
 
-const ot = (
-  id: string,
-  fields: string[],
-  resourceId?: string,
-  relatedMetrics?: KnObjectType["related_metrics"],
-): KnObjectType => ({
+const ot = (id: string, fields: string[], resourceId?: string): KnObjectType => ({
   id,
   name: id,
   data_source: resourceId ? { id: resourceId } : null,
   data_properties: fields.map((name) => ({ name })),
-  related_metrics: relatedMetrics,
 });
 
 const detail = (

@@ -1334,20 +1334,6 @@ export type KnDataProperty = {
   comment?: string;
 };
 
-export type KnRelatedMetric = {
-  id: string;
-  name?: string;
-  comment?: string;
-  metric_type?: string;
-  unit?: string;
-  unit_type?: string;
-  scope_ref?: string;
-  analysis_dimensions?: string[];
-  time_dimension?: string;
-  /** Published, immutable version; query_metric requires it. */
-  version?: number;
-};
-
 export type KnObjectType = {
   id: string;
   name?: string;
@@ -1356,8 +1342,6 @@ export type KnObjectType = {
   operations?: string[];
   data_source?: KnDataSource | null;
   data_properties?: KnDataProperty[] | null;
-  related_metrics?: KnRelatedMetric[];
-  related_metric_count?: number;
 };
 
 export type KnConceptGroup = { id: string; name?: string; object_type_ids?: string[] };
@@ -1548,8 +1532,8 @@ export async function fetchKnDetailRest(
 }
 
 /**
- * Fetches object-type details over REST /kn/get_object_types so metric tools can choose real
- * metric_id values. The route attaches related_metrics the same way the MCP tool does.
+ * Fetches object-type details over REST /kn/get_object_types. Fields a build adds to the route's
+ * answer (related metrics) stay on the object, untyped.
  */
 export async function fetchObjectTypes(
   env: ContextLoaderEnv,

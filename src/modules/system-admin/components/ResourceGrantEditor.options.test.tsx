@@ -79,6 +79,14 @@ describe("ResourceGrantEditor resource choices", () => {
         agentCypherAuthzResources: {
           resourceTypes: ["action_type", "function", "mcp", "metric", "skill", "tool_box"],
           typeGroups: [{ key: "execution", types: ["function", "tool_box", "mcp", "skill"] }],
+          vocabulary: {
+            objectTypes: ["function", "tool_box", "mcp", "skill"],
+            resourceTypes: [{ type: "function", operations: ["view", "modify", "execute"] }],
+            fallbackLabels: { function: "函数集", tool_box: "工具集", mcp: "MCP", skill: "Skill" },
+            operationRequirements: { "function:modify": ["view"] },
+            descriptionTypes: [],
+            requestOperations: {},
+          },
         },
       },
     } as unknown as Parameters<typeof registerExtension>[0]);

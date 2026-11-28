@@ -18,7 +18,7 @@ import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/s
 import type { AuthorizableObject, ObjectGrant } from "@/modules/system-admin/types/authz";
 import type { ResourceGrant } from "@/modules/system-admin/types/admin";
 import {
-  AUTHZ_OBJECT_PICKER_TYPES,
+  authzObjectPickerTypes,
   authzResourceTypeProvided,
   isAuthzObjectPickerType,
 } from "@/modules/system-admin/utils/authz-catalog";
@@ -95,7 +95,7 @@ export async function listDomainObjects(
   keyword = "",
 ): Promise<AuthorizableObject[]> {
   const types = (
-    type ? (isAuthzObjectPickerType(type) ? [type] : []) : [...AUTHZ_OBJECT_PICKER_TYPES]
+    type ? (isAuthzObjectPickerType(type) ? [type] : []) : authzObjectPickerTypes()
   ).filter(authzResourceTypeProvided);
   const settled = await Promise.allSettled(types.map((item) => listOne(item, keyword)));
   return settled.flatMap((result) => (result.status === "fulfilled" ? result.value.objects : []));
@@ -121,10 +121,6 @@ export const TOP_LEVEL_AUTHZ_RESOURCE_TYPES = [
   "catalog",
   "knowledge_base",
   "knowledge_network",
-  "function",
-  "tool_box",
-  "mcp",
-  "skill",
 ] as const;
 
 export type TopResourceChild = AuthorizableObject & {
@@ -137,7 +133,15 @@ export type TopResourceChildPage = {
   total: number;
 };
 
-export type TopResourceType = (typeof TOP_LEVEL_AUTHZ_RESOURCE_TYPES)[number];
+export type TopResourceType = string;
+
+/** The roots shown: Community's and the ones an extension adds. */
+export function topLevelAuthzResourceTypes(): string[] {
+  return [
+    ...TOP_LEVEL_AUTHZ_RESOURCE_TYPES,
+    ...(extensionSlot("agentCypherAuthzResources")?.vocabulary?.objectTypes ?? []),
+  ];
+}
 
 export async function listTopLevelAuthzObjects(
   type: TopResourceType | undefined,
@@ -153,10 +157,12 @@ export async function listTopLevelAuthzObjects(
   // later resources. A type whose service is temporarily unavailable is omitted from this view;
   // selecting that type still surfaces its direct request error to the caller.
   const counted = await Promise.allSettled(
-    TOP_LEVEL_AUTHZ_RESOURCE_TYPES.filter(authzResourceTypeProvided).map(async (resourceType) => ({
-      resourceType,
-      result: await listOne(resourceType, keyword, 0, 1),
-    })),
+    topLevelAuthzResourceTypes()
+      .filter(authzResourceTypeProvided)
+      .map(async (resourceType) => ({
+        resourceType,
+        result: await listOne(resourceType, keyword, 0, 1),
+      })),
   );
   const sections = counted.flatMap((item) => (item.status === "fulfilled" ? [item.value] : []));
   const total = sections.reduce((sum, item) => sum + item.result.total, 0);

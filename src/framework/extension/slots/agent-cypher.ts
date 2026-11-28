@@ -34,6 +34,11 @@ export type AgentCypherSlots = {
 export type AgentCypherAuthzResources = {
   /** The resource types the build adds to the authorization pages (function, tool_box, mcp, skill, action_type, metric). */
   resourceTypes: readonly string[];
+  /**
+   * The authorization vocabulary of the types the build adds. Community's bkn-safe does not
+   * know them, so Studio reads their definitions, labels and request operations from here.
+   */
+  vocabulary?: AuthzVocabulary;
   /** Icons of the types in the top-level resource list. */
   icons?: Record<string, ReactNode>;
   /** Groups of the extension's types in the type dropdowns (label: systemAdmin.objectGrants.objectTypeGroups.<key>). */
@@ -45,4 +50,19 @@ export type AgentCypherAuthzResources = {
     string,
     (networkId: string) => Promise<Array<{ id: string; name: string }>>
   >;
+};
+
+export type AuthzVocabulary = {
+  /** Types added to the object-grant lists (filter, picker, top-level roots and Community grants). */
+  objectTypes: readonly string[];
+  /** Resource type definitions: the operations each type's grants can carry, in display order. */
+  resourceTypes: ReadonlyArray<{ type: string; operations: readonly string[] }>;
+  /** Display names used when the locale has none. */
+  fallbackLabels: Readonly<Record<string, string>>;
+  /** Operation prerequisites as "type:operation" -> operations it also requires. */
+  operationRequirements: Readonly<Record<string, readonly string[]>>;
+  /** Types whose grant editor shows a description (systemAdmin.resourceCatalog.descriptions.<type>). */
+  descriptionTypes: readonly string[];
+  /** The operations a permission request for a resource of the type may ask for. */
+  requestOperations: Readonly<Record<string, readonly string[]>>;
 };

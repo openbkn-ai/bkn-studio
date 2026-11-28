@@ -22,10 +22,6 @@ export const AUTHZ_OBJECT_TYPES = [
   "action_type",
   "metric",
   "risk_type",
-  "function",
-  "tool_box",
-  "mcp",
-  "skill",
 ] as const;
 
 /** Types whose concrete instances can currently be listed and selected for a new object grant. */
@@ -33,38 +29,34 @@ export const AUTHZ_OBJECT_PICKER_TYPES = [
   "catalog",
   "knowledge_base",
   "knowledge_network",
-  "function",
-  "tool_box",
-  "mcp",
-  "skill",
 ] as const;
 
 /** Community grants apply only to top-level business resources, never child resources. */
-export const COMMUNITY_OBJECT_GRANT_TYPES = [
-  "catalog",
-  "knowledge_network",
-  "function",
-  "tool_box",
-  "mcp",
-  "skill",
-] as const;
+export const COMMUNITY_OBJECT_GRANT_TYPES = ["catalog", "knowledge_network"] as const;
 
 /** Filterable grant types for the fine-grained editions. */
-export const FINE_GRAINED_OBJECT_FILTER_TYPES = AUTHZ_OBJECT_TYPES;
 
 /**
  * Resource types owned by the execution factory and the dynamic model (Professional). bkn-safe's
  * registry lists them on every edition, but a build without the extension that carries those
  * pages offers none of them in the authorization pages.
  */
-const EXTENSION_AUTHZ_RESOURCE_TYPES: ReadonlySet<string> = new Set([
-  "action_type",
-  "function",
-  "mcp",
-  "metric",
-  "skill",
-  "tool_box",
-]);
+const EXTENSION_AUTHZ_RESOURCE_TYPES: ReadonlySet<string> = new Set(["action_type", "metric"]);
+
+/** The object types an extension adds to the grant lists. */
+function extensionObjectTypes(): readonly string[] {
+  return extensionSlot("agentCypherAuthzResources")?.vocabulary?.objectTypes ?? [];
+}
+
+/** Filterable grant types: Community's and the extension's. */
+export function authzObjectTypes(): string[] {
+  return [...AUTHZ_OBJECT_TYPES, ...extensionObjectTypes()];
+}
+
+/** Types whose instances can be listed and selected for a new object grant. */
+export function authzObjectPickerTypes(): string[] {
+  return [...AUTHZ_OBJECT_PICKER_TYPES, ...extensionObjectTypes()];
+}
 
 /** Whether this build offers a resource type in the authorization pages. */
 export function authzResourceTypeProvided(type: string): boolean {
@@ -75,25 +67,29 @@ export function authzResourceTypeProvided(type: string): boolean {
 /** Type-level operations hidden by the object-grant UI because they are meaningless on concrete instances. */
 export const HIDDEN_INSTANCE_OPS = new Set(["create"]);
 
-export type AuthzObjectType = (typeof AUTHZ_OBJECT_TYPES)[number];
+export type AuthzObjectType = string;
 
-export function isAuthzObjectType(type: string): type is AuthzObjectType {
-  return (AUTHZ_OBJECT_TYPES as readonly string[]).includes(type);
+export function isAuthzObjectType(type: string): boolean {
+  return authzObjectTypes().includes(type);
 }
 
-export type AuthzObjectPickerType = (typeof AUTHZ_OBJECT_PICKER_TYPES)[number];
+export type AuthzObjectPickerType = string;
 
-export function isAuthzObjectPickerType(type: string): type is AuthzObjectPickerType {
-  return (AUTHZ_OBJECT_PICKER_TYPES as readonly string[]).includes(type);
+export function isAuthzObjectPickerType(type: string): boolean {
+  return authzObjectPickerTypes().includes(type);
 }
 
+/** Community grants apply to the top-level types of Community and of the extension. */
 export function isCommunityObjectGrantType(type: string) {
-  return (COMMUNITY_OBJECT_GRANT_TYPES as readonly string[]).includes(type);
+  return (
+    (COMMUNITY_OBJECT_GRANT_TYPES as readonly string[]).includes(type) ||
+    extensionObjectTypes().includes(type)
+  );
 }
 
 /** Object-type dropdown options ({value, label}) for a caller-selected edition catalogue. */
 export function authzObjectTypeOptions(
-  types: readonly string[] = AUTHZ_OBJECT_TYPES,
+  types: readonly string[] = authzObjectTypes(),
 ): Array<{ label: string; value: string }> {
   return types.map((type) => ({ label: resourceTypeLabel(type), value: type }));
 }

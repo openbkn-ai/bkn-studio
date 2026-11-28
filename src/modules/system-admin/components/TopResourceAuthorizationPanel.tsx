@@ -25,7 +25,7 @@ import {
   listTopResourceChildCategories,
   listTopLevelAuthzObjects,
   listTopResourceChildren,
-  TOP_LEVEL_AUTHZ_RESOURCE_TYPES,
+  topLevelAuthzResourceTypes,
   type TopResourceChildPage,
   type TopResourceType,
 } from "@/modules/system-admin/services/authz-objects.service";
@@ -159,10 +159,12 @@ export function TopResourceAuthorizationPanel({
             setResourceType(value);
             setPage(1);
           }}
-          options={TOP_LEVEL_AUTHZ_RESOURCE_TYPES.filter(resourceTypeAvailable).map((type) => ({
-            label: resourceTypeLabel(type),
-            value: type,
-          }))}
+          options={topLevelAuthzResourceTypes()
+            .filter(resourceTypeAvailable)
+            .map((type) => ({
+              label: resourceTypeLabel(type),
+              value: type,
+            }))}
           placeholder={t("systemAdmin.objectGrants.topResourceTypeAll")}
           value={resourceType}
         />

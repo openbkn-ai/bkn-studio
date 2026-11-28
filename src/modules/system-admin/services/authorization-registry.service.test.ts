@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -131,17 +132,30 @@ describe("authorization registry contract", () => {
     ).toThrow(/unknown requirement/);
   });
 
-  it("keeps the function resource type in the mock registry", () => {
-    const functionType = mockAuthorizationRegistry().resourceTypes.find(
-      (resourceType) => resourceType.id === "function",
-    );
+  it("adds the resource types an extension brings to the mock registry", () => {
+    registerExtension({
+      id: "test-vocabulary",
+      slots: {
+        agentCypherAuthzResources: {
+          resourceTypes: ["extra"],
+          vocabulary: {
+            objectTypes: [],
+            resourceTypes: [{ type: "extra", operations: ["view", "modify"] }],
+            fallbackLabels: {},
+            operationRequirements: { "extra:modify": ["view"] },
+            descriptionTypes: [],
+            requestOperations: {},
+          },
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+    const extra = mockAuthorizationRegistry().resourceTypes.find((item) => item.id === "extra");
 
-    expect(functionType?.operations.map((operation) => operation.id)).toEqual(
-      expect.arrayContaining(["view", "modify", "execute"]),
-    );
-    expect(
-      functionType?.operations.find((operation) => operation.id === "modify")?.requires,
-    ).toEqual(["view"]);
+    expect(extra?.operations.map((operation) => operation.id)).toEqual(["view", "modify"]);
+    expect(extra?.operations.find((operation) => operation.id === "modify")?.requires).toEqual([
+      "view",
+    ]);
+    resetExtensionsForTesting();
   });
 
   it("uses localized catalog operation descriptions and labels", async () => {

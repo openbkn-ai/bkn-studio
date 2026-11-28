@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import type { CapabilityState } from "@/framework/entitlement/types";
 
@@ -33,10 +34,6 @@ const resourcePermissionOperations: Record<string, readonly string[]> = {
     "task_manage",
     "query_data",
   ],
-  tool_box: ["view", "modify", "delete", "publish", "unpublish", "execute"],
-  function: ["view", "modify", "delete", "publish", "unpublish", "execute"],
-  mcp: ["view", "modify", "delete", "publish", "unpublish", "execute"],
-  skill: ["view", "modify", "delete", "publish", "unpublish", "execute"],
   concept_group: ["view_detail", "modify", "delete"],
   object_type: ["view_detail", "modify", "delete", "query_data"],
   relation_type: ["view_detail", "modify", "delete", "query_data"],
@@ -229,7 +226,9 @@ export function getMissingResourcePermissionOperations(
     return [];
   }
 
-  return (resourcePermissionOperations[resourceType] ?? []).filter(
-    (operation) => !operations.includes(operation),
-  );
+  return (
+    resourcePermissionOperations[resourceType] ??
+    extensionSlot("agentCypherAuthzResources")?.vocabulary?.requestOperations[resourceType] ??
+    []
+  ).filter((operation) => !operations.includes(operation));
 }
