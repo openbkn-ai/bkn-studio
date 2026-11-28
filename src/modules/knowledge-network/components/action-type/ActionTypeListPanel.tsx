@@ -86,6 +86,10 @@ import {
 import { DeprecatedName } from "@/modules/knowledge-network/components/definition-declarations/DeprecatedName";
 import styles from "@/modules/knowledge-network/components/shared/ResourceListPanel.module.css";
 import graphStyles from "@/modules/knowledge-network/components/shared/ResourceGraphExplorer.module.css";
+import {
+  eventClassesPath,
+  type EventClassNavigationState,
+} from "@/modules/knowledge-network/components/event-class/event-class-navigation";
 
 type ActionTypeListPanelProps = {
   canDelete: boolean;
@@ -119,6 +123,11 @@ function actionSourceKey(source: ActionTypeActionSource): string {
     source.boxId || source.mcpId || "",
     source.toolId || source.toolName || "",
   ].join(":");
+}
+
+/** Deleting a recognition action alone would leave its event class without its rule. */
+function canDeleteActionType(record: KnowledgeNetworkActionTypeRecord): boolean {
+  return !record.eventClassId && hasKnowledgeNetworkRecordOperation(record, "delete");
 }
 
 export function ActionTypeListPanel({
@@ -454,19 +463,12 @@ export function ActionTypeListPanel({
   );
 
   const selectedRows = useMemo(
-    () =>
-      items.filter(
-        (item) =>
-          selectedRowKeys.includes(item.id) && hasKnowledgeNetworkRecordOperation(item, "delete"),
-      ),
+    () => items.filter((item) => selectedRowKeys.includes(item.id) && canDeleteActionType(item)),
     [items, selectedRowKeys],
   );
   const deleteTargets = useMemo(() => {
     if (viewMode === "list") return selectedRows;
-    if (
-      !selectedGraphActionType ||
-      !hasKnowledgeNetworkRecordOperation(selectedGraphActionType, "delete")
-    ) {
+    if (!selectedGraphActionType || !canDeleteActionType(selectedGraphActionType)) {
       return [];
     }
     return [selectedGraphActionType];
@@ -519,6 +521,14 @@ export function ActionTypeListPanel({
     }
 
     if (key === "edit") {
+      // A recognition action is its event class's rule: the event class page edits it.
+      if (record.eventClassId) {
+        const state: EventClassNavigationState = {
+          eventClassIntent: { action: "edit", code: record.eventClassId },
+        };
+        void navigate(eventClassesPath(networkId), { state });
+        return;
+      }
       void navigate(`/knowledge-network/workspace/${networkId}/action-types/${record.id}/edit`, {
         state: knowledgeNetworkReturnState(currentReturnTo),
       });
@@ -629,7 +639,7 @@ export function ActionTypeListPanel({
                 },
               ]
             : []),
-          ...(hasKnowledgeNetworkRecordOperation(record, "delete")
+          ...(canDeleteActionType(record)
             ? [{ key: "delete", danger: true, label: t("common.delete") }]
             : []),
         ];
@@ -1055,7 +1065,7 @@ export function ActionTypeListPanel({
                         setSelectedRowKeys(nextSelectedRowKeys.map(String));
                       },
                       getCheckboxProps: (record) => ({
-                        disabled: !hasKnowledgeNetworkRecordOperation(record, "delete"),
+                        disabled: !canDeleteActionType(record),
                       }),
                     }
                   : undefined
