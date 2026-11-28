@@ -427,6 +427,65 @@ describe("ActionTypeListPanel menu access", () => {
     );
   });
 
+  it("leaves the recognition actions of event classes out, unless their filter is chosen", async () => {
+    listActionTypePage.mockResolvedValue({ entries: [], totalCount: 0 });
+
+    renderPanel("/?view=list");
+
+    await waitFor(() =>
+      expect(listActionTypePage).toHaveBeenCalledWith(
+        "network-1",
+        expect.objectContaining({
+          excludeOperationKind: "event",
+          operationKind: undefined,
+        }) as unknown,
+      ),
+    );
+
+    cleanup();
+    listActionTypePage.mockClear();
+    renderPanel("/?view=list&operation=event");
+
+    await waitFor(() =>
+      expect(listActionTypePage).toHaveBeenCalledWith(
+        "network-1",
+        expect.objectContaining({
+          excludeOperationKind: undefined,
+          operationKind: "event",
+        }) as unknown,
+      ),
+    );
+  });
+
+  it("leaves a recognition action to its event class: no delete, and edit opens the class", async () => {
+    listActionTypePage.mockResolvedValue({
+      entries: [
+        {
+          actionKind: "notify",
+          eventClassId: "overdue_order",
+          id: "recognise-overdue",
+          name: "Record overdue orders",
+          objectTypeId: "order",
+          objectTypeName: "Order",
+          operations: ["view_detail", "modify", "delete"],
+          tags: [],
+        },
+      ],
+      totalCount: 1,
+    });
+    renderPanel("/?view=list&operation=event", true, true);
+
+    expect((await screen.findByRole("checkbox", { name: "" })).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "common.actions" }));
+    expect(await screen.findByRole("menuitem", { name: "common.edit" })).not.toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "common.delete" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "common.edit" }));
+    expect(navigate).toHaveBeenCalledWith("/knowledge-network/workspace/network-1/event-classes", {
+      state: { eventClassIntent: { action: "edit", code: "overdue_order" } },
+    });
+  });
+
   it("keeps the graph scoped to object-associated action types", async () => {
     listObjectTypePage.mockResolvedValue({
       entries: [{ id: "orders", name: "Orders", color: "#1677ff" }],

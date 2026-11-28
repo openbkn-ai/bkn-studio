@@ -135,7 +135,8 @@ export function ActionTypeOverviewPanel({
   const actionKindLabel = getActionKindLabel(detail.actionKind, t);
   const conditionLabel = formatConditionLabel(detail.condition, t);
   const operationKind = getActionTypeOperationKind(detail);
-  const isObjectOperation = operationKind === "object";
+  // A recognition action acts on its subject object type: show its subject and condition.
+  const isObjectOperation = operationKind === "object" || operationKind === "event";
   const showToolCondition = operationKind === "tool" && Boolean(detail.condition);
   const relationConfig =
     detail.operationConfig?.type === "relation" ? detail.operationConfig : undefined;
