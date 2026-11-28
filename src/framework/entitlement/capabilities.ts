@@ -56,7 +56,7 @@ export const CAPABILITIES = {
   /** 对象指标的定义、版本、发布、绑定、查询与试算。专业档起。 */
   OBJECT_METRICS: "object_metrics",
   /**
-   * 本体知识库:接入文件来源,管理内容版本,解析、切片与原文定位。专业档起。
+   * 知识库:接入文件来源,管理内容版本,解析、切片与原文定位。专业档起。
    *
    * 与图探索同一种做法:页面代码在企业版前端镜像里,经 `@/app/extensions/installed` 注册;
    * bkn-safe-ee 登记装配表,入口按 `capabilityState()` 判。社区构建保留专业版入口及许可提示页,实际知识库页面仍由扩展提供。登记表里目前是 planned,发布时再进能力目录(capability-catalog)。

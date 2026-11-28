@@ -117,7 +117,7 @@ export const subscriptionZhCN = {
           b3: "文件接入、解析切片与原文定位",
         },
         description: "接入对象存储、文件服务等来源的文件，管理内容版本，完成解析、切片与原文定位",
-        name: "本体知识库",
+        name: "知识库",
       },
       action_governance: {
         bullets: {
