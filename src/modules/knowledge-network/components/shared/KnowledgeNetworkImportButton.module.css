@@ -40,21 +40,6 @@
   line-height: 22px;
 }
 
-.skipList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.skipItem {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 /* A package refusal can name several places, one per line, with paths and spellings. */
 .refusalDetails {
   white-space: pre-wrap;

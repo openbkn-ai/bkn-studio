@@ -6,64 +6,24 @@
  */
 
 import { AimOutlined, ArrowLeftOutlined, ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  Button,
-  Descriptions,
-  Drawer,
-  Pagination,
-  Segmented,
-  Spin,
-  Tooltip,
-  Typography,
-} from "antd";
+import { Alert, Button, Descriptions, Drawer, Pagination, Spin, Tooltip, Typography } from "antd";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
-import { ObjectMetricGraphDetailDrawer } from "@/modules/knowledge-network/components/object-metric/ObjectMetricGraphDetailDrawer";
 import { KnowledgeNetworkAuthorizationActionLabel } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkAuthorizationActionLabel";
 import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/components/shared/ResourcePermissionRequestAction";
 import { canRequestResourcePermission } from "@/modules/knowledge-network/components/shared/resource-permission-request";
-import {
-  directObjectMetricReferences,
-  objectMetricVersionKey,
-} from "@/modules/knowledge-network/lib/object-metric-lineage";
 import type { KnowledgeNetworkGraphSelection } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
-import {
-  needsActionTypeActionSourceDisplayResolution,
-  resolveActionTypeActionSourceDisplayWithTimeout,
-} from "@/modules/knowledge-network/services/action-type-tool.service";
-import {
-  getKnowledgeNetworkActionTypeDetail,
-  getKnowledgeNetworkObjectTypeDetail,
-  listKnowledgeNetworkActionTypePage,
-  listKnowledgeNetworkRelationTypePage,
-  listObjectMetricsV1,
-} from "@/modules/knowledge-network/services/knowledge-network.service";
+import { listKnowledgeNetworkRelationTypePage } from "@/modules/knowledge-network/services/knowledge-network.service";
 import type {
-  ActionTypeActionSource,
-  ActionTypeCondition,
-  ActionTypeDetail,
-  KnowledgeNetworkActionTypeRecord,
   KnowledgeNetworkObjectTypeRecord,
   KnowledgeNetworkRelationTypeRecord,
 } from "@/modules/knowledge-network/types/knowledge-network";
-import type {
-  ObjectMetricRecordV1,
-  ObjectMetricTypeV1,
-} from "@/modules/knowledge-network/types/object-metric";
-import type { ObjectTypeDetail } from "@/modules/knowledge-network/types/object-type";
-import { getKnowledgeNetworkRelationTypeDetail } from "@/modules/knowledge-network/services/relation-type.service";
-import { getReadableActionSourceDisplayName } from "@/modules/knowledge-network/utils/action-type-execution";
 import { RelationCardinalityBadge } from "@/modules/knowledge-network/components/relation-type/RelationCardinalityBadge";
 import { isDeprecated } from "@/modules/knowledge-network/utils/definition-declarations";
-import {
-  actionTypeOperationLabelKey,
-  actionTypeSpecificOperationLabelKey,
-  getActionTypeOperationKind,
-} from "@/modules/knowledge-network/utils/action-type-operation";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 
 import styles from "./ObjectTypeResourceGraph.module.css";
@@ -71,16 +31,8 @@ import { parallelRelationOffsets } from "./relation-graph-geometry";
 
 const DEPRECATED_TAG = "knowledgeNetwork.definitionDeclarations.deprecatedTag";
 
-type GraphSection = "all" | "relations" | "metrics" | "actions";
-type ResourceScope = "all" | "relations" | "actions";
-type ExpandableGroup = "metrics" | "actions";
 type Point = { x: number; y: number };
-type GraphSize = { height: number; width: number };
 type ViewBox = { height: number; width: number; x: number; y: number };
-type GraphError = {
-  key: Exclude<GraphSection, "all"> | `action:${string}`;
-  message: string;
-};
 type GraphNeighbor = {
   id: string;
   name: string;
@@ -91,26 +43,14 @@ type ResourceWindow<T> = {
   scope: string;
   totalCount?: number;
 };
-type ActionSemanticPresentation = {
-  action: KnowledgeNetworkActionTypeRecord;
-  affectDescription?: string;
-  affectedObjectLabel?: string;
-  condition?: ActionTypeCondition;
-  objectTypeLabel: string;
-  operationLabel: string;
-  primaryResultLabel: string;
-  propertyLabels: Map<string, string>;
-  sourceName?: string;
-};
-type ActionSemanticLoadResult =
-  | { presentation: ActionSemanticPresentation }
-  | { action: KnowledgeNetworkActionTypeRecord; error: unknown };
-type MetricLayoutItem =
-  { kind: "metric"; metric: ObjectMetricRecordV1 } | { kind: "more"; type: ObjectMetricTypeV1 };
+
+/**
+ * What the graph reports as selected. Relations and objects carry their record; any other kind a
+ * build with more resources shows (action types, metrics) is reported by identity only.
+ */
 export type ObjectTypeGraphSelectedResource =
   | { kind: "relation"; value: KnowledgeNetworkRelationTypeRecord }
-  | { kind: "metric"; value: ObjectMetricRecordV1 }
-  | { kind: "action"; value: KnowledgeNetworkActionTypeRecord }
+  | { id: string; kind: "action" | "metric"; version?: number }
   | {
       description: string;
       id: string;
@@ -119,46 +59,47 @@ export type ObjectTypeGraphSelectedResource =
       value?: KnowledgeNetworkObjectTypeRecord;
     };
 
-type Props = {
+export type ObjectTypeResourceGraphProps = {
   allowAuthorizeObject?: boolean;
   allowDeleteObject?: boolean;
   allowDeleteRelation?: boolean;
   allowEditObject?: boolean;
+  /** Read only by a build that also shows the Dynamic Model resources. */
   allowExecuteAction?: boolean;
+  /** Read only by a build that also shows the Dynamic Model resources. */
   allowTrialMetric?: boolean;
   backLabel?: string;
   canAuthorizeObject: boolean;
   canModify: boolean;
   canRequestObjectPermission: boolean;
   initialSelectedResource?: KnowledgeNetworkGraphSelection;
-  metricsAvailable: boolean;
+  /** Read only by a build that also shows the Dynamic Model resources. */
+  metricsAvailable?: boolean;
   networkId: string;
   networkName: string;
   objectType: KnowledgeNetworkObjectTypeRecord;
   objectTypeColors?: Record<string, string | undefined>;
   /** Whether an object type can be edited and deleted here; all can when left out. */
   objectWritable?: (objectTypeId: string) => boolean;
-  onEditObject: (objectTypeId: string) => void;
-  onEditAction?: (action: KnowledgeNetworkActionTypeRecord) => void;
-  onAuthorizeAction?: (action: KnowledgeNetworkActionTypeRecord) => void;
   onAuthorizeObject: (objectType: KnowledgeNetworkObjectTypeRecord) => void;
   onAuthorizeRelation?: (relation: KnowledgeNetworkRelationTypeRecord) => void;
   onBack?: () => void;
-  onDeleteAction?: (action: KnowledgeNetworkActionTypeRecord) => void;
   onDeleteObject: (objectType: KnowledgeNetworkObjectTypeRecord) => void;
   onDeleteRelation?: (relation: KnowledgeNetworkRelationTypeRecord) => void;
-  onExecuteAction: (action: KnowledgeNetworkActionTypeRecord) => void;
-  onOpenAction: (action: KnowledgeNetworkActionTypeRecord) => void;
-  onOpenMetric: (metric: ObjectMetricRecordV1) => void;
+  onEditObject: (objectTypeId: string) => void;
   onOpenObject: (objectTypeId: string) => void;
   onOpenRelation: (relation: KnowledgeNetworkRelationTypeRecord) => void;
   onOpenRelationMapping?: (relation: KnowledgeNetworkRelationTypeRecord) => void;
   onSelectObject: (objectTypeId: string) => void;
   onSelectedResourceChange?: (resource?: ObjectTypeGraphSelectedResource) => void;
-  onTrialMetric: (metric: ObjectMetricRecordV1) => void;
+  /**
+   * Opens a page of its own and comes back to this graph with that resource selected. Read only by
+   * a build that also shows the Dynamic Model resources, which owns their pages.
+   */
+  openWithReturn?: (path: string, selection: KnowledgeNetworkGraphSelection) => void;
   permissionRequestsEnabled?: boolean;
   refreshVersion: number;
-  resourceScope?: ResourceScope;
+  resourceScope?: "all" | "relations" | "actions";
 };
 
 const GRAPH_WIDTH = 1120;
@@ -167,24 +108,8 @@ const INITIAL_VIEW: ViewBox = { height: GRAPH_HEIGHT, width: GRAPH_WIDTH, x: 0, 
 const CENTER: Point = { x: GRAPH_WIDTH / 2, y: GRAPH_HEIGHT / 2 };
 const GRAPH_PAGE_SIZE = 30;
 const RESOURCE_REQUEST_SIZE = 30;
-const METRIC_SCAN_PAGE_SIZE = RESOURCE_REQUEST_SIZE;
-const MAX_GRAPH_METRICS = 200;
-const METRIC_VISIBLE_BATCH_SIZE = 10;
-const METRIC_LAYOUT_PADDING_Y = 60;
-const METRIC_COLUMN_GAP = 280;
-const METRIC_LAYOUT_PADDING_X = 140;
-const METRIC_MIN_ROW_GAP = 64;
-const INITIAL_METRIC_VISIBLE_COUNTS: Record<ObjectMetricTypeV1, number> = {
-  atomic: METRIC_VISIBLE_BATCH_SIZE,
-  composite: METRIC_VISIBLE_BATCH_SIZE,
-  derived: METRIC_VISIBLE_BATCH_SIZE,
-};
-const OVERVIEW_LIMIT = 12;
 const MIN_ZOOM = 0.65;
 const MAX_ZOOM = 2.5;
-const ACTION_FOCUS_TRIGGER_WIDTH = 160;
-const ACTION_FOCUS_SOURCE_WIDTH = 176;
-const ACTION_FOCUS_IMPACT_WIDTH = 170;
 
 function objectNodeColor(objectTypeId: string, configuredColor?: string) {
   if (configuredColor) return configuredColor;
@@ -198,24 +123,6 @@ function objectNodeColor(objectTypeId: string, configuredColor?: string) {
 function truncate(value: string, max = 14) {
   const chars = Array.from(value);
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
-}
-
-function truncateSvgLabel(value: string, maxWidth: number) {
-  const characters = Array.from(value);
-  const widthOf = (character: string) =>
-    character === " " ? 4 : (character.codePointAt(0) ?? 0) > 127 ? 12 : 7;
-  if (characters.reduce((width, character) => width + widthOf(character), 0) <= maxWidth) {
-    return value;
-  }
-  let width = 12;
-  const visible: string[] = [];
-  for (const character of characters) {
-    const nextWidth = width + widthOf(character);
-    if (nextWidth > maxWidth) break;
-    visible.push(character);
-    width = nextWidth;
-  }
-  return `${visible.join("")}…`;
 }
 
 function relationLabelWidth(name: string) {
@@ -241,46 +148,6 @@ function polar(angle: number, radiusX: number, radiusY: number, center = CENTER)
     x: center.x + Math.cos(angle) * radiusX,
     y: center.y + Math.sin(angle) * radiusY,
   };
-}
-
-function stackedLayoutHeight(count: number, rowGap: number) {
-  return Math.max(GRAPH_HEIGHT, METRIC_LAYOUT_PADDING_Y * 2 + Math.max(0, count - 1) * rowGap);
-}
-
-function resizeViewForGraphSize(current: ViewBox, previous: GraphSize, next: GraphSize): ViewBox {
-  if (
-    current.x === 0 &&
-    current.y === 0 &&
-    current.width === previous.width &&
-    current.height === previous.height
-  ) {
-    return { ...next, x: 0, y: 0 };
-  }
-  const zoom = current.width / previous.width;
-  const width = zoom * next.width;
-  const height = zoom * next.height;
-  const centerX = ((current.x + current.width / 2) / previous.width) * next.width;
-  const centerY = current.y + current.height / 2;
-  return {
-    height,
-    width,
-    x: centerX - width / 2,
-    y: centerY - height / 2,
-  };
-}
-
-function overviewGroupPosition(
-  group: ExpandableGroup,
-  expandedGroup: ExpandableGroup | null,
-  graphHeight: number,
-) {
-  if (!expandedGroup) {
-    return group === "metrics"
-      ? { x: 760, y: graphHeight * 0.34 }
-      : { x: 760, y: graphHeight * 0.66 };
-  }
-  if (group === expandedGroup) return { x: 700, y: graphHeight / 2 };
-  return group === "metrics" ? { x: 700, y: 72 } : { x: 700, y: graphHeight - 72 };
 }
 
 type RelationRing = {
@@ -331,41 +198,6 @@ function layoutRelations(neighbors: GraphNeighbor[], overview: boolean, center =
   return positions;
 }
 
-function layoutActionItems(actions: KnowledgeNetworkActionTypeRecord[], sourcePosition: Point) {
-  const positions = new Map<string, Point>();
-  const orderedActions = [...actions].sort(
-    (left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
-  );
-  const rowGap = Math.max(
-    METRIC_MIN_ROW_GAP,
-    Math.min(84, (GRAPH_HEIGHT - 120) / Math.max(1, orderedActions.length - 1)),
-  );
-  const height = stackedLayoutHeight(orderedActions.length, rowGap);
-  const firstRowY =
-    height > GRAPH_HEIGHT
-      ? METRIC_LAYOUT_PADDING_Y
-      : sourcePosition.y - (Math.max(0, orderedActions.length - 1) * rowGap) / 2;
-  orderedActions.forEach((action, index) => {
-    positions.set(`action:${action.id}`, {
-      x: Math.min(sourcePosition.x + 220, GRAPH_WIDTH - 100),
-      y: firstRowY + index * rowGap,
-    });
-  });
-  return { height, positions };
-}
-
-function trimmedLine(from: Point, to: Point, fromInset: number, toInset: number) {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const length = Math.hypot(dx, dy) || 1;
-  const unitX = dx / length;
-  const unitY = dy / length;
-  return {
-    from: { x: from.x + unitX * fromInset, y: from.y + unitY * fromInset },
-    to: { x: to.x - unitX * toInset, y: to.y - unitY * toInset },
-  };
-}
-
 function relationGeometry(
   center: Point,
   neighbor: Point,
@@ -396,269 +228,35 @@ function relationGeometry(
   };
 }
 
-function metricNodeKey(metric: ObjectMetricRecordV1) {
-  return `metric:${metric.definition.id}:${metric.definition.version}`;
-}
-
-function moreMetricNodeKey(type: ObjectMetricTypeV1) {
-  return `metric-more:${type}`;
-}
-
-function directLoadedMetricReferences(metric: ObjectMetricRecordV1) {
-  return metric.definition.specification ? directObjectMetricReferences(metric) : [];
-}
-
-const metricTypeOrder: Record<ObjectMetricRecordV1["definition"]["metric_type"], number> = {
-  atomic: 0,
-  derived: 1,
-  composite: 2,
-};
-
-function layoutMetrics(
-  metrics: ObjectMetricRecordV1[],
-  hiddenCounts: Record<ObjectMetricTypeV1, number>,
-  sourcePosition: Point,
-) {
-  const positions = new Map<string, Point>();
-  const metricsByVersion = new Map(
-    metrics.map((metric) => [
-      objectMetricVersionKey(metric.definition.id, metric.definition.version),
-      metric,
-    ]),
-  );
-  const metricsById = new Map(metrics.map((metric) => [metric.definition.id, metric]));
-  const depths = new Map<string, number>();
-  const depthFor = (metric: ObjectMetricRecordV1, visiting = new Set<string>()): number => {
-    const key = metricNodeKey(metric);
-    const known = depths.get(key);
-    if (known) return known;
-    if (visiting.has(key)) return 1;
-    visiting.add(key);
-    const parentDepths = directLoadedMetricReferences(metric)
-      .map(
-        (reference) =>
-          metricsByVersion.get(objectMetricVersionKey(reference.metric_id, reference.version)) ??
-          metricsById.get(reference.metric_id),
-      )
-      .filter((parent): parent is ObjectMetricRecordV1 => Boolean(parent))
-      .map((parent) => depthFor(parent, visiting));
-    visiting.delete(key);
-    const depth = parentDepths.length ? Math.max(...parentDepths) + 1 : 1;
-    depths.set(key, depth);
-    return depth;
-  };
-
-  const columns = new Map<number, MetricLayoutItem[]>();
-  const orderedMetrics = [...metrics].sort(
-    (left, right) =>
-      metricTypeOrder[left.definition.metric_type] -
-        metricTypeOrder[right.definition.metric_type] ||
-      left.definition.name.localeCompare(right.definition.name) ||
-      left.definition.id.localeCompare(right.definition.id),
-  );
-  const metricOrder = new Map(
-    orderedMetrics.map((metric, index) => [metricNodeKey(metric), index]),
-  );
-  orderedMetrics.forEach((metric) => {
-    const depth = depthFor(metric);
-    columns.set(depth, [...(columns.get(depth) ?? []), { kind: "metric", metric }]);
-  });
-  (["atomic", "derived", "composite"] as const).forEach((type) => {
-    if (!hiddenCounts[type]) return;
-    const typeDepths = orderedMetrics
-      .filter((metric) => metric.definition.metric_type === type)
-      .map((metric) => depths.get(metricNodeKey(metric)) ?? 1);
-    const depth = typeDepths.length ? Math.max(...typeDepths) : metricTypeOrder[type] + 1;
-    columns.set(depth, [...(columns.get(depth) ?? []), { kind: "more", type }]);
-  });
-  const sortedDepths = [...columns.keys()].sort((left, right) => left - right);
-  const width = Math.max(
-    GRAPH_WIDTH,
-    sourcePosition.x + METRIC_COLUMN_GAP * sortedDepths.length + METRIC_LAYOUT_PADDING_X,
-  );
-  const maxColumnItems = Math.max(0, ...[...columns.values()].map((items) => items.length));
-  const height = stackedLayoutHeight(maxColumnItems, METRIC_MIN_ROW_GAP);
-  sortedDepths.forEach((depth, columnIndex) => {
-    const parentY = (item: MetricLayoutItem) => {
-      if (item.kind !== "metric") return undefined;
-      const parentPositions = directLoadedMetricReferences(item.metric)
-        .map(
-          (reference) =>
-            metricsByVersion.get(objectMetricVersionKey(reference.metric_id, reference.version)) ??
-            metricsById.get(reference.metric_id),
-        )
-        .map((parent) => parent && positions.get(metricNodeKey(parent)))
-        .filter((position): position is Point => Boolean(position));
-      return parentPositions.length
-        ? parentPositions.reduce((total, position) => total + position.y, 0) /
-            parentPositions.length
-        : undefined;
-    };
-    const items = [...(columns.get(depth) ?? [])].sort((left, right) => {
-      const leftParentY = parentY(left);
-      const rightParentY = parentY(right);
-      if (leftParentY !== undefined && rightParentY !== undefined && leftParentY !== rightParentY)
-        return leftParentY - rightParentY;
-      if (leftParentY !== undefined && rightParentY === undefined) return -1;
-      if (rightParentY !== undefined && leftParentY === undefined) return 1;
-      if (left.kind === "more" || right.kind === "more") return left.kind === "more" ? 1 : -1;
-      return (
-        (metricOrder.get(metricNodeKey(left.metric)) ?? 0) -
-        (metricOrder.get(metricNodeKey(right.metric)) ?? 0)
-      );
-    });
-    const rowGap = Math.max(
-      METRIC_MIN_ROW_GAP,
-      Math.min(84, (GRAPH_HEIGHT - 120) / Math.max(1, items.length - 1)),
-    );
-    const rowSpan = Math.max(0, items.length - 1) * rowGap;
-    const firstRowY =
-      height > GRAPH_HEIGHT ? METRIC_LAYOUT_PADDING_Y : sourcePosition.y - rowSpan / 2;
-    items.forEach((item, rowIndex) => {
-      positions.set(
-        item.kind === "metric" ? metricNodeKey(item.metric) : moreMetricNodeKey(item.type),
-        {
-          x: sourcePosition.x + METRIC_COLUMN_GAP * (columnIndex + 1),
-          y: firstRowY + rowIndex * rowGap,
-        },
-      );
-    });
-  });
-  return { height, positions, width };
-}
-
-function metricTypeLabel(
-  type: ObjectMetricRecordV1["definition"]["metric_type"],
-  t: (key: string) => string,
-) {
-  if (type === "atomic") return t("knowledgeNetwork.objectTypeGraphMetricAtomic");
-  if (type === "derived") return t("knowledgeNetwork.objectTypeGraphMetricDerived");
-  return t("knowledgeNetwork.objectTypeGraphMetricComposite");
-}
-
-function actionTypeLabel(action: KnowledgeNetworkActionTypeRecord, t: (key: string) => string) {
-  return t(actionTypeSpecificOperationLabelKey(action));
-}
-
-function actionPrimaryResultLabel(
-  action: KnowledgeNetworkActionTypeRecord,
-  objectTypeName: string,
-  relationTypeName: string | undefined,
-  t: (key: string, options?: Record<string, unknown>) => string,
-): string {
-  if (action.operationConfig?.type === "relation") {
-    return t(
-      action.operationConfig.relationOperation === "create"
-        ? "knowledgeNetwork.objectTypeGraphActionResultRelationCreate"
-        : "knowledgeNetwork.objectTypeGraphActionResultRelationDelete",
-      {
-        relation: relationTypeName || t("knowledgeNetwork.objectTypeGraphActionRelationFallback"),
-      },
-    );
-  }
-  if (getActionTypeOperationKind(action) === "tool") {
-    return t("knowledgeNetwork.objectTypeGraphActionResultTool");
-  }
-  const key = {
-    create: "knowledgeNetwork.objectTypeGraphActionResultCreate",
-    update: "knowledgeNetwork.objectTypeGraphActionResultUpdate",
-    delete: "knowledgeNetwork.objectTypeGraphActionResultDelete",
-    notify: "knowledgeNetwork.objectTypeGraphActionResultNotify",
-  }[action.actionKind];
-  return t(key, { object: objectTypeName });
-}
-
-function actionConditionLabel(
-  condition: ActionTypeCondition | undefined,
-  t: (key: string, options?: Record<string, unknown>) => string,
-  propertyLabels: Map<string, string>,
-): string {
-  if (!condition) return t("knowledgeNetwork.actionTypeEmptyValue");
-  if (condition.subConditions?.length) {
-    const separator = ` ${t(
-      condition.operation === "or"
-        ? "knowledgeNetwork.actionTypeConditionGroupOr"
-        : "knowledgeNetwork.actionTypeConditionGroupAnd",
-    )} `;
-    return condition.subConditions
-      .map((item) => actionConditionLabel(item, t, propertyLabels))
-      .filter(Boolean)
-      .join(separator);
-  }
-  if (!condition.field || !condition.operation) {
-    return t("knowledgeNetwork.actionTypeEmptyValue");
-  }
-  const operation = t(`knowledgeNetwork.actionTypeConditionOperation_${condition.operation}`);
-  const field = propertyLabels.get(condition.field);
-  if (!field) return t("knowledgeNetwork.actionTypeEmptyValue");
-  if (condition.operation === "exist" || condition.operation === "not_exist") {
-    return `${field} ${operation}`;
-  }
-  const value = Array.isArray(condition.value)
-    ? condition.value.join(", ")
-    : condition.value === undefined
-      ? ""
-      : String(condition.value);
-  return value ? `${field} ${operation} ${value}` : `${field} ${operation}`;
-}
-
-function actionSourceTypeLabel(
-  sourceType: ActionTypeDetail["executionConfig"]["sourceType"],
-  t: (key: string) => string,
-) {
-  if (sourceType === "tool") return t("knowledgeNetwork.actionTypeExecutionSourceTool");
-  if (sourceType === "mcp") return "MCP";
-  return t("knowledgeNetwork.actionTypeExecutionSourceManual");
-}
-
-function DrawerEllipsis({ value }: { value: string }) {
-  return (
-    <span className={styles.drawerEllipsis} title={value}>
-      {value}
-    </span>
-  );
-}
-
-export function ObjectTypeResourceGraph({
+function RelationObjectTypeResourceGraph({
   allowAuthorizeObject = true,
   allowDeleteObject = true,
   allowDeleteRelation = false,
   allowEditObject = true,
-  allowExecuteAction = true,
-  allowTrialMetric = true,
   backLabel,
   canAuthorizeObject,
   canModify,
   canRequestObjectPermission,
   initialSelectedResource,
-  metricsAvailable,
   networkId,
   networkName,
   objectType,
   objectTypeColors = {},
   objectWritable,
-  onEditAction,
   onEditObject,
-  onAuthorizeAction,
   onAuthorizeObject,
   onAuthorizeRelation,
   onBack,
-  onDeleteAction,
   onDeleteObject,
   onDeleteRelation,
-  onExecuteAction,
-  onOpenAction,
-  onOpenMetric,
   onOpenObject,
   onOpenRelation,
   onOpenRelationMapping,
   onSelectObject,
   onSelectedResourceChange,
-  onTrialMetric,
   permissionRequestsEnabled = false,
   refreshVersion,
-  resourceScope = "all",
-}: Props) {
+}: ObjectTypeResourceGraphProps) {
   const { t } = useTranslation();
   const graphId = useId().replaceAll(":", "");
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -673,80 +271,27 @@ export function ObjectTypeResourceGraph({
     entries: [],
     scope: "",
   });
-  const actionWindowRef = useRef<ResourceWindow<KnowledgeNetworkActionTypeRecord>>({
-    entries: [],
-    scope: "",
-  });
-  const [section, setSection] = useState<GraphSection>(
-    resourceScope === "all" ? "all" : resourceScope,
-  );
-  const [expandedGroup, setExpandedGroup] = useState<ExpandableGroup | null>(null);
   const [relationPage, setRelationPage] = useState(1);
   const [relations, setRelations] = useState<KnowledgeNetworkRelationTypeRecord[]>([]);
-  const [relationLoading, setRelationLoading] = useState(true);
-  const [metrics, setMetrics] = useState<ObjectMetricRecordV1[]>([]);
-  const [metricLoading, setMetricLoading] = useState(true);
-  const [metricVisibleCounts, setMetricVisibleCounts] = useState(INITIAL_METRIC_VISIBLE_COUNTS);
-  const [actionPage, setActionPage] = useState(1);
-  const [actions, setActions] = useState<KnowledgeNetworkActionTypeRecord[]>([]);
-  const [actionLoading, setActionLoading] = useState(true);
-  const [totals, setTotals] = useState({ actions: 0, metrics: 0, relations: 0 });
-  const [errors, setErrors] = useState<GraphError[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [totalRelations, setTotalRelations] = useState(0);
+  const [error, setError] = useState<string>();
   const [reloadVersion, setReloadVersion] = useState(0);
   const [selected, setSelected] = useState<ObjectTypeGraphSelectedResource>();
-  const [focusedAction, setFocusedAction] = useState<KnowledgeNetworkActionTypeRecord>();
-  const [expandedActions, setExpandedActions] = useState<KnowledgeNetworkActionTypeRecord[]>([]);
-  const [actionPresentations, setActionPresentations] = useState<
-    Record<string, ActionSemanticPresentation>
-  >({});
-  const [selectedActionDetail, setSelectedActionDetail] = useState<ActionTypeDetail | null>();
-  const [selectedActionRelation, setSelectedActionRelation] =
-    useState<KnowledgeNetworkRelationTypeRecord | null>(null);
-  const [selectedActionObjectType, setSelectedActionObjectType] = useState<
-    ObjectTypeDetail | null | undefined
-  >();
-  const [selectedActionAffectedObjectName, setSelectedActionAffectedObjectName] = useState<
-    string | null | undefined
-  >();
-  const [resolvedActionSource, setResolvedActionSource] = useState<
-    ActionTypeActionSource | undefined
-  >();
-  const [selectedActionLoading, setSelectedActionLoading] = useState(false);
-  const [metricOwnerObjectType, setMetricOwnerObjectType] = useState<
-    ObjectTypeDetail | null | undefined
-  >();
   const [view, setView] = useState<ViewBox>(INITIAL_VIEW);
   const [nodePositions, setNodePositions] = useState<Record<string, Point>>({});
-  const loading = relationLoading || metricLoading || actionLoading;
-  const clearActionPresentationErrors = () => {
-    setErrors((current) => current.filter((entry) => !entry.key.startsWith("action:")));
-  };
 
   useEffect(() => {
-    setErrors([]);
+    setError(undefined);
     setRelations([]);
-    setMetrics([]);
-    setActions([]);
-    setTotals({ actions: 0, metrics: 0, relations: 0 });
+    setTotalRelations(0);
     setRelationPage(1);
-    setActionPage(1);
     setSelected(undefined);
-    setFocusedAction(undefined);
-    setExpandedActions([]);
-    setActionPresentations({});
     setNodePositions({});
     setView(INITIAL_VIEW);
-    setExpandedGroup(null);
-    setMetricVisibleCounts(INITIAL_METRIC_VISIBLE_COUNTS);
-  }, [networkId, objectType.id, refreshVersion, reloadVersion, resourceScope]);
+  }, [networkId, objectType.id, refreshVersion, reloadVersion]);
 
   useEffect(() => {
-    if (resourceScope === "actions") {
-      setRelations([]);
-      setTotals((current) => ({ ...current, relations: 0 }));
-      setRelationLoading(false);
-      return undefined;
-    }
     let active = true;
     const requestScope = `${networkId}\0${objectType.id}\0${refreshVersion}\0${reloadVersion}`;
     if (relationWindowRef.current.scope !== requestScope) {
@@ -755,8 +300,8 @@ export function ObjectTypeResourceGraph({
     const window = relationWindowRef.current;
     const pageStart = (relationPage - 1) * GRAPH_PAGE_SIZE;
     const pageEnd = pageStart + GRAPH_PAGE_SIZE;
-    setRelationLoading(true);
-    setErrors((current) => current.filter((entry) => entry.key !== "relations"));
+    setLoading(true);
+    setError(undefined);
     void (async () => {
       while (
         window.entries.length < pageEnd &&
@@ -777,166 +322,26 @@ export function ObjectTypeResourceGraph({
       if (!active) return;
       const totalCount = window.totalCount ?? 0;
       const maxPage = Math.max(1, Math.ceil(totalCount / GRAPH_PAGE_SIZE));
-      setTotals((current) => ({ ...current, relations: totalCount }));
+      setTotalRelations(totalCount);
       if (relationPage > maxPage) {
         setRelationPage(maxPage);
         return;
       }
       setRelations(window.entries.slice(pageStart, pageEnd));
     })()
-      .catch((error: unknown) => {
+      .catch((nextError: unknown) => {
         if (!active) return;
         setRelations([]);
-        if (window.totalCount === undefined) {
-          setTotals((current) => ({ ...current, relations: 0 }));
-        }
-        setErrors((current) => [
-          ...current.filter((entry) => entry.key !== "relations"),
-          { key: "relations", message: extractRequestErrorMessage(error) },
-        ]);
+        if (window.totalCount === undefined) setTotalRelations(0);
+        setError(extractRequestErrorMessage(nextError));
       })
       .finally(() => {
-        if (active) setRelationLoading(false);
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [networkId, objectType.id, refreshVersion, relationPage, reloadVersion, resourceScope]);
-
-  useEffect(() => {
-    if (resourceScope === "relations") {
-      setActions([]);
-      setTotals((current) => ({ ...current, actions: 0 }));
-      setActionLoading(false);
-      return undefined;
-    }
-    let active = true;
-    const requestScope = `${networkId}\0${objectType.id}\0${refreshVersion}\0${reloadVersion}`;
-    if (actionWindowRef.current.scope !== requestScope) {
-      actionWindowRef.current = { entries: [], scope: requestScope };
-    }
-    const window = actionWindowRef.current;
-    const pageStart = (actionPage - 1) * GRAPH_PAGE_SIZE;
-    const pageEnd = pageStart + GRAPH_PAGE_SIZE;
-    setActionLoading(true);
-    setErrors((current) =>
-      current.filter((entry) => entry.key !== "actions" && !entry.key.startsWith("action:")),
-    );
-    void (async () => {
-      while (
-        window.entries.length < pageEnd &&
-        (window.totalCount === undefined || window.entries.length < window.totalCount)
-      ) {
-        const result = await listKnowledgeNetworkActionTypePage(networkId, {
-          direction: "asc",
-          limit: RESOURCE_REQUEST_SIZE,
-          objectTypeId: objectType.id,
-          offset: window.entries.length,
-          sort: "name",
-        });
-        if (!active) return;
-        window.totalCount = result.totalCount;
-        window.entries.push(...result.entries);
-        if (result.entries.length === 0) break;
-      }
-      if (!active) return;
-      const totalCount = window.totalCount ?? 0;
-      const maxPage = Math.max(1, Math.ceil(totalCount / GRAPH_PAGE_SIZE));
-      setTotals((current) => ({ ...current, actions: totalCount }));
-      if (actionPage > maxPage) {
-        setActionPage(maxPage);
-        return;
-      }
-      setActions(window.entries.slice(pageStart, pageEnd));
-    })()
-      .catch((error: unknown) => {
-        if (!active) return;
-        setActions([]);
-        if (window.totalCount === undefined) {
-          setTotals((current) => ({ ...current, actions: 0 }));
-        }
-        setErrors((current) => [
-          ...current.filter((entry) => entry.key !== "actions"),
-          { key: "actions", message: extractRequestErrorMessage(error) },
-        ]);
-      })
-      .finally(() => {
-        if (active) setActionLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [actionPage, networkId, objectType.id, refreshVersion, reloadVersion, resourceScope]);
-
-  useEffect(() => {
-    if (!metricsAvailable || resourceScope !== "all") {
-      setMetrics([]);
-      setTotals((current) => ({ ...current, metrics: 0 }));
-      setErrors((current) => current.filter((entry) => entry.key !== "metrics"));
-      setSelected((current) => (current?.kind === "metric" ? undefined : current));
-      setExpandedGroup((current) => (current === "metrics" ? null : current));
-      setMetricVisibleCounts(INITIAL_METRIC_VISIBLE_COUNTS);
-      setNodePositions((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(
-            ([key]) =>
-              key !== "group:metrics" &&
-              !key.startsWith("metric:") &&
-              !key.startsWith("metric-more:"),
-          ),
-        ),
-      );
-      setMetricLoading(false);
-      return undefined;
-    }
-    let active = true;
-    setMetricLoading(true);
-    setErrors((current) => current.filter((entry) => entry.key !== "metrics"));
-    void (async () => {
-      const loaded: ObjectMetricRecordV1[] = [];
-      let total = 0;
-      do {
-        const result = await listObjectMetricsV1(
-          networkId,
-          {
-            limit: Math.min(METRIC_SCAN_PAGE_SIZE, MAX_GRAPH_METRICS - loaded.length),
-            offset: loaded.length,
-            ownerObjectTypeId: objectType.id,
-          },
-          { skipErrorToast: true },
-        );
-        if (!active) return;
-        total = result.total_count;
-        loaded.push(...result.entries);
-        if (result.entries.length === 0) break;
-      } while (loaded.length < total && loaded.length < MAX_GRAPH_METRICS);
-      setMetrics(loaded);
-      setTotals((current) => ({ ...current, metrics: total }));
-    })()
-      .catch((error: unknown) => {
-        if (!active) return;
-        setMetrics([]);
-        setTotals((current) => ({ ...current, metrics: 0 }));
-        setErrors((current) => [
-          ...current.filter((entry) => entry.key !== "metrics"),
-          { key: "metrics", message: extractRequestErrorMessage(error) },
-        ]);
-      })
-      .finally(() => {
-        if (active) setMetricLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [metricsAvailable, networkId, objectType.id, refreshVersion, reloadVersion, resourceScope]);
-
-  useEffect(() => {
-    if (resourceScope !== "all" && section !== resourceScope) {
-      setSection(resourceScope);
-      setNodePositions({});
-      setView(INITIAL_VIEW);
-    }
-  }, [resourceScope, section]);
+  }, [networkId, objectType.id, refreshVersion, relationPage, reloadVersion]);
 
   useEffect(() => {
     if (loading) return;
@@ -947,214 +352,9 @@ export function ObjectTypeResourceGraph({
     onSelectedResourceChange?.(selected);
   }, [initialSelectedResource, loading, objectType.id, onSelectedResourceChange, selected]);
 
-  const selectedMetric = selected?.kind === "metric" ? selected.value : undefined;
-  useEffect(() => {
-    if (!selectedMetric) {
-      setMetricOwnerObjectType(undefined);
-      return;
-    }
-    let active = true;
-    setMetricOwnerObjectType(undefined);
-    void getKnowledgeNetworkObjectTypeDetail(
-      networkId,
-      selectedMetric.definition.owner_object_type_id,
-    )
-      .then((detail) => {
-        if (active) setMetricOwnerObjectType(detail ?? null);
-      })
-      .catch(() => {
-        if (active) setMetricOwnerObjectType(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [networkId, refreshVersion, selectedMetric]);
-
-  const selectedAction = selected?.kind === "action" ? selected.value : undefined;
-  useEffect(() => {
-    if (!selectedAction) {
-      setSelectedActionDetail(undefined);
-      setSelectedActionObjectType(undefined);
-      setSelectedActionAffectedObjectName(undefined);
-      setSelectedActionLoading(false);
-      return;
-    }
-    let active = true;
-    setSelectedActionDetail(undefined);
-    setSelectedActionObjectType(undefined);
-    setSelectedActionAffectedObjectName(undefined);
-    setSelectedActionLoading(true);
-    void (async () => {
-      try {
-        const detail = await getKnowledgeNetworkActionTypeDetail(networkId, selectedAction.id);
-        if (!active) return;
-        setSelectedActionDetail(detail);
-        const conditionObjectTypeId =
-          detail?.condition?.objectTypeId || detail?.objectTypeId || selectedAction.objectTypeId;
-        const affectedObjectTypeId = detail?.affect?.objectTypeId;
-        const [conditionObjectType, affectedObjectType] = await Promise.all([
-          getKnowledgeNetworkObjectTypeDetail(networkId, conditionObjectTypeId).catch(() => null),
-          !affectedObjectTypeId || affectedObjectTypeId === objectType.id
-            ? Promise.resolve(null)
-            : getKnowledgeNetworkObjectTypeDetail(networkId, affectedObjectTypeId).catch(
-                () => null,
-              ),
-        ]);
-        if (!active) return;
-        setSelectedActionObjectType(conditionObjectType ?? null);
-        setSelectedActionAffectedObjectName(
-          !affectedObjectTypeId
-            ? null
-            : affectedObjectTypeId === objectType.id
-              ? objectType.name
-              : (affectedObjectType?.name ?? null),
-        );
-      } catch {
-        if (active) {
-          setSelectedActionDetail(null);
-          setSelectedActionObjectType(null);
-          setSelectedActionAffectedObjectName(null);
-        }
-      } finally {
-        if (active) setSelectedActionLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [networkId, objectType.id, objectType.name, refreshVersion, selectedAction]);
-
-  const selectedActionRelationConfig =
-    (selectedActionDetail ?? selectedAction)?.operationConfig?.type === "relation"
-      ? (selectedActionDetail ?? selectedAction)?.operationConfig
-      : undefined;
-  const selectedActionRelationTypeId =
-    selectedActionRelationConfig?.type === "relation"
-      ? selectedActionRelationConfig.relationTypeId
-      : undefined;
-  useEffect(() => {
-    setSelectedActionRelation(null);
-    if (!selectedActionRelationTypeId) return;
-    let active = true;
-    void getKnowledgeNetworkRelationTypeDetail(networkId, selectedActionRelationTypeId)
-      .then((relation) => {
-        if (active) setSelectedActionRelation(relation);
-      })
-      .catch(() => {
-        if (active) setSelectedActionRelation(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [networkId, selectedActionRelationTypeId]);
-
-  useEffect(() => {
-    const actionSource = selectedActionDetail?.executionConfig.actionSource;
-    setResolvedActionSource(actionSource);
-    if (!needsActionTypeActionSourceDisplayResolution(actionSource)) return;
-    let active = true;
-    void resolveActionTypeActionSourceDisplayWithTimeout(actionSource!)
-      .then((resolved) => {
-        if (active) setResolvedActionSource(resolved);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [selectedActionDetail]);
-
-  useEffect(() => {
-    if (!metricsAvailable && section === "metrics") setSection("all");
-  }, [metricsAvailable, section]);
-
-  const relationItems = useMemo(
-    () => (section === "all" ? relations.slice(0, OVERVIEW_LIMIT) : relations),
-    [relations, section],
-  );
-  const metricVisibility = useMemo(() => {
-    const orderedMetrics = [...metrics].sort(
-      (left, right) =>
-        metricTypeOrder[left.definition.metric_type] -
-          metricTypeOrder[right.definition.metric_type] ||
-        left.definition.name.localeCompare(right.definition.name) ||
-        left.definition.id.localeCompare(right.definition.id),
-    );
-    const metricsByType: Record<ObjectMetricTypeV1, ObjectMetricRecordV1[]> = {
-      atomic: [],
-      composite: [],
-      derived: [],
-    };
-    const metricsByVersion = new Map(
-      metrics.map((item) => [
-        objectMetricVersionKey(item.definition.id, item.definition.version),
-        item,
-      ]),
-    );
-    const metricsById = new Map(metrics.map((item) => [item.definition.id, item]));
-    orderedMetrics.forEach((item) => metricsByType[item.definition.metric_type].push(item));
-    const visibleKeys = new Set<string>();
-    const revealWithDependencies = (item: ObjectMetricRecordV1): void => {
-      const key = metricNodeKey(item);
-      if (visibleKeys.has(key)) return;
-      visibleKeys.add(key);
-      directLoadedMetricReferences(item).forEach((reference) => {
-        const dependency =
-          metricsByVersion.get(objectMetricVersionKey(reference.metric_id, reference.version)) ??
-          metricsById.get(reference.metric_id);
-        if (dependency) revealWithDependencies(dependency);
-      });
-    };
-    (["atomic", "derived", "composite"] as const).forEach((type) => {
-      metricsByType[type].slice(0, metricVisibleCounts[type]).forEach(revealWithDependencies);
-    });
-    if (selectedMetric) revealWithDependencies(selectedMetric);
-    const visibleMetrics = orderedMetrics.filter((item) => visibleKeys.has(metricNodeKey(item)));
-    const hiddenCounts = {
-      atomic: 0,
-      composite: 0,
-      derived: 0,
-    } satisfies Record<ObjectMetricTypeV1, number>;
-    (["atomic", "derived", "composite"] as const).forEach((type) => {
-      hiddenCounts[type] = metricsByType[type].filter(
-        (item) => !visibleKeys.has(metricNodeKey(item)),
-      ).length;
-    });
-    return { hiddenCounts, metricsByType, visibleMetrics };
-  }, [metricVisibleCounts, metrics, selectedMetric]);
-  useEffect(() => {
-    if (!selectedMetric) return;
-    const type = selectedMetric.definition.metric_type;
-    const orderedMetrics = [...metrics]
-      .filter((item) => item.definition.metric_type === type)
-      .sort(
-        (left, right) =>
-          left.definition.name.localeCompare(right.definition.name) ||
-          left.definition.id.localeCompare(right.definition.id),
-      );
-    const selectedIndex = orderedMetrics.findIndex(
-      (item) => metricNodeKey(item) === metricNodeKey(selectedMetric),
-    );
-    if (selectedIndex < 0) return;
-    setMetricVisibleCounts((current) =>
-      current[type] > selectedIndex ? current : { ...current, [type]: selectedIndex + 1 },
-    );
-  }, [metrics, selectedMetric]);
-  const metricItems = useMemo(
-    () =>
-      section === "all"
-        ? expandedGroup === "metrics"
-          ? metricVisibility.visibleMetrics
-          : []
-        : metricVisibility.visibleMetrics,
-    [expandedGroup, metricVisibility.visibleMetrics, section],
-  );
-  const actionItems = useMemo(
-    () => (section === "all" ? (expandedGroup === "actions" ? actions : []) : actions),
-    [actions, expandedGroup, section],
-  );
   const relationGroups = useMemo(() => {
     const groups = new Map<string, GraphNeighbor>();
-    relationItems.forEach((relation) => {
+    relations.forEach((relation) => {
       const outgoing = relation.sourceObjectTypeId === objectType.id;
       const id = outgoing ? relation.targetObjectTypeId : relation.sourceObjectTypeId;
       const name = outgoing ? relation.targetObjectTypeName : relation.sourceObjectTypeName;
@@ -1163,12 +363,8 @@ export function ObjectTypeResourceGraph({
       groups.set(id, group);
     });
     return [...groups.values()];
-  }, [objectType.id, relationItems]);
+  }, [objectType.id, relations]);
   const ownerDeprecated = isDeprecated(objectType);
-  const relationNames = useMemo(
-    () => new Map(relations.map((relation) => [relation.id, relation.name])),
-    [relations],
-  );
 
   useEffect(() => {
     if (loading || !initialSelectedResource) return;
@@ -1191,176 +387,24 @@ export function ObjectTypeResourceGraph({
     if (initialSelectedResource.kind === "relation") {
       const relation = relations.find((item) => item.id === initialSelectedResource.id);
       if (relation) setSelected({ kind: "relation", value: relation });
-      return;
     }
-    if (initialSelectedResource.kind === "action") {
-      const action = actions.find((item) => item.id === initialSelectedResource.id);
-      if (action) {
-        if (section === "all") setExpandedGroup("actions");
-        if (section === "actions") {
-          setExpandedActions([action]);
-          setFocusedAction(action);
-        }
-        setSelected({ kind: "action", value: action });
-      }
-      return;
-    }
-    const metric = metrics.find(
-      (item) =>
-        item.definition.id === initialSelectedResource.id &&
-        (!initialSelectedResource.version ||
-          item.definition.version === initialSelectedResource.version),
-    );
-    if (metric) {
-      if (section === "all") setExpandedGroup("metrics");
-      setSelected({ kind: "metric", value: metric });
-    }
-  }, [actions, initialSelectedResource, loading, metrics, objectType, relations, section]);
-  const showRelations = section === "all" || section === "relations";
-  const showMetrics = metricsAvailable && (section === "all" || section === "metrics");
-  const showActions = section === "all" || section === "actions";
-  const showMetricGroup = section === "all" && metricsAvailable && totals.metrics > 0;
-  const showActionGroup = section === "all" && totals.actions > 0;
-  const showMetricItems = showMetrics && (section !== "all" || expandedGroup === "metrics");
-  const showActionItems = showActions && (section !== "all" || expandedGroup === "actions");
-  const visibleMetricTypes = new Set(metricItems.map((metric) => metric.definition.metric_type));
-  const visibleResourceCount =
-    (showRelations ? relationItems.length : 0) +
-    (showMetricGroup ? 1 : 0) +
-    (showMetricItems ? metricItems.length : 0) +
-    (showActionGroup ? 1 : 0) +
-    (showActionItems ? actionItems.length : 0);
-  const primaryErrorKeys = new Set<GraphError["key"]>();
-  if (resourceScope !== "actions") primaryErrorKeys.add("relations");
-  if (metricsAvailable && resourceScope === "all") primaryErrorKeys.add("metrics");
-  if (resourceScope !== "relations") primaryErrorKeys.add("actions");
-  const primaryErrors = errors.filter((error) => primaryErrorKeys.has(error.key));
-  const hasVisibleSectionError = primaryErrors.some(
-    (error) => section === "all" || error.key === section,
-  );
-  const allPrimaryRequestsFailed =
-    primaryErrorKeys.size > 0 && primaryErrors.length === primaryErrorKeys.size;
-  const emptyMessageKey =
-    section === "relations"
-      ? "knowledgeNetwork.objectTypeGraphRelationsEmpty"
-      : section === "metrics"
-        ? "knowledgeNetwork.objectTypeGraphMetricsEmpty"
-        : section === "actions"
-          ? "knowledgeNetwork.objectTypeGraphActionsEmpty"
-          : "knowledgeNetwork.objectTypeGraphEmpty";
+  }, [initialSelectedResource, loading, objectType, relations]);
 
-  const metricLayoutMeasurement = useMemo(
-    () =>
-      showMetricItems
-        ? layoutMetrics(
-            metricItems,
-            metricVisibility.hiddenCounts,
-            section === "metrics" ? { x: 110, y: CENTER.y } : { x: 700, y: CENTER.y },
-          )
-        : { height: GRAPH_HEIGHT, positions: new Map<string, Point>(), width: GRAPH_WIDTH },
-    [metricItems, metricVisibility.hiddenCounts, section, showMetricItems],
-  );
-  const actionLayoutMeasurement = useMemo(
-    () =>
-      showActionItems
-        ? layoutActionItems(actionItems, { x: 700, y: CENTER.y })
-        : { height: GRAPH_HEIGHT, positions: new Map<string, Point>() },
-    [actionItems, showActionItems],
-  );
-  const graphHeight = Math.max(
-    GRAPH_HEIGHT,
-    metricLayoutMeasurement.height,
-    actionLayoutMeasurement.height,
-  );
-  const graphWidth = Math.max(GRAPH_WIDTH, metricLayoutMeasurement.width);
-  const viewContextKey = `${section}:${relationPage}:${actionPage}`;
-  const previousViewContextKeyRef = useRef(viewContextKey);
-  const previousGraphSizeRef = useRef<GraphSize>({ height: GRAPH_HEIGHT, width: GRAPH_WIDTH });
-  const metricGroupPosition = useMemo(
-    () => overviewGroupPosition("metrics", expandedGroup, graphHeight),
-    [expandedGroup, graphHeight],
-  );
-  const actionGroupPosition = useMemo(
-    () => overviewGroupPosition("actions", expandedGroup, graphHeight),
-    [expandedGroup, graphHeight],
-  );
-  const metricGroupDisplayPosition = nodePositions["group:metrics"] ?? metricGroupPosition;
-  const actionGroupDisplayPosition = nodePositions["group:actions"] ?? actionGroupPosition;
-  const metricLayout = useMemo(() => {
-    if (section !== "metrics" && expandedGroup !== "metrics") {
-      return { height: GRAPH_HEIGHT, positions: new Map<string, Point>(), width: GRAPH_WIDTH };
-    }
-    return layoutMetrics(
-      metricItems,
-      metricVisibility.hiddenCounts,
-      section === "metrics" ? { x: 110, y: CENTER.y } : metricGroupDisplayPosition,
-    );
-  }, [
-    expandedGroup,
-    metricGroupDisplayPosition,
-    metricItems,
-    metricVisibility.hiddenCounts,
-    section,
-  ]);
-  const actionLayout = useMemo(() => {
-    if (section !== "actions" && expandedGroup !== "actions") {
-      return { height: GRAPH_HEIGHT, positions: new Map<string, Point>() };
-    }
-    return layoutActionItems(
-      actionItems,
-      section === "actions" ? { x: 110, y: CENTER.y } : actionGroupDisplayPosition,
-    );
-  }, [actionGroupDisplayPosition, actionItems, expandedGroup, section]);
-  const relationPositions = useMemo(() => {
-    return layoutRelations(
-      relationGroups,
-      section === "all",
-      section === "all" ? { x: CENTER.x, y: graphHeight / 2 } : CENTER,
-    );
-  }, [graphHeight, relationGroups, section]);
+  const visibleResourceCount = relations.length;
+  const emptyMessageKey = "knowledgeNetwork.objectTypeGraphRelationsEmpty";
+  const graphHeight = GRAPH_HEIGHT;
+  const graphWidth = GRAPH_WIDTH;
 
-  useEffect(() => {
-    const contextChanged = previousViewContextKeyRef.current !== viewContextKey;
-    previousViewContextKeyRef.current = viewContextKey;
-    const previousGraphSize = previousGraphSizeRef.current;
-    const nextGraphSize = { height: graphHeight, width: graphWidth };
-    previousGraphSizeRef.current = nextGraphSize;
-    setView((current) =>
-      contextChanged
-        ? { ...nextGraphSize, x: 0, y: 0 }
-        : resizeViewForGraphSize(current, previousGraphSize, nextGraphSize),
-    );
-  }, [graphHeight, graphWidth, viewContextKey]);
-
+  const relationPositions = useMemo(
+    () => layoutRelations(relationGroups, false, CENTER),
+    [relationGroups],
+  );
   const basePositions = useMemo(() => {
     const result = new Map<string, Point>();
-    const focusedSection = section === "metrics" || section === "actions";
-    result.set(
-      "owner",
-      focusedSection
-        ? { x: 110, y: CENTER.y }
-        : section === "all"
-          ? { x: CENTER.x, y: graphHeight / 2 }
-          : CENTER,
-    );
-    result.set("group:metrics", metricGroupDisplayPosition);
-    result.set("group:actions", actionGroupDisplayPosition);
-
+    result.set("owner", CENTER);
     relationPositions.forEach((point, key) => result.set(key, point));
-
-    metricLayout.positions.forEach((point, key) => result.set(key, point));
-
-    actionLayout.positions.forEach((point, key) => result.set(key, point));
     return result;
-  }, [
-    actionGroupDisplayPosition,
-    actionLayout.positions,
-    graphHeight,
-    metricGroupDisplayPosition,
-    metricLayout.positions,
-    relationPositions,
-    section,
-  ]);
+  }, [relationPositions]);
 
   const position = (key: string) => nodePositions[key] ?? basePositions.get(key) ?? CENTER;
   const ownerPosition = position("owner");
@@ -1433,28 +477,6 @@ export function ObjectTypeResourceGraph({
         return [relation.id, { ...baseGeometry, label }] as const;
       });
     }),
-  );
-  const metricGroupEdge = trimmedLine(ownerPosition, metricGroupDisplayPosition, 32, 58);
-  const actionGroupEdge = trimmedLine(ownerPosition, actionGroupDisplayPosition, 32, 58);
-  const metricsByVersion = new Map(
-    metricItems.map((metric) => [
-      objectMetricVersionKey(metric.definition.id, metric.definition.version),
-      metric,
-    ]),
-  );
-  const metricsById = new Map(metricItems.map((metric) => [metric.definition.id, metric]));
-  const metricDependencies = showMetricItems
-    ? metricItems.flatMap((metric) =>
-        directLoadedMetricReferences(metric).flatMap((reference) => {
-          const dependency =
-            metricsByVersion.get(objectMetricVersionKey(reference.metric_id, reference.version)) ??
-            metricsById.get(reference.metric_id);
-          return dependency ? [{ dependency, metric }] : [];
-        }),
-      )
-    : [];
-  const metricsWithLoadedDependencies = new Set(
-    metricDependencies.map(({ metric }) => metricNodeKey(metric)),
   );
 
   const zoomBy = useCallback(
@@ -1566,22 +588,7 @@ export function ObjectTypeResourceGraph({
     callback();
   };
 
-  const toggleGroup = (group: ExpandableGroup) => {
-    setExpandedGroup((current) => (current === group ? null : group));
-    setNodePositions((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(
-          ([key]) => key === "owner" || key.startsWith("neighbor:") || key.startsWith("group:"),
-        ),
-      ),
-    );
-  };
-
   const selectCurrentObject = () => {
-    clearActionPresentationErrors();
-    setFocusedAction(undefined);
-    setExpandedActions([]);
-    setActionPresentations({});
     setSelected({
       description: objectType.description,
       id: objectType.id,
@@ -1591,47 +598,10 @@ export function ObjectTypeResourceGraph({
     });
   };
 
-  const activateAction = (action: KnowledgeNetworkActionTypeRecord) => {
-    clearActionPresentationErrors();
-    if (section !== "actions") {
-      setSection("actions");
-      setExpandedGroup(null);
-      setNodePositions({});
-      setView(INITIAL_VIEW);
-    }
-    setSelected(undefined);
-    setExpandedActions((current) =>
-      current.some((item) => item.id === action.id) ? current : [...current, action],
-    );
-    setFocusedAction(action);
-  };
-
-  const collapseFocusedAction = () => {
-    if (!focusedAction) return;
-    clearActionPresentationErrors();
-    const remainingActions = expandedActions.filter((action) => action.id !== focusedAction.id);
-    setExpandedActions(remainingActions);
-    setActionPresentations((current) => {
-      const next = { ...current };
-      delete next[focusedAction.id];
-      return next;
-    });
-    setFocusedAction(remainingActions.at(-1));
-  };
-
-  const collapseAllActions = () => {
-    clearActionPresentationErrors();
-    setExpandedActions([]);
-    setActionPresentations({});
-    setFocusedAction(undefined);
-  };
-
   const openSelected = () => {
     if (!selected) return;
     if (selected.kind === "object") onOpenObject(selected.id);
     if (selected.kind === "relation") onOpenRelation(selected.value);
-    if (selected.kind === "metric") onOpenMetric(selected.value);
-    if (selected.kind === "action") onOpenAction(selected.value);
   };
 
   const editSelected = () => {
@@ -1646,31 +616,6 @@ export function ObjectTypeResourceGraph({
     selected.value !== undefined &&
     (objectWritable?.(selected.id) ?? true) &&
     hasKnowledgeNetworkRecordOperation(selected.value, "modify");
-  const canExecuteSelected =
-    allowExecuteAction &&
-    selected?.kind === "action" &&
-    hasKnowledgeNetworkRecordOperation(selected.value, "execute");
-  const canEditSelectedAction =
-    selectedAction !== undefined &&
-    onEditAction !== undefined &&
-    hasKnowledgeNetworkRecordOperation(selectedAction, "modify");
-  const canAuthorizeSelectedAction =
-    selectedAction !== undefined &&
-    onAuthorizeAction !== undefined &&
-    canAuthorizeObject &&
-    hasKnowledgeNetworkRecordOperation(selectedAction, "view_detail");
-  const canDeleteSelectedAction =
-    selectedAction !== undefined &&
-    onDeleteAction !== undefined &&
-    hasKnowledgeNetworkRecordOperation(selectedAction, "delete");
-  const canRequestSelectedActionPermission =
-    resourceScope === "actions" &&
-    selectedAction !== undefined &&
-    canRequestResourcePermission(
-      "action_type",
-      selectedAction.operations,
-      permissionRequestsEnabled,
-    );
   const selectedObjectRecord =
     selected?.kind === "object" && selected.value ? selected.value : undefined;
   const canAuthorizeSelectedObject =
@@ -1705,214 +650,39 @@ export function ObjectTypeResourceGraph({
       selectedRelation.operations,
       permissionRequestsEnabled,
     );
-
   const selectedTitle = selected
     ? selected.kind === "object"
       ? selected.name
-      : selected.kind === "metric"
-        ? selected.value.definition.name
-        : selected.value.name
+      : selected.kind === "relation"
+        ? selected.value.name
+        : ""
     : "";
   const selectedDescription = selected
     ? selected.kind === "object"
       ? selected.description
-      : selected.kind === "metric"
-        ? selected.value.definition.description
-        : selected.kind === "action"
-          ? selectedActionDetail?.description || selected.value.description
-          : selected.value.description
+      : selected.kind === "relation"
+        ? selected.value.description
+        : ""
     : "";
   const selectedIdentifier = selected
     ? selected.kind === "object"
       ? selected.id
-      : selected.kind === "metric"
-        ? selected.value.definition.code || selected.value.definition.id
-        : selected.value.id
+      : selected.kind === "relation"
+        ? selected.value.id
+        : ""
     : "";
   const selectedTypeLabel = selected
     ? selected.kind === "object"
       ? t("knowledgeNetwork.objectTypeGraphObjectNode")
-      : selected.kind === "relation"
-        ? t("knowledgeNetwork.objectTypeGraphRelationNode")
-        : selected.kind === "metric"
-          ? t("knowledgeNetwork.objectTypeGraphMetricNode")
-          : t("knowledgeNetwork.objectTypeGraphActionNode")
+      : t("knowledgeNetwork.objectTypeGraphRelationNode")
     : "";
   const selectedDrawerTitle = selected
     ? selected.kind === "object"
       ? t("knowledgeNetwork.objectTypeGraphObjectDetail")
-      : selected.kind === "relation"
-        ? t("knowledgeNetwork.objectTypeGraphRelationDetail")
-        : selected.kind === "metric"
-          ? t("knowledgeNetwork.objectTypeGraphMetricDetail")
-          : t("knowledgeNetwork.objectTypeGraphActionDetail")
+      : t("knowledgeNetwork.objectTypeGraphRelationDetail")
     : t("knowledgeNetwork.objectTypeGraphResourceDetail");
-  const selectedActionExecution = selectedActionDetail?.executionConfig;
-  const selectedActionRecord = selectedActionDetail ?? selectedAction;
-  const selectedActionPropertyLabels = new Map(
-    [
-      ...(selectedActionObjectType?.dataProperties ?? []),
-      ...(selectedActionObjectType?.logicProperties ?? []),
-    ].map((property) => [property.name, property.displayName || property.name]),
-  );
-  const selectedActionSourceName =
-    getReadableActionSourceDisplayName(
-      resolvedActionSource ?? selectedActionExecution?.actionSource,
-    ) || t("knowledgeNetwork.actionTypeExecutionSourceUnavailable");
-  const selectedActionParameterCount = selectedActionExecution?.parameters.length ?? 0;
-  const selectedActionDynamicParameterCount =
-    selectedActionExecution?.parameters.filter((parameter) => parameter.valueFrom === "input")
-      .length ?? 0;
-  const selectedActionAffectedObjectLabel =
-    selectedActionAffectedObjectName || t("knowledgeNetwork.actionTypeEmptyValue");
-  const selectedActionConditionLabel = actionConditionLabel(
-    selectedActionDetail?.condition,
-    t,
-    selectedActionPropertyLabels,
-  );
-  const selectedActionSourceTypeLabel = selectedActionExecution
-    ? actionSourceTypeLabel(selectedActionExecution.sourceType, t)
-    : t("knowledgeNetwork.actionTypeEmptyValue");
-  const selectedActionParameterLabel = `${t("knowledgeNetwork.actionTypeExecutionParameterCount", {
-    count: selectedActionParameterCount,
-  })}${
-    selectedActionDynamicParameterCount > 0
-      ? ` · ${t("knowledgeNetwork.actionTypeExecutionDynamicParamCount", {
-          count: selectedActionDynamicParameterCount,
-        })}`
-      : ""
-  }`;
-  const selectedActionAffectDescription =
-    selectedActionDetail?.affect?.comment || t("knowledgeNetwork.actionTypeEmptyValue");
-  const selectedActionTags = selectedActionRecord?.tags.length
-    ? selectedActionRecord.tags.join("、")
-    : t("knowledgeNetwork.noTags");
-  useEffect(() => {
-    const missingActions = expandedActions.filter((action) => !actionPresentations[action.id]);
-    if (missingActions.length === 0) return undefined;
-
-    let active = true;
-    const loadPresentation = async (
-      action: KnowledgeNetworkActionTypeRecord,
-    ): Promise<ActionSemanticLoadResult> => {
-      try {
-        const detail = await getKnowledgeNetworkActionTypeDetail(networkId, action.id);
-        if (!detail) {
-          throw new Error(t("knowledgeNetwork.objectTypeGraphActionDetailUnavailable"));
-        }
-        const conditionObjectTypeId =
-          detail.condition?.objectTypeId || detail.objectTypeId || action.objectTypeId;
-        const affectedObjectTypeId = detail.affect?.objectTypeId;
-        const relationTypeId =
-          detail.operationConfig?.type === "relation"
-            ? detail.operationConfig.relationTypeId
-            : undefined;
-        const [conditionObjectType, affectedObjectType, relationType] = await Promise.all([
-          getKnowledgeNetworkObjectTypeDetail(networkId, conditionObjectTypeId).catch(() => null),
-          !affectedObjectTypeId || affectedObjectTypeId === objectType.id
-            ? Promise.resolve(null)
-            : getKnowledgeNetworkObjectTypeDetail(networkId, affectedObjectTypeId).catch(
-                () => null,
-              ),
-          relationTypeId
-            ? getKnowledgeNetworkRelationTypeDetail(networkId, relationTypeId).catch(() => null)
-            : Promise.resolve(null),
-        ]);
-        const propertyLabels = new Map(
-          [
-            ...(conditionObjectType?.dataProperties ?? []),
-            ...(conditionObjectType?.logicProperties ?? []),
-          ].map((property) => [property.name, property.displayName || property.name]),
-        );
-        let actionSource = detail.executionConfig.actionSource;
-        if (needsActionTypeActionSourceDisplayResolution(actionSource)) {
-          actionSource = await resolveActionTypeActionSourceDisplayWithTimeout(actionSource!).catch(
-            () => actionSource,
-          );
-        }
-        return {
-          presentation: {
-            action,
-            affectDescription: detail.affect?.comment,
-            affectedObjectLabel: !affectedObjectTypeId
-              ? undefined
-              : affectedObjectTypeId === objectType.id
-                ? objectType.name
-                : (affectedObjectType?.name ?? affectedObjectTypeId),
-            condition: detail.condition,
-            objectTypeLabel: detail.objectTypeName || action.objectTypeName || objectType.name,
-            operationLabel: actionTypeLabel(detail, t),
-            primaryResultLabel: actionPrimaryResultLabel(
-              detail,
-              detail.objectTypeName || action.objectTypeName || objectType.name,
-              relationType?.name,
-              t,
-            ),
-            propertyLabels,
-            sourceName: getReadableActionSourceDisplayName(actionSource) || undefined,
-          },
-        };
-      } catch (error: unknown) {
-        return {
-          action,
-          error,
-        };
-      }
-    };
-
-    void Promise.all(missingActions.map(loadPresentation)).then((results) => {
-      if (!active) return;
-      const presentations = results.flatMap((result) =>
-        "presentation" in result ? [result.presentation] : [],
-      );
-      const failures = results.flatMap((result) => ("error" in result ? [result] : []));
-      if (presentations.length > 0) {
-        setActionPresentations((current) => ({
-          ...current,
-          ...Object.fromEntries(
-            presentations.map((presentation) => [presentation.action.id, presentation]),
-          ),
-        }));
-      }
-      const attemptedKeys = new Set(missingActions.map((action) => `action:${action.id}`));
-      setErrors((current) => [
-        ...current.filter((entry) => !attemptedKeys.has(entry.key)),
-        ...failures.map(({ action, error }) => ({
-          key: `action:${action.id}` as const,
-          message: t("knowledgeNetwork.objectTypeGraphActionDetailLoadError", {
-            message: extractRequestErrorMessage(error),
-            name: action.name,
-          }),
-        })),
-      ]);
-      if (failures.length > 0) {
-        const failedIds = new Set(failures.map(({ action }) => action.id));
-        const fallbackAction = [...expandedActions]
-          .reverse()
-          .find((action) => !failedIds.has(action.id));
-        setExpandedActions((current) => current.filter((action) => !failedIds.has(action.id)));
-        setFocusedAction((current) =>
-          current && failedIds.has(current.id) ? fallbackAction : current,
-        );
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    actionPresentations,
-    expandedActions,
-    networkId,
-    objectType.id,
-    objectType.name,
-    refreshVersion,
-    t,
-  ]);
-  const expandedActionPresentations = expandedActions.flatMap((action) => {
-    const presentation = actionPresentations[action.id];
-    return presentation ? [presentation] : [];
-  });
-  const expandedActionIds = new Set(expandedActionPresentations.map(({ action }) => action.id));
+  const drawerSelection =
+    selected?.kind === "action" || selected?.kind === "metric" ? undefined : selected;
 
   return (
     <div className={styles.root}>
@@ -1932,59 +702,12 @@ export function ObjectTypeResourceGraph({
           <strong title={objectType.name}>{objectType.name}</strong>
         </div>
         <div className={styles.toolbarControls}>
-          {resourceScope === "all" ? (
-            <Segmented
-              onChange={(value) => {
-                clearActionPresentationErrors();
-                setSection(value as GraphSection);
-                setRelationPage(1);
-                setActionPage(1);
-                setExpandedGroup(null);
-                setMetricVisibleCounts(INITIAL_METRIC_VISIBLE_COUNTS);
-                setFocusedAction(undefined);
-                setExpandedActions([]);
-                setActionPresentations({});
-                setNodePositions({});
-                setView(INITIAL_VIEW);
-              }}
-              options={[
-                { label: t("knowledgeNetwork.objectTypeGraphAll"), value: "all" },
-                {
-                  label: `${t("knowledgeNetwork.objectTypeGraphRelations")} ${totals.relations}`,
-                  value: "relations",
-                },
-                ...(metricsAvailable
-                  ? [
-                      {
-                        label: `${t("knowledgeNetwork.objectTypeGraphMetrics")} ${totals.metrics}`,
-                        value: "metrics",
-                      },
-                    ]
-                  : []),
-                {
-                  label: `${t("knowledgeNetwork.objectTypeGraphActions")} ${totals.actions}`,
-                  value: "actions",
-                },
-              ]}
-              value={section}
-            />
-          ) : (
-            <span className={styles.toolbarSummary}>
-              {t(
-                resourceScope === "relations"
-                  ? "knowledgeNetwork.objectTypeGraphRelationCount"
-                  : "knowledgeNetwork.objectTypeGraphActionCount",
-                {
-                  count: loading
-                    ? "…"
-                    : resourceScope === "relations"
-                      ? totals.relations
-                      : totals.actions,
-                },
-              )}
-            </span>
-          )}
-          {section === "relations" && totals.relations > GRAPH_PAGE_SIZE ? (
+          <span className={styles.toolbarSummary}>
+            {t("knowledgeNetwork.objectTypeGraphRelationCount", {
+              count: loading ? "…" : totalRelations,
+            })}
+          </span>
+          {totalRelations > GRAPH_PAGE_SIZE ? (
             <Pagination
               current={relationPage}
               onChange={(page) => {
@@ -1997,82 +720,23 @@ export function ObjectTypeResourceGraph({
               showSizeChanger={false}
               simple
               size="small"
-              total={totals.relations}
+              total={totalRelations}
             />
-          ) : null}
-          {section === "actions" && totals.actions > GRAPH_PAGE_SIZE ? (
-            <Pagination
-              current={actionPage}
-              onChange={(page) => {
-                clearActionPresentationErrors();
-                setActionPage(page);
-                setSelected(undefined);
-                setFocusedAction(undefined);
-                setExpandedActions([]);
-                setActionPresentations({});
-                setNodePositions({});
-                setView(INITIAL_VIEW);
-              }}
-              pageSize={GRAPH_PAGE_SIZE}
-              showSizeChanger={false}
-              simple
-              size="small"
-              total={totals.actions}
-            />
-          ) : null}
-          {section === "actions" && focusedAction ? (
-            <div className={styles.actionFocusControls}>
-              <strong title={focusedAction.name}>{focusedAction.name}</strong>
-              <span className={styles.actionFocusCount}>
-                {t("knowledgeNetwork.objectTypeGraphActionExpandedCount", {
-                  count: expandedActions.length,
-                })}
-              </span>
-              <Button
-                onClick={() => setSelected({ kind: "action", value: focusedAction })}
-                size="small"
-              >
-                {t("knowledgeNetwork.objectTypeGraphActionViewDetail")}
-              </Button>
-              <Button onClick={collapseFocusedAction} size="small" type="text">
-                {t("knowledgeNetwork.objectTypeGraphActionCollapse")}
-              </Button>
-              {expandedActions.length > 1 ? (
-                <Button onClick={collapseAllActions} size="small" type="text">
-                  {t("knowledgeNetwork.objectTypeGraphActionCollapseAll")}
-                </Button>
-              ) : null}
-            </div>
           ) : null}
         </div>
       </div>
 
-      {errors.length > 0 ? (
+      {error ? (
         <Alert
           action={
             <Button onClick={() => setReloadVersion((value) => value + 1)}>
               {t("common.retry")}
             </Button>
           }
-          description={errors.map((entry) => entry.message).join("；")}
-          message={t(
-            allPrimaryRequestsFailed
-              ? "knowledgeNetwork.objectTypeGraphLoadError"
-              : "knowledgeNetwork.objectTypeGraphPartialError",
-          )}
+          description={error}
+          message={t("knowledgeNetwork.objectTypeGraphLoadError")}
           showIcon
-          type={allPrimaryRequestsFailed ? "error" : "warning"}
-        />
-      ) : null}
-
-      {showMetrics && totals.metrics > metrics.length ? (
-        <Alert
-          message={t("knowledgeNetwork.objectTypeDetailRelatedMetricsPartial", {
-            loaded: metrics.length,
-            total: totals.metrics,
-          })}
-          showIcon
-          type="warning"
+          type="error"
         />
       ) : null}
 
@@ -2088,16 +752,6 @@ export function ObjectTypeResourceGraph({
             ref={svgRef}
             role="img"
             preserveAspectRatio="xMidYMid meet"
-            style={
-              graphWidth > GRAPH_WIDTH || graphHeight > GRAPH_HEIGHT
-                ? {
-                    aspectRatio: `${graphWidth} / ${graphHeight}`,
-                    flex: "0 0 auto",
-                    height: "auto",
-                    minWidth: graphWidth > GRAPH_WIDTH ? `${graphWidth}px` : undefined,
-                  }
-                : undefined
-            }
             viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
           >
             <defs>
@@ -2114,26 +768,6 @@ export function ObjectTypeResourceGraph({
               >
                 <path d="M 0 0 L 7 3.5 L 0 7 z" />
               </marker>
-              <marker
-                id={`${graphId}-metric-arrow`}
-                markerHeight="8"
-                markerWidth="8"
-                orient="auto"
-                refX="7"
-                refY="4"
-              >
-                <path className={styles.metricArrow} d="M 0 0 L 7 4 L 0 8 z" />
-              </marker>
-              <marker
-                id={`${graphId}-action-arrow`}
-                markerHeight="8"
-                markerWidth="8"
-                orient="auto"
-                refX="7"
-                refY="4"
-              >
-                <path className={styles.actionArrow} d="M 0 0 L 7 4 L 0 8 z" />
-              </marker>
             </defs>
             <rect
               fill={`url(#${graphId}-grid)`}
@@ -2143,639 +777,89 @@ export function ObjectTypeResourceGraph({
               y={-graphHeight * 2}
             />
 
-            {showRelations
-              ? relationGroups.map((neighbor) => {
-                  const neighborKey = `neighbor:${neighbor.id}`;
-                  const neighborPosition = position(neighborKey);
-                  return (
-                    <g key={neighbor.id}>
-                      {neighbor.relations.map((relation) => {
-                        const geometry = relationGeometries.get(relation.id);
-                        if (!geometry) return null;
-                        const relationName = truncate(relation.name, 14);
-                        const labelWidth = relationLabelWidth(relation.name);
-                        const deprecated = isDeprecated({
-                          declarations: relation.definitionDeclarations,
-                        });
-                        return (
-                          <g
-                            className={deprecated ? styles.deprecatedRelation : undefined}
-                            data-deprecated={deprecated || undefined}
-                            key={relation.id}
-                          >
-                            <path
-                              className={styles.relationEdge}
-                              d={`M ${geometry.from.x} ${geometry.from.y} Q ${geometry.control.x} ${geometry.control.y} ${geometry.to.x} ${geometry.to.y}`}
-                              data-graph-edge="relation"
-                              data-source-object-type-id={relation.sourceObjectTypeId}
-                              data-target-object-type-id={relation.targetObjectTypeId}
-                              markerEnd={`url(#${graphId}-arrow)`}
-                            />
-                            <g
-                              aria-label={`${t("knowledgeNetwork.objectTypeGraphRelationNode")} ${relation.name}`}
-                              className={styles.relationNode}
-                              data-graph-node="true"
-                              onClick={() =>
-                                activate(() => setSelected({ kind: "relation", value: relation }))
-                              }
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter" || event.key === " ")
-                                  setSelected({ kind: "relation", value: relation });
-                              }}
-                              role="button"
-                              tabIndex={0}
-                              transform={`translate(${geometry.label.x} ${geometry.label.y})`}
-                            >
-                              <rect
-                                height="28"
-                                rx="14"
-                                width={labelWidth}
-                                x={-labelWidth / 2}
-                                y="-14"
-                              />
-                              <text dy="4" textAnchor="middle">
-                                {relationName}
-                              </text>
-                              <title>
-                                {deprecated
-                                  ? `${relation.name} · ${t(DEPRECATED_TAG)}`
-                                  : relation.name}
-                              </title>
-                            </g>
-                          </g>
-                        );
-                      })}
-                      <g
-                        aria-label={`${t("knowledgeNetwork.objectTypeGraphObjectNode")} ${neighbor.name}`}
-                        className={styles.neighborNode}
-                        data-graph-node="true"
-                        onClick={() => activate(() => onSelectObject(neighbor.id))}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter" && event.key !== " ") return;
-                          onSelectObject(neighbor.id);
-                        }}
-                        onPointerDown={(event) => startNodeDrag(event, neighborKey)}
-                        role="button"
-                        tabIndex={0}
-                        transform={`translate(${neighborPosition.x} ${neighborPosition.y})`}
-                      >
-                        <circle
-                          r="20"
-                          style={{
-                            fill: objectNodeColor(neighbor.id, objectTypeColors[neighbor.id]),
-                          }}
-                        />
-                        <text className={styles.nodeLabel} textAnchor="middle" y="40">
-                          {truncate(neighbor.name)}
-                        </text>
-                        <title>{neighbor.name}</title>
-                      </g>
-                    </g>
-                  );
-                })
-              : null}
-
-            {showMetricGroup ? (
-              <g>
-                <path
-                  className={styles.metricEdge}
-                  d={`M ${metricGroupEdge.from.x} ${metricGroupEdge.from.y} L ${metricGroupEdge.to.x} ${metricGroupEdge.to.y}`}
-                  data-graph-edge="metric-group"
-                />
-                <path
-                  className={styles.groupEdgeHitArea}
-                  d={`M ${metricGroupEdge.from.x} ${metricGroupEdge.from.y} L ${metricGroupEdge.to.x} ${metricGroupEdge.to.y}`}
-                  data-graph-edge-drag-handle="metric-group"
-                  onPointerDown={(event) => startNodeDrag(event, "group:metrics")}
-                />
-                <g
-                  aria-label={`${expandedGroup === "metrics" ? t("common.collapse") : t("common.expand")} ${t("knowledgeNetwork.objectTypeGraphMetrics")} ${totals.metrics}`}
-                  aria-pressed={expandedGroup === "metrics"}
-                  className={`${styles.groupNode} ${styles.metricGroupNode} ${expandedGroup === "metrics" ? styles.groupNodeExpanded : ""}`}
-                  data-graph-node="true"
-                  onClick={() => activate(() => toggleGroup("metrics"))}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") toggleGroup("metrics");
-                  }}
-                  onPointerDown={(event) => startNodeDrag(event, "group:metrics")}
-                  role="button"
-                  tabIndex={0}
-                  transform={`translate(${metricGroupDisplayPosition.x} ${metricGroupDisplayPosition.y})`}
-                >
-                  <rect height="44" rx="22" width="116" x="-58" y="-22" />
-                  <text dy="5" textAnchor="middle">
-                    {`${t("knowledgeNetwork.objectTypeGraphMetrics")} · ${totals.metrics}`}
-                  </text>
-                  <title>{`${expandedGroup === "metrics" ? t("common.collapse") : t("common.expand")} ${t("knowledgeNetwork.objectTypeGraphMetrics")}`}</title>
-                </g>
-              </g>
-            ) : null}
-
-            {showActionGroup ? (
-              <g>
-                <path
-                  className={styles.actionEdge}
-                  d={`M ${actionGroupEdge.from.x} ${actionGroupEdge.from.y} L ${actionGroupEdge.to.x} ${actionGroupEdge.to.y}`}
-                  data-graph-edge="action-group"
-                />
-                <path
-                  className={styles.groupEdgeHitArea}
-                  d={`M ${actionGroupEdge.from.x} ${actionGroupEdge.from.y} L ${actionGroupEdge.to.x} ${actionGroupEdge.to.y}`}
-                  data-graph-edge-drag-handle="action-group"
-                  onPointerDown={(event) => startNodeDrag(event, "group:actions")}
-                />
-                <g
-                  aria-label={`${expandedGroup === "actions" ? t("common.collapse") : t("common.expand")} ${t("knowledgeNetwork.objectTypeGraphActions")} ${totals.actions}`}
-                  aria-pressed={expandedGroup === "actions"}
-                  className={`${styles.groupNode} ${styles.actionGroupNode} ${expandedGroup === "actions" ? styles.groupNodeExpanded : ""}`}
-                  data-graph-node="true"
-                  onClick={() => activate(() => toggleGroup("actions"))}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") toggleGroup("actions");
-                  }}
-                  onPointerDown={(event) => startNodeDrag(event, "group:actions")}
-                  role="button"
-                  tabIndex={0}
-                  transform={`translate(${actionGroupDisplayPosition.x} ${actionGroupDisplayPosition.y})`}
-                >
-                  <rect height="44" rx="22" width="116" x="-58" y="-22" />
-                  <text dy="5" textAnchor="middle">
-                    {`${t("knowledgeNetwork.objectTypeGraphActions")} · ${totals.actions}`}
-                  </text>
-                  <title>{`${expandedGroup === "actions" ? t("common.collapse") : t("common.expand")} ${t("knowledgeNetwork.objectTypeGraphActions")}`}</title>
-                </g>
-              </g>
-            ) : null}
-
-            {showMetricItems
-              ? metricDependencies.map(({ dependency, metric }) => {
-                  const dependencyPosition = position(metricNodeKey(dependency));
-                  const metricPosition = position(metricNodeKey(metric));
-                  const line = trimmedLine(dependencyPosition, metricPosition, 21, 23);
-                  return (
-                    <path
-                      className={styles.metricDependencyEdge}
-                      d={`M ${line.from.x} ${line.from.y} L ${line.to.x} ${line.to.y}`}
-                      key={`dependency:${metricNodeKey(dependency)}:${metricNodeKey(metric)}`}
-                      markerEnd={`url(#${graphId}-metric-arrow)`}
-                    />
-                  );
-                })
-              : null}
-
-            {showMetricItems
-              ? metricItems.map((metric) => {
-                  const key = metricNodeKey(metric);
-                  const metricPosition = position(key);
-                  const showOwnerSpoke = !metricsWithLoadedDependencies.has(key);
-                  const metricSource =
-                    section === "all" ? metricGroupDisplayPosition : ownerPosition;
-                  const ownerSpoke = trimmedLine(
-                    metricSource,
-                    metricPosition,
-                    section === "all" ? 58 : 32,
-                    21,
-                  );
-                  return (
-                    <g key={key}>
-                      {showOwnerSpoke ? (
-                        <path
-                          className={styles.metricEdge}
-                          data-graph-edge="metric-spoke"
-                          data-target-metric-id={metric.definition.id}
-                          d={`M ${ownerSpoke.from.x} ${ownerSpoke.from.y} L ${ownerSpoke.to.x} ${ownerSpoke.to.y}`}
-                        />
-                      ) : null}
-                      <g
-                        aria-label={`${t("knowledgeNetwork.objectTypeGraphMetricNode")} ${metric.definition.name}`}
-                        className={`${styles.resourceNode} ${styles[`metric${metric.definition.metric_type[0].toUpperCase()}${metric.definition.metric_type.slice(1)}`]}`}
-                        data-graph-node="true"
-                        onClick={() =>
-                          activate(() => setSelected({ kind: "metric", value: metric }))
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ")
-                            setSelected({ kind: "metric", value: metric });
-                        }}
-                        onPointerDown={(event) => startNodeDrag(event, key)}
-                        role="button"
-                        tabIndex={0}
-                        transform={`translate(${metricPosition.x} ${metricPosition.y})`}
-                      >
-                        <circle className={styles.metricNodeBody} r="18" />
-                        <text className={styles.nodeLabel} textAnchor="middle" y="38">
-                          {truncate(metric.definition.name)}
-                        </text>
-                        <title>{`${metricTypeLabel(metric.definition.metric_type, t)} · ${metric.definition.name}`}</title>
-                      </g>
-                    </g>
-                  );
-                })
-              : null}
-
-            {showMetricItems
-              ? (["atomic", "derived", "composite"] as const).map((type) => {
-                  const hidden = metricVisibility.hiddenCounts[type];
-                  if (!hidden) return null;
-                  const key = moreMetricNodeKey(type);
-                  const morePosition = position(key);
-                  const metricSource =
-                    section === "all" ? metricGroupDisplayPosition : ownerPosition;
-                  const ownerSpoke = trimmedLine(
-                    metricSource,
-                    morePosition,
-                    section === "all" ? 58 : 32,
-                    21,
-                  );
-                  const label = t("knowledgeNetwork.objectTypeGraphExpandMoreMetrics", {
-                    hidden,
-                    type: metricTypeLabel(type, t),
-                  });
-                  const expandMore = () =>
-                    setMetricVisibleCounts((current) => ({
-                      ...current,
-                      [type]: Math.min(
-                        metricVisibility.metricsByType[type].length,
-                        current[type] + METRIC_VISIBLE_BATCH_SIZE,
-                      ),
-                    }));
-                  return (
-                    <g key={key}>
-                      <path
-                        className={styles.metricEdge}
-                        data-graph-edge="metric-more-spoke"
-                        data-metric-type={type}
-                        d={`M ${ownerSpoke.from.x} ${ownerSpoke.from.y} L ${ownerSpoke.to.x} ${ownerSpoke.to.y}`}
-                      />
-                      <g
-                        aria-label={label}
-                        className={`${styles.moreMetricsNode} ${
-                          type === "atomic"
-                            ? styles.moreAtomicMetrics
-                            : type === "derived"
-                              ? styles.moreDerivedMetrics
-                              : styles.moreCompositeMetrics
-                        }`}
-                        data-graph-node="true"
-                        onClick={() => activate(expandMore)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") expandMore();
-                        }}
-                        onPointerDown={(event) => startNodeDrag(event, key)}
-                        role="button"
-                        tabIndex={0}
-                        transform={`translate(${morePosition.x} ${morePosition.y})`}
-                      >
-                        <circle r="18" />
-                        <text dy="5" textAnchor="middle">
-                          +{hidden}
-                        </text>
-                        <title>{label}</title>
-                      </g>
-                    </g>
-                  );
-                })
-              : null}
-
-            {showActionItems
-              ? actionItems.map((action) => {
-                  const key = `action:${action.id}`;
-                  if (expandedActionIds.has(action.id)) return null;
-                  const actionPosition = position(key);
-                  const actionSource =
-                    section === "all" ? actionGroupDisplayPosition : ownerPosition;
-                  const actionSpoke = trimmedLine(
-                    actionSource,
-                    actionPosition,
-                    section === "all" ? 58 : 32,
-                    21,
-                  );
-                  return (
-                    <g key={key}>
-                      <path
-                        className={styles.actionEdge}
-                        d={`M ${actionSpoke.from.x} ${actionSpoke.from.y} L ${actionSpoke.to.x} ${actionSpoke.to.y}`}
-                      />
-                      <g
-                        aria-label={`${t("knowledgeNetwork.objectTypeGraphActionNode")} ${action.name}`}
-                        className={`${styles.actionNode} ${
-                          expandedActionPresentations.length > 0 ? styles.actionNodeAvailable : ""
-                        }`}
-                        data-graph-node="true"
-                        onClick={() => activate(() => activateAction(action))}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") activateAction(action);
-                        }}
-                        onPointerDown={(event) => startNodeDrag(event, key)}
-                        role="button"
-                        tabIndex={0}
-                        transform={`translate(${actionPosition.x} ${actionPosition.y})`}
-                      >
-                        <circle r="20" />
-                        <text className={styles.nodeLabel} textAnchor="middle" y="41">
-                          {truncate(action.name)}
-                        </text>
-                        <title>{`${actionTypeLabel(action, t)} · ${action.name}`}</title>
-                      </g>
-                    </g>
-                  );
-                })
-              : null}
-
-            {expandedActionPresentations.map((presentation) => {
-              const { action } = presentation;
-              const conditionLabel = presentation.condition
-                ? actionConditionLabel(presentation.condition, t, presentation.propertyLabels)
-                : "";
-              const applicableConditionLabel = conditionLabel
-                ? t("knowledgeNetwork.objectTypeGraphActionApplicableCondition", {
-                    condition: conditionLabel,
-                  })
-                : "";
-              const sourceName =
-                presentation.sourceName ||
-                t("knowledgeNetwork.actionTypeExecutionSourceUnavailable");
-              const sourceSeparator = sourceName.lastIndexOf("/");
-              const sourceGroup = sourceSeparator > 0 ? sourceName.slice(0, sourceSeparator) : "";
-              const sourceTool =
-                sourceSeparator > 0 ? sourceName.slice(sourceSeparator + 1) : sourceName;
-              const additionalImpact = [
-                presentation.affectedObjectLabel,
-                presentation.affectDescription,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              const additionalImpactLabel = additionalImpact
-                ? t("knowledgeNetwork.objectTypeGraphActionAdditionalImpact", {
-                    impact: additionalImpact,
-                  })
-                : "";
-              const operationHeight = applicableConditionLabel ? 76 : 58;
-              const resultHeight = additionalImpactLabel ? 76 : 58;
-              const originalActionPosition = position(`action:${action.id}`);
-              const laneY = originalActionPosition.y;
-              const actionFocusKey = `action-focus:${action.id}`;
-              const actionFocusTriggerKey = `${actionFocusKey}:trigger`;
-              const actionFocusActionKey = `${actionFocusKey}:action`;
-              const actionFocusSourceKey = `${actionFocusKey}:source`;
-              const actionFocusImpactKey = `${actionFocusKey}:impact`;
-              const actionFocusActionPosition =
-                nodePositions[actionFocusActionKey] ?? originalActionPosition;
-              const actionFocusTriggerPosition =
-                nodePositions[actionFocusTriggerKey] ??
-                ({ x: originalActionPosition.x + 180, y: laneY } satisfies Point);
-              const actionFocusSourcePosition =
-                nodePositions[actionFocusSourceKey] ??
-                ({ x: originalActionPosition.x + 400, y: laneY } satisfies Point);
-              const actionFocusImpactPosition =
-                nodePositions[actionFocusImpactKey] ??
-                ({ x: originalActionPosition.x + 630, y: laneY } satisfies Point);
-              const actionFocusOwnerEdge = trimmedLine(
-                ownerPosition,
-                actionFocusActionPosition,
-                32,
-                21,
-              );
-              const actionFocusTriggerEdge = trimmedLine(
-                actionFocusActionPosition,
-                actionFocusTriggerPosition,
-                21,
-                ACTION_FOCUS_TRIGGER_WIDTH / 2,
-              );
-              const actionFocusExecutionEdge = trimmedLine(
-                actionFocusTriggerPosition,
-                actionFocusSourcePosition,
-                ACTION_FOCUS_TRIGGER_WIDTH / 2,
-                ACTION_FOCUS_SOURCE_WIDTH / 2,
-              );
-              const actionFocusImpactEdge = trimmedLine(
-                actionFocusSourcePosition,
-                actionFocusImpactPosition,
-                ACTION_FOCUS_SOURCE_WIDTH / 2,
-                ACTION_FOCUS_IMPACT_WIDTH / 2,
-              );
-              const isActive = focusedAction?.id === action.id;
+            {relationGroups.map((neighbor) => {
+              const neighborKey = `neighbor:${neighbor.id}`;
+              const neighborPosition = position(neighborKey);
               return (
-                <g data-action-semantic-focus={action.id} key={action.id}>
-                  <path
-                    className={styles.actionSemanticEdge}
-                    d={`M ${actionFocusTriggerEdge.from.x} ${actionFocusTriggerEdge.from.y} L ${actionFocusTriggerEdge.to.x} ${actionFocusTriggerEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-graph-edge="action-trigger"
-                    markerEnd={`url(#${graphId}-action-arrow)`}
-                  />
-                  <path
-                    className={styles.actionSemanticEdge}
-                    d={`M ${actionFocusOwnerEdge.from.x} ${actionFocusOwnerEdge.from.y} L ${actionFocusOwnerEdge.to.x} ${actionFocusOwnerEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-graph-edge="action-owner"
-                    markerEnd={`url(#${graphId}-action-arrow)`}
-                  />
-                  <path
-                    className={styles.actionSemanticEdge}
-                    d={`M ${actionFocusExecutionEdge.from.x} ${actionFocusExecutionEdge.from.y} L ${actionFocusExecutionEdge.to.x} ${actionFocusExecutionEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-graph-edge="action-execution"
-                    markerEnd={`url(#${graphId}-action-arrow)`}
-                  />
-                  <path
-                    className={styles.actionImpactEdge}
-                    d={`M ${actionFocusImpactEdge.from.x} ${actionFocusImpactEdge.from.y} L ${actionFocusImpactEdge.to.x} ${actionFocusImpactEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-graph-edge="action-impact"
-                    markerEnd={`url(#${graphId}-action-arrow)`}
-                  />
-                  <path
-                    className={styles.actionSemanticEdgeHitArea}
-                    d={`M ${actionFocusTriggerEdge.from.x} ${actionFocusTriggerEdge.from.y} L ${actionFocusTriggerEdge.to.x} ${actionFocusTriggerEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-action-edge-drag-handle="trigger"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusTriggerKey, actionFocusTriggerPosition)
-                    }
-                  />
-                  <path
-                    className={styles.actionSemanticEdgeHitArea}
-                    d={`M ${actionFocusOwnerEdge.from.x} ${actionFocusOwnerEdge.from.y} L ${actionFocusOwnerEdge.to.x} ${actionFocusOwnerEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-action-edge-drag-handle="action"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusActionKey, actionFocusActionPosition)
-                    }
-                  />
-                  <path
-                    className={styles.actionSemanticEdgeHitArea}
-                    d={`M ${actionFocusExecutionEdge.from.x} ${actionFocusExecutionEdge.from.y} L ${actionFocusExecutionEdge.to.x} ${actionFocusExecutionEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-action-edge-drag-handle="execution"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusSourceKey, actionFocusSourcePosition)
-                    }
-                  />
-                  <path
-                    className={styles.actionSemanticEdgeHitArea}
-                    d={`M ${actionFocusImpactEdge.from.x} ${actionFocusImpactEdge.from.y} L ${actionFocusImpactEdge.to.x} ${actionFocusImpactEdge.to.y}`}
-                    data-action-id={action.id}
-                    data-action-edge-drag-handle="impact"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusImpactKey, actionFocusImpactPosition)
-                    }
-                  />
-
+                <g key={neighbor.id}>
+                  {neighbor.relations.map((relation) => {
+                    const geometry = relationGeometries.get(relation.id);
+                    if (!geometry) return null;
+                    const relationName = truncate(relation.name, 14);
+                    const labelWidth = relationLabelWidth(relation.name);
+                    const deprecated = isDeprecated({
+                      declarations: relation.definitionDeclarations,
+                    });
+                    return (
+                      <g
+                        className={deprecated ? styles.deprecatedRelation : undefined}
+                        data-deprecated={deprecated || undefined}
+                        key={relation.id}
+                      >
+                        <path
+                          className={styles.relationEdge}
+                          d={`M ${geometry.from.x} ${geometry.from.y} Q ${geometry.control.x} ${geometry.control.y} ${geometry.to.x} ${geometry.to.y}`}
+                          data-graph-edge="relation"
+                          data-source-object-type-id={relation.sourceObjectTypeId}
+                          data-target-object-type-id={relation.targetObjectTypeId}
+                          markerEnd={`url(#${graphId}-arrow)`}
+                        />
+                        <g
+                          aria-label={`${t("knowledgeNetwork.objectTypeGraphRelationNode")} ${relation.name}`}
+                          className={styles.relationNode}
+                          data-graph-node="true"
+                          onClick={() =>
+                            activate(() => setSelected({ kind: "relation", value: relation }))
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ")
+                              setSelected({ kind: "relation", value: relation });
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          transform={`translate(${geometry.label.x} ${geometry.label.y})`}
+                        >
+                          <rect
+                            height="28"
+                            rx="14"
+                            width={labelWidth}
+                            x={-labelWidth / 2}
+                            y="-14"
+                          />
+                          <text dy="4" textAnchor="middle">
+                            {relationName}
+                          </text>
+                          <title>
+                            {deprecated ? `${relation.name} · ${t(DEPRECATED_TAG)}` : relation.name}
+                          </title>
+                        </g>
+                      </g>
+                    );
+                  })}
                   <g
-                    aria-label={`${t("knowledgeNetwork.objectTypeGraphActionNode")} ${action.name}`}
-                    className={`${styles.actionNode} ${styles.actionNodeFocused} ${
-                      isActive ? styles.actionNodeActive : ""
-                    }`}
+                    aria-label={`${t("knowledgeNetwork.objectTypeGraphObjectNode")} ${neighbor.name}`}
+                    className={styles.neighborNode}
                     data-graph-node="true"
-                    onClick={() => activate(() => setFocusedAction(action))}
+                    onClick={() => activate(() => onSelectObject(neighbor.id))}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") setFocusedAction(action);
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      onSelectObject(neighbor.id);
                     }}
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusActionKey, actionFocusActionPosition)
-                    }
+                    onPointerDown={(event) => startNodeDrag(event, neighborKey)}
                     role="button"
                     tabIndex={0}
-                    transform={`translate(${actionFocusActionPosition.x} ${actionFocusActionPosition.y})`}
+                    transform={`translate(${neighborPosition.x} ${neighborPosition.y})`}
                   >
-                    <circle r="22" />
-                    <text className={styles.nodeLabel} textAnchor="middle" y="43">
-                      {truncate(action.name)}
-                    </text>
-                    <title>{`${actionTypeLabel(action, t)} · ${action.name}`}</title>
-                  </g>
-
-                  <g
-                    aria-label={`${t("knowledgeNetwork.objectTypeGraphActionOperation", {
-                      kind: presentation.operationLabel,
-                    })} ${presentation.objectTypeLabel}${applicableConditionLabel ? ` ${applicableConditionLabel}` : ""}`}
-                    className={`${styles.actionSemanticNode} ${styles.actionTriggerNode}`}
-                    data-action-semantic="operation"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusTriggerKey, actionFocusTriggerPosition)
-                    }
-                    transform={`translate(${actionFocusTriggerPosition.x} ${actionFocusTriggerPosition.y})`}
-                  >
-                    <rect
-                      height={operationHeight}
-                      rx="8"
-                      width={ACTION_FOCUS_TRIGGER_WIDTH}
-                      x={-ACTION_FOCUS_TRIGGER_WIDTH / 2}
-                      y={-operationHeight / 2}
+                    <circle
+                      r="20"
+                      style={{
+                        fill: objectNodeColor(neighbor.id, objectTypeColors[neighbor.id]),
+                      }}
                     />
-                    <text
-                      className={styles.actionSemanticTitle}
-                      textAnchor="middle"
-                      y={applicableConditionLabel ? -16 : -7}
-                    >
-                      {t("knowledgeNetwork.objectTypeGraphActionOperation", {
-                        kind: presentation.operationLabel,
-                      })}
+                    <text className={styles.nodeLabel} textAnchor="middle" y="40">
+                      {truncate(neighbor.name)}
                     </text>
-                    <text
-                      className={styles.actionSemanticDescription}
-                      textAnchor="middle"
-                      y={applicableConditionLabel ? 5 : 14}
-                    >
-                      {truncateSvgLabel(
-                        t("knowledgeNetwork.objectTypeGraphActionTargetObject", {
-                          object: presentation.objectTypeLabel,
-                        }),
-                        ACTION_FOCUS_TRIGGER_WIDTH - 20,
-                      )}
-                    </text>
-                    {applicableConditionLabel ? (
-                      <text className={styles.actionSemanticDescription} textAnchor="middle" y="26">
-                        {truncateSvgLabel(
-                          applicableConditionLabel,
-                          ACTION_FOCUS_TRIGGER_WIDTH - 20,
-                        )}
-                      </text>
-                    ) : null}
-                    <title>{`${presentation.objectTypeLabel}${applicableConditionLabel ? ` · ${applicableConditionLabel}` : ""}`}</title>
-                  </g>
-
-                  <g
-                    aria-label={`${t("knowledgeNetwork.objectTypeGraphActionTool")} ${sourceName}`}
-                    className={`${styles.actionSemanticNode} ${styles.actionExecutionNode}`}
-                    data-action-semantic="execution"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusSourceKey, actionFocusSourcePosition)
-                    }
-                    transform={`translate(${actionFocusSourcePosition.x} ${actionFocusSourcePosition.y})`}
-                  >
-                    <rect
-                      height="76"
-                      rx="8"
-                      width={ACTION_FOCUS_SOURCE_WIDTH}
-                      x={-ACTION_FOCUS_SOURCE_WIDTH / 2}
-                      y="-38"
-                    />
-                    <text className={styles.actionSemanticTitle} textAnchor="middle" y="-19">
-                      {t("knowledgeNetwork.objectTypeGraphActionTool")}
-                    </text>
-                    {sourceGroup ? (
-                      <text className={styles.actionSemanticDescription} textAnchor="middle" y="2">
-                        {truncateSvgLabel(sourceGroup, ACTION_FOCUS_SOURCE_WIDTH - 20)}
-                      </text>
-                    ) : null}
-                    <text
-                      className={styles.actionSemanticToolName}
-                      textAnchor="middle"
-                      y={sourceGroup ? 23 : 13}
-                    >
-                      {truncateSvgLabel(sourceTool, ACTION_FOCUS_SOURCE_WIDTH - 20)}
-                    </text>
-                    <title>{sourceName}</title>
-                  </g>
-
-                  <g
-                    aria-label={`${t("knowledgeNetwork.objectTypeGraphActionExpectedResult")} ${presentation.primaryResultLabel}${additionalImpactLabel ? ` ${additionalImpactLabel}` : ""}`}
-                    className={`${styles.actionSemanticNode} ${styles.actionImpactNode}`}
-                    data-action-semantic="result"
-                    data-graph-node="true"
-                    onPointerDown={(event) =>
-                      startNodeDrag(event, actionFocusImpactKey, actionFocusImpactPosition)
-                    }
-                    transform={`translate(${actionFocusImpactPosition.x} ${actionFocusImpactPosition.y})`}
-                  >
-                    <rect
-                      height={resultHeight}
-                      rx="8"
-                      width={ACTION_FOCUS_IMPACT_WIDTH}
-                      x={-ACTION_FOCUS_IMPACT_WIDTH / 2}
-                      y={-resultHeight / 2}
-                    />
-                    <text
-                      className={styles.actionSemanticTitle}
-                      textAnchor="middle"
-                      y={additionalImpactLabel ? -16 : -7}
-                    >
-                      {t("knowledgeNetwork.objectTypeGraphActionExpectedResult")}
-                    </text>
-                    <text
-                      className={styles.actionSemanticDescription}
-                      textAnchor="middle"
-                      y={additionalImpactLabel ? 5 : 14}
-                    >
-                      {truncateSvgLabel(
-                        presentation.primaryResultLabel,
-                        ACTION_FOCUS_IMPACT_WIDTH - 20,
-                      )}
-                    </text>
-                    {additionalImpactLabel ? (
-                      <text className={styles.actionSemanticDescription} textAnchor="middle" y="26">
-                        {truncateSvgLabel(additionalImpactLabel, ACTION_FOCUS_IMPACT_WIDTH - 20)}
-                      </text>
-                    ) : null}
-                    <title>{`${presentation.primaryResultLabel}${additionalImpactLabel ? ` · ${additionalImpactLabel}` : ""}`}</title>
+                    <title>{neighbor.name}</title>
                   </g>
                 </g>
               );
@@ -2814,58 +898,15 @@ export function ObjectTypeResourceGraph({
           <span className={styles.currentObjectLegend}>
             {t("knowledgeNetwork.objectTypeGraphCurrentObject")}
           </span>
-          {showRelations ? (
-            <>
-              <span className={styles.relatedObjectLegend}>
-                {t("knowledgeNetwork.objectTypeGraphLegendRelatedObject")}
-              </span>
-              <span className={styles.relationLegend}>
-                {t("knowledgeNetwork.objectTypeGraphLegendRelation")}
-              </span>
-            </>
-          ) : null}
-          {showMetricGroup ? (
-            <span className={styles.metricGroupLegend}>
-              {t("knowledgeNetwork.objectTypeGraphMetrics")}
-            </span>
-          ) : null}
-          {showMetricItems ? (
-            <>
-              {visibleMetricTypes.has("atomic") ? (
-                <span className={styles.atomicMetricLegend}>
-                  {t("knowledgeNetwork.objectTypeGraphMetricAtomic")}
-                </span>
-              ) : null}
-              {visibleMetricTypes.has("derived") ? (
-                <span className={styles.derivedMetricLegend}>
-                  {t("knowledgeNetwork.objectTypeGraphMetricDerived")}
-                </span>
-              ) : null}
-              {visibleMetricTypes.has("composite") ? (
-                <span className={styles.compositeMetricLegend}>
-                  {t("knowledgeNetwork.objectTypeGraphMetricComposite")}
-                </span>
-              ) : null}
-              {section === "metrics" ? (
-                <span className={styles.metricDependencyLegend}>
-                  {t("knowledgeNetwork.objectTypeGraphLegendDependency")}
-                </span>
-              ) : null}
-            </>
-          ) : null}
-          {showActionGroup ? (
-            <span className={styles.actionGroupLegend}>
-              {t("knowledgeNetwork.objectTypeGraphActions")}
-            </span>
-          ) : null}
-          {showActionItems ? (
-            <span className={styles.actionLegend}>
-              {t("knowledgeNetwork.objectTypeGraphLegendAction")}
-            </span>
-          ) : null}
+          <span className={styles.relatedObjectLegend}>
+            {t("knowledgeNetwork.objectTypeGraphLegendRelatedObject")}
+          </span>
+          <span className={styles.relationLegend}>
+            {t("knowledgeNetwork.objectTypeGraphLegendRelation")}
+          </span>
         </div>
 
-        {!loading && visibleResourceCount === 0 && !hasVisibleSectionError ? (
+        {!loading && visibleResourceCount === 0 && !error ? (
           <div className={styles.emptyHint} role="status">
             {t(emptyMessageKey)}
           </div>
@@ -2899,30 +940,15 @@ export function ObjectTypeResourceGraph({
         </div>
       </div>
 
-      <ObjectMetricGraphDetailDrawer
-        canModify={canModify}
-        metric={selectedMetric}
-        metrics={metrics}
-        networkId={networkId}
-        onClose={() => setSelected(undefined)}
-        onOpenMetric={onOpenMetric}
-        onTrialMetric={allowTrialMetric ? onTrialMetric : undefined}
-        open={Boolean(selectedMetric)}
-        ownerObjectType={metricOwnerObjectType}
-        ownerObjectTypeName={objectType.name}
-        relationNames={relationNames}
-        refreshVersion={refreshVersion}
-      />
-
       <Drawer
         className={styles.resourceDrawer}
         onClose={() => setSelected(undefined)}
-        open={Boolean(selected && selected.kind !== "metric")}
+        open={Boolean(drawerSelection)}
         title={selectedDrawerTitle}
         width={440}
       >
-        {selected && selected.kind !== "metric" ? (
-          <Spin spinning={selected.kind === "action" && selectedActionLoading}>
+        {drawerSelection ? (
+          <Spin spinning={false}>
             <div className={styles.drawerContent}>
               <strong className={styles.drawerResourceName}>{selectedTitle}</strong>
               <div className={styles.drawerActions}>
@@ -2938,31 +964,17 @@ export function ObjectTypeResourceGraph({
                     trigger="button"
                   />
                 ) : null}
-                {selected.kind === "object" && canRequestObjectPermission ? (
+                {drawerSelection.kind === "object" && canRequestObjectPermission ? (
                   <ResourcePermissionRequestAction
-                    operations={selected.value?.operations}
-                    resourceID={`${networkId}/${selected.id}`}
-                    resourceName={`${networkName} / ${selected.name}`}
+                    operations={drawerSelection.value?.operations}
+                    resourceID={`${networkId}/${drawerSelection.id}`}
+                    resourceName={`${networkName} / ${drawerSelection.name}`}
                     resourceType="object_type"
-                    trigger="button"
-                  />
-                ) : null}
-                {canRequestSelectedActionPermission && selectedAction ? (
-                  <ResourcePermissionRequestAction
-                    operations={selectedAction.operations}
-                    resourceID={`${networkId}/${selectedAction.id}`}
-                    resourceName={`${networkName} / ${selectedAction.name}`}
-                    resourceType="action_type"
                     trigger="button"
                   />
                 ) : null}
                 {canEditSelected ? (
                   <Button autoInsertSpace={false} onClick={editSelected}>
-                    {t("common.edit")}
-                  </Button>
-                ) : null}
-                {canEditSelectedAction && selectedAction ? (
-                  <Button autoInsertSpace={false} onClick={() => onEditAction?.(selectedAction)}>
                     {t("common.edit")}
                   </Button>
                 ) : null}
@@ -2994,21 +1006,6 @@ export function ObjectTypeResourceGraph({
                     </KnowledgeNetworkAuthorizationActionLabel>
                   </Button>
                 ) : null}
-                {canExecuteSelected && selected.kind === "action" ? (
-                  <Button autoInsertSpace={false} onClick={() => onExecuteAction(selected.value)}>
-                    {t("knowledgeNetwork.actionTypeExecutionEntry")}
-                  </Button>
-                ) : null}
-                {canAuthorizeSelectedAction && selectedAction ? (
-                  <Button
-                    autoInsertSpace={false}
-                    onClick={() => onAuthorizeAction?.(selectedAction)}
-                  >
-                    <KnowledgeNetworkAuthorizationActionLabel>
-                      {t("knowledgeNetwork.authorizeAction")}
-                    </KnowledgeNetworkAuthorizationActionLabel>
-                  </Button>
-                ) : null}
                 {canDeleteSelectedObject && selectedObjectRecord ? (
                   <Button
                     autoInsertSpace={false}
@@ -3027,15 +1024,6 @@ export function ObjectTypeResourceGraph({
                     {t("common.delete")}
                   </Button>
                 ) : null}
-                {canDeleteSelectedAction && selectedAction ? (
-                  <Button
-                    autoInsertSpace={false}
-                    danger
-                    onClick={() => onDeleteAction?.(selectedAction)}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                ) : null}
               </div>
               <Descriptions column={1} size="small">
                 <Descriptions.Item label={t("knowledgeNetwork.objectTypeGraphResourceType")}>
@@ -3046,17 +1034,17 @@ export function ObjectTypeResourceGraph({
                     {selectedIdentifier}
                   </Typography.Text>
                 </Descriptions.Item>
-                {selected.kind === "relation" ? (
+                {drawerSelection.kind === "relation" ? (
                   <>
                     <Descriptions.Item label={t("knowledgeNetwork.relationTypeListSourceObject")}>
-                      {selected.value.sourceObjectTypeName}
+                      {drawerSelection.value.sourceObjectTypeName}
                     </Descriptions.Item>
                     <Descriptions.Item label={t("knowledgeNetwork.relationTypeListTargetObject")}>
-                      {selected.value.targetObjectTypeName}
+                      {drawerSelection.value.targetObjectTypeName}
                     </Descriptions.Item>
                     <Descriptions.Item label={t("knowledgeNetwork.relationTypeMappingMode")}>
                       {t(
-                        selected.value.mappingMode === "direct"
+                        drawerSelection.value.mappingMode === "direct"
                           ? "knowledgeNetwork.relationTypeDirectMapping"
                           : "knowledgeNetwork.relationTypeResourceMapping",
                       )}
@@ -3064,12 +1052,12 @@ export function ObjectTypeResourceGraph({
                     <Descriptions.Item
                       label={t("knowledgeNetwork.relationDeclarations.cardinality")}
                     >
-                      {selected.value.declarations?.cardinality ? (
+                      {drawerSelection.value.declarations?.cardinality ? (
                         <RelationCardinalityBadge
-                          declarations={selected.value.declarations}
+                          declarations={drawerSelection.value.declarations}
                           showLabel
-                          sourceName={selected.value.sourceObjectTypeName}
-                          targetName={selected.value.targetObjectTypeName}
+                          sourceName={drawerSelection.value.sourceObjectTypeName}
+                          targetName={drawerSelection.value.targetObjectTypeName}
                         />
                       ) : (
                         <span className={styles.drawerMuted}>
@@ -3079,97 +1067,12 @@ export function ObjectTypeResourceGraph({
                     </Descriptions.Item>
                   </>
                 ) : null}
-                {selected.kind === "action" ? (
-                  <>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionOperationCategory")}>
-                      <DrawerEllipsis
-                        value={t(
-                          actionTypeOperationLabelKey(
-                            getActionTypeOperationKind(selectedActionRecord ?? selected.value),
-                          ),
-                        )}
-                      />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionOperationSpecific")}>
-                      <DrawerEllipsis
-                        value={actionTypeLabel(selectedActionRecord ?? selected.value, t)}
-                      />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeObject")}>
-                      <DrawerEllipsis
-                        value={
-                          selectedActionRecord?.objectTypeName || selected.value.objectTypeName
-                        }
-                      />
-                    </Descriptions.Item>
-                    {selectedActionRelationTypeId ? (
-                      <>
-                        <Descriptions.Item label={t("knowledgeNetwork.actionRelationType")}>
-                          <DrawerEllipsis
-                            value={selectedActionRelation?.name ?? selectedActionRelationTypeId}
-                          />
-                        </Descriptions.Item>
-                        {selectedActionRelation ? (
-                          <Descriptions.Item label={t("knowledgeNetwork.actionOperationScope")}>
-                            <DrawerEllipsis
-                              value={t("knowledgeNetwork.actionRelationScope", {
-                                source: selectedActionRelation.sourceObjectTypeName,
-                                relation: selectedActionRelation.name,
-                                target: selectedActionRelation.targetObjectTypeName,
-                              })}
-                            />
-                          </Descriptions.Item>
-                        ) : null}
-                      </>
-                    ) : null}
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeTriggerCondition")}>
-                      <DrawerEllipsis value={selectedActionConditionLabel} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeExecutionSourceType")}>
-                      <DrawerEllipsis value={selectedActionSourceTypeLabel} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeExecutionSourceName")}>
-                      <DrawerEllipsis value={selectedActionSourceName} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeExecutionParameters")}>
-                      <DrawerEllipsis value={selectedActionParameterLabel} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeAffectedObject")}>
-                      <DrawerEllipsis value={selectedActionAffectedObjectLabel} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeAffectDescription")}>
-                      <DrawerEllipsis value={selectedActionAffectDescription} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("common.tag")}>
-                      <DrawerEllipsis value={selectedActionTags} />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeUpdater")}>
-                      <DrawerEllipsis
-                        value={
-                          selectedActionRecord?.updaterName ||
-                          t("knowledgeNetwork.actionTypeEmptyValue")
-                        }
-                      />
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t("knowledgeNetwork.actionTypeUpdateTime")}>
-                      <DrawerEllipsis
-                        value={
-                          selectedActionRecord?.updateTime ||
-                          t("knowledgeNetwork.actionTypeEmptyValue")
-                        }
-                      />
-                    </Descriptions.Item>
-                  </>
-                ) : null}
               </Descriptions>
               <div className={styles.drawerDescription}>
                 <span className={styles.drawerDescriptionLabel}>
                   {t("knowledgeNetwork.descriptionField")}
                 </span>
-                <div
-                  className={`${styles.drawerDescriptionContent} ${selected.kind === "action" ? styles.drawerDescriptionEllipsis : ""}`}
-                  title={selected.kind === "action" ? selectedDescription : undefined}
-                >
+                <div className={styles.drawerDescriptionContent}>
                   {selectedDescription || t("knowledgeNetwork.noDescription")}
                 </div>
               </div>
@@ -3179,4 +1082,15 @@ export function ObjectTypeResourceGraph({
       </Drawer>
     </div>
   );
+}
+
+/**
+ * The graph of one object type and its relations. A build that also carries the Dynamic Model
+ * provides the fuller graph (action types, metrics) through the slot; without it, objects and
+ * relations only.
+ */
+export function ObjectTypeResourceGraph(props: ObjectTypeResourceGraphProps) {
+  const FullGraph = extensionSlot("graphObjectTypeResourceGraph");
+  if (FullGraph) return <FullGraph {...props} />;
+  return <RelationObjectTypeResourceGraph {...props} />;
 }

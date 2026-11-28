@@ -7,7 +7,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { listKnowledgeNetworkActionTypePage } from "@/modules/knowledge-network/services/action-type.service";
 import {
   getKnowledgeNetworkObjectTypeDetail,
   listKnowledgeNetworkObjectTypePage,
@@ -18,15 +17,16 @@ import type { KnowledgeNetworkObjectTypeRecord } from "@/modules/knowledge-netwo
 const GRAPH_OBJECT_PAGE_SIZE = 10;
 const COUNT_CONCURRENCY = 4;
 
-type ResourceScope = "relations" | "actions";
-
 type Params = {
   direction: "asc" | "desc";
   enabled: boolean;
   keyword: string;
   networkId: string;
   refreshVersion: number;
-  resourceScope: ResourceScope;
+  /** Counts the resources of one object type; the relations bound to it when left out. */
+  countResources?: (networkId: string, objectTypeId: string) => Promise<number>;
+  /** Names what is counted, so counts of different things are never shared. */
+  resourceScope?: string;
   selectedId: string;
   setSelectedId: (id: string) => void;
   sort: "name" | "update_time";
@@ -38,7 +38,8 @@ export function useObjectTypeGraphExplorer({
   keyword,
   networkId,
   refreshVersion,
-  resourceScope,
+  countResources,
+  resourceScope = "relations",
   selectedId,
   setSelectedId,
   sort,
@@ -130,18 +131,12 @@ export function useObjectTypeGraphExplorer({
         if (!request) {
           request = (async () => {
             try {
-              const result =
-                resourceScope === "relations"
-                  ? await listKnowledgeNetworkRelationTypePage(networkId, {
-                      boundObjectTypeId: item.id,
-                      limit: 1,
-                      offset: 0,
-                    })
-                  : await listKnowledgeNetworkActionTypePage(networkId, {
-                      limit: 1,
-                      objectTypeId: item.id,
-                      offset: 0,
-                    });
+              if (countResources) return await countResources(networkId, item.id);
+              const result = await listKnowledgeNetworkRelationTypePage(networkId, {
+                boundObjectTypeId: item.id,
+                limit: 1,
+                offset: 0,
+              });
               return result.totalCount;
             } catch {
               // A failed count must remain distinct from an actual zero.
@@ -165,7 +160,7 @@ export function useObjectTypeGraphExplorer({
     return () => {
       active = false;
     };
-  }, [enabled, items, networkId, refreshVersion, resourceScope]);
+  }, [countResources, enabled, items, networkId, refreshVersion, resourceScope]);
 
   useEffect(() => {
     if (!enabled || loading) return;

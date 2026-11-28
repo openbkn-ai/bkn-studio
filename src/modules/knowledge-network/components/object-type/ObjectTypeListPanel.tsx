@@ -23,10 +23,11 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { isCommunityBuild } from "@/framework/entitlement/types";
 import { useCapability, useEntitlement } from "@/framework/entitlement/use-entitlement";
+import { graphSelectionOfResource } from "@/modules/knowledge-network/components/object-type/graph-selection";
+import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
-import { ObjectMetricTrialDrawer } from "@/modules/knowledge-network/components/object-metric/ObjectMetricTrialDrawer";
 import { ValueTypeListDrawer } from "@/modules/knowledge-network/components/value-type/ValueTypeListDrawer";
 import {
   ObjectTypeResourceGraph,
@@ -61,24 +62,10 @@ import {
   getKnowledgeNetworkObjectTypeDetail,
   listKnowledgeNetworkObjectTypePage,
 } from "@/modules/knowledge-network/services/object-type.service";
-import {
-  queryObjectMetricDataV1,
-  queryObjectMetricDrillThroughV1,
-  trialObjectMetricDataV1,
-  trialObjectMetricDrillThroughV1,
-} from "@/modules/knowledge-network/services/knowledge-network.service";
-import type { ObjectMetricRecordV1 } from "@/modules/knowledge-network/types/object-metric";
-import type { ObjectTypeDetail } from "@/modules/knowledge-network/types/object-type";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 
 import { DeprecatedName } from "@/modules/knowledge-network/components/definition-declarations/DeprecatedName";
-import { EventClassTag } from "@/modules/knowledge-network/components/event-class/EventClassTag";
-import {
-  eventClassesPath,
-  type EventClassIntent,
-  type EventClassNavigationState,
-} from "@/modules/knowledge-network/components/event-class/event-class-navigation";
-import { useKnEventTypes } from "@/modules/knowledge-network/hooks/useKnEventTypes";
+import { useObjectTypeEventClasses } from "@/modules/knowledge-network/hooks/useObjectTypeExtension";
 import {
   useKnVersioned,
   useKnVersionView,
@@ -156,13 +143,12 @@ export function ObjectTypeListPanel({
   const [isLoading, setIsLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
-  const [trialMetric, setTrialMetric] = useState<ObjectMetricRecordV1>();
-  const [trialObjectType, setTrialObjectType] = useState<ObjectTypeDetail | null | undefined>();
-  const trialRequestRef = useRef(0);
   const versioned = useKnVersioned(networkId);
   const [versionView] = useKnVersionView(networkId);
-  const eventTypes = useKnEventTypes(networkId, refreshVersion);
+  const eventTypes = useObjectTypeEventClasses(networkId, refreshVersion);
   const eventClassIds = useMemo(() => new Set(eventTypes.byClassId.keys()), [eventTypes.byClassId]);
+  const EventClassMark = extensionSlot("ObjectTypeEventClassMark");
+  const openObjectTypeEventClass = extensionSlot("openObjectTypeEventClass");
   // An event class is written like any definition, so its writes are offered only where
   // definitions are edited: a network without versions, or the draft of a versioned one.
   const eventsWritable = !versioned || versionView === "draft";
@@ -181,11 +167,10 @@ export function ObjectTypeListPanel({
     [eventTypes.byClassId, objectWritable],
   );
   const openEventClass = useCallback(
-    (code: string, action: EventClassIntent["action"]) => {
-      const state: EventClassNavigationState = { eventClassIntent: { action, code } };
-      void navigate(eventClassesPath(networkId), { state });
+    (code: string, action: "delete" | "edit" | "view") => {
+      openObjectTypeEventClass?.({ action, code, navigate, networkId });
     },
-    [navigate, networkId],
+    [navigate, networkId, openObjectTypeEventClass],
   );
 
   useEffect(() => {
@@ -574,20 +559,8 @@ export function ObjectTypeListPanel({
           <DeprecatedName declarations={record.declarations}>
             <span className={styles.objectName}>{value}</span>
           </DeprecatedName>
-          {eventClassIds.has(record.id) ? (
-            <>
-              <EventClassTag />
-              <AppButton
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openEventClass(record.id, "view");
-                }}
-                size="small"
-                type="link"
-              >
-                {t("knowledgeNetwork.eventClasses.openDefinition")}
-              </AppButton>
-            </>
+          {EventClassMark && eventClassIds.has(record.id) ? (
+            <EventClassMark onOpenDefinition={() => openEventClass(record.id, "view")} />
           ) : null}
         </div>
       ),
@@ -775,30 +748,6 @@ export function ObjectTypeListPanel({
     renderEmptyContent()
   );
   const restoredGraphSelection = readKnowledgeNetworkGraphSelection(searchParams);
-  const handleGraphResourceSelection = useCallback(
-    (resource?: ObjectTypeGraphSelectedResource) => {
-      const nextParams = new URLSearchParams(searchParams);
-      writeKnowledgeNetworkGraphSelection(
-        nextParams,
-        resource
-          ? {
-              id:
-                resource.kind === "object"
-                  ? resource.id
-                  : resource.kind === "metric"
-                    ? resource.value.definition.id
-                    : resource.value.id,
-              kind: resource.kind,
-              ...(resource.kind === "metric" ? { version: resource.value.definition.version } : {}),
-            }
-          : undefined,
-      );
-      if (nextParams.toString() !== searchParams.toString()) {
-        setSearchParams(nextParams, { replace: true });
-      }
-    },
-    [searchParams, setSearchParams],
-  );
   const graphReturnTo = (selection: KnowledgeNetworkGraphSelection) => {
     const graphReturnParams = new URLSearchParams(searchParams);
     graphReturnParams.set("view", "graph");
@@ -808,24 +757,17 @@ export function ObjectTypeListPanel({
     writeKnowledgeNetworkGraphSelection(graphReturnParams, selection);
     return `/knowledge-network/workspace/${networkId}/object-types?${graphReturnParams.toString()}`;
   };
-
-  const openMetricTrial = async (record: ObjectMetricRecordV1) => {
-    const request = ++trialRequestRef.current;
-    setTrialObjectType(undefined);
-    try {
-      const detail = await getKnowledgeNetworkObjectTypeDetail(
-        networkId,
-        record.definition.owner_object_type_id,
-      );
-      if (request !== trialRequestRef.current) return;
-      setTrialObjectType(detail ?? null);
-    } catch {
-      if (request !== trialRequestRef.current) return;
-      setTrialObjectType(null);
-    } finally {
-      if (request === trialRequestRef.current) setTrialMetric(record);
-    }
-  };
+  const handleGraphResourceSelection = useCallback(
+    (resource?: ObjectTypeGraphSelectedResource) => {
+      const selection = resource ? graphSelectionOfResource(resource) : undefined;
+      const nextParams = new URLSearchParams(searchParams);
+      writeKnowledgeNetworkGraphSelection(nextParams, selection);
+      if (nextParams.toString() !== searchParams.toString()) {
+        setSearchParams(nextParams, { replace: true });
+      }
+    },
+    [searchParams, setSearchParams],
+  );
 
   return (
     <>
@@ -1012,7 +954,7 @@ export function ObjectTypeListPanel({
                         <span className={graphStyles.objectButtonName} title={item.name}>
                           {item.name}
                         </span>
-                        {eventClassIds.has(item.id) ? <EventClassTag /> : null}
+                        {EventClassMark && eventClassIds.has(item.id) ? <EventClassMark /> : null}
                       </button>
                     ))}
                     {!isLoading && items.length === 0 ? renderEmptyContent() : null}
@@ -1045,7 +987,6 @@ export function ObjectTypeListPanel({
                     )}
                     initialSelectedResource={restoredGraphSelection}
                     key={selectedGraphObjectType.id}
-                    metricsAvailable={objectMetricsAvailable}
                     networkId={networkId}
                     networkName={networkName}
                     objectType={selectedGraphObjectType}
@@ -1086,46 +1027,6 @@ export function ObjectTypeListPanel({
                     onDeleteObject={(nextObjectType) => {
                       handleOperate("delete", nextObjectType);
                     }}
-                    onExecuteAction={(action) => {
-                      void navigate(
-                        `/knowledge-network/workspace/${networkId}/action-types/${action.id}/execution`,
-                        {
-                          state: {
-                            knowledgeNetworkReturnTo: graphReturnTo({
-                              id: action.id,
-                              kind: "action",
-                            }),
-                          },
-                        },
-                      );
-                    }}
-                    onOpenAction={(action) => {
-                      void navigate(
-                        `/knowledge-network/workspace/${networkId}/action-types/${action.id}/detail`,
-                        {
-                          state: {
-                            knowledgeNetworkReturnTo: graphReturnTo({
-                              id: action.id,
-                              kind: "action",
-                            }),
-                          },
-                        },
-                      );
-                    }}
-                    onOpenMetric={(metric) => {
-                      void navigate(
-                        `/knowledge-network/workspace/${networkId}/metrics/${metric.definition.id}/detail?version=${metric.definition.version}`,
-                        {
-                          state: {
-                            knowledgeNetworkReturnTo: graphReturnTo({
-                              id: metric.definition.id,
-                              kind: "metric",
-                              version: metric.definition.version,
-                            }),
-                          },
-                        },
-                      );
-                    }}
                     onOpenObject={(nextObjectTypeId) => {
                       void navigate(
                         `/knowledge-network/workspace/${networkId}/object-types/${nextObjectTypeId}/detail`,
@@ -1160,8 +1061,13 @@ export function ObjectTypeListPanel({
                       setSearchParams(nextParams, { replace: true });
                       setSelectedGraphObjectTypeId(nextObjectTypeId);
                     }}
-                    onTrialMetric={(metric) => void openMetricTrial(metric)}
                     refreshVersion={refreshVersion}
+                    metricsAvailable={objectMetricsAvailable}
+                    openWithReturn={(path, selection) => {
+                      void navigate(path, {
+                        state: { knowledgeNetworkReturnTo: graphReturnTo(selection) },
+                      });
+                    }}
                   />
                 ) : !isLoading && !selectedGraphObjectLoading ? (
                   <Empty description={t("knowledgeNetwork.emptyObjectTypes")} />
@@ -1187,53 +1093,6 @@ export function ObjectTypeListPanel({
           </div>
         ) : null}
       </section>
-      {trialMetric ? (
-        <ObjectMetricTrialDrawer
-          definition={trialMetric.definition}
-          key={`${trialMetric.definition.id}@${trialMetric.definition.version}`}
-          mode={
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? "published"
-              : "draft"
-          }
-          networkId={networkId}
-          objectType={trialObjectType}
-          onClose={() => {
-            trialRequestRef.current += 1;
-            setTrialMetric(undefined);
-            setTrialObjectType(undefined);
-          }}
-          onRun={(query) =>
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? queryObjectMetricDataV1(
-                  networkId,
-                  trialMetric.definition.id,
-                  trialMetric.definition.version,
-                  query,
-                )
-              : trialObjectMetricDataV1(networkId, trialMetric.definition, query)
-          }
-          onDrillThrough={(query, bucketKey, cursor) =>
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? queryObjectMetricDrillThroughV1(
-                  networkId,
-                  trialMetric.definition.id,
-                  trialMetric.definition.version,
-                  query,
-                  bucketKey,
-                  cursor,
-                )
-              : trialObjectMetricDrillThroughV1(
-                  networkId,
-                  trialMetric.definition,
-                  query,
-                  bucketKey,
-                  cursor,
-                )
-          }
-          open
-        />
-      ) : null}
       <ValueTypeListDrawer
         canModify={canModify}
         networkId={networkId}

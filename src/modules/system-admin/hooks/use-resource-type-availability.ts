@@ -7,6 +7,7 @@
 
 import { useCallback } from "react";
 
+import { authzResourceTypeProvided } from "@/modules/system-admin/utils/authz-catalog";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 
@@ -20,5 +21,8 @@ const KNOWLEDGE_BASE = "knowledge_base";
 /** Whether a resource type may be offered in authorization editors right now. */
 export function useResourceTypeAvailability(): (type: string) => boolean {
   const knowledgeBase = useCapability(CAPABILITIES.KNOWLEDGE_BASE) === "available";
-  return useCallback((type: string) => type !== KNOWLEDGE_BASE || knowledgeBase, [knowledgeBase]);
+  return useCallback(
+    (type: string) => (type !== KNOWLEDGE_BASE || knowledgeBase) && authzResourceTypeProvided(type),
+    [knowledgeBase],
+  );
 }

@@ -159,8 +159,8 @@ export function capabilityEntries(
       },
     });
   }
-  entries.push(
-    {
+  if (data.action !== undefined) {
+    entries.push({
       key: "action",
       title: k("action.title"),
       description: k("action.description"),
@@ -180,8 +180,10 @@ export function capabilityEntries(
         linkLabel: k("action.emptyLink"),
         text: k("action.empty"),
       },
-    },
-    {
+    });
+  }
+  if (data.fn !== undefined) {
+    entries.push({
       key: "function",
       title: k("function.title"),
       description: k("function.description"),
@@ -193,8 +195,8 @@ export function capabilityEntries(
         linkLabel: k("function.emptyLink"),
         text: k("function.empty"),
       },
-    },
-  );
+    });
+  }
   return entries;
 }
 

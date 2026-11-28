@@ -7,14 +7,10 @@
 
 import { networkPart } from "./network";
 import { versionsPart } from "./versions";
-import { eventClassesPart } from "./event-classes";
 import { conceptgroupPart } from "./concept-group";
 import { objecttypePart } from "./object-type";
 import { relationtypePart } from "./relation-type";
-import { actiontypePart } from "./action-type";
 import { integrationPart } from "./integration";
-import { metricPart } from "./metric";
-import { capabilityPart } from "./capability";
 import { packageImportPart } from "./package-import";
 import { declarationsPart } from "./declarations";
 import { propertyDeclarationsPart } from "./property-declarations";
@@ -34,14 +30,10 @@ export const knowledgeNetworkEnUS = {
   knowledgeNetwork: {
     ...networkPart,
     ...versionsPart,
-    ...eventClassesPart,
     ...conceptgroupPart,
     ...objecttypePart,
     ...relationtypePart,
-    ...actiontypePart,
     ...integrationPart,
-    ...metricPart,
-    ...capabilityPart,
     ...packageImportPart,
     ...declarationsPart,
     ...propertyDeclarationsPart,

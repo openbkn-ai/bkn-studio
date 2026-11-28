@@ -18,8 +18,7 @@ import {
 import type { ConsoleNavItem } from "@/app/shell/navigation/types";
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
-import { useLabFeatures } from "@/modules/execution-factory-lab/hooks/useLabFeatures";
-import { isMarketCatalogEnabled } from "@/modules/execution-factory/utils/market-catalog";
+import { isMarketCatalogEnabled } from "@/app/shell/navigation/market-catalog";
 
 /**
  * Apply five independent filters: pages this build carries, entries the deployment hides, local
@@ -27,7 +26,6 @@ import { isMarketCatalogEnabled } from "@/modules/execution-factory/utils/market
  * it from edition ordering.
  */
 export function useConsoleNavigation(): ConsoleNavItem[] {
-  const { features } = useLabFeatures();
   const { snapshot } = useEntitlementContext();
   const runtimeConfig = useRuntimeConfig();
 
@@ -41,10 +39,6 @@ export function useConsoleNavigation(): ConsoleNavItem[] {
               runtimeConfig.hiddenNavigation,
             ),
             {
-              hideCatalog: !features.catalog,
-              // Keep the execution-factory menu visible; it no longer follows the capabilities-lab
-              // hide_legacy_execution_factory_menu flag.
-              hideLegacyExecutionFactory: false,
               // The market catalog is not enabled yet and overlaps with Execution Unit Management.
               hideMarketCatalog: !isMarketCatalogEnabled(),
             },
@@ -55,7 +49,6 @@ export function useConsoleNavigation(): ConsoleNavItem[] {
         snapshot,
       ),
     [
-      features.catalog,
       runtimeConfig.currentUser.isSuperAdmin,
       runtimeConfig.currentUser.permissions,
       runtimeConfig.hiddenNavigation,

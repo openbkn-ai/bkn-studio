@@ -15,7 +15,6 @@ import { createPendingRequest } from "@/framework/request/pending-request";
 import i18n from "@/app/locales/i18n";
 import { unwrapSingleEntryResponse, type SingleEntryResponse } from "@/framework/request/normalize";
 import type {
-  CapabilityImportReport,
   KnowledgeNetworkExportFormat,
   KnowledgeNetworkBindingPolicy,
   KnowledgeNetworkImportMode,
@@ -42,7 +41,6 @@ import {
   mockNetworkCheckResult,
 } from "@/modules/knowledge-network/services/mock/declaration-refusals";
 import {
-  mockActionTypes,
   mockConceptGroups,
   mockKnowledgeNetworks,
   mockObjectTypes,
@@ -245,7 +243,6 @@ export async function createKnowledgeNetwork(input: KnowledgeNetworkMutationPayl
     mockConceptGroups[nextRecord.id] = [];
     mockObjectTypes[nextRecord.id] = [];
     mockRelationTypes[nextRecord.id] = [];
-    mockActionTypes[nextRecord.id] = [];
 
     await wait(undefined);
     return projectMockKnowledgeNetwork(nextRecord);
@@ -311,7 +308,6 @@ export async function deleteKnowledgeNetwork(networkId: string) {
     delete mockConceptGroups[networkId];
     delete mockObjectTypes[networkId];
     delete mockRelationTypes[networkId];
-    delete mockActionTypes[networkId];
     await wait(undefined);
     return;
   }
@@ -586,33 +582,16 @@ export function isKnowledgeNetworkPackage(fileName: string) {
   return KNOWLEDGE_NETWORK_PACKAGE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
 }
 
-type BackendCapabilityImportReport = {
-  bound?: number;
-  skipped?: Array<{
-    box_name?: string;
-    capability_type?: string;
-    name?: string;
-    reason?: string;
-  }> | null;
+/**
+ * What the backend replied to a package import. A build with the Dynamic Model reads the capability
+ * report it adds (see the `networkDataReadPackageImportReport` slot); Community ignores it.
+ */
+export type KnowledgeNetworkPackageImportResult = {
+  capabilities?: unknown;
 };
 
-export function mapCapabilityImportReport(
-  report: BackendCapabilityImportReport | null | undefined,
-): CapabilityImportReport {
-  return {
-    bound: report?.bound ?? 0,
-    skipped: (report?.skipped ?? []).map((skip) => ({
-      boxName: skip.box_name ?? "",
-      capabilityType: skip.capability_type ?? "",
-      name: skip.name ?? "",
-      reason: skip.reason ?? "",
-    })),
-  };
-}
-
 /**
- * Imports a BKN package (`POST /bkns`), the format studio exports. Unlike a JSON import it also
- * mounts the capabilities the package declares, and replies what it could not mount and why.
+ * Imports a BKN package (`POST /bkns`), the format studio exports.
  */
 export async function importKnowledgeNetworkPackage(
   file: File,
@@ -620,7 +599,7 @@ export async function importKnowledgeNetworkPackage(
   bindingPolicy: KnowledgeNetworkBindingPolicy = "preserve",
   strictMode = false,
   confirmClearDeclarations = false,
-): Promise<CapabilityImportReport> {
+): Promise<KnowledgeNetworkPackageImportResult> {
   if (useMock) {
     const identifier = file.name.replace(/\.(tar\.gz|tgz|tar|zip)$/i, "");
     await refuseMockOverwrite(identifier, importMode, confirmClearDeclarations);
@@ -641,26 +620,13 @@ export async function importKnowledgeNetworkPackage(
         updaterName: "Imported User",
       });
     }
-    // A package from another environment: one knowledge base and one skill could not be bound.
-    return wait(
-      mapCapabilityImportReport(
-        bindingPolicy === "detach"
-          ? { bound: 0, skipped: [] }
-          : {
-              bound: 3,
-              skipped: [
-                { capability_type: "knowledge_base", name: "Contracts", reason: "ambiguous_name" },
-                { capability_type: "skill", name: "delivery-risk", reason: "not_found" },
-              ],
-            },
-      ),
-    );
+    return wait({});
   }
 
   const form = new FormData();
   form.append("file", file);
   try {
-    const response = await http.post<{ capabilities?: BackendCapabilityImportReport | null }>(
+    const response = await http.post<KnowledgeNetworkPackageImportResult | null>(
       "/bkn-backend/v1/bkns",
       form,
       {
@@ -674,7 +640,7 @@ export async function importKnowledgeNetworkPackage(
         timeout: KNOWLEDGE_NETWORK_IMPORT_TIMEOUT_MS,
       },
     );
-    return mapCapabilityImportReport(response.data?.capabilities);
+    return { capabilities: response.data?.capabilities };
   } catch (error) {
     rethrowImportError(error);
   }

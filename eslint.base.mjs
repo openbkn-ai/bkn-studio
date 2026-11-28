@@ -12,7 +12,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export const ignoreConfig = {
-  ignores: ["dist", "node_modules", "scripts/**", "tests/e2e/**", "tests/execution-factory/**"],
+  ignores: ["dist", "node_modules", "scripts/**", "tests/e2e/**"],
 };
 
 export const reactPluginConfig = {

@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { CypherAgentError } from "@/modules/knowledge-network/cypher/cypher-ai";
 
 import { CypherQueryScene } from "./CypherQueryScene";
@@ -21,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   generateCypher: vi.fn(),
   explainCypher: vi.fn(),
   downloadText: vi.fn(),
-  listToolboxes: vi.fn(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -131,10 +131,6 @@ vi.mock("@/modules/knowledge-network/components/cypher/CypherEditor", async () =
   };
 });
 
-vi.mock("@/modules/execution-factory/services/toolbox.service", () => ({
-  listToolboxes: mocks.listToolboxes,
-}));
-
 // echarts needs a real canvas; the chart itself is covered by the option builder's tests.
 vi.mock("@/modules/knowledge-network/components/cypher/CypherChart", () => ({
   CypherChart: () => <div data-testid="chart" />,
@@ -203,7 +199,10 @@ beforeEach(() => {
   mocks.downloadText.mockReset();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetExtensionsForTesting();
+});
 
 describe("CypherQueryScene", () => {
   it("runs a sample query from the schema panel and shows a count as a table", async () => {
@@ -807,41 +806,25 @@ describe("CypherQueryScene", () => {
     expect(mocks.runCypherQuery.mock.calls[0][0]).toMatchObject({ query, parameters: undefined });
   });
 
-  it("publishes the statement to a chosen toolbox, its $name parameters as inputs", async () => {
-    mocks.listToolboxes.mockResolvedValue({
-      items: [{ boxId: "box-1", name: "supply_functions" }],
-      total: 1,
-      page: 1,
-      pageSize: 100,
-    });
-    const onPublishFunction = vi.fn();
-    render(
-      <CypherQueryScene knId="worldcup" networkId="kn-1" onPublishFunction={onPublishFunction} />,
-    );
+  it("hands the statement to the publish-as-function slot of an extension", async () => {
+    registerExtension({
+      id: "test-publish",
+      slots: {
+        agentCypherPublishFunction: ({ networkId, query }) => (
+          <button data-testid="slot-publish" type="button">
+            {`${networkId}|${query}`}
+          </button>
+        ),
+      },
+    } as Parameters<typeof registerExtension>[0]);
+    render(<CypherQueryScene knId="worldcup" networkId="kn-1" />);
     await screen.findByTestId("cypher-schema-object-teams");
 
-    fireEvent.change(editor(), {
-      target: { value: "MATCH (t:teams) WHERE t.rank < $rank RETURN count(t)" },
-    });
-    fireEvent.click(screen.getByTestId("cypher-editor-publish"));
-
-    fireEvent.mouseDown(
-      await screen.findByRole("combobox", { name: "knowledgeNetwork.cypherQuery.publish.toolbox" }),
-    );
-    fireEvent.click(await screen.findByText("supply_functions"));
-    fireEvent.click(screen.getByText("knowledgeNetwork.cypherQuery.publish.ok"));
-
-    expect(mocks.listToolboxes).toHaveBeenCalledWith(
-      expect.objectContaining({ metadataType: "function" }),
-    );
-    expect(onPublishFunction).toHaveBeenCalledWith("box-1", {
-      query: "MATCH (t:teams) WHERE t.rank < $rank RETURN count(t)",
-      knId: "kn-1",
-      inputs: [{ name: "rank", type: "string", required: true, description: "" }],
-    });
+    fireEvent.change(editor(), { target: { value: "RETURN 1" } });
+    expect(screen.getByTestId("slot-publish").textContent).toBe("kn-1|RETURN 1");
   });
 
-  it("offers no publishing to a viewer who cannot edit functions", async () => {
+  it("offers no publishing without an extension that provides it", async () => {
     render(<CypherQueryScene knId="worldcup" networkId="kn-1" />);
     await screen.findByTestId("cypher-schema-object-teams");
     fireEvent.change(editor(), { target: { value: "RETURN 1" } });

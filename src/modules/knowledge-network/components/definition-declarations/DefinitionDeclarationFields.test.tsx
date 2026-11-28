@@ -24,7 +24,6 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }));
 
 vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => ({
-  getKnowledgeNetworkActionType: mocks.read,
   getKnowledgeNetworkObjectType: mocks.read,
   getKnowledgeNetworkRelationType: mocks.read,
 }));
@@ -186,6 +185,23 @@ describe("DeprecatedBanner and DeprecatedName", () => {
     );
     // A replacement gone or hidden reads as unnamed, without an error toast of its own.
     expect(mocks.read).toHaveBeenCalledWith("clinic", "order_by_doctor", { skipErrorToast: true });
+  });
+
+  it("reads no name for an action type replacement without the Dynamic Model", async () => {
+    renderWithoutAntdStyles(
+      <MemoryRouter>
+        <DeprecatedBanner
+          declarations={{
+            lifecycle: { reason: "旧编码", replacedBy: "order_action", status: "deprecated" },
+          }}
+          kind="action_type"
+          networkId="clinic"
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(`${PREFIX}.banner.action_type {"reason":"旧编码"}`)).toBeTruthy();
+    await Promise.resolve();
+    expect(mocks.read).not.toHaveBeenCalled();
   });
 
   it("shows nothing for a definition in use", () => {

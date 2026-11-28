@@ -30,9 +30,7 @@ export const knowledgeNetworkModuleManifest = {
     "bkn-backend/knowledge-networks",
     "bkn-backend/concept-groups",
     "bkn-backend/object-types",
-    "bkn-backend/v1/object-metrics",
     "mf-model-manager/v1",
-    "ontology-query/v1/object-metrics",
   ],
   scenes: [
     {
@@ -47,19 +45,6 @@ export const knowledgeNetworkModuleManifest = {
       description:
         "Render the knowledge-network workspace shell for overview, modeling, and resource sections.",
       inputs: ["networkId?", "section"],
-    },
-    {
-      id: "knowledge-network.metric-form",
-      exportName: "ObjectMetricFormScene",
-      description: "Create or edit an object-centered atomic, derived, or composite metric.",
-      inputs: ["mode"],
-    },
-    {
-      id: "knowledge-network.metric-detail",
-      exportName: "ObjectMetricDetailScene",
-      description:
-        "View object-metric definitions, immutable versions, and logical-property binding.",
-      inputs: [],
     },
   ],
 } as const;

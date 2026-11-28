@@ -12,9 +12,6 @@ import {
   flattenSafeGrants,
   isStudioPermissionGranted,
 } from "@/framework/auth/permission-map";
-import { executionFactoryLabPermissions } from "@/modules/execution-factory-lab/permissions";
-import { executionFactoryLabModuleManifest } from "@/modules/execution-factory-lab/module.manifest";
-import { executionFactoryModuleManifest } from "@/modules/execution-factory/module.manifest";
 import { defaultDevPermissions } from "@/framework/runtime/module-manifests";
 
 /**
@@ -208,10 +205,10 @@ describe("isStudioPermissionGranted", () => {
 
   it("沙箱运行时不由 is_admin 推导，避免三员角色取得业务入口", () => {
     expect(
-      isStudioPermissionGranted(executionFactoryLabPermissions.sandboxRuntimeView, grants, false),
+      isStudioPermissionGranted("execution-factory-lab:sandbox-runtime:view", grants, false),
     ).toBe(false);
     expect(
-      isStudioPermissionGranted(executionFactoryLabPermissions.sandboxRuntimeView, grants, true),
+      isStudioPermissionGranted("execution-factory-lab:sandbox-runtime:view", grants, true),
     ).toBe(false);
   });
 
@@ -240,44 +237,6 @@ describe("isStudioPermissionGranted", () => {
       true,
     );
     expect(isStudioPermissionGranted("knowledge-network:edit", knowledgeGrants, false)).toBe(false);
-  });
-});
-
-describe("执行工厂权限点覆盖", () => {
-  it("除去有意不映的三条，其余全部可由 bkn-safe 授权解析", () => {
-    // A user granted every operation on all four resource types should match every execution-factory permission point.
-    const fullGrants = flattenSafeGrants(
-      ["function", "tool_box", "mcp", "skill"].map((type) => ({
-        operations: [
-          "create",
-          "modify",
-          "delete",
-          "view",
-          "publish",
-          "unpublish",
-          "authorize",
-          "public_access",
-          "execute",
-        ],
-        resource: { id: "*", type },
-      })),
-    );
-    const all = [
-      ...executionFactoryModuleManifest.permissions,
-      ...executionFactoryLabModuleManifest.permissions,
-    ];
-
-    const unresolved = all.filter(
-      (permission) => !isStudioPermissionGranted(permission, fullGrants, false),
-    );
-
-    // catalog:install remains blocked because the backend has no endpoint. Sandbox runtime is
-    // intentionally absent: its menu is reserved for resource-wildcard super administrators.
-    expect(unresolved.sort()).toEqual([
-      "execution-factory-lab:catalog:install",
-      "execution-factory-lab:sandbox-runtime:view",
-      "execution-factory:catalog:install",
-    ]);
   });
 });
 
@@ -393,10 +352,15 @@ describe("deriveStudioPermissions", () => {
 
   it("普通用户拿得到能力相关权限——修复前这里恒为空", () => {
     const grants = flattenSafeGrants(REAL_NON_ADMIN_GRANTS);
-    const derived = deriveStudioPermissions(defaultDevPermissions, grants, false);
+    const candidates = [
+      "execution-factory-lab:capability:view",
+      "execution-factory-lab:capability:create",
+      "execution-factory-lab:sandbox-runtime:view",
+    ];
+    const derived = deriveStudioPermissions(candidates, grants, false);
 
-    expect(derived).toContain(executionFactoryLabPermissions.capabilityView);
-    expect(derived).toContain(executionFactoryLabPermissions.capabilityCreate);
-    expect(derived).not.toContain(executionFactoryLabPermissions.sandboxRuntimeView);
+    expect(derived).toContain("execution-factory-lab:capability:view");
+    expect(derived).toContain("execution-factory-lab:capability:create");
+    expect(derived).not.toContain("execution-factory-lab:sandbox-runtime:view");
   });
 });

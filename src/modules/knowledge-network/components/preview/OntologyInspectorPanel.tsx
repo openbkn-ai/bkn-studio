@@ -13,8 +13,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { DeprecatedName } from "@/modules/knowledge-network/components/definition-declarations/DeprecatedName";
-import { EventClassTag } from "@/modules/knowledge-network/components/event-class/EventClassTag";
 import { definitionDetailPath } from "@/modules/knowledge-network/components/definition-declarations/definition-path";
 import { useDefinitionName } from "@/modules/knowledge-network/components/definition-declarations/use-definition-name";
 import { getKnowledgeNetworkObjectTypeDetail } from "@/modules/knowledge-network/services/knowledge-network.service";
@@ -71,6 +71,7 @@ export function OntologyInspectorPanel({
   onSelect,
 }: OntologyInspectorPanelProps) {
   const { t } = useTranslation();
+  const EventClassMark = extensionSlot("ObjectTypeEventClassMark");
   const entity = objectTypes.find((item) => item.id === selectedId) ?? null;
 
   const resolveIndexLabel = (record: KnowledgeNetworkObjectTypeRecord) => {
@@ -139,7 +140,7 @@ export function OntologyInspectorPanel({
               <span className={styles.legendName}>
                 <DeprecatedName declarations={item.declarations}>{item.name}</DeprecatedName>
               </span>
-              {eventClassIds?.has(item.id) ? <EventClassTag /> : null}
+              {EventClassMark && eventClassIds?.has(item.id) ? <EventClassMark /> : null}
               {hasIndexedLegend(item) ? <span className={styles.legendIndexed} /> : null}
             </button>
           ))}
@@ -169,7 +170,7 @@ export function OntologyInspectorPanel({
                 </Link>
               </strong>
             </DeprecatedName>
-            {eventClassIds?.has(entity.id) ? <EventClassTag /> : null}
+            {EventClassMark && eventClassIds?.has(entity.id) ? <EventClassMark /> : null}
           </div>
           <span className={styles.headMeta}>{resolveIndexLabel(entity)}</span>
           <Replacement declarations={entity.declarations} networkId={networkId} />

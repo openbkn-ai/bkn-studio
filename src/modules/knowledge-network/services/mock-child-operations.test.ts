@@ -20,11 +20,6 @@ vi.mock("@/modules/knowledge-network/services/shared/runtime", async () => {
 });
 
 import {
-  getKnowledgeNetworkActionTypeDetail,
-  listKnowledgeNetworkActionTypePage,
-  listKnowledgeNetworkActionTypes,
-} from "./action-type.service";
-import {
   getKnowledgeNetworkConceptGroup,
   listKnowledgeNetworkConceptGroupPage,
   listKnowledgeNetworkConceptGroups,
@@ -51,13 +46,12 @@ describe("knowledge-network mock child operations", () => {
   afterEach(() => vi.unstubAllEnvs());
   it("projects operations on every list response used by operation-gated menus", async () => {
     const networkId = "kn-domain-risk";
-    const [conceptGroups, objectTypes, actionTypes] = await Promise.all([
+    const [conceptGroups, objectTypes] = await Promise.all([
       listKnowledgeNetworkConceptGroups(networkId),
       listKnowledgeNetworkObjectTypes(networkId),
-      listKnowledgeNetworkActionTypes(networkId),
     ]);
 
-    for (const record of [conceptGroups[0], objectTypes[0], actionTypes[0]]) {
+    for (const record of [conceptGroups[0], objectTypes[0]]) {
       expect(record?.operations).toEqual(["view_detail", "query_data", "modify", "delete"]);
     }
   });
@@ -104,11 +98,6 @@ describe("knowledge-network mock viewer", () => {
         list: () => listKnowledgeNetworkRelationTypes(networkId),
         page: () => listKnowledgeNetworkRelationTypePage(networkId, query),
         detail: (id: string) => getKnowledgeNetworkRelationTypeDetail(networkId, id),
-      },
-      {
-        list: () => listKnowledgeNetworkActionTypes(networkId),
-        page: () => listKnowledgeNetworkActionTypePage(networkId, query),
-        detail: (id: string) => getKnowledgeNetworkActionTypeDetail(networkId, id),
       },
       {
         list: () => listKnowledgeNetworkConceptGroups(networkId),

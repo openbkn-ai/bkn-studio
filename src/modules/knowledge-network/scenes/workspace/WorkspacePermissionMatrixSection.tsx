@@ -26,8 +26,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
-import { listKnowledgeNetworkActionTypes } from "@/modules/knowledge-network/services/action-type.service";
-import { listObjectMetricsV1 } from "@/modules/knowledge-network/services/object-metric.service";
+import { extensionSlot } from "@/framework/extension/registry";
+import type { WorkspacePermissionResourceLoader } from "@/framework/extension/slots/workspace";
 import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
 import { getEffectivePropertySnapshot } from "@/modules/knowledge-network/services/property-authorization.service";
 import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
@@ -96,13 +96,9 @@ type ObjectPermissionRow = {
   fields: PropertyGrantEntry[];
 };
 
-const CATEGORIES: Category[] = [
-  "knowledge_network",
-  "object_type",
-  "relation_type",
-  "action_type",
-  "metric",
-];
+const BASE_CATEGORIES: Category[] = ["knowledge_network", "object_type", "relation_type"];
+/** Resource kinds a build with the Dynamic Model adds, in the order of the tabs. */
+const EXTENSION_CATEGORIES = ["action_type", "metric"] as const;
 const EMPTY_ROWS: ResourceRow[] = [];
 const EMPTY_GROUPS: Partial<Record<Category, ResourceRow[]>> = {};
 const CATEGORY_LABELS: Record<Category, string> = {
@@ -122,38 +118,21 @@ const OPERATORS: Record<string, string> = {
   not_in: "∉",
 };
 
-async function loadMetricNames(networkId: string): Promise<Array<{ id: string; name: string }>> {
-  const entries: Array<{ id: string; name: string }> = [];
-  while (true) {
-    const page = await listObjectMetricsV1(
-      networkId,
-      { limit: 100, offset: entries.length },
-      { skipErrorToast: true },
-    );
-    entries.push(
-      ...page.entries.map(({ definition }) => ({ id: definition.id, name: definition.name })),
-    );
-    if (entries.length >= page.total_count) return entries;
-    if (page.entries.length === 0) throw new Error("Incomplete object metric list");
-  }
-}
-
 async function loadCategory(
   category: Category,
   networkId: string,
   networkName: string,
   canAuthorize: boolean,
+  loadExtension?: WorkspacePermissionResourceLoader,
 ): Promise<ResourceRow[]> {
   if (category === "knowledge_network")
     return [{ id: networkId, name: networkName, objId: networkId, type: category, canAuthorize }];
-  const records =
+  const records: Array<{ id: string; name: string; operations?: string[] }> =
     category === "object_type"
       ? await listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true })
       : category === "relation_type"
         ? await listKnowledgeNetworkRelationTypes(networkId)
-        : category === "action_type"
-          ? await listKnowledgeNetworkActionTypes(networkId, { skipErrorToast: true })
-          : await loadMetricNames(networkId);
+        : ((await loadExtension?.(networkId)) ?? []);
   return records.map((record) => ({
     id: record.id,
     name: record.name,
@@ -162,10 +141,9 @@ async function loadCategory(
     // Match the existing KN child authorization drawer: parent authorize plus visible child.
     canAuthorize:
       canAuthorize &&
-      (category === "metric" ||
-        ("operations" in record &&
-          Array.isArray(record.operations) &&
-          record.operations.includes("view_detail"))),
+      (record.operations === undefined
+        ? category === "metric"
+        : Array.isArray(record.operations) && record.operations.includes("view_detail")),
   }));
 }
 
@@ -190,6 +168,14 @@ export function WorkspacePermissionMatrixSection({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const extensionLoaders = extensionSlot("workspacePermissionResourceLoaders");
+  const categories = useMemo<Category[]>(
+    () => [
+      ...BASE_CATEGORIES,
+      ...EXTENSION_CATEGORIES.filter((category) => extensionLoaders?.[category] !== undefined),
+    ],
+    [extensionLoaders],
+  );
   const [tab, setTab] = useState("objects");
   const [resourceState, setResourceState] = useState<{
     networkId: string;
@@ -236,8 +222,8 @@ export function WorkspacePermissionMatrixSection({
   const resourceGroups =
     resourceState.networkId === networkId ? resourceState.groups : EMPTY_GROUPS;
   const resources = useMemo(
-    () => CATEGORIES.flatMap((category) => resourceGroups[category] ?? EMPTY_ROWS),
-    [resourceGroups],
+    () => categories.flatMap((category) => resourceGroups[category] ?? EMPTY_ROWS),
+    [categories, resourceGroups],
   );
   const objectRows = resourceGroups.object_type ?? EMPTY_ROWS;
   const objectLoading = !resourceGroups.object_type && !resourceErrors.includes("object_type");
@@ -353,13 +339,21 @@ export function WorkspacePermissionMatrixSection({
     setResourceState({ networkId, groups: EMPTY_GROUPS });
     setResourceErrors([]);
     void Promise.all(
-      CATEGORIES.map(async (category) => {
+      categories.map(async (category) => {
         if (category === "metric" && !metricsAvailable) {
           setResourceState((current) => ({ networkId, groups: { ...current.groups, metric: [] } }));
           return;
         }
         try {
-          const rows = await loadCategory(category, networkId, networkName, canAuthorize);
+          const rows = await loadCategory(
+            category,
+            networkId,
+            networkName,
+            canAuthorize,
+            category === "action_type" || category === "metric"
+              ? extensionLoaders?.[category]
+              : undefined,
+          );
           if (active)
             setResourceState((current) =>
               current.networkId === networkId
@@ -376,7 +370,15 @@ export function WorkspacePermissionMatrixSection({
     return () => {
       active = false;
     };
-  }, [networkId, networkName, canAuthorize, resourceRevision, metricsAvailable]);
+  }, [
+    networkId,
+    networkName,
+    canAuthorize,
+    resourceRevision,
+    metricsAvailable,
+    categories,
+    extensionLoaders,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -1252,7 +1254,11 @@ export function WorkspacePermissionMatrixSection({
               setTab(value);
               setResourcePage(1);
             }}
-            items={tabs.filter((item) => metricsAvailable || item.key !== "metrics")}
+            items={tabs.filter(
+              (item) =>
+                (item.key !== "actions" || categories.includes("action_type")) &&
+                (item.key !== "metrics" || (metricsAvailable && categories.includes("metric"))),
+            )}
             className={styles.matrixTabs}
           />
         </div>

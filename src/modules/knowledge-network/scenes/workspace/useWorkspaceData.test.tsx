@@ -5,44 +5,22 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { KnowledgeNetworkRecord } from "@/modules/knowledge-network/types/knowledge-network";
 
 import { useWorkspaceData } from "./useWorkspaceData";
 
-const {
-  entitlementState,
-  getKnowledgeNetwork,
-  getKnowledgeNetworkStatistics,
-  listKnowledgeNetworkCapabilities,
-  listObjectMetricsV1,
-} = vi.hoisted(() => ({
-  entitlementState: { value: "available" },
+const { getKnowledgeNetwork, getKnowledgeNetworkStatistics } = vi.hoisted(() => ({
   getKnowledgeNetwork: vi.fn<() => Promise<KnowledgeNetworkRecord | null>>(),
   getKnowledgeNetworkStatistics: vi.fn(),
-  listKnowledgeNetworkCapabilities: vi.fn(),
-  listObjectMetricsV1: vi.fn(),
-}));
-
-vi.mock("@/modules/knowledge-network/services/capability-binding.service", () => ({
-  listKnowledgeNetworkCapabilities,
-}));
-
-vi.mock("@/framework/entitlement/use-entitlement", () => ({
-  useCapability: () => entitlementState.value,
 }));
 
 vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => ({
   getKnowledgeNetwork,
   getKnowledgeNetworkStatistics,
-  listKnowledgeNetworkActionTypes: vi.fn(() => []),
-  listKnowledgeNetworkConceptGroups: vi.fn(() => []),
-  listObjectMetricsV1,
-  listKnowledgeNetworkObjectTypes: vi.fn(() => []),
   listKnowledgeNetworkRecentObjects: vi.fn(() => []),
-  listKnowledgeNetworkRelationTypes: vi.fn(() => []),
 }));
 
 function createDetail(metricsTotal = 0): KnowledgeNetworkRecord {
@@ -73,30 +51,22 @@ function createDetail(metricsTotal = 0): KnowledgeNetworkRecord {
 }
 
 afterEach(() => {
-  entitlementState.value = "available";
   vi.clearAllMocks();
 });
 
-describe("useWorkspaceData metrics sidebar count", () => {
-  it("merges metrics total when metrics resolves before detail in the same batch", async () => {
+describe("useWorkspaceData sidebar counts", () => {
+  it("merges counts a section read before the network loaded", async () => {
     let resolveDetail: (value: KnowledgeNetworkRecord) => void = () => {};
     const detailPromise = new Promise<KnowledgeNetworkRecord>((resolve) => {
       resolveDetail = resolve;
     });
 
     getKnowledgeNetwork.mockReturnValue(detailPromise);
-    listObjectMetricsV1.mockResolvedValue({
-      entries: [],
-      total_count: 12,
-    });
     getKnowledgeNetworkStatistics.mockResolvedValue(createDetail(0).statistics);
 
-    const { result } = renderHook(() => useWorkspaceData("kn-1", "metrics"));
+    const { result } = renderHook(() => useWorkspaceData("kn-1"));
 
-    await waitFor(() => {
-      expect(listObjectMetricsV1).toHaveBeenCalled();
-    });
-
+    act(() => result.current.applyStatistics({ metricsTotal: 12 }));
     resolveDetail(createDetail(0));
 
     await waitFor(() => {
@@ -104,99 +74,27 @@ describe("useWorkspaceData metrics sidebar count", () => {
     });
   });
 
-  it("does not request Object Metrics when the deployment capability is unavailable", async () => {
-    entitlementState.value = "not-installed";
+  it("keeps a count a section applied when the statistics call answers later", async () => {
     getKnowledgeNetwork.mockResolvedValue(createDetail(0));
-    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail(0).statistics);
+    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail(3).statistics);
 
-    renderHook(() => useWorkspaceData("kn-1", "metrics"));
+    const { result } = renderHook(() => useWorkspaceData("kn-1"));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
 
-    await waitFor(() => {
-      expect(getKnowledgeNetwork).toHaveBeenCalled();
-    });
-    expect(listObjectMetricsV1).not.toHaveBeenCalled();
-  });
-});
+    act(() => result.current.applyStatistics({ metricsTotal: 12 }));
+    await waitFor(() => expect(getKnowledgeNetworkStatistics).toHaveBeenCalled());
 
-describe("useWorkspaceData direct capability mounts", () => {
-  it.each([
-    ["functions", "function", "function"],
-    ["apis", "function", "openapi"],
-    ["mcp", "mcp_tool", ""],
-  ] as const)("shows only mounted %s entries", async (section, type, metadataType) => {
-    getKnowledgeNetwork.mockResolvedValue(createDetail());
-    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail().statistics);
-    listKnowledgeNetworkCapabilities.mockResolvedValue({
-      boxes: [],
-      entries: [{ id: "binding-1", boxId: "box-1", metadataType, name: "Direct mount" }],
-      metadataAvailable: true,
-      totalCount: 1,
-    });
-
-    const { result } = renderHook(() => useWorkspaceData("kn-1", section));
-
-    await waitFor(() => {
-      const data = section === "mcp" ? result.current.mcpTools : result.current[section];
-      expect(data.entries.map((entry) => entry.name)).toEqual(["Direct mount"]);
-      expect(data.totalCount).toBe(1);
-    });
-    expect(listKnowledgeNetworkCapabilities).toHaveBeenCalledWith(
-      "kn-1",
-      expect.objectContaining({ mountedOnly: true, type }),
-    );
+    expect(result.current.detail?.statistics.metricsTotal).toBe(12);
   });
 
-  it("hides reference-only rows if an older backend ignores mounted_only", async () => {
-    getKnowledgeNetwork.mockResolvedValue(createDetail());
-    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail().statistics);
-    listKnowledgeNetworkCapabilities.mockResolvedValue({
-      boxes: [],
-      entries: [
-        { id: "", boxId: "box-1", metadataType: "function", name: "Action reference" },
-        { id: "binding-1", boxId: "box-1", metadataType: "function", name: "Direct mount" },
-      ],
-      metadataAvailable: true,
-      totalCount: 2,
-    });
+  it("takes the statistics call's counts when no section applied any", async () => {
+    getKnowledgeNetwork.mockResolvedValue(createDetail(0));
+    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail(3).statistics);
 
-    const { result } = renderHook(() => useWorkspaceData("kn-1", "functions"));
+    const { result } = renderHook(() => useWorkspaceData("kn-1"));
 
     await waitFor(() => {
-      expect(result.current.functions.entries.map((entry) => entry.name)).toEqual(["Direct mount"]);
-      expect(result.current.functions.totalCount).toBe(1);
+      expect(result.current.detail?.statistics.metricsTotal).toBe(3);
     });
-  });
-
-  it("reads the next mount page before splitting API and Function rows", async () => {
-    getKnowledgeNetwork.mockResolvedValue(createDetail());
-    getKnowledgeNetworkStatistics.mockResolvedValue(createDetail().statistics);
-    listKnowledgeNetworkCapabilities.mockImplementation(
-      (_networkId: string, query: { offset?: number }) =>
-        Promise.resolve({
-          boxes: [],
-          entries:
-            query.offset === 1000
-              ? [{ id: "api-1", boxId: "box-api", metadataType: "openapi", name: "API" }]
-              : Array.from({ length: 1000 }, (_, index) => ({
-                  id: `function-${index}`,
-                  boxId: "box-function",
-                  metadataType: "function",
-                  name: `Function ${index}`,
-                })),
-          metadataAvailable: true,
-          totalCount: 1001,
-        }),
-    );
-
-    const { result } = renderHook(() => useWorkspaceData("kn-1", "apis"));
-
-    await waitFor(() => {
-      expect(result.current.apis.entries.map((entry) => entry.id)).toEqual(["api-1"]);
-      expect(result.current.functions.totalCount).toBe(1000);
-    });
-    expect(listKnowledgeNetworkCapabilities).toHaveBeenCalledWith(
-      "kn-1",
-      expect.objectContaining({ mountedOnly: true, offset: 1000, type: "function" }),
-    );
   });
 });

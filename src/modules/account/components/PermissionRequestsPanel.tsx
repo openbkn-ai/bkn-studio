@@ -39,6 +39,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   isRequestConflict,
   isRequestForbidden,
@@ -131,10 +132,11 @@ function resourceDetailPath(request: PermissionRequest) {
   if (request.resource_type === "knowledge_base") return `knowledge-base/${encodedID}`;
   if (request.resource_type === "catalog") return `data-catalog/catalog/${encodedID}`;
   if (request.resource_type === "resource") return `data-catalog/resource/${encodedID}`;
-  if (request.resource_type === "tool_box") return `execution-factory/toolboxes/${encodedID}/edit`;
-  if (request.resource_type === "mcp") return `execution-factory/mcp/${encodedID}`;
-  if (request.resource_type === "skill") return `execution-factory/skills/${encodedID}`;
-  return undefined;
+  // Toolboxes, MCP services and Skills have a page only in a build with the execution factory.
+  return extensionSlot("agentCypherExecutionResourcePath")?.(
+    request.resource_type,
+    request.resource_id,
+  );
 }
 
 export function PermissionRequestsPanel({

@@ -26,6 +26,7 @@ import { useEntitlement } from "@/framework/entitlement/use-entitlement";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import modalStyles from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal.module.css";
+import { graphSelectionOfResource } from "@/modules/knowledge-network/components/object-type/graph-selection";
 import {
   ObjectTypeResourceGraph,
   type ObjectTypeGraphSelectedResource,
@@ -627,18 +628,7 @@ export function RelationTypeListPanel({
       const nextParams = new URLSearchParams(searchParams);
       writeKnowledgeNetworkGraphSelection(
         nextParams,
-        resource
-          ? {
-              id:
-                resource.kind === "object"
-                  ? resource.id
-                  : resource.kind === "metric"
-                    ? resource.value.definition.id
-                    : resource.value.id,
-              kind: resource.kind,
-              ...(resource.kind === "metric" ? { version: resource.value.definition.version } : {}),
-            }
-          : undefined,
+        resource ? graphSelectionOfResource(resource) : undefined,
       );
       if (nextParams.toString() !== searchParams.toString()) {
         setSearchParams(nextParams, { replace: true });
@@ -847,7 +837,6 @@ export function RelationTypeListPanel({
                     canRequestObjectPermission={false}
                     initialSelectedResource={restoredGraphSelection}
                     key={graphObjects.selected.id}
-                    metricsAvailable={false}
                     networkId={networkId}
                     networkName={networkName}
                     objectType={graphObjects.selected}
@@ -883,33 +872,6 @@ export function RelationTypeListPanel({
                         },
                       );
                     }}
-                    onExecuteAction={(action) => {
-                      void navigate(
-                        `/knowledge-network/workspace/${networkId}/action-types/${action.id}/execution`,
-                        {
-                          state: {
-                            knowledgeNetworkReturnTo: graphReturnTo({
-                              id: action.id,
-                              kind: "action",
-                            }),
-                          },
-                        },
-                      );
-                    }}
-                    onOpenAction={(action) => {
-                      void navigate(
-                        `/knowledge-network/workspace/${networkId}/action-types/${action.id}/detail`,
-                        {
-                          state: {
-                            knowledgeNetworkReturnTo: graphReturnTo({
-                              id: action.id,
-                              kind: "action",
-                            }),
-                          },
-                        },
-                      );
-                    }}
-                    onOpenMetric={() => undefined}
                     onOpenObject={(objectTypeId) => {
                       void navigate(
                         `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/detail`,
@@ -958,7 +920,6 @@ export function RelationTypeListPanel({
                       setSelectedGraphObjectTypeId(objectTypeId);
                       setSelectedGraphRelationType(null);
                     }}
-                    onTrialMetric={() => undefined}
                     permissionRequestsEnabled={permissionRequestsEnabled}
                     refreshVersion={refreshVersion}
                     resourceScope="relations"

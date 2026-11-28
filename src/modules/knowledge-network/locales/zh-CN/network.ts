@@ -406,4 +406,6 @@ export const networkPart = {
   workspaceRelationTypes: "关系类",
   workspaceResources: "资源",
   workspaceTitle: "知识网络工作区",
+  /** The workspace sidebar names the entry before the enterprise copy of the page is there. */
+  eventClasses: { nav: "事件类" },
 };

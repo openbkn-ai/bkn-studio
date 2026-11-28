@@ -439,4 +439,6 @@ export const networkPart = {
   workspaceRelationTypes: "Relation types",
   workspaceResources: "Resources",
   workspaceTitle: "Knowledge network workspace",
+  /** The workspace sidebar names the entry before the enterprise copy of the page is there. */
+  eventClasses: { nav: "Event classes" },
 };

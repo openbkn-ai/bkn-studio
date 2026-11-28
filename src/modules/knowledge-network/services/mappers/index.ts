@@ -6,8 +6,6 @@
  */
 
 import type {
-  KnowledgeNetworkActionTypeKind,
-  KnowledgeNetworkActionTypeRecord,
   ConceptGroupDetail,
   ConceptGroupRecord,
   ConceptGroupRelatedItem,
@@ -29,7 +27,6 @@ import type {
   RelationTypeDetail,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import type {
-  BackendActionType,
   BackendConceptGroup,
   BackendDataProperty,
   BackendKnowledgeNetwork,
@@ -40,8 +37,7 @@ import type {
   BackendRelationType,
   BackendSmallModel,
 } from "@/modules/knowledge-network/services/mappers/backend-types";
-import { mapActionOperationConfig } from "../../utils/action-type-operation";
-import { mapActionTypeActionSourceFromBackend } from "./action-type.mapper";
+import { extensionSlot } from "@/framework/extension/registry";
 import { formatTimestamp } from "@/modules/knowledge-network/services/shared/runtime";
 import {
   definitionDeclarationPatch,
@@ -434,7 +430,7 @@ export function mapConceptGroupRelatedItem(item: BackendObjectType): ConceptGrou
   };
 }
 
-function mapConceptGroupResourceRef(value?: {
+export function mapConceptGroupResourceRef(value?: {
   color?: string;
   icon?: string;
   id?: string;
@@ -475,22 +471,12 @@ function mapConceptGroupRelationItem(
   };
 }
 
-function mapConceptGroupActionItem(
-  item: BackendObjectType & {
-    action_type?: BackendActionType["action_type"];
-    object_type?: {
-      color?: string;
-      icon?: string;
-      id?: string;
-      name?: string;
-    };
-  },
-): ConceptGroupRelatedItem {
-  return {
-    ...mapConceptGroupRelatedItem(item),
-    actionKind: mapActionKind(item.action_type),
-    boundObjectType: mapConceptGroupResourceRef(item.object_type),
-  };
+/** Community concept groups carry no action types; a build with the Dynamic Model fills the slot. */
+function mapConceptGroupActionTypes(
+  items: NonNullable<BackendConceptGroup["action_types"]>,
+): ConceptGroupRelatedItem[] {
+  const map = extensionSlot("networkDataMapConceptGroupActionTypes");
+  return map ? map(items) : [];
 }
 
 export function mapConceptGroupDetail(item: BackendConceptGroup): ConceptGroupDetail {
@@ -498,7 +484,7 @@ export function mapConceptGroupDetail(item: BackendConceptGroup): ConceptGroupDe
     ...mapConceptGroup(item),
     objectTypes: (item.object_types ?? []).map(mapConceptGroupRelatedItem),
     relationTypes: (item.relation_types ?? []).map(mapConceptGroupRelationItem),
-    actionTypes: (item.action_types ?? []).map(mapConceptGroupActionItem),
+    actionTypes: mapConceptGroupActionTypes(item.action_types ?? []),
   };
 }
 
@@ -550,73 +536,9 @@ export function mapRelationTypeDetail(item: BackendRelationType): RelationTypeDe
   };
 }
 
-export function mapActionKind(
-  value?: BackendActionType["action_type"],
-): KnowledgeNetworkActionTypeKind {
-  switch (value) {
-    case "modify":
-    case "UPDATE":
-      return "update";
-    case "delete":
-    case "DELETE":
-      return "delete";
-    case "notify":
-    case "NOTIFY":
-      return "notify";
-    case "add":
-    case "ADD":
-    default:
-      return "create";
-  }
-}
-
-export function mapActionType(item: BackendActionType): KnowledgeNetworkActionTypeRecord {
-  const declarations = mapDefinitionDeclarations(item);
-  return {
-    ...(item.action_source
-      ? { actionSource: mapActionTypeActionSourceFromBackend(item.action_source) }
-      : {}),
-    ...(item.operation_config
-      ? { operationConfig: mapActionOperationConfig(item.operation_config) }
-      : {}),
-    ...(declarations ? { declarations } : {}),
-    id: item.id,
-    name: item.name,
-    operations: item.operations,
-    description: item.comment ?? "",
-    color: item.color?.trim() || "#16a34a",
-    actionKind: mapActionKind(item.action_type),
-    objectTypeId: item.object_type_id ?? item.object_type?.id ?? "",
-    objectTypeName: item.object_type?.name ?? item.object_type_id ?? "-",
-    tags: item.tags ?? [],
-    updateTime: formatTimestamp(item.update_time),
-    updaterName: item.updater?.name ?? item.updater?.id ?? "-",
-  };
-}
-
-export {
-  mapCapabilityBinding,
-  mapCapabilityBindingsList,
-  mapCapabilityBoxSummary,
-  toBackendAttachEntry,
-} from "./capability.mapper";
-
 export {
   mapRelationTypeMappingsFromBackend,
   mapRelationTypePropertyMappingsFromBackend,
   toBackendRelationTypeCreateEntry,
   toBackendRelationTypeUpdatePayload,
 } from "./relation-type.mapper";
-export {
-  mapActionTypeDetail,
-  toBackendActionTypeEnum,
-  toBackendActionTypeCreateEntry,
-  toBackendActionTypeUpdatePayload,
-} from "./action-type.mapper";
-export {
-  buildActionExecutionLogQueryParams,
-  buildActionExecutionResultQueryParams,
-  mapActionTypeExecutionLogDetail,
-  mapActionTypeExecutionLogList,
-  mapActionTypeExecutionResultPage,
-} from "./action-execution.mapper";

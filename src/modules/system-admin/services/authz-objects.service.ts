@@ -11,15 +11,15 @@
 // the domain APIs until bkn-safe adds an ID batch resolver. Used only in real mode;
 // authz.service includes seed data for mock mode.
 import { http } from "@/framework/request/http";
-import { listKnowledgeNetworkActionTypes } from "@/modules/knowledge-network/services/action-type.service";
+import { extensionSlot } from "@/framework/extension/registry";
 import { listKnowledgeNetworkConceptGroups } from "@/modules/knowledge-network/services/concept-group.service";
-import { listObjectMetricsV1 } from "@/modules/knowledge-network/services/object-metric.service";
 import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
 import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
 import type { AuthorizableObject, ObjectGrant } from "@/modules/system-admin/types/authz";
 import type { ResourceGrant } from "@/modules/system-admin/types/admin";
 import {
   AUTHZ_OBJECT_PICKER_TYPES,
+  authzResourceTypeProvided,
   isAuthzObjectPickerType,
 } from "@/modules/system-admin/utils/authz-catalog";
 
@@ -64,7 +64,7 @@ async function listOne(
   offset = 0,
   limit = PAGE_SIZE,
 ): Promise<ObjectPage> {
-  if (!isAuthzObjectPickerType(type)) {
+  if (!isAuthzObjectPickerType(type) || !authzResourceTypeProvided(type)) {
     return { objects: [], total: 0 };
   }
   const response = await http.get<Record<string, unknown>>(
@@ -94,7 +94,9 @@ export async function listDomainObjects(
   type?: string,
   keyword = "",
 ): Promise<AuthorizableObject[]> {
-  const types = type ? (isAuthzObjectPickerType(type) ? [type] : []) : AUTHZ_OBJECT_PICKER_TYPES;
+  const types = (
+    type ? (isAuthzObjectPickerType(type) ? [type] : []) : [...AUTHZ_OBJECT_PICKER_TYPES]
+  ).filter(authzResourceTypeProvided);
   const settled = await Promise.allSettled(types.map((item) => listOne(item, keyword)));
   return settled.flatMap((result) => (result.status === "fulfilled" ? result.value.objects : []));
 }
@@ -104,7 +106,7 @@ export async function listDomainObjectsPage(
   type: string,
   { keyword = "", page = 0 }: { keyword?: string; page?: number } = {},
 ): Promise<AuthorizableObjectPage> {
-  if (!isAuthzObjectPickerType(type)) {
+  if (!isAuthzObjectPickerType(type) || !authzResourceTypeProvided(type)) {
     return { items: [], total: 0 };
   }
   const result = await listOne(type, keyword, page * PAGE_SIZE, PAGE_SIZE);
@@ -151,7 +153,7 @@ export async function listTopLevelAuthzObjects(
   // later resources. A type whose service is temporarily unavailable is omitted from this view;
   // selecting that type still surfaces its direct request error to the caller.
   const counted = await Promise.allSettled(
-    TOP_LEVEL_AUTHZ_RESOURCE_TYPES.map(async (resourceType) => ({
+    TOP_LEVEL_AUTHZ_RESOURCE_TYPES.filter(authzResourceTypeProvided).map(async (resourceType) => ({
       resourceType,
       result: await listOne(resourceType, keyword, 0, 1),
     })),
@@ -178,10 +180,18 @@ export async function listTopLevelAuthzObjects(
   return { objects: pages.flatMap((page) => page.objects), total };
 }
 
+const KNOWLEDGE_NETWORK_CHILD_CATEGORIES = [
+  "object_type",
+  "relation_type",
+  "action_type",
+  "metric",
+  "concept_group",
+];
+
 export function listTopResourceChildCategories(root: AuthorizableObject): string[] {
   if (root.type === "catalog") return ["resource"];
   if (root.type === "knowledge_network") {
-    return ["object_type", "relation_type", "action_type", "metric", "concept_group"];
+    return KNOWLEDGE_NETWORK_CHILD_CATEGORIES.filter(authzResourceTypeProvided);
   }
   return [];
 }
@@ -198,7 +208,8 @@ export async function listTopResourceChildren(
   const isCatalogResource = root.type === "catalog" && category === "resource";
   const isKnowledgeNetworkChild =
     root.type === "knowledge_network" &&
-    ["object_type", "relation_type", "action_type", "metric", "concept_group"].includes(category);
+    KNOWLEDGE_NETWORK_CHILD_CATEGORIES.includes(category) &&
+    authzResourceTypeProvided(category);
   if (!isCatalogResource && !isKnowledgeNetworkChild) {
     return { category, children: [], total: 0 };
   }
@@ -236,44 +247,24 @@ export async function listTopResourceChildren(
 }
 
 // 7.2 Resolve names by ID in batches.
-type NamesConfig =
-  { kind: "post"; path: string } | { kind: "vega"; path: string } | { kind: "mcp" };
+type NamesConfig = { kind: "post"; path: string } | { kind: "vega"; path: string };
 
 const NAMES_CONFIG: Record<string, NamesConfig> = {
   small_model: { kind: "post", path: "/mf-model-manager/v1/small-model/names" },
   large_model: { kind: "post", path: "/mf-model-manager/v1/llm/names" },
-  // Function set grants carry toolbox box ids.
-  function: { kind: "post", path: "/agent-operator-integration/v1/tool-box/names" },
-  tool_box: { kind: "post", path: "/agent-operator-integration/v1/tool-box/names" },
-  skill: { kind: "post", path: "/agent-operator-integration/v1/skills/names" },
   knowledge_network: { kind: "post", path: "/bkn-backend/v1/knowledge-networks/names" },
   catalog: { kind: "vega", path: "/vega-backend/v1/catalogs" },
   // A single table can be granted on its own — reading rows is judged there, while its management
   // verbs live on the owning catalog. Same batch API as catalog for name display.
   resource: { kind: "vega", path: "/vega-backend/v1/resources" },
-  mcp: { kind: "mcp" },
 };
 
 type KnowledgeChildResolver = (networkId: string) => Promise<Array<{ id: string; name: string }>>;
 
-async function listObjectMetricNames(networkId: string) {
-  const entries: Array<{ id: string; name: string }> = [];
-  while (true) {
-    const page = await listObjectMetricsV1(networkId, { offset: entries.length, limit: 500 });
-    entries.push(
-      ...page.entries.map(({ definition }) => ({ id: definition.id, name: definition.name })),
-    );
-    if (entries.length >= page.total_count) return entries;
-    if (page.entries.length === 0) throw new Error("Object metric name list is incomplete");
-  }
-}
-
 // bkn-safe deliberately stores an opaque `network_id/child_id` key for knowledge-network
 // children. Resolve it through the owning domain instead of presenting that storage key as a name.
 const KNOWLEDGE_CHILD_RESOLVERS: Partial<Record<string, KnowledgeChildResolver>> = {
-  action_type: listKnowledgeNetworkActionTypes,
   concept_group: listKnowledgeNetworkConceptGroups,
-  metric: listObjectMetricNames,
   object_type: listKnowledgeNetworkObjectTypes,
   relation_type: listKnowledgeNetworkRelationTypes,
 };
@@ -307,8 +298,12 @@ function collectNamePairs(
 async function namesFor(type: string, ids: string[]): Promise<Map<string, string>> {
   const cfg = NAMES_CONFIG[type];
   const map = new Map<string, string>();
-  if (!cfg || !ids.length) {
+  if (!ids.length) {
     return map;
+  }
+  if (!cfg) {
+    // Function sets, toolboxes, MCP services and Skills are named by the execution factory build.
+    return (await extensionSlot("agentCypherAuthzResources")?.resolveNames?.[type]?.(ids)) ?? map;
   }
   if (cfg.kind === "post") {
     const response = await http.post<Record<string, unknown>>(
@@ -344,22 +339,6 @@ async function namesFor(type: string, ids: string[]): Promise<Map<string, string
     );
     return map;
   }
-  // Legacy MCP endpoint: GET .../mcp/market/batch/{ids}/{fields}; batch it to avoid URL overflow as well.
-  await Promise.all(
-    chunk(ids, NAME_ID_BATCH).map(async (batch) => {
-      try {
-        const response = await http.get<unknown>(
-          `/agent-operator-integration/v1/mcp/market/batch/${batch.map(encodeURIComponent).join(",")}/mcp_id,name`,
-          { skipErrorToast: true },
-        );
-        for (const [id, name] of collectNamePairs(response.data, "mcp_id", "name")) {
-          map.set(id, name);
-        }
-      } catch {
-        // This batch cannot be resolved; retain IDs as name fallbacks.
-      }
-    }),
-  );
   return map;
 }
 
@@ -415,7 +394,10 @@ async function resolveKnowledgeChildNames(
   type: string,
   ids: string[],
 ): Promise<Map<string, ResolvedName>> {
-  const resolveChildren = KNOWLEDGE_CHILD_RESOLVERS[type];
+  // Action types and metrics are listed by the build that carries the dynamic model.
+  const resolveChildren =
+    KNOWLEDGE_CHILD_RESOLVERS[type] ??
+    extensionSlot("agentCypherAuthzResources")?.listNetworkChildren?.[type];
   const resolved = new Map<string, ResolvedName>();
   if (!resolveChildren) return resolved;
 

@@ -32,11 +32,6 @@ vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectTypeDetail,
 }));
 
-vi.mock("@/framework/entitlement/use-entitlement", () => ({
-  useCapability: () => "available",
-  useEntitlement: () => ({ edition: "enterprise", extensions: ["concept_groups"] }),
-}));
-
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useLocation: () => ({
@@ -44,10 +39,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
     search: "",
   }),
   useNavigate: () => mocks.navigate,
-}));
-
-vi.mock("@/modules/knowledge-network/components/object-metric/ObjectMetricTrialDrawer", () => ({
-  ObjectMetricTrialDrawer: () => null,
 }));
 
 vi.mock("@/modules/knowledge-network/components/object-type/ObjectTypeResourceGraph", () => ({
@@ -60,6 +51,7 @@ vi.mock("@/modules/knowledge-network/components/object-type/ObjectTypeResourceGr
     canRequestObjectPermission,
     objectType,
     onBack,
+    openWithReturn,
   }: {
     allowAuthorizeObject?: boolean;
     allowEditObject?: boolean;
@@ -69,6 +61,7 @@ vi.mock("@/modules/knowledge-network/components/object-type/ObjectTypeResourceGr
     canRequestObjectPermission: boolean;
     objectType: KnowledgeNetworkObjectTypeRecord;
     onBack?: () => void;
+    openWithReturn?: (path: string, selection: { id: string; kind: string }) => void;
   }) => (
     <div
       data-allow-authorize={String(allowAuthorizeObject)}
@@ -84,6 +77,14 @@ vi.mock("@/modules/knowledge-network/components/object-type/ObjectTypeResourceGr
           back
         </button>
       ) : null}
+      <button
+        onClick={() =>
+          openWithReturn?.("/knowledge-network/workspace/network-1/x", { id: "x", kind: "action" })
+        }
+        type="button"
+      >
+        open-with-return
+      </button>
     </div>
   ),
 }));
@@ -353,5 +354,54 @@ describe("ConceptGroupGraphPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /conceptGroupGraphBack/ }));
     expect(onFocusedObjectTypeIdChange).toHaveBeenCalledWith(null);
+  });
+
+  it("lets the graph open a page of its own and come back to the focused object type", async () => {
+    mocks.getOverviewGraph.mockResolvedValue({
+      graph: { edges: [], nodes: [{ id: "order", name: "Order" }] },
+      objectTypeTotal: 1,
+      relationTypeTotal: 0,
+      snapshot: "snapshot-1",
+      truncated: false,
+    });
+    mocks.getObjectTypeDetail.mockResolvedValue({
+      color: "#1677ff",
+      id: "order",
+      name: "Order",
+      operations: ["view_detail"],
+      tags: [],
+      updateTime: "",
+      updaterName: "",
+    });
+
+    render(
+      <ConceptGroupGraphPanel
+        focusedObjectTypeId="order"
+        group={{
+          actionTypesTotal: 0,
+          color: "#1677ff",
+          description: "",
+          id: "group-1",
+          name: "Sales",
+          objectTypesTotal: 1,
+          relationTypesTotal: 0,
+          tags: [],
+          updateTime: "",
+        }}
+        networkId="network-1"
+        onSelectedObjectTypeIdChange={vi.fn()}
+        refreshVersion={0}
+        selectedObjectTypeId={null}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "open-with-return" }));
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    const [path, options] = mocks.navigate.mock.calls[0] as [
+      string,
+      { state: { knowledgeNetworkReturnTo: string } },
+    ];
+    expect(path).toBe("/knowledge-network/workspace/network-1/x");
+    expect(options.state.knowledgeNetworkReturnTo).toContain("focusObjectTypeId=order");
   });
 });

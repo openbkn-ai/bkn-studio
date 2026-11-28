@@ -7,8 +7,8 @@
 
 import { useEffect, useState } from "react";
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
-  getKnowledgeNetworkActionType,
   getKnowledgeNetworkObjectType,
   getKnowledgeNetworkRelationType,
 } from "@/modules/knowledge-network/services/knowledge-network.service";
@@ -21,7 +21,11 @@ const SILENT = { skipErrorToast: true };
 function readDefinition(networkId: string, kind: DeclarationDefinitionKind, id: string) {
   switch (kind) {
     case "action_type":
-      return getKnowledgeNetworkActionType(networkId, id, SILENT);
+      // Action types belong to the Dynamic Model; without it there is no name to read.
+      return (
+        extensionSlot("graphReadActionTypeName")?.(networkId, id, SILENT) ??
+        Promise.resolve(undefined)
+      );
     case "object_type":
       return getKnowledgeNetworkObjectType(networkId, id, SILENT);
     case "relation_type":

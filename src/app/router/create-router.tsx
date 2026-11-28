@@ -18,6 +18,10 @@ import { NotFoundPage } from "@/app/router/NotFoundPage";
 import { RouteErrorPage } from "@/app/router/RouteErrorPage";
 import { RouteLoading } from "@/app/router/RouteLoading";
 import { bknProjectLicenseRoutes } from "@/app/router/bkn-project-license-routes";
+import {
+  dynamicModelLicenseRoutes,
+  executionFactoryLicenseRoutes,
+} from "@/app/router/paid-page-license-routes";
 import { knowledgeBaseLicenseRoutes } from "@/modules/data-catalog/routes";
 import {
   extensionRoutes,
@@ -37,6 +41,7 @@ export function createAppRouter(basename?: string) {
       ...[
         ...standaloneModuleRoutes,
         ...extensionStandaloneRoutes(),
+        ...dynamicModelLicenseRoutes(),
         ...extensionWorkspacePageRoutes(workspaceExtensionPageRoute),
       ].map((route) => ({
         ...route,
@@ -58,6 +63,7 @@ export function createAppRouter(basename?: string) {
           ...moduleRoutes,
           ...knowledgeBaseLicenseRoutes(),
           ...bknProjectLicenseRoutes(),
+          ...executionFactoryLicenseRoutes(),
           ...extensionRoutes(),
           {
             path: "*",

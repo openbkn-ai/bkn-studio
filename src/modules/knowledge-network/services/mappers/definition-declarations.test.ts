@@ -9,18 +9,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildBackendObjectTypePayload,
-  mapActionType,
   mapObjectType,
   mapObjectTypeDetail,
 } from "@/modules/knowledge-network/services/mappers";
-import {
-  mapActionTypeDetail,
-  toBackendActionTypeUpdatePayload,
-} from "@/modules/knowledge-network/services/mappers/action-type.mapper";
 import { definitionDeclarationPatch } from "@/modules/knowledge-network/services/mappers/declarations";
 import type {
   DefinitionDeclarations,
-  KnowledgeNetworkActionTypeMutationPayload,
   KnowledgeNetworkObjectTypeMutationPayload,
 } from "@/modules/knowledge-network/types/knowledge-network";
 
@@ -31,13 +25,6 @@ const patient = {
   data_properties: [],
   id: "patient",
   name: "患者",
-};
-const revokeLabOrder = {
-  action_type: "modify" as const,
-  aliases: ["作废检验单", "退单"],
-  id: "revoke_lab_order",
-  name: "撤销检验申请",
-  object_type_id: "lab_order",
 };
 const legacyDoctor = {
   id: "legacy_doctor",
@@ -57,28 +44,10 @@ const objectSave = (
   ...overrides,
 });
 
-const actionSave = (
-  overrides: Partial<KnowledgeNetworkActionTypeMutationPayload> = {},
-): KnowledgeNetworkActionTypeMutationPayload => ({
-  actionKind: "update",
-  color: "#16a34a",
-  description: "",
-  name: "撤销检验申请",
-  objectTypeId: "lab_order",
-  tags: [],
-  ...overrides,
-});
-
 describe("reading aliases and lifecycle", () => {
-  it("reads the aliases of an object type and an action type", () => {
+  it("reads the aliases of an object type", () => {
     expect(mapObjectType(patient).declarations).toEqual({ aliases: ["病人", "就诊人"] });
     expect(mapObjectTypeDetail(patient).declarations).toEqual({ aliases: ["病人", "就诊人"] });
-    expect(mapActionType(revokeLabOrder).declarations).toEqual({
-      aliases: ["作废检验单", "退单"],
-    });
-    expect(mapActionTypeDetail(revokeLabOrder).declarations).toEqual({
-      aliases: ["作废检验单", "退单"],
-    });
   });
 
   it("reads a deprecated definition with its reason and replacement", () => {
@@ -91,9 +60,6 @@ describe("reading aliases and lifecycle", () => {
     expect(
       mapObjectType({ aliases: [], id: "x", lifecycle: { status: "active" }, name: "X" })
         .declarations,
-    ).toBeUndefined();
-    expect(
-      mapActionType({ aliases: null, id: "y", lifecycle: null, name: "Y" }).declarations,
     ).toBeUndefined();
   });
 });
@@ -131,7 +97,7 @@ describe("definitionDeclarationPatch", () => {
   });
 });
 
-describe("object type and action type saves", () => {
+describe("object type saves", () => {
   it("send the same body as before for a definition without aliases or lifecycle", () => {
     const before = buildBackendObjectTypePayload(objectSave(), []);
     expect(
@@ -139,21 +105,9 @@ describe("object type and action type saves", () => {
     ).toEqual(before);
     expect(before).not.toHaveProperty("aliases");
     expect(before).not.toHaveProperty("lifecycle");
-
-    const actionBefore = toBackendActionTypeUpdatePayload(actionSave());
-    expect(toBackendActionTypeUpdatePayload(actionSave({ definitionDeclarationEdit: {} }))).toEqual(
-      actionBefore,
-    );
   });
 
   it("send no declaration field for a definition saved unchanged", () => {
-    const baseline = mapActionTypeDetail(revokeLabOrder).declarations;
-    expect(
-      toBackendActionTypeUpdatePayload(
-        actionSave({ definitionDeclarationEdit: { baseline, current: baseline } }),
-      ),
-    ).toEqual(toBackendActionTypeUpdatePayload(actionSave()));
-
     const objectBaseline = mapObjectType(patient).declarations;
     expect(
       buildBackendObjectTypePayload(

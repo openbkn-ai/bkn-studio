@@ -335,7 +335,7 @@ export function ObjectAuthorizationCreateScene() {
               Boolean(catalog?.resourceTypes.some((resourceType) => resourceType.id === type)),
           )
           .map((type) => ({ label: resourceTypeLabel(type), value: type })),
-      })),
+      })).filter((group) => group.options.length > 0),
     [catalog, fineGrained, resourceTypeAvailable, t],
   );
 

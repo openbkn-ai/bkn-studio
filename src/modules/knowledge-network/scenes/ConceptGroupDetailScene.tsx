@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { ConceptGroupAddObjectTypesModal } from "@/modules/knowledge-network/components/concept-group/ConceptGroupAddObjectTypesModal";
@@ -35,7 +36,6 @@ import {
 import type {
   ConceptGroupDetail,
   ConceptGroupRelatedItem,
-  KnowledgeNetworkActionTypeKind,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import { downloadConceptGroupExport } from "@/modules/knowledge-network/utils/concept-group-export";
 
@@ -186,20 +186,19 @@ export function ConceptGroupDetailScene() {
     setSelectedObjectTypeIds([]);
   }, [activeTab]);
 
-  const actionKindLabel = (kind?: KnowledgeNetworkActionTypeKind) => {
-    if (!kind) {
-      return "--";
-    }
-
-    const labels: Record<KnowledgeNetworkActionTypeKind, string> = {
-      create: t("knowledgeNetwork.actionTypeKindCreate"),
-      delete: t("knowledgeNetwork.actionTypeKindDelete"),
-      notify: t("knowledgeNetwork.actionTypeKindNotify"),
-      update: t("knowledgeNetwork.actionTypeKindUpdate"),
-    };
-
-    return labels[kind] ?? kind;
-  };
+  // The action type tab belongs to the Dynamic Model; without it a group lists object and relation types.
+  const actionTypeColumns = extensionSlot("graphConceptGroupActionTypeColumns");
+  const actionTypeTabLabel = extensionSlot("graphConceptGroupActionTypeTabLabel");
+  const renderTags = (tags: string[]) =>
+    tags.length > 0 ? (
+      <div className={styles.tagRow}>
+        {tags.map((entry) => (
+          <Tag key={entry}>{entry}</Tag>
+        ))}
+      </div>
+    ) : (
+      t("knowledgeNetwork.noTags")
+    );
 
   const currentItems = useMemo(() => {
     if (!detail) {
@@ -211,11 +210,11 @@ export function ConceptGroupDetailScene() {
     }
 
     if (activeTab === "action") {
-      return detail.actionTypes;
+      return actionTypeColumns ? detail.actionTypes : [];
     }
 
     return detail.objectTypes;
-  }, [activeTab, detail]);
+  }, [actionTypeColumns, activeTab, detail]);
 
   const { keyword, tag } = searchStates[activeTab];
 
@@ -262,10 +261,7 @@ export function ConceptGroupDetailScene() {
 
     if (activeTab === "relation") {
       void navigate(`/knowledge-network/workspace/${networkId}/relation-types/${item.id}/detail`);
-      return;
     }
-
-    void navigate(`/knowledge-network/workspace/${networkId}/action-types/${item.id}/detail`);
   };
 
   const openObjectTypeDetail = (objectTypeId?: string) => {
@@ -360,49 +356,20 @@ export function ConceptGroupDetailScene() {
     },
   ];
 
-  const actionColumns: TableProps<ConceptGroupRelatedItem>["columns"] = [
-    {
-      dataIndex: "name",
-      key: "name",
-      title: t("common.name"),
-      render: (_value: string, record) =>
-        renderMemberNameCell(record, () => openResourceDetail(record), <AppstoreOutlined />),
-    },
-    {
-      dataIndex: "actionKind",
-      key: "actionKind",
-      title: t("knowledgeNetwork.actionTypeKind"),
-      render: (value: KnowledgeNetworkActionTypeKind | undefined) => actionKindLabel(value),
-      width: 120,
-    },
-    {
-      dataIndex: "boundObjectType",
-      key: "boundObjectType",
-      title: t("knowledgeNetwork.actionTypeObject"),
-      render: (value: ConceptGroupRelatedItem["boundObjectType"]) =>
-        renderObjectRefCell(value, () => openObjectTypeDetail(value?.id)),
-    },
-    {
-      dataIndex: "tags",
-      key: "tags",
-      title: t("common.tag"),
-      render: (value: string[]) =>
-        value.length > 0 ? (
-          <div className={styles.tagRow}>
-            {value.map((entry) => (
-              <Tag key={entry}>{entry}</Tag>
-            ))}
-          </div>
-        ) : (
-          t("knowledgeNetwork.noTags")
-        ),
-    },
-  ];
+  const actionColumns = actionTypeColumns?.({
+    networkId,
+    openObjectType: openObjectTypeDetail,
+    openPath: (path) => void navigate(path),
+    renderNameCell: renderMemberNameCell,
+    renderObjectRefCell,
+    renderTags,
+    t,
+  });
 
   const tableColumns =
     activeTab === "relation"
       ? relationColumns
-      : activeTab === "action"
+      : activeTab === "action" && actionColumns
         ? actionColumns
         : objectColumns;
 
@@ -521,7 +488,9 @@ export function ConceptGroupDetailScene() {
               items={[
                 { key: "object", label: t("knowledgeNetwork.objectTypes") },
                 { key: "relation", label: t("knowledgeNetwork.relationTypes") },
-                { key: "action", label: t("knowledgeNetwork.actionTypes") },
+                ...(actionTypeColumns
+                  ? [{ key: "action", label: actionTypeTabLabel?.(t) ?? "" }]
+                  : []),
               ]}
               onChange={(key) => setActiveTab(key as RelatedTabKey)}
             />

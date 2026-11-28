@@ -61,7 +61,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useOpenedOnce } from "@/framework/hooks/use-opened-once";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { EvalCaseResourceSidebar } from "./EvalCaseResourceSidebar";
-import { buildReturnToState } from "@/modules/execution-factory/utils/back-navigation";
+import { buildReturnToState } from "@/framework/navigation/back-navigation";
 import { useEvalFeedback } from "./useEvalFeedback";
 import {
   applyEvalCaseBatch,

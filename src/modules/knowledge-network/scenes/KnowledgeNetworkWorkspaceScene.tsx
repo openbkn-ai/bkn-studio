@@ -160,7 +160,7 @@ export function KnowledgeNetworkWorkspaceScene({
   // Bumped when a publish, switch or reset changed what every page of the workspace reads.
   const [reloadTick, setReloadTick] = useState(0);
   const reloadKey = `${versionView}:${reloadTick}`;
-  const workspaceData = useWorkspaceData(activeNetworkId, section, reloadKey);
+  const workspaceData = useWorkspaceData(activeNetworkId, reloadKey);
   const {
     detail,
     detailError,
@@ -175,8 +175,6 @@ export function KnowledgeNetworkWorkspaceScene({
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
   const [upgradeItem, setUpgradeItem] = useState<WorkspaceNavItem | null>(null);
   const [sideCollapsed, setSideCollapsed] = useState(false);
-  const childMetricDetailHandlesLoadState =
-    section === "metrics" && /\/metrics\/[^/]+\/detail\/?$/.test(location.pathname);
   const versioning = detail?.versioning;
   const mayModify = hasKnowledgeNetworkRecordOperation(detail, "modify");
   const mayDelete = hasKnowledgeNetworkRecordOperation(detail, "delete");
@@ -739,10 +737,10 @@ export function KnowledgeNetworkWorkspaceScene({
               onChanged={() => setReloadTick((tick) => tick + 1)}
             />
           ) : null}
-          {detailError && !childMetricDetailHandlesLoadState ? (
+          {detailError ? (
             <Alert className={styles.workspaceAlert} message={detailError} showIcon type="error" />
           ) : null}
-          {sectionError && !childMetricDetailHandlesLoadState ? (
+          {sectionError ? (
             <Alert
               className={styles.workspaceAlert}
               message={sectionError}

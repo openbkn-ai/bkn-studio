@@ -16,7 +16,7 @@ import type { Edition } from "@/framework/entitlement/edition";
 import { capabilitySatisfied, upgradeReason } from "@/framework/entitlement/upgrade-reason";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 import { AppButton } from "@/framework/ui/common/AppButton";
-import { readReturnTo } from "@/modules/execution-factory/utils/back-navigation";
+import { readReturnTo } from "@/framework/navigation/back-navigation";
 import { capabilityReportedByEndpoint } from "@/modules/subscription/capability-catalog";
 
 const LICENSE_PORTAL_URL = "https://license.openbkn.ai/";

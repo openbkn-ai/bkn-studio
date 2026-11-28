@@ -12,14 +12,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import type { ObjectTypeDetailStat } from "@/framework/extension/slots/object-type";
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { isCommunityBuild } from "@/framework/entitlement/types";
 import { useCapability, useEntitlement } from "@/framework/entitlement/use-entitlement";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
-import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import modalStyles from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal.module.css";
 import { formatKnowledgeNetworkObjectTypeIndexStateLabel } from "@/modules/knowledge-network/utils/resource-index-state";
@@ -49,28 +50,21 @@ import {
 } from "@/modules/knowledge-network/components/object-type/ObjectTypePropertyTable";
 import { useObjectTypePropertyTableState } from "@/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState";
 import { ObjectTypeDetailLogicPropertyTrialPanel } from "@/modules/knowledge-network/components/object-type/detail/ObjectTypeDetailLogicPropertyTrialPanel";
-import { ObjectTypeMetricParticipantPanel } from "@/modules/knowledge-network/components/object-type/detail/ObjectTypeMetricParticipantPanel";
 import { buildSampleRowKey } from "@/modules/knowledge-network/lib/object-type-instance-identity";
 import {
   clearKnowledgeNetworkGraphSelectionFromPath,
   knowledgeNetworkReturnPath,
   knowledgeNetworkReturnState,
 } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
-import { formatTimestamp } from "@/modules/knowledge-network/services/shared/runtime";
-import { buildActionTypeKindSelectOptions } from "@/modules/knowledge-network/constants/action-type-kinds";
 import {
   deleteKnowledgeNetworkObjectType,
   getKnowledgeNetwork,
-  getKnowledgeNetworkActionType,
   getKnowledgeNetworkObjectTypeDetail,
   getObjectTypeSampleData,
-  listKnowledgeNetworkActionTypePage,
   listKnowledgeNetworkRelationTypePage,
   listKnowledgeNetworkValueTypes,
-  listObjectMetricsV1,
 } from "@/modules/knowledge-network/services/knowledge-network.service";
 import type {
-  KnowledgeNetworkActionTypeRecord,
   KnowledgeNetworkRelationTypeRecord,
   ObjectTypeDetail,
   ObjectTypeLogicProperty,
@@ -78,21 +72,8 @@ import type {
   ValueType,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import { hasDeclarations } from "@/modules/knowledge-network/utils/property-declarations";
-import type { ObjectMetricRecordV1 } from "@/modules/knowledge-network/types/object-metric";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
-import { EventClassFormDrawer } from "@/modules/knowledge-network/components/event-class/EventClassFormDrawer";
-import { EventClassTag } from "@/modules/knowledge-network/components/event-class/EventClassTag";
-import { EventRecognitionCard } from "@/modules/knowledge-network/components/event-class/EventRecognitionCard";
-import { SubjectEventClassesPanel } from "@/modules/knowledge-network/components/event-class/SubjectEventClassesPanel";
-import { useEventClassDelete } from "@/modules/knowledge-network/components/event-class/useEventClassDelete";
-import { useKnEventTypes } from "@/modules/knowledge-network/hooks/useKnEventTypes";
-import { useKnowledgeNetworkCanOperate } from "@/modules/knowledge-network/hooks/useKnowledgeNetworkCanModify";
-import {
-  useKnVersioned,
-  useKnVersionView,
-} from "@/modules/knowledge-network/hooks/useKnVersionView";
-import { getKnowledgeNetworkObjectType } from "@/modules/knowledge-network/services/object-type.service";
-import type { KnEventType } from "@/modules/knowledge-network/types/event-type";
+import { useObjectTypeDetailDynamicModel } from "@/modules/knowledge-network/hooks/useObjectTypeExtension";
 
 import styles from "./ObjectTypeDetailScene.module.css";
 
@@ -114,7 +95,6 @@ function getLogicTypeLabel(_type: ObjectTypeLogicProperty["type"], t: (key: stri
 
 type ObjectTypeDetailTabKey = "overview" | "properties" | "data" | "related";
 type ObjectTypeDataSectionKey = "instance" | "logic";
-type ObjectTypeRelatedSectionKey = "relations" | "metrics" | "actions" | "events";
 
 const OBJECT_TYPE_DETAIL_TABS: ObjectTypeDetailTabKey[] = [
   "overview",
@@ -141,22 +121,6 @@ function parseObjectTypeDataSection(value: string | null): ObjectTypeDataSection
   }
 
   return "instance";
-}
-
-function parseObjectTypeRelatedSection(value: string | null): ObjectTypeRelatedSectionKey {
-  if (value === "metrics" || value === "actions" || value === "events") {
-    return value;
-  }
-
-  return "relations";
-}
-
-function getActionKindLabel(
-  actionKind: KnowledgeNetworkActionTypeRecord["actionKind"],
-  t: (key: string) => string,
-) {
-  const option = buildActionTypeKindSelectOptions(t).find((item) => item.value === actionKind);
-  return option?.label ?? actionKind;
 }
 
 type RelatedRelationRole = "source" | "target";
@@ -195,18 +159,9 @@ function parsePermissionRequestValues(value: string | null) {
   ];
 }
 
-/** An action an event class uses, with what it does for the class; null when it is not there. */
-type EventActionRow = {
-  id: string;
-  record: KnowledgeNetworkActionTypeRecord | null;
-  role: "handling" | "recognition";
-};
-
 export function ObjectTypeDetailScene() {
   const entitlement = useEntitlement();
   const policyScopeCapability = useCapability(CAPABILITIES.PERM_OBJECT_LEVEL);
-  const objectMetricsAvailable =
-    useCapability(CAPABILITIES.OBJECT_METRICS, "professional") === "available";
   const permissionRequestsEnabled = !isCommunityBuild(entitlement);
   const policyScopePreviewsEnabled =
     canPreviewObjectTypePolicyScope(policyScopeCapability) &&
@@ -241,59 +196,13 @@ export function ObjectTypeDetailScene() {
   const selectedLogicPropertyName = searchParams.get("logicProperty");
   const selectedSampleRowKey = searchParams.get("sampleRow");
   const metricInstanceParam = searchParams.get("metricInstance");
+  const MetricParticipantPanel = extensionSlot("ObjectTypeMetricParticipantPanel");
   const selectedLogicTrialRowKeys = useMemo(
     () => (selectedSampleRowKey ? [selectedSampleRowKey] : []),
     [selectedSampleRowKey],
   );
   const dataSection =
     activeTab === "data" ? parseObjectTypeDataSection(searchParams.get("section")) : "instance";
-  const eventTypes = useKnEventTypes(networkId);
-  // This object type is an event class: its data source and properties are the platform's.
-  const eventType = eventTypes.byClassId.get(objectTypeId);
-  const subjectEventTypes = useMemo(
-    () => eventTypes.types.filter((type) => type.subject === objectTypeId),
-    [eventTypes.types, objectTypeId],
-  );
-  const eventClassIds = useMemo(() => new Set(eventTypes.byClassId.keys()), [eventTypes.byClassId]);
-  const showEventsSection = eventTypes.available && !eventType;
-  // The actions an event class uses act on its subject, not on the class: its recognition action
-  // and its handling action.
-  const eventActionRoles = useMemo(() => {
-    const roles: { id: string; role: "handling" | "recognition" }[] = [];
-    if (eventType?.recognition_action_id) {
-      roles.push({ id: eventType.recognition_action_id, role: "recognition" });
-    }
-    const handlingId = eventType?.handling_action?.action_type_id;
-    if (handlingId && !roles.some((item) => item.id === handlingId)) {
-      roles.push({ id: handlingId, role: "handling" });
-    }
-    return roles;
-  }, [eventType?.handling_action?.action_type_id, eventType?.recognition_action_id]);
-  const [eventActions, setEventActions] = useState<EventActionRow[]>([]);
-  const versioned = useKnVersioned(networkId);
-  const [versionView] = useKnVersionView(networkId);
-  const canModifyNetwork = useKnowledgeNetworkCanOperate(networkId, "modify");
-  // Only the draft of a versioned network is edited, as on the workspace pages.
-  const canEditEvents = canModifyNetwork && (!versioned || versionView === "draft");
-  // An event class changes through its event type, so edit and delete wait until the event types
-  // are read, and an event class offers them only where event types are written.
-  const definitionWritable = !eventTypes.loading && (!eventType || canEditEvents);
-  const [eventForm, setEventForm] = useState<{
-    eventType?: KnEventType;
-    open: boolean;
-    subject?: string;
-  }>({ open: false });
-  const [subjectName, setSubjectName] = useState<string>();
-  const deleteEventClass = useEventClassDelete();
-  const requestedRelatedSection =
-    activeTab === "related"
-      ? parseObjectTypeRelatedSection(searchParams.get("relatedSection"))
-      : "relations";
-  const relatedSection =
-    (requestedRelatedSection === "metrics" && !objectMetricsAvailable) ||
-    (requestedRelatedSection === "events" && !showEventsSection)
-      ? "relations"
-      : requestedRelatedSection;
   const [detail, setDetail] = useState<ObjectTypeDetail | null>(null);
   const showDeleteError = useDefinitionDeleteRefusal();
   const [knowledgeNetworkName, setKnowledgeNetworkName] = useState(networkId);
@@ -318,24 +227,6 @@ export function ObjectTypeDetailScene() {
   >(null);
   const [relatedRelationsPage, setRelatedRelationsPage] = useState(1);
   const [relatedRelationsPageSize, setRelatedRelationsPageSize] = useState(10);
-  const [relatedMetrics, setRelatedMetrics] = useState<ObjectMetricRecordV1[]>([]);
-  const [relatedMetricsTotalCount, setRelatedMetricsTotalCount] = useState(0);
-  const [relatedMetricsLoading, setRelatedMetricsLoading] = useState(false);
-  const [relatedMetricsError, setRelatedMetricsError] = useState<string | null>(null);
-  const [relatedMetricsLoadedObjectTypeId, setRelatedMetricsLoadedObjectTypeId] = useState<
-    string | null
-  >(null);
-  const [relatedMetricsPage, setRelatedMetricsPage] = useState(1);
-  const [relatedMetricsPageSize, setRelatedMetricsPageSize] = useState(10);
-  const [relatedActions, setRelatedActions] = useState<KnowledgeNetworkActionTypeRecord[]>([]);
-  const [relatedActionsTotalCount, setRelatedActionsTotalCount] = useState(0);
-  const [relatedActionsLoading, setRelatedActionsLoading] = useState(false);
-  const [relatedActionsError, setRelatedActionsError] = useState<string | null>(null);
-  const [relatedActionsLoadedObjectTypeId, setRelatedActionsLoadedObjectTypeId] = useState<
-    string | null
-  >(null);
-  const [relatedActionsPage, setRelatedActionsPage] = useState(1);
-  const [relatedActionsPageSize, setRelatedActionsPageSize] = useState(10);
   const [dataPage, setDataPage] = useState(1);
   const [dataPageSize, setDataPageSize] = useState(10);
   const [logicPage, setLogicPage] = useState(1);
@@ -346,50 +237,11 @@ export function ObjectTypeDetailScene() {
   const debouncedRelatedKeyword = useDebouncedValue(relatedKeyword.trim(), 300);
   const relatedRequestKeyword = activeTab === "related" ? debouncedRelatedKeyword : "";
   const relatedRelationsRequestPage = activeTab === "overview" ? 1 : relatedRelationsPage;
-  const relatedMetricsRequestPage = activeTab === "overview" ? 1 : relatedMetricsPage;
-  const relatedActionsRequestPage = activeTab === "overview" ? 1 : relatedActionsPage;
   const propertyTableState = useObjectTypePropertyTableState();
   const loadedObjectTypeKeyRef = useRef<string | null>(null);
   const listPath = `/knowledge-network/workspace/${networkId}/object-types`;
   const detailPath = `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/detail`;
   const returnPath = knowledgeNetworkReturnPath(networkId, location.state, listPath);
-
-  const confirmDelete = () => {
-    if (!detail) {
-      return;
-    }
-
-    if (eventType) {
-      // An event class goes with its event type.
-      void deleteEventClass(networkId, eventType, { versioned }).then((deleted) => {
-        if (deleted) {
-          void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
-        }
-      });
-      return;
-    }
-
-    void modal.confirm({
-      cancelText: t("common.cancel"),
-      centered: true,
-      className: `${modalStyles.businessModal} ${modalStyles.resourceDeleteConfirmModal}`,
-      content: t("knowledgeNetwork.objectTypeDeleteDescription", { name: detail.name }),
-      okButtonProps: { danger: true, type: "primary" },
-      okText: t("common.delete"),
-      onOk: async () => {
-        try {
-          await deleteKnowledgeNetworkObjectType(networkId, objectTypeId);
-        } catch (deleteError) {
-          showDeleteError(deleteError, [detail]);
-          return;
-        }
-        void message.success(t("common.success"));
-        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
-      },
-      title: t("knowledgeNetwork.objectTypeDeleteTitle"),
-      width: 520,
-    });
-  };
 
   const openLogicPropertyTrial = useCallback(
     (logicPropertyName: string, sampleRowKey?: string | null) => {
@@ -420,8 +272,6 @@ export function ObjectTypeDetailScene() {
       if (tab !== "related") {
         setRelatedKeyword("");
         setRelatedRelationsPage(1);
-        setRelatedMetricsPage(1);
-        setRelatedActionsPage(1);
       }
       setSearchParams(
         (current) => {
@@ -501,32 +351,53 @@ export function ObjectTypeDetailScene() {
     void loadData();
   }, [loadData]);
 
-  const eventSubject = eventType?.subject;
-  useEffect(() => {
-    if (!eventSubject) {
-      setSubjectName(undefined);
+  const dynamicModel = useObjectTypeDetailDynamicModel({
+    activeTab,
+    detailReady: Boolean(detail),
+    networkId,
+    objectTypeId,
+    openTab: (tab, params) => openTab(tab as ObjectTypeDetailTabKey, params),
+    relatedKeyword,
+    relatedRequestKeyword,
+    reloadDetail: () => void loadData(),
+    requestedRelatedSection: activeTab === "related" ? searchParams.get("relatedSection") : null,
+  });
+  const relatedSection = dynamicModel.relatedSection;
+
+  const confirmDelete = () => {
+    if (!detail) {
       return;
     }
-    let cancelled = false;
-    void getKnowledgeNetworkObjectType(networkId, eventSubject, { skipErrorToast: true })
-      .then((record) => {
-        if (!cancelled) setSubjectName(record?.name);
-      })
-      .catch(() => {
-        if (!cancelled) setSubjectName(undefined);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [eventSubject, networkId]);
 
-  const handleEventClassSaved = () => {
-    setEventForm({ open: false });
-    eventTypes.reload();
-    if (eventType) {
-      // The class takes the type's name, so this page shows it again.
-      void loadData();
+    // An event class goes with its event type.
+    if (
+      dynamicModel.deleteEventClass(() => {
+        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
+      })
+    ) {
+      return;
     }
+
+    void modal.confirm({
+      cancelText: t("common.cancel"),
+      centered: true,
+      className: `${modalStyles.businessModal} ${modalStyles.resourceDeleteConfirmModal}`,
+      content: t("knowledgeNetwork.objectTypeDeleteDescription", { name: detail.name }),
+      okButtonProps: { danger: true, type: "primary" },
+      okText: t("common.delete"),
+      onOk: async () => {
+        try {
+          await deleteKnowledgeNetworkObjectType(networkId, objectTypeId);
+        } catch (deleteError) {
+          showDeleteError(deleteError, [detail]);
+          return;
+        }
+        void message.success(t("common.success"));
+        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
+      },
+      title: t("knowledgeNetwork.objectTypeDeleteTitle"),
+      width: 520,
+    });
   };
 
   const missingRequestableOperations = getMissingResourcePermissionOperations(
@@ -592,19 +463,6 @@ export function ObjectTypeDetailScene() {
     objectTypeId &&
     detail &&
     (activeTab === "overview" || (activeTab === "related" && relatedSection === "relations")),
-  );
-  const shouldLoadRelatedMetrics = Boolean(
-    objectMetricsAvailable &&
-    networkId &&
-    objectTypeId &&
-    detail &&
-    (activeTab === "overview" || (activeTab === "related" && relatedSection === "metrics")),
-  );
-  const shouldLoadRelatedActions = Boolean(
-    networkId &&
-    objectTypeId &&
-    detail &&
-    (activeTab === "overview" || (activeTab === "related" && relatedSection === "actions")),
   );
 
   useEffect(() => {
@@ -693,16 +551,6 @@ export function ObjectTypeDetailScene() {
     setRelatedRelationsError(null);
     setRelatedRelationsLoadedObjectTypeId(null);
     setRelatedRelationsPage(1);
-    setRelatedMetrics([]);
-    setRelatedMetricsTotalCount(0);
-    setRelatedMetricsError(null);
-    setRelatedMetricsLoadedObjectTypeId(null);
-    setRelatedMetricsPage(1);
-    setRelatedActions([]);
-    setRelatedActionsTotalCount(0);
-    setRelatedActionsError(null);
-    setRelatedActionsLoadedObjectTypeId(null);
-    setRelatedActionsPage(1);
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -718,126 +566,6 @@ export function ObjectTypeDetailScene() {
       { replace: true },
     );
   }, [networkId, objectTypeId, setSearchParams]);
-
-  useEffect(() => {
-    if (!shouldLoadRelatedMetrics || !networkId || !objectTypeId) {
-      setRelatedMetricsLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setRelatedMetricsLoading(true);
-    setRelatedMetricsError(null);
-
-    void listObjectMetricsV1(networkId, {
-      keyword: relatedRequestKeyword || undefined,
-      limit: relatedMetricsPageSize,
-      offset: (relatedMetricsRequestPage - 1) * relatedMetricsPageSize,
-      ownerObjectTypeId: objectTypeId,
-    })
-      .then((result) => {
-        if (!cancelled) {
-          setRelatedMetrics(result.entries);
-          setRelatedMetricsTotalCount(result.total_count);
-          setRelatedMetricsLoadedObjectTypeId(objectTypeId);
-        }
-      })
-      .catch((nextError) => {
-        if (!cancelled) {
-          setRelatedMetrics([]);
-          setRelatedMetricsTotalCount(0);
-          setRelatedMetricsError(extractRequestErrorMessage(nextError));
-          setRelatedMetricsLoadedObjectTypeId(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setRelatedMetricsLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    networkId,
-    objectTypeId,
-    relatedMetricsRequestPage,
-    relatedMetricsPageSize,
-    relatedRequestKeyword,
-    shouldLoadRelatedMetrics,
-  ]);
-
-  useEffect(() => {
-    if (!networkId || !eventActionRoles.length) {
-      setEventActions([]);
-      return;
-    }
-    let cancelled = false;
-    void Promise.all(
-      eventActionRoles.map(({ id, role }) =>
-        getKnowledgeNetworkActionType(networkId, id, { skipErrorToast: true })
-          .catch(() => null)
-          .then((record): EventActionRow => ({ id, record: record ?? null, role })),
-      ),
-    ).then((rows) => {
-      if (!cancelled) setEventActions(rows);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [eventActionRoles, networkId]);
-
-  useEffect(() => {
-    if (!shouldLoadRelatedActions || !networkId || !objectTypeId) {
-      setRelatedActionsLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setRelatedActionsLoading(true);
-    setRelatedActionsError(null);
-
-    void listKnowledgeNetworkActionTypePage(networkId, {
-      direction: "desc",
-      limit: relatedActionsPageSize,
-      namePattern: relatedRequestKeyword,
-      objectTypeId,
-      offset: (relatedActionsRequestPage - 1) * relatedActionsPageSize,
-      sort: "update_time",
-    })
-      .then((result) => {
-        if (!cancelled) {
-          setRelatedActions(result.entries);
-          setRelatedActionsTotalCount(result.totalCount);
-          setRelatedActionsLoadedObjectTypeId(objectTypeId);
-        }
-      })
-      .catch((nextError) => {
-        if (!cancelled) {
-          setRelatedActions([]);
-          setRelatedActionsTotalCount(0);
-          setRelatedActionsError(extractRequestErrorMessage(nextError));
-          setRelatedActionsLoadedObjectTypeId(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setRelatedActionsLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    networkId,
-    objectTypeId,
-    relatedActionsRequestPage,
-    relatedActionsPageSize,
-    relatedRequestKeyword,
-    shouldLoadRelatedActions,
-  ]);
 
   useEffect(() => {
     if (!shouldLoadRelatedRelations || !networkId || !objectTypeId) {
@@ -1008,8 +736,6 @@ export function ObjectTypeDetailScene() {
   }, [filteredPreviewRows, previewPage, previewPageSize]);
 
   const pagedRelatedRelations = relatedRelations;
-  const pagedRelatedMetrics = relatedMetrics;
-  const pagedRelatedActions = relatedActions;
 
   const propertyTableVisibleColumnKeys = useMemo(
     () => ["index", ...propertyTableState.tableColumns.map((column) => column.key)],
@@ -1236,7 +962,8 @@ export function ObjectTypeDetailScene() {
   const logicPropertyCount = detail.logicProperties.length;
   const objectTypePrimaryKeys = detail.primaryKeys;
   const objectTypeDisplayKey = detail.displayKey;
-  // An object type bound to a table of events: what it declares makes it an event class.
+  // An object type bound to a table of events: what it declares makes it an event class (with the
+  // Dynamic Model).
   const declaresEventTime = detail.dataProperties.some(
     (property) => property.declarations?.semantic === "event_time",
   );
@@ -1244,14 +971,9 @@ export function ObjectTypeDetailScene() {
     openTab(nextTab as ObjectTypeDetailTabKey);
   };
 
-  const renderOverviewStatValue = (options: {
-    error: string | null;
-    loaded: boolean;
-    loading: boolean;
-    value: number;
-  }) => {
-    if (options.loaded) {
-      return options.value;
+  const renderOverviewStatValue = (options: { count: number | null; error?: string | null }) => {
+    if (options.count !== null) {
+      return options.count;
     }
 
     if (options.error) {
@@ -1267,10 +989,28 @@ export function ObjectTypeDetailScene() {
     return <Spin size="small" />;
   };
 
+  const renderDetailStat = (stat: ObjectTypeDetailStat) => (
+    <button
+      className={styles.quickStatButton}
+      disabled={stat.disabled}
+      key={stat.key}
+      onClick={stat.onClick}
+      type="button"
+    >
+      <span className={styles.quickStatHeader}>
+        <span className={styles.quickStatLabel}>{stat.label}</span>
+        <ArrowRightOutlined className={styles.quickStatArrow} />
+      </span>
+      <span className={styles.quickStatValue}>
+        {renderOverviewStatValue({ count: stat.count, error: stat.error })}
+      </span>
+    </button>
+  );
+
   const overviewPanel = (
     <div
       className={
-        eventType
+        dynamicModel.isEventClass
           ? `${styles.tabPanelOverview} ${styles.eventClassOverview}`
           : styles.tabPanelOverview
       }
@@ -1286,11 +1026,7 @@ export function ObjectTypeDetailScene() {
                 {t("knowledgeNetwork.objectTypeDetailOverviewIdentityTitle")}
               </h3>
             </div>
-            {eventType ? (
-              <EventClassTag />
-            ) : declaresEventTime ? (
-              <EventClassTag managed={false} />
-            ) : null}
+            {dynamicModel.eventClassTag(declaresEventTime)}
           </div>
           <div className={styles.overviewMetaSections}>
             <dl className={styles.overviewMetaList}>
@@ -1428,28 +1164,9 @@ export function ObjectTypeDetailScene() {
         </section>
       </div>
 
-      {eventType ? (
-        <EventRecognitionCard
-          canModify={canEditEvents}
-          canQueryData={hasKnowledgeNetworkRecordOperation(detail, "query_data")}
-          eventType={eventType}
-          networkId={networkId}
-          onOpenExecutions={(actionTypeId) => {
-            void navigate(
-              `/knowledge-network/workspace/${networkId}/action-types/${encodeURIComponent(actionTypeId)}/execution?tab=tasks`,
-              { state: knowledgeNetworkReturnState(`${location.pathname}${location.search}`) },
-            );
-          }}
-          onOpenSubject={(subjectId) => {
-            void navigate(
-              `/knowledge-network/workspace/${networkId}/object-types/${subjectId}/detail`,
-              { state: { knowledgeNetworkReturnTo: detailPath } },
-            );
-          }}
-          onShowEvents={() => openTab("data")}
-          subjectName={subjectName}
-        />
-      ) : null}
+      {dynamicModel.renderOverviewCard({
+        canQueryData: hasKnowledgeNetworkRecordOperation(detail, "query_data"),
+      })}
 
       <section className={styles.overviewStatsSection}>
         <h3 className={styles.overviewSectionTitle}>
@@ -1486,57 +1203,7 @@ export function ObjectTypeDetailScene() {
             </span>
             <span className={styles.quickStatValue}>{logicPropertyCount}</span>
           </button>
-          {objectMetricsAvailable ? (
-            <button
-              className={styles.quickStatButton}
-              onClick={() => {
-                openTab("related", { relatedSection: "metrics" });
-              }}
-              type="button"
-            >
-              <span className={styles.quickStatHeader}>
-                <span className={styles.quickStatLabel}>
-                  {t("knowledgeNetwork.objectTypeDetailRelatedSectionMetrics")}
-                </span>
-                <ArrowRightOutlined className={styles.quickStatArrow} />
-              </span>
-              <span className={styles.quickStatValue}>
-                {renderOverviewStatValue({
-                  error: relatedMetricsError,
-                  loaded: relatedMetricsLoadedObjectTypeId === objectTypeId,
-                  loading: relatedMetricsLoading,
-                  value: relatedMetricsTotalCount,
-                })}
-              </span>
-            </button>
-          ) : null}
-          <button
-            className={styles.quickStatButton}
-            disabled={
-              relatedActionsLoadedObjectTypeId === objectTypeId &&
-              !relatedActionsLoading &&
-              relatedActionsTotalCount + eventActionRoles.length === 0
-            }
-            onClick={() => {
-              openTab("related", { relatedSection: "actions" });
-            }}
-            type="button"
-          >
-            <span className={styles.quickStatHeader}>
-              <span className={styles.quickStatLabel}>
-                {t("knowledgeNetwork.objectTypeDetailRelatedSectionActions")}
-              </span>
-              <ArrowRightOutlined className={styles.quickStatArrow} />
-            </span>
-            <span className={styles.quickStatValue}>
-              {renderOverviewStatValue({
-                error: relatedActionsError,
-                loaded: relatedActionsLoadedObjectTypeId === objectTypeId,
-                loading: relatedActionsLoading,
-                value: relatedActionsTotalCount + eventActionRoles.length,
-              })}
-            </span>
-          </button>
+          {dynamicModel.overviewStats.beforeRelations.map(renderDetailStat)}
           <button
             className={styles.quickStatButton}
             onClick={() => {
@@ -1552,215 +1219,19 @@ export function ObjectTypeDetailScene() {
             </span>
             <span className={styles.quickStatValue}>
               {renderOverviewStatValue({
+                count:
+                  relatedRelationsLoadedObjectTypeId === objectTypeId
+                    ? relatedRelationsTotalCount
+                    : null,
                 error: relatedRelationsError,
-                loaded: relatedRelationsLoadedObjectTypeId === objectTypeId,
-                loading: relatedRelationsLoading,
-                value: relatedRelationsTotalCount,
               })}
             </span>
           </button>
-          {showEventsSection ? (
-            <button
-              className={styles.quickStatButton}
-              onClick={() => {
-                openTab("related", { relatedSection: "events" });
-              }}
-              type="button"
-            >
-              <span className={styles.quickStatHeader}>
-                <span className={styles.quickStatLabel}>
-                  {t("knowledgeNetwork.eventClasses.subject.section")}
-                </span>
-                <ArrowRightOutlined className={styles.quickStatArrow} />
-              </span>
-              <span className={styles.quickStatValue}>{subjectEventTypes.length}</span>
-            </button>
-          ) : null}
+          {dynamicModel.overviewStats.afterRelations.map(renderDetailStat)}
         </div>
       </section>
     </div>
   );
-
-  const relatedMetricColumns: TableProps<ObjectMetricRecordV1>["columns"] = [
-    {
-      dataIndex: ["definition", "name"],
-      key: "name",
-      title: t("common.name"),
-      width: 260,
-      render: (value: string, record) => (
-        <button
-          className={styles.tableLink}
-          onClick={() => {
-            void navigate(
-              `/knowledge-network/workspace/${networkId}/metrics/${record.definition.id}/detail`,
-              {
-                state: {
-                  knowledgeNetworkReturnTo: detailPath,
-                },
-              },
-            );
-          }}
-          title={value}
-          type="button"
-        >
-          {value || "--"}
-        </button>
-      ),
-    },
-    {
-      dataIndex: "update_time",
-      key: "updateTime",
-      title: t("common.updateTime"),
-      width: 180,
-      render: (value: number) => formatTimestamp(value),
-    },
-    {
-      key: "actions",
-      title: t("common.actions"),
-      width: 100,
-      render: (_value, record) => (
-        <div className={styles.rowActions}>
-          <button
-            className={styles.tableLink}
-            onClick={() => {
-              void navigate(
-                `/knowledge-network/workspace/${networkId}/metrics/${record.definition.id}/detail`,
-                {
-                  state: {
-                    knowledgeNetworkReturnTo: detailPath,
-                  },
-                },
-              );
-            }}
-            type="button"
-          >
-            {t("knowledgeNetwork.objectTypeDetailViewDetail")}
-          </button>
-        </div>
-      ),
-    },
-  ];
-
-  const openActionType = (actionTypeId: string) => {
-    void navigate(`/knowledge-network/workspace/${networkId}/action-types/${actionTypeId}/detail`, {
-      state: { knowledgeNetworkReturnTo: detailPath },
-    });
-  };
-  const eventActionColumns: TableProps<EventActionRow>["columns"] = [
-    {
-      key: "name",
-      title: t("common.name"),
-      width: 260,
-      render: (_value, row) =>
-        row.record ? (
-          <button
-            className={styles.tableLink}
-            onClick={() => openActionType(row.id)}
-            title={row.record.name}
-            type="button"
-          >
-            {row.record.name || row.id}
-          </button>
-        ) : (
-          <>
-            <code>{row.id}</code>{" "}
-            <Tag color="error">{t("knowledgeNetwork.objectTypeDetailEventActionMissing")}</Tag>
-          </>
-        ),
-    },
-    {
-      key: "role",
-      title: t("knowledgeNetwork.objectTypeDetailEventActionRole"),
-      width: 140,
-      render: (_value, row) => (
-        <Tag color={row.role === "recognition" ? "blue" : "green"}>
-          {t(`knowledgeNetwork.objectTypeDetailEventActionRoles.${row.role}`)}
-        </Tag>
-      ),
-    },
-    {
-      key: "subject",
-      title: t("knowledgeNetwork.objectTypeDetailEventActionObject"),
-      width: 180,
-      render: (_value, row) => row.record?.objectTypeName || row.record?.objectTypeId || "--",
-    },
-    {
-      key: "actions",
-      title: t("common.actions"),
-      width: 120,
-      render: (_value, row) =>
-        row.record ? (
-          <button className={styles.tableLink} onClick={() => openActionType(row.id)} type="button">
-            {t("knowledgeNetwork.objectTypeDetailViewDetail")}
-          </button>
-        ) : null,
-    },
-  ];
-  const relatedActionColumns: TableProps<KnowledgeNetworkActionTypeRecord>["columns"] = [
-    {
-      dataIndex: "name",
-      key: "name",
-      title: t("common.name"),
-      width: 260,
-      render: (value: string, record) => (
-        <button
-          className={styles.tableLink}
-          onClick={() => {
-            void navigate(
-              `/knowledge-network/workspace/${networkId}/action-types/${record.id}/detail`,
-              {
-                state: {
-                  knowledgeNetworkReturnTo: detailPath,
-                },
-              },
-            );
-          }}
-          title={value}
-          type="button"
-        >
-          {value || "--"}
-        </button>
-      ),
-    },
-    {
-      dataIndex: "actionKind",
-      key: "actionKind",
-      title: t("knowledgeNetwork.actionTypeKind"),
-      width: 140,
-      render: (value: KnowledgeNetworkActionTypeRecord["actionKind"]) =>
-        getActionKindLabel(value, t),
-    },
-    {
-      dataIndex: "updateTime",
-      key: "updateTime",
-      title: t("common.updateTime"),
-      width: 180,
-      render: (value: string) => value || "--",
-    },
-    {
-      key: "actions",
-      title: t("common.actions"),
-      width: 120,
-      render: (_value, record) => (
-        <button
-          className={styles.tableLink}
-          onClick={() => {
-            void navigate(
-              `/knowledge-network/workspace/${networkId}/action-types/${record.id}/detail`,
-              {
-                state: {
-                  knowledgeNetworkReturnTo: detailPath,
-                },
-              },
-            );
-          }}
-          type="button"
-        >
-          {t("knowledgeNetwork.objectTypeDetailViewDetail")}
-        </button>
-      ),
-    },
-  ];
 
   const propertiesPanel = (
     <div className={styles.tabPanel}>
@@ -1883,11 +1354,7 @@ export function ObjectTypeDetailScene() {
   const relatedSectionSubtitle =
     relatedSection === "relations"
       ? t("knowledgeNetwork.objectTypeRelatedRelationsDescription")
-      : relatedSection === "metrics"
-        ? t("knowledgeNetwork.objectTypeDetailRelatedMetricsDescription")
-        : relatedSection === "events"
-          ? t("knowledgeNetwork.eventClasses.subject.description")
-          : t("knowledgeNetwork.objectTypeDetailRelatedActionsDescription");
+      : dynamicModel.relatedSectionSubtitle(relatedSection);
 
   const dataPanel = (
     <div className={styles.tabPanel}>
@@ -1980,8 +1447,11 @@ export function ObjectTypeDetailScene() {
       </div>
 
       <div className={styles.tabPanelContent}>
-        {dataSection === "instance" && metricInstanceParam && canQueryData ? (
-          <ObjectTypeMetricParticipantPanel
+        {MetricParticipantPanel &&
+        dataSection === "instance" &&
+        metricInstanceParam &&
+        canQueryData ? (
+          <MetricParticipantPanel
             identityParam={metricInstanceParam}
             networkId={networkId}
             objectTypeId={objectTypeId}
@@ -2139,66 +1609,45 @@ export function ObjectTypeDetailScene() {
     <div className={styles.tabPanel}>
       <div className={styles.subSectionHeader}>
         <div className={styles.subSectionToolbarRow}>
-          <Segmented
-            onChange={(value) => {
-              const nextSection = value as ObjectTypeRelatedSectionKey;
-              setRelatedKeyword("");
-              setRelatedRelationsPage(1);
-              setRelatedMetricsPage(1);
-              setRelatedActionsPage(1);
-              setSearchParams(
-                (current) => {
-                  const next = new URLSearchParams(current);
-                  next.set("tab", "related");
+          {dynamicModel.relatedSections.length ? (
+            <Segmented
+              onChange={(value) => {
+                const nextSection = value;
+                setRelatedKeyword("");
+                setRelatedRelationsPage(1);
+                setSearchParams(
+                  (current) => {
+                    const next = new URLSearchParams(current);
+                    next.set("tab", "related");
 
-                  if (nextSection === "relations") {
-                    next.delete("relatedSection");
-                  } else {
-                    next.set("relatedSection", nextSection);
-                  }
+                    if (nextSection === "relations") {
+                      next.delete("relatedSection");
+                    } else {
+                      next.set("relatedSection", nextSection);
+                    }
 
-                  return next;
+                    return next;
+                  },
+                  { replace: true },
+                );
+              }}
+              options={[
+                {
+                  label: t("knowledgeNetwork.objectTypeDetailRelatedSectionRelations"),
+                  value: "relations",
                 },
-                { replace: true },
-              );
-            }}
-            options={[
-              {
-                label: t("knowledgeNetwork.objectTypeDetailRelatedSectionRelations"),
-                value: "relations",
-              },
-              ...(objectMetricsAvailable
-                ? [
-                    {
-                      label: t("knowledgeNetwork.objectTypeDetailRelatedSectionMetrics"),
-                      value: "metrics",
-                    },
-                  ]
-                : []),
-              {
-                label: t("knowledgeNetwork.objectTypeDetailRelatedSectionActions"),
-                value: "actions",
-              },
-              ...(showEventsSection
-                ? [
-                    {
-                      label: t("knowledgeNetwork.eventClasses.subject.section"),
-                      value: "events",
-                    },
-                  ]
-                : []),
-            ]}
-            size="small"
-            value={relatedSection}
-          />
+                ...dynamicModel.relatedSections,
+              ]}
+              size="small"
+              value={relatedSection}
+            />
+          ) : null}
           <div className={styles.subSectionToolbarActions}>
             <Input.Search
               allowClear
               onChange={(event) => {
                 setRelatedKeyword(event.target.value);
                 setRelatedRelationsPage(1);
-                setRelatedMetricsPage(1);
-                setRelatedActionsPage(1);
               }}
               placeholder={t("knowledgeNetwork.objectTypeDetailSearchRelated")}
               style={{ width: 280 }}
@@ -2250,134 +1699,7 @@ export function ObjectTypeDetailScene() {
           </>
         ) : null}
 
-        {relatedSection === "metrics" ? (
-          <>
-            {relatedMetricsError ? (
-              <Alert message={relatedMetricsError} showIcon type="error" />
-            ) : (
-              <>
-                <Table<ObjectMetricRecordV1>
-                  columns={relatedMetricColumns}
-                  dataSource={pagedRelatedMetrics}
-                  loading={relatedMetricsLoading}
-                  locale={{
-                    emptyText: (
-                      <Empty
-                        description={t("knowledgeNetwork.objectTypeDetailRelatedMetricsEmpty")}
-                      />
-                    ),
-                  }}
-                  pagination={false}
-                  rowKey={(record) => `${record.definition.id}@${record.definition.version}`}
-                  scroll={{ x: 760 }}
-                  size="small"
-                />
-                {relatedMetricsTotalCount > relatedMetricsPageSize ? (
-                  <div className={styles.paginationBar}>
-                    <TablePaginationBar
-                      current={relatedMetricsPage}
-                      onChange={(nextPage, nextPageSize) => {
-                        setRelatedMetricsPage(nextPage);
-                        setRelatedMetricsPageSize(nextPageSize);
-                      }}
-                      pageSize={relatedMetricsPageSize}
-                      showSizeChanger
-                      showTotal={(total) => t("common.total", { total })}
-                      total={relatedMetricsTotalCount}
-                    />
-                  </div>
-                ) : null}
-              </>
-            )}
-          </>
-        ) : null}
-
-        {relatedSection === "actions" ? (
-          <>
-            {eventActions.length ? (
-              <div className={styles.eventActions}>
-                <h3 className={styles.overviewSectionTitle}>
-                  {t("knowledgeNetwork.objectTypeDetailEventActions")}
-                </h3>
-                <Table<EventActionRow>
-                  columns={eventActionColumns}
-                  dataSource={eventActions}
-                  pagination={false}
-                  rowKey="id"
-                  scroll={{ x: 760 }}
-                  size="small"
-                />
-                {relatedActionsTotalCount ? (
-                  <h3 className={styles.overviewSectionTitle}>
-                    {t("knowledgeNetwork.objectTypeDetailDirectActions")}
-                  </h3>
-                ) : null}
-              </div>
-            ) : null}
-            {eventActions.length &&
-            !relatedActionsTotalCount &&
-            !relatedActionsError ? null : relatedActionsError ? (
-              <Alert message={relatedActionsError} showIcon type="error" />
-            ) : (
-              <>
-                <Table<KnowledgeNetworkActionTypeRecord>
-                  columns={relatedActionColumns}
-                  dataSource={pagedRelatedActions}
-                  loading={relatedActionsLoading}
-                  locale={{
-                    emptyText: (
-                      <Empty
-                        description={t("knowledgeNetwork.objectTypeDetailRelatedActionsEmpty")}
-                      />
-                    ),
-                  }}
-                  pagination={false}
-                  rowKey="id"
-                  scroll={{ x: 760 }}
-                  size="small"
-                />
-                {relatedActionsTotalCount > relatedActionsPageSize ? (
-                  <div className={styles.paginationBar}>
-                    <TablePaginationBar
-                      current={relatedActionsPage}
-                      onChange={(nextPage, nextPageSize) => {
-                        setRelatedActionsPage(nextPage);
-                        setRelatedActionsPageSize(nextPageSize);
-                      }}
-                      pageSize={relatedActionsPageSize}
-                      showSizeChanger
-                      showTotal={(total) => t("common.total", { total })}
-                      total={relatedActionsTotalCount}
-                    />
-                  </div>
-                ) : null}
-              </>
-            )}
-          </>
-        ) : null}
-
-        {relatedSection === "events" ? (
-          <SubjectEventClassesPanel
-            canCreate={canEditEvents}
-            eventTypes={subjectEventTypes}
-            keyword={relatedKeyword}
-            loading={eventTypes.loading}
-            onCreate={() => setEventForm({ open: true, subject: objectTypeId })}
-            onOpen={(item) => {
-              if (!item.object_type_id) {
-                // No class yet: saving the type creates it.
-                if (canEditEvents) {
-                  setEventForm({ eventType: item, open: true });
-                }
-                return;
-              }
-              void navigate(
-                `/knowledge-network/workspace/${networkId}/object-types/${item.object_type_id}/detail`,
-                { state: { knowledgeNetworkReturnTo: detailPath } },
-              );
-            }}
-          />
-        ) : null}
+        {dynamicModel.renderRelatedSection(relatedSection)}
       </div>
     </div>
   );
@@ -2402,14 +1724,10 @@ export function ObjectTypeDetailScene() {
                 trigger="button"
               />
             ) : null}
-            {definitionWritable && eventType ? (
-              <AppButton onClick={() => setEventForm({ eventType, open: true })} type="primary">
-                {t("common.edit")}
-              </AppButton>
-            ) : null}
+            {dynamicModel.headerAction}
             <KnowledgeNetworkResourceDetailActions
               actions={[
-                ...(definitionWritable && !eventType
+                ...(dynamicModel.definitionWritable && !dynamicModel.isEventClass
                   ? [
                       {
                         key: "edit",
@@ -2436,7 +1754,7 @@ export function ObjectTypeDetailScene() {
                   },
                   operation: "authorize",
                 },
-                ...(definitionWritable
+                ...(dynamicModel.definitionWritable
                   ? [
                       {
                         danger: true,
@@ -2494,16 +1812,7 @@ export function ObjectTypeDetailScene() {
           </section>
         </div>
       </KnowledgeNetworkResourceConfigShell>
-      <EventClassFormDrawer
-        eventClassIds={eventClassIds}
-        eventType={eventForm.eventType}
-        initialSubject={eventForm.subject}
-        networkId={networkId}
-        onClose={() => setEventForm({ open: false })}
-        onSaved={handleEventClassSaved}
-        open={eventForm.open}
-        versioned={versioned}
-      />
+      {dynamicModel.drawer}
     </>
   );
 }

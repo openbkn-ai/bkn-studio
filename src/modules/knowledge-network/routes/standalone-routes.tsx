@@ -12,20 +12,12 @@ import type { WorkspaceNavEntry, WorkspaceNavPage } from "@/framework/extension/
 
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { RequireEdition, type EditionUpgradeCopy } from "@/framework/entitlement/RequireEdition";
-import { WORKSPACE_MOUNT_SECTIONS } from "@/modules/knowledge-network/constants/workspace-mount-sections";
 import {
-  ActionTypeCreatePage,
-  ActionTypeDetailPage,
-  ActionTypeEditPage,
-  ActionTypeExecutionPage,
   ConceptGroupCreatePage,
   ConceptGroupDetailPage,
   ConceptGroupEditPage,
   GraphOverviewPage,
   EvalRoutePage,
-  MetricCreatePage,
-  MetricDetailPage,
-  MetricEditPage,
   ObjectTypeCreatePage,
   ObjectTypeAuthorizationPage,
   ObjectTypeDetailPage,
@@ -46,7 +38,6 @@ import { LegacyKnowledgeBasesRedirect } from "@/modules/knowledge-network/routes
 import { LegacyMcpExperienceRedirect } from "@/modules/knowledge-network/routes/LegacyMcpExperienceRedirect";
 import { createKnowledgeNetworkRoute } from "@/modules/knowledge-network/routes/route-factory";
 import {
-  getKnowledgeNetworkActionTypeDetail,
   getKnowledgeNetworkConceptGroup,
   getKnowledgeNetworkObjectTypeDetail,
   getKnowledgeNetworkRelationTypeDetail,
@@ -54,10 +45,6 @@ import {
 
 function modifyRoute(element: ReactNode) {
   return <KnowledgeNetworkModifyRouteGate>{element}</KnowledgeNetworkModifyRouteGate>;
-}
-
-function objectMetricsRoute(element: ReactNode) {
-  return professionalWorkspaceRoute(CAPABILITIES.OBJECT_METRICS, element);
 }
 
 function professionalWorkspaceRoute(
@@ -74,15 +61,6 @@ function professionalWorkspaceRoute(
     >
       {element}
     </RequireEdition>
-  );
-}
-
-function mountWorkspaceRoute(section: keyof typeof WORKSPACE_MOUNT_SECTIONS): RouteObject {
-  const copy = WORKSPACE_MOUNT_SECTIONS[section];
-  return createKnowledgeNetworkRoute(
-    `/knowledge-network/workspace/:networkId/${section}`,
-    copy,
-    professionalWorkspaceRoute(CAPABILITIES.KN_TOOL_MOUNTS, workspaceSectionPage(section), copy),
   );
 }
 
@@ -254,67 +232,12 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
     workspaceSectionPage("relation-types"),
   ),
   createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/action-types",
-    {
-      descriptionKey: "knowledgeNetwork.actionTypesDescription",
-      titleKey: "knowledgeNetwork.workspaceActionTypes",
-    },
-    professionalWorkspaceRoute(
-      CAPABILITIES.KN_ACTION_MODELING,
-      workspaceSectionPage("action-types"),
-    ),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/event-classes",
-    {
-      descriptionKey: "knowledgeNetwork.eventClasses.description",
-      titleKey: "knowledgeNetwork.eventClasses.nav",
-    },
-    professionalWorkspaceRoute(CAPABILITIES.KN_EVENTS, workspaceSectionPage("event-classes")),
-  ),
-  mountWorkspaceRoute("functions"),
-  mountWorkspaceRoute("apis"),
-  mountWorkspaceRoute("mcp"),
-  mountWorkspaceRoute("skills"),
-  createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/knowledge-bases",
     {
       descriptionKey: "knowledgeNetwork.overviewDescription",
       titleKey: "knowledgeNetwork.workspaceOverview",
     },
     <LegacyKnowledgeBasesRedirect />,
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/metrics",
-    {
-      descriptionKey: "knowledgeNetwork.metricsDescription",
-      titleKey: "knowledgeNetwork.workspaceMetrics",
-    },
-    objectMetricsRoute(workspaceSectionPage("metrics")),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/metrics/create",
-    {
-      descriptionKey: "knowledgeNetwork.metricCreateDescription",
-      titleKey: "knowledgeNetwork.metricCreateTitle",
-    },
-    objectMetricsRoute(modifyRoute(<MetricCreatePage />)),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/metrics/:metricId/edit",
-    {
-      descriptionKey: "knowledgeNetwork.metricEditDescription",
-      titleKey: "knowledgeNetwork.metricEditTitle",
-    },
-    objectMetricsRoute(modifyRoute(<MetricEditPage />)),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/metrics/:metricId/detail",
-    {
-      descriptionKey: "knowledgeNetwork.metricDetailDescription",
-      titleKey: "knowledgeNetwork.metricDetailTitle",
-    },
-    objectMetricsRoute(<MetricDetailPage />),
   ),
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types/create",
@@ -387,43 +310,5 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
       "relationTypeId",
       getKnowledgeNetworkRelationTypeDetail,
     ),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/action-types/create",
-    {
-      descriptionKey: "knowledgeNetwork.actionTypeCreateDescription",
-      titleKey: "knowledgeNetwork.actionTypeCreateTitle",
-    },
-    professionalWorkspaceRoute(
-      CAPABILITIES.KN_ACTION_MODELING,
-      modifyRoute(<ActionTypeCreatePage />),
-    ),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/action-types/:actionTypeId/edit",
-    {
-      descriptionKey: "knowledgeNetwork.actionTypeEditDescription",
-      titleKey: "knowledgeNetwork.actionTypeEditTitle",
-    },
-    professionalWorkspaceRoute(
-      CAPABILITIES.KN_ACTION_MODELING,
-      childModifyRoute(<ActionTypeEditPage />, "actionTypeId", getKnowledgeNetworkActionTypeDetail),
-    ),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/action-types/:actionTypeId/detail",
-    {
-      descriptionKey: "knowledgeNetwork.actionTypeDetailDescription",
-      titleKey: "knowledgeNetwork.actionTypeDetailTitle",
-    },
-    professionalWorkspaceRoute(CAPABILITIES.KN_ACTION_MODELING, <ActionTypeDetailPage />),
-  ),
-  createKnowledgeNetworkRoute(
-    "/knowledge-network/workspace/:networkId/action-types/:actionTypeId/execution",
-    {
-      descriptionKey: "knowledgeNetwork.actionTypeExecutionDescription",
-      titleKey: "knowledgeNetwork.actionTypeExecutionTitle",
-    },
-    professionalWorkspaceRoute(CAPABILITIES.KN_ACTION_MODELING, <ActionTypeExecutionPage />),
   ),
 ];

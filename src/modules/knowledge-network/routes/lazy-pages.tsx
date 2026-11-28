@@ -102,41 +102,6 @@ export const RelationTypeDetailPage = lazyNamedExport(
   "RelationTypeDetailPage",
 );
 
-export const ActionTypeExecutionPage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/ActionTypeExecutionPage"),
-  "ActionTypeExecutionPage",
-);
-
-export const ActionTypeCreatePage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/ActionTypeCreatePage"),
-  "ActionTypeCreatePage",
-);
-
-export const ActionTypeEditPage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/ActionTypeEditPage"),
-  "ActionTypeEditPage",
-);
-
-export const ActionTypeDetailPage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/ActionTypeDetailPage"),
-  "ActionTypeDetailPage",
-);
-
-export const MetricCreatePage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/MetricCreatePage"),
-  "MetricCreatePage",
-);
-
-export const MetricEditPage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/MetricEditPage"),
-  "MetricEditPage",
-);
-
-export const MetricDetailPage = lazyNamedExport(
-  () => import("@/modules/knowledge-network/pages/MetricDetailPage"),
-  "MetricDetailPage",
-);
-
 export function workspaceSectionPage(section: KnowledgeNetworkWorkspaceSection) {
   return <KnowledgeNetworkWorkspaceStandalonePage section={section} />;
 }

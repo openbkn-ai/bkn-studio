@@ -7,6 +7,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import type { PermissionSourceDecision } from "@/modules/system-admin/services/authz.service";
 
 import { WorkspacePermissionMatrixSection } from "./WorkspacePermissionMatrixSection";
@@ -19,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   row: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   property: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   sources: vi.fn<(...args: unknown[]) => Promise<PermissionSourceDecision[]>>(),
-  metrics: vi.fn<(...args: unknown[]) => Promise<{ entries: []; total_count: number }>>(),
+  actionTypes: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
+  metrics: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
 }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("react-i18next", () => ({
@@ -58,14 +60,8 @@ vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
 vi.mock("@/modules/knowledge-network/services/relation-type.service", () => ({
   listKnowledgeNetworkRelationTypes: () => Promise.resolve([]),
 }));
-vi.mock("@/modules/knowledge-network/services/action-type.service", () => ({
-  listKnowledgeNetworkActionTypes: () => Promise.resolve([]),
-}));
 vi.mock("@/modules/knowledge-network/services/concept-group.service", () => ({
   listKnowledgeNetworkConceptGroups: () => Promise.resolve([]),
-}));
-vi.mock("@/modules/knowledge-network/services/object-metric.service", () => ({
-  listObjectMetricsV1: (...args: unknown[]) => mocks.metrics(...args),
 }));
 vi.mock("@/modules/knowledge-network/services/row-filter-authorization.service", () => ({
   explainRowFilter: async (...args: unknown[]) => ({
@@ -88,7 +84,19 @@ beforeEach(() => {
   }));
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.sources.mockResolvedValue([]);
-  mocks.metrics.mockResolvedValue({ entries: [], total_count: 0 });
+  mocks.metrics.mockResolvedValue([]);
+  mocks.actionTypes.mockResolvedValue([]);
+  resetExtensionsForTesting();
+  registerExtension({
+    capability: "kn_action_modeling",
+    id: "dynamic-model-test",
+    slots: {
+      workspacePermissionResourceLoaders: {
+        action_type: (...args) => mocks.actionTypes(...args) as never,
+        metric: (...args) => mocks.metrics(...args) as never,
+      },
+    },
+  });
   mocks.roles.mockResolvedValue([{ id: "sales", name: "Sales", description: "" }]);
   mocks.users.mockResolvedValue([{ id: "user-1", name: "Awei Zhu", account: "awei" }]);
   mocks.objectTypes.mockResolvedValue([
@@ -395,5 +403,28 @@ describe("WorkspacePermissionMatrixSection", () => {
     expect(screen.getByRole("tab", { name: /actionsTabBase/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /metricsTabBase/ })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /rowsTab/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspacePermissionMatrixSection without the Dynamic Model", () => {
+  it("offers no action type or metric tab and reads neither", async () => {
+    resetExtensionsForTesting();
+    renderMatrix();
+
+    await waitFor(() => expect(mocks.objectTypes).toHaveBeenCalled());
+    expect(screen.queryByRole("tab", { name: /actionsTabBase/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /metricsTabBase/ })).not.toBeInTheDocument();
+    expect(mocks.actionTypes).not.toHaveBeenCalled();
+    expect(mocks.metrics).not.toHaveBeenCalled();
+  });
+
+  it("with it, reads action types and lists their rows as authorizable by their operations", async () => {
+    mocks.actionTypes.mockResolvedValue([
+      { id: "notify", name: "Notify", operations: ["view_detail"] },
+    ]);
+    renderMatrix();
+
+    await waitFor(() => expect(mocks.actionTypes).toHaveBeenCalledWith("network-1"));
+    expect(screen.getByRole("tab", { name: /actionsTabBase/ })).toBeInTheDocument();
   });
 });

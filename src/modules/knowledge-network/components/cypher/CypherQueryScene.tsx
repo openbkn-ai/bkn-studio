@@ -20,7 +20,6 @@ import {
   CloseOutlined,
   ColumnHeightOutlined,
   DatabaseOutlined,
-  ExportOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   ProfileOutlined,
@@ -45,16 +44,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
-import {
-  cypherDraftInputs,
-  type CypherFunctionDraft,
-} from "@/modules/execution-factory/utils/cypher-function-draft";
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   CypherEditor,
   type CypherEditorHandle,
 } from "@/modules/knowledge-network/components/cypher/CypherEditor";
 import { CypherFrameCard } from "@/modules/knowledge-network/components/cypher/CypherFrameCard";
-import { CypherPublishFunctionModal } from "@/modules/knowledge-network/components/cypher/CypherPublishFunctionModal";
 import { CypherReference } from "@/modules/knowledge-network/components/cypher/CypherReference";
 import {
   CypherAgentError,
@@ -78,7 +73,6 @@ import {
   saveHistory,
   stepHistory,
 } from "@/modules/knowledge-network/cypher/cypher-history";
-import { scanCypherParameters } from "@/modules/knowledge-network/cypher/cypher-parameters";
 import { splitExplain, withExplain } from "@/modules/knowledge-network/cypher/cypher-plan";
 import {
   getObjectTypeDisplayKeys,
@@ -156,19 +150,15 @@ function isAbort(error: unknown): boolean {
 export function CypherQueryScene({
   networkId,
   knId,
-  onPublishFunction,
 }: {
   /** bkn-backend id of the network, for its object type definitions. */
   networkId: string;
   /** Context Loader kn_id. */
   knId: string;
-  /**
-   * Opens the statement as a new Cypher function in the chosen function toolbox. Left out when
-   * the viewer cannot edit functions.
-   */
-  onPublishFunction?: (boxId: string, draft: CypherFunctionDraft) => void;
 }) {
   const { t } = useTranslation();
+  // A build with the function toolboxes offers publishing the statement as a Cypher function.
+  const PublishFunctionAction = extensionSlot("agentCypherPublishFunction");
   const runtimeConfig = useRuntimeConfig();
   const [base] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
 
@@ -295,19 +285,6 @@ export function CypherQueryScene({
   );
 
   useEffect(() => saveHistory(knId, history), [history, knId]);
-
-  const [publishOpen, setPublishOpen] = useState(false);
-
-  /** Statements are published as written; the function workbench sets up their `$name` inputs. */
-  const publishDraft = (): CypherFunctionDraft => {
-    const query = cypherText.trim();
-    const names = scanCypherParameters(query).names;
-    return {
-      query,
-      knId: networkId,
-      inputs: cypherDraftInputs(names, {}),
-    };
-  };
 
   const remember = useCallback((query: string) => {
     historyPosition.current = -1;
@@ -1148,18 +1125,8 @@ export function CypherQueryScene({
               />
             )}
             <div className={styles.editorActions}>
-              {mode === "cypher" && onPublishFunction ? (
-                <Tooltip title={t("knowledgeNetwork.cypherQuery.publish.hint")}>
-                  <Button
-                    data-testid="cypher-editor-publish"
-                    disabled={!cypherText.trim()}
-                    icon={<ExportOutlined />}
-                    onClick={() => setPublishOpen(true)}
-                    size="small"
-                  >
-                    {t("knowledgeNetwork.cypherQuery.publish.open")}
-                  </Button>
-                </Tooltip>
+              {mode === "cypher" && PublishFunctionAction ? (
+                <PublishFunctionAction networkId={networkId} query={cypherText} />
               ) : null}
               {agentNotReady && noticeDismissed && mode === "ask" ? (
                 <span className={styles.agentHint}>
@@ -1287,16 +1254,6 @@ export function CypherQueryScene({
           />
         ) : null}
       </div>
-      {onPublishFunction ? (
-        <CypherPublishFunctionModal
-          onCancel={() => setPublishOpen(false)}
-          onPick={(boxId) => {
-            setPublishOpen(false);
-            onPublishFunction(boxId, publishDraft());
-          }}
-          open={publishOpen}
-        />
-      ) : null}
       <CypherReference
         onClose={() => setReferenceOpen(false)}
         onUse={(query) => {

@@ -28,6 +28,7 @@ import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { ConceptGroupGraphPanel } from "@/modules/knowledge-network/components/concept-group/ConceptGroupGraphPanel";
 import { ConceptGroupGraphSidebar } from "@/modules/knowledge-network/components/concept-group/ConceptGroupGraphSidebar";
+import { graphSelectionOfResource } from "@/modules/knowledge-network/components/object-type/graph-selection";
 import type { ObjectTypeGraphSelectedResource } from "@/modules/knowledge-network/components/object-type/ObjectTypeResourceGraph";
 import modalStyles from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal.module.css";
 import {
@@ -339,18 +340,7 @@ export function ConceptGroupListPanel({
       const nextParams = new URLSearchParams(searchParams);
       writeKnowledgeNetworkGraphSelection(
         nextParams,
-        resource
-          ? {
-              id:
-                resource.kind === "object"
-                  ? resource.id
-                  : resource.kind === "metric"
-                    ? resource.value.definition.id
-                    : resource.value.id,
-              kind: resource.kind,
-              ...(resource.kind === "metric" ? { version: resource.value.definition.version } : {}),
-            }
-          : undefined,
+        resource ? graphSelectionOfResource(resource) : undefined,
       );
       if (nextParams.toString() !== searchParams.toString()) {
         setSearchParams(nextParams, { replace: true });

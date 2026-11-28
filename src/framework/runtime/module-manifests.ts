@@ -8,8 +8,6 @@
 import { dataCatalogModuleManifest } from "@/modules/data-catalog/module.manifest";
 import { bknTraceModuleManifest } from "@/modules/bkn-trace/module.manifest";
 import { dataConnectModuleManifest } from "@/modules/data-connect/module.manifest";
-import { executionFactoryLabModuleManifest } from "@/modules/execution-factory-lab/module.manifest";
-import { executionFactoryModuleManifest } from "@/modules/execution-factory/module.manifest";
 import { homeModuleManifest } from "@/modules/home/module.manifest";
 import { knowledgeNetworkModuleManifest } from "@/modules/knowledge-network/module.manifest";
 import { modelResourcesModuleManifest } from "@/modules/model-resources/module.manifest";
@@ -20,9 +18,7 @@ export const runtimeModuleManifests = [
   knowledgeNetworkModuleManifest,
   dataCatalogModuleManifest,
   dataConnectModuleManifest,
-  executionFactoryModuleManifest,
   modelResourcesModuleManifest,
-  executionFactoryLabModuleManifest,
   bknTraceModuleManifest,
   systemAdminModuleManifest,
 ] as const;

@@ -10,13 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getObjectTypeDetail: vi.fn(),
-  listActionTypes: vi.fn(),
   listObjectTypes: vi.fn(),
   listRelationTypes: vi.fn(),
-}));
-
-vi.mock("@/modules/knowledge-network/services/action-type.service", () => ({
-  listKnowledgeNetworkActionTypePage: mocks.listActionTypes,
 }));
 
 vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({

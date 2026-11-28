@@ -11,6 +11,7 @@ import type { RouteObject } from "react-router-dom";
 
 import { RequireCapability } from "@/framework/entitlement/RequireCapability";
 import { RequireEdition } from "@/framework/entitlement/RequireEdition";
+import type { StudioSlots } from "@/framework/extension/slots";
 import type { SupportedLocale } from "@/framework/runtime/types";
 import { capabilityMinEdition } from "@/modules/subscription/capability-catalog";
 
@@ -45,6 +46,8 @@ export type StudioExtension = {
    */
   actionExecutionGate?: ComponentType<ActionExecutionGateProps>;
   actionControlSummary?: ComponentType<{ networkId: string; actionTypeId: string }>;
+  /** Components and functions this extension plugs into Studio's own screens, by slot name. */
+  slots?: Partial<StudioSlots>;
   /** Routes inside the app shell, beside the module routes. */
   routes?: RouteObject[];
   /** Routes without the shell, like the knowledge-network workspace pages. */
@@ -202,6 +205,21 @@ export function handOverLimit(handOver: InstanceHandOver): number {
 export function versionNotesText(notes: string): string {
   const read = installed.find((extension) => extension.versionNotes)?.versionNotes;
   return read ? read(notes) : notes;
+}
+
+/**
+ * The implementation of a slot, from the first installed extension that provides it, or
+ * undefined when this build has none (Community). Call it while rendering, not at module load,
+ * which may run before the extensions register; the answer never changes once the app mounted.
+ */
+export function extensionSlot<K extends keyof StudioSlots>(key: K): StudioSlots[K] | undefined {
+  for (const extension of installed) {
+    const value = extension.slots?.[key];
+    if (value !== undefined) {
+      return value as StudioSlots[K];
+    }
+  }
+  return undefined;
 }
 
 export function extensionAccountPendingCount() {
