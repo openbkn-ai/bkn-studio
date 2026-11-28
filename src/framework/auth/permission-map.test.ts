@@ -168,16 +168,10 @@ describe("isStudioPermissionGranted", () => {
       { operations: ["*"], resource: { id: "*", type: "*" } },
     ]);
 
-    expect(defaultDevPermissions).toContain(permission);
-    expect(deriveStudioPermissions(defaultDevPermissions, executeGrants, false)).toContain(
-      permission,
-    );
-    expect(deriveStudioPermissions(defaultDevPermissions, functionGrants, false)).not.toContain(
-      permission,
-    );
-    expect(deriveStudioPermissions(defaultDevPermissions, wildcardGrants, false)).toContain(
-      permission,
-    );
+    const candidates = [permission];
+    expect(deriveStudioPermissions(candidates, executeGrants, false)).toContain(permission);
+    expect(deriveStudioPermissions(candidates, functionGrants, false)).not.toContain(permission);
+    expect(deriveStudioPermissions(candidates, wildcardGrants, false)).toContain(permission);
   });
 
   it("市场浏览按 public_access 判定，不误用 bkn-safe 的同名 catalog 数据目录", () => {

@@ -216,7 +216,7 @@ export function extensionSlot<K extends keyof StudioSlots>(key: K): StudioSlots[
   for (const extension of installed) {
     const value = extension.slots?.[key];
     if (value !== undefined) {
-      return value as StudioSlots[K];
+      return value;
     }
   }
   return undefined;

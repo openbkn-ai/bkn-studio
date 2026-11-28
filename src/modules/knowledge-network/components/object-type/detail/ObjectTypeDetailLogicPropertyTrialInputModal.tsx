@@ -13,7 +13,7 @@ import {
   buildLogicPropertyTrialDynamicParams,
   type LogicPropertyTrialInputParameter,
 } from "@/modules/knowledge-network/lib/logic-property-trial-inputs";
-import { parseDynamicParamValue } from "@/modules/knowledge-network/utils/action-type-dynamic-params";
+import { parseDynamicParamValue } from "@/modules/knowledge-network/utils/dynamic-param-value";
 
 import styles from "./ObjectTypeDetailLogicPropertyTrialInputModal.module.css";
 

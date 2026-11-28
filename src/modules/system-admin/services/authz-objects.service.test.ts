@@ -250,7 +250,8 @@ describe("authz object picker catalog service", () => {
         agentCypherAuthzResources: {
           listNetworkChildren: { action_type: listActionTypesMock },
           resolveNames: {
-            function: (ids) => Promise.resolve(new Map(ids.map((id) => [id, `fn ${id}`]))),
+            function: (ids: string[]) =>
+              Promise.resolve(new Map(ids.map((id: string) => [id, `fn ${id}`]))),
           },
           resourceTypes: ["action_type", "function"],
         },

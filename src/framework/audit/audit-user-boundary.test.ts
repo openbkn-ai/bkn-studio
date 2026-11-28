@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const BUSINESS_MODULES = ["execution-factory", "execution-factory-lab", "bkn-trace"];
+const BUSINESS_MODULES = ["bkn-trace"];
 
 function productionSources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
