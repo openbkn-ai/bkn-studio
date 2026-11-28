@@ -66,6 +66,7 @@ function upgradePage(capability: string, upgradeCopy?: EditionUpgradeCopy) {
     <RequireEdition
       capability={capability}
       minEdition="professional"
+      missingInFrontend
       mountLockedContent={false}
       upgradeCopy={upgradeCopy}
     >

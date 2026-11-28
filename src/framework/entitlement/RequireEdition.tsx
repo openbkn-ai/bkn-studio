@@ -33,6 +33,11 @@ type RequireEditionProps = {
   /** 锁定时是否仍挂载内容预览。默认保留现有升级引导体验。 */
   mountLockedContent?: boolean;
   minEdition: Edition;
+  /**
+   * The page itself is not in this frontend build, whatever the licence says: the guard never
+   * lets it through and, for a licensed deployment, names the missing image instead.
+   */
+  missingInFrontend?: boolean;
   upgradeCopy?: EditionUpgradeCopy;
 };
 
@@ -52,6 +57,7 @@ export function RequireEdition({
   children,
   minEdition,
   mountLockedContent = true,
+  missingInFrontend = false,
   upgradeCopy,
 }: RequireEditionProps) {
   const { t } = useTranslation();
@@ -86,9 +92,18 @@ export function RequireEdition({
   /*
     与升级弹窗共用同一条判定和同一批文案:同一件事在两处说成两样,客户会以为是两个问题。
   */
-  const reason = upgradeReason(capability, snapshot, minEdition, reportedByEndpoint);
+  const reason = upgradeReason(
+    capability,
+    snapshot,
+    minEdition,
+    reportedByEndpoint,
+    missingInFrontend,
+  );
 
-  if (capabilitySatisfied(capability, snapshot, minEdition, reportedByEndpoint)) {
+  if (
+    !missingInFrontend &&
+    capabilitySatisfied(capability, snapshot, minEdition, reportedByEndpoint)
+  ) {
     return <>{children}</>;
   }
 
