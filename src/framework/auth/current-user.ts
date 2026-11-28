@@ -8,7 +8,7 @@
 import { deriveStudioPermissions, flattenSafeGrants } from "@/framework/auth/permission-map";
 import { isSuperAdmin } from "@/framework/auth/super-admin";
 import { http } from "@/framework/request/http";
-import { defaultDevPermissions } from "@/framework/runtime/module-manifests";
+import { knownStudioPermissions } from "@/framework/auth/known-permissions";
 import type { RuntimeUser } from "@/framework/runtime/types";
 
 // GET /api/safe/v1/me — caller identity and roles (token-gated by RequireUser).
@@ -66,8 +66,8 @@ function assembleRuntimeUser(me: MeResponse, perm: MePermissionsResponse): Runti
     name: me.name || me.account || me.id || null,
     roles,
     permissions: hasResourceWildcard
-      ? [...defaultDevPermissions]
-      : deriveStudioPermissions(defaultDevPermissions, safeGrants, isAdmin),
+      ? knownStudioPermissions()
+      : deriveStudioPermissions(knownStudioPermissions(), safeGrants, isAdmin),
   };
 }
 

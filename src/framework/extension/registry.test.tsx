@@ -18,6 +18,7 @@ import {
   extensionAccountWorkOrders,
   extensionActionExecutionGate,
   extensionInstanceHandOvers,
+  extensionPermissions,
   handOverLimit,
   extensionRoutes,
   extensionStandaloneRoutes,
@@ -400,4 +401,11 @@ it("keeps the action execution gate optional for community builds", () => {
     actionExecutionGate: Gate,
   });
   expect(extensionActionExecutionGate()).toBe(Gate);
+});
+
+it("collects the permission points the extensions declare, each once", () => {
+  expect(extensionPermissions()).toEqual([]);
+  registerExtension({ id: "one", capability: "one", permissions: ["one:view", "shared:view"] });
+  registerExtension({ id: "two", capability: "two", permissions: ["shared:view", "two:view"] });
+  expect(extensionPermissions()).toEqual(["one:view", "shared:view", "two:view"]);
 });

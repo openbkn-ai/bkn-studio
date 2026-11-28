@@ -48,6 +48,12 @@ export type StudioExtension = {
   actionControlSummary?: ComponentType<{ networkId: string; actionTypeId: string }>;
   /** Components and functions this extension plugs into Studio's own screens, by slot name. */
   slots?: Partial<StudioSlots>;
+  /**
+   * Permission points this extension's pages check. Studio derives the signed-in user's
+   * permissions from the grants only within the points modules declare, so a page the extension
+   * guards by a point has to declare it here.
+   */
+  permissions?: readonly string[];
   /** Routes inside the app shell, beside the module routes. */
   routes?: RouteObject[];
   /** Routes without the shell, like the knowledge-network workspace pages. */
@@ -205,6 +211,11 @@ export function handOverLimit(handOver: InstanceHandOver): number {
 export function versionNotesText(notes: string): string {
   const read = installed.find((extension) => extension.versionNotes)?.versionNotes;
   return read ? read(notes) : notes;
+}
+
+/** The permission points the installed extensions declare, without duplicates. */
+export function extensionPermissions(): string[] {
+  return [...new Set(installed.flatMap((extension) => extension.permissions ?? []))];
 }
 
 /**

@@ -6,6 +6,7 @@
  */
 
 import type { RuntimeUser } from "@/framework/runtime/types";
+import { knownStudioPermissions } from "@/framework/auth/known-permissions";
 import { defaultDevPermissions } from "@/framework/runtime/module-manifests";
 import { getMockUserRole, getMockViewerUser } from "@/framework/runtime/mock-user";
 
@@ -25,7 +26,7 @@ export function getDevRuntimeUser(): RuntimeUser {
 
   return {
     ...defaultDevRuntimeUser,
-    permissions: [...defaultDevRuntimeUser.permissions],
+    permissions: knownStudioPermissions(),
     roles: [...defaultDevRuntimeUser.roles],
   };
 }
