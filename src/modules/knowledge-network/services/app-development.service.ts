@@ -26,7 +26,7 @@ export async function fetchPlatformVersion(): Promise<string | null> {
   return typeof version === "string" && version ? version : null;
 }
 
-async function postKnTool(
+export async function postKnTool(
   env: ContextLoaderEnv,
   auth: McpAuth | undefined,
   tool: string,

@@ -10,6 +10,7 @@
  * line, longer ones broken, keys unquoted where the language allows, Cypher split into clauses.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   REST_KN_PREFIX,
   toolInput,
@@ -157,8 +158,10 @@ export function renderRestRequest(origin: string, call: ToolCall) {
 
 /* ============================ Python ============================ */
 
+export type PythonSignature = { positional: string[]; rename?: Record<string, string> };
+
 /** How each tool's input maps onto the `bkn_osdk.kn` function of the same name. */
-const PYTHON_SIGNATURES: Record<string, { positional: string[] }> = {
+const PYTHON_SIGNATURES: Record<string, PythonSignature> = {
   query_object_instance: { positional: ["kn_id", "ot_id"] },
   run_cypher: { positional: ["kn_id", "query"] },
   search_instance: { positional: ["kn_id", "query"] },
@@ -184,7 +187,8 @@ export function pythonQuery(statement: string) {
 
 /** The lines that make the call, ending in `result = …`; shared with the login program. */
 function pythonToolLines(call: ToolCall) {
-  const signature = PYTHON_SIGNATURES[call.tool] ?? { positional: [] };
+  const signature = PYTHON_SIGNATURES[call.tool] ??
+    extensionSlot("workspaceAppDevelopmentPythonSignatures")?.[call.tool] ?? { positional: [] };
   const input = toolInput(call);
   const prelude: string[] = [];
   if (call.tool === "run_cypher" && typeof input.query === "string") {
@@ -200,7 +204,7 @@ function pythonToolLines(call: ToolCall) {
   ]);
   for (const [name, value] of Object.entries(input)) {
     if (signature.positional.includes(name)) continue;
-    args.push([name, value]);
+    args.push([signature.rename?.[name] ?? name, value]);
   }
   return [...prelude, `result = ${pythonCall(`kn.${call.tool}`, args)}`];
 }

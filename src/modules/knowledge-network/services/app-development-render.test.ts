@@ -5,7 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 
 import { docsUrl } from "@/modules/knowledge-network/services/app-development-docs";
 import {
@@ -112,6 +114,33 @@ describe("Python", () => {
     expect(text).toContain(
       'result = kn.run_cypher("supply", QUERY, parameters={"id": "367-000061"})',
     );
+  });
+});
+
+describe("Python of a tool an extension adds", () => {
+  afterEach(() => {
+    resetExtensionsForTesting();
+  });
+
+  it("takes the SDK signature from the extension, and has none without it", () => {
+    const call = {
+      tool: "extra_tool",
+      knId: KN,
+      query: {},
+      body: { kn_id: KN, thing_id: "t1", _flag: true },
+    };
+    expect(renderPython(ORIGIN, call)).toContain("kn.extra_tool(kn_id=");
+    registerExtension({
+      id: "extra",
+      capability: "extra",
+      slots: {
+        workspaceAppDevelopmentPythonSignatures: {
+          extra_tool: { positional: ["kn_id", "thing_id"], rename: { _flag: "flag" } },
+        },
+      },
+    });
+    const text = renderPython(ORIGIN, call);
+    expect(text).toContain('kn.extra_tool("supply", "t1", flag=True)');
   });
 });
 

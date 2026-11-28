@@ -80,6 +80,11 @@ export type WorkspaceSlots = {
   workspaceLoadAppDevelopmentExtras: (
     context: WorkspaceAppDevelopmentContext,
   ) => Promise<WorkspaceAppDevelopmentExtras>;
+  /** How the SDK function of a tool this build adds takes its input (see `PYTHON_SIGNATURES`). */
+  workspaceAppDevelopmentPythonSignatures: Record<
+    string,
+    { positional: string[]; rename?: Record<string, string> }
+  >;
   /** The action type and metric rows of the permission matrix; a kind without a loader has no tab. */
   workspacePermissionResourceLoaders: {
     action_type?: WorkspacePermissionResourceLoader;
