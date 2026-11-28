@@ -113,18 +113,12 @@ function resourceDetailPath(request: PermissionRequest) {
   const encodedID = encodeURIComponent(request.resource_id);
   if (request.resource_type === "knowledge_network")
     return `knowledge-network/workspace/${encodedID}/overview`;
-  if (
-    ["concept_group", "object_type", "relation_type", "action_type", "metric"].includes(
-      request.resource_type,
-    )
-  ) {
+  if (["concept_group", "object_type", "relation_type"].includes(request.resource_type)) {
     const [networkID, childID] = request.resource_id.split("/", 2);
     const segment: Record<string, string> = {
       concept_group: "concept-groups",
       object_type: "object-types",
       relation_type: "relation-types",
-      action_type: "action-types",
-      metric: "metrics",
     };
     if (networkID && childID)
       return `knowledge-network/workspace/${encodeURIComponent(networkID)}/${segment[request.resource_type]}/${encodeURIComponent(childID)}/detail`;
@@ -132,7 +126,7 @@ function resourceDetailPath(request: PermissionRequest) {
   if (request.resource_type === "knowledge_base") return `knowledge-base/${encodedID}`;
   if (request.resource_type === "catalog") return `data-catalog/catalog/${encodedID}`;
   if (request.resource_type === "resource") return `data-catalog/resource/${encodedID}`;
-  // Toolboxes, MCP services and Skills have a page only in a build with the execution factory.
+  // Action types, metrics, toolboxes, MCP services and Skills have a page only in a build with the execution factory.
   return extensionSlot("agentCypherExecutionResourcePath")?.(
     request.resource_type,
     request.resource_id,

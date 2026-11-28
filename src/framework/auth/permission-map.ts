@@ -5,83 +5,18 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionPermissionGranted } from "@/framework/extension/registry";
+
 /**
  * Translates resource grants issued by bkn-safe into permission points declared by Studio modules.
  *
  * The two sides use different naming schemes: bkn-safe emits `<resource_type>:<operation>`
- * (such as `function:create`), while Studio declares `<module>:<entity>:<action>`
- * (such as `execution-factory:function:create`). Previously, current-user.ts compared
- * flattened `type:op` values directly with module permissions, which could never match.
- * As a result, every non-super-admin user had an empty permission set on execution-factory
- * pages even when the backend granted `function:create`.
+ * (such as `catalog:view_detail`), while Studio declares `<module>:<entity>:<action>`.
+ * Comparing flattened `type:op` values directly with module permissions could never match.
  *
- * The execution-factory backend exposes four managed resource types: function, tool_box, mcp,
- * and skill.
- * The mappings below align with the backend's actual authorization points.
+ * Modules the public Studio does not carry declare their own translation through
+ * `StudioExtension.permissionRule`; a point none of them resolves is denied.
  */
-
-/** Resource types used by execution-factory permission checks. */
-type SafeResourceType = "function" | "tool_box" | "mcp" | "skill";
-
-const ALL_RESOURCE_TYPES: SafeResourceType[] = ["function", "tool_box", "mcp", "skill"];
-
-/** Studio actions mapped to bkn-safe operations. Their vocabularies differ and need explicit alignment. */
-const ACTION_TO_OPERATION: Record<string, string> = {
-  create: "create",
-  delete: "delete",
-  // Studio calls this debug, while the backend calls it execute.
-  debug: "execute",
-  // Studio calls this edit, while the backend calls it modify.
-  edit: "modify",
-  execute: "execute",
-  publish: "publish",
-  unpublish: "unpublish",
-  view: "view",
-};
-
-/**
- * Studio entities mapped to bkn-safe resource types.
- *
- * Tools have no standalone resource type; all tool-level operations are authorized on their
- * parent toolbox, as is consistently done by toolbox_handler.
- */
-const ENTITY_TO_RESOURCE_TYPE: Record<string, SafeResourceType> = {
-  capability: "function",
-  function: "function",
-  mcp: "mcp",
-  skill: "skill",
-  tool: "tool_box",
-  toolbox: "tool_box",
-};
-
-/**
- * Entries that override the default rules. Values list the `type:op` grants that make the
- * permission valid; an empty array means the permission can never be granted.
- *
- * Keys are `<entity>:<action>` without the module prefix, so execution-factory and
- * execution-factory-lab share the same rules.
- */
-const OVERRIDES: Record<string, string[]> = {
-  // The capability list contains all execution-unit kinds. Any resource view grant opens it;
-  // the concrete resource APIs remain responsible for filtering and object-level checks.
-  "capability:view": ALL_RESOURCE_TYPES.map((type) => `${type}:view`),
-  // Marketplace browsing: the backend uses public_access for all four resource types; there
-  // is no dedicated market resource type. bkn-safe also has a catalog resource type, but that
-  // refers to the Vega data catalog, not this capability marketplace, and must not be mapped here.
-  "catalog:view": ALL_RESOURCE_TYPES.map((type) => `${type}:public_access`),
-  // Marketplace installation has no corresponding execution-factory endpoint, so keep the entry
-  // hidden until the backend provides one.
-  "catalog:install": [],
-  // Import/export: export requires read access to any of the four types; import creates the target type.
-  "impex:export": ALL_RESOURCE_TYPES.map((type) => `${type}:view`),
-  "impex:import": ALL_RESOURCE_TYPES.map((type) => `${type}:create`),
-  // Tools have no resource type of their own; writes use the stored parent box kind.
-  "tool:view": ["tool_box:view", "function:view"],
-  "tool:debug": ["tool_box:execute", "function:execute"],
-  "tool:create": ["tool_box:modify", "function:modify"],
-  "tool:delete": ["tool_box:modify", "function:modify"],
-  "tool:edit": ["tool_box:modify", "function:modify"],
-};
 
 /**
  * Model-manager resource operations use the bkn-safe catalog vocabulary rather than the
@@ -148,14 +83,6 @@ export function flattenSafeGrants(
 }
 
 /**
- * Module prefixes covered by this mapping.
- *
- * The two execution-factory modules use this common mapping. Knowledge-network maps only its
- * type-level create operation here; instance-level operations must use operations returned by the backend.
- */
-const MAPPED_MODULE_PREFIXES = ["execution-factory", "execution-factory-lab"];
-
-/**
  * Knowledge-network creation is type-scoped in bkn-safe. Instance-scoped actions
  * deliberately stay out of this map and must use the backend-provided operations.
  */
@@ -170,7 +97,7 @@ const KNOWLEDGE_NETWORK_TYPE_PERMISSIONS: Record<string, string> = {
  * Evaluation order:
  *   1. Direct name match with a bkn-safe `type:op`, preserving existing behavior for every module.
  *   2. Model-resource translation rules.
- *   3. Execution-factory translation rules, where overrides take precedence over generic entity/action mappings.
+ *   3. Extension translation rules.
  *
  * Permissions that cannot be resolved are denied (fail closed): under-grant rather than over-grant.
  */
@@ -190,7 +117,7 @@ export function isStudioPermissionGranted(
   // 1. Native bkn-safe permission points use exactly `<resource_type>:<operation>`.
   //    Honor compact type/global wildcards for those points as well as exact matches. Module
   //    permissions contain additional segments and continue through their explicit mappings, so
-  //    intentionally blocked entries such as execution-factory:catalog:install stay blocked.
+  //    intentionally blocked entries stay blocked.
   const nativeSegments = studioPermission.split(":");
   if (nativeSegments.length === 2) {
     return (
@@ -207,28 +134,10 @@ export function isStudioPermissionGranted(
     });
   }
 
-  const segments = studioPermission.split(":");
-  if (segments.length < 3 || !MAPPED_MODULE_PREFIXES.includes(segments[0])) {
-    return false;
-  }
-  const suffix = segments.slice(1).join(":");
-
-  // 3. Overrides take precedence. Matching also honors type-level `${type}:*` wildcards.
-  const override = OVERRIDES[suffix];
-  if (override) {
-    return override.some((candidate) => {
-      const [candidateType, candidateOp] = candidate.split(":");
-      return safeGrantsCover(safeGrants, candidateType, candidateOp);
-    });
-  }
-
-  const [, entity, action] = segments;
-  const resourceType = ENTITY_TO_RESOURCE_TYPE[entity];
-  const operation = ACTION_TO_OPERATION[action];
-  if (!resourceType || !operation) {
-    return false;
-  }
-  return safeGrantsCover(safeGrants, resourceType, operation);
+  // 3. Points of modules this build does not carry are translated by their extension.
+  return extensionPermissionGranted(studioPermission, (type, operation) =>
+    safeGrantsCover(safeGrants, type, operation),
+  );
 }
 
 /**

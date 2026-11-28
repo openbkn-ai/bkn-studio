@@ -18,6 +18,8 @@ import {
   extensionAccountWorkOrders,
   extensionActionExecutionGate,
   extensionInstanceHandOvers,
+  extensionMockViewerPermissions,
+  extensionPermissionRequestResourcePath,
   extensionPermissions,
   handOverLimit,
   extensionRoutes,
@@ -408,4 +410,19 @@ it("collects the permission points the extensions declare, each once", () => {
   registerExtension({ id: "one", capability: "one", permissions: ["one:view", "shared:view"] });
   registerExtension({ id: "two", capability: "two", permissions: ["shared:view", "two:view"] });
   expect(extensionPermissions()).toEqual(["one:view", "shared:view", "two:view"]);
+});
+
+it("collects the mock viewer's points and finds the API path of a permission request's resource", () => {
+  expect(extensionMockViewerPermissions()).toEqual([]);
+  expect(extensionPermissionRequestResourcePath("thing", "t1")).toBeUndefined();
+  registerExtension({
+    id: "one",
+    capability: "one",
+    mockViewerPermissions: ["one:view"],
+    permissionRequestResourcePath: (type, id) => (type === "thing" ? `/one/${id}` : undefined),
+  });
+  registerExtension({ id: "two", capability: "two", mockViewerPermissions: ["two:view"] });
+  expect(extensionMockViewerPermissions()).toEqual(["one:view", "two:view"]);
+  expect(extensionPermissionRequestResourcePath("thing", "t1")).toBe("/one/t1");
+  expect(extensionPermissionRequestResourcePath("other", "t1")).toBeUndefined();
 });

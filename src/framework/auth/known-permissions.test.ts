@@ -21,11 +21,17 @@ it("declares the modules' points alone while no extension is installed", () => {
 });
 
 it("adds the points an installed extension declares, so grants derive into them", () => {
-  const point = "execution-factory:toolbox:view";
+  const point = "thing:toolbox:view";
   expect(deriveStudioPermissions(knownStudioPermissions(), new Set(["*:*"]), true)).not.toContain(
     point,
   );
-  registerExtension({ id: "ext", capability: "ext", permissions: [point] });
+  registerExtension({
+    id: "ext",
+    capability: "ext",
+    permissions: [point],
+    permissionRule: (permission, granted) =>
+      permission === point ? granted("toolbox", "view") : undefined,
+  });
   expect(knownStudioPermissions()).toContain(point);
   expect(deriveStudioPermissions(knownStudioPermissions(), new Set(["*:*"]), true)).toContain(
     point,

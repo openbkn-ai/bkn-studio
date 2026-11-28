@@ -158,18 +158,11 @@ export function renderRestRequest(origin: string, call: ToolCall) {
 /* ============================ Python ============================ */
 
 /** How each tool's input maps onto the `bkn_osdk.kn` function of the same name. */
-const PYTHON_SIGNATURES: Record<string, { positional: string[]; rename?: Record<string, string> }> =
-  {
-    query_object_instance: { positional: ["kn_id", "ot_id"] },
-    run_cypher: { positional: ["kn_id", "query"] },
-    search_instance: { positional: ["kn_id", "query"] },
-    query_metric: { positional: ["kn_id", "metric_id", "version"] },
-    execute_action: {
-      positional: ["kn_id", "at_id"],
-      rename: { _instance_identities: "instance_identities" },
-    },
-    execute_tool: { positional: ["kn_id", "toolbox_id", "tool_id", "arguments"] },
-  };
+const PYTHON_SIGNATURES: Record<string, { positional: string[] }> = {
+  query_object_instance: { positional: ["kn_id", "ot_id"] },
+  run_cypher: { positional: ["kn_id", "query"] },
+  search_instance: { positional: ["kn_id", "query"] },
+};
 
 function pythonCall(head: string, args: Array<[string | null, unknown]>) {
   const one = `${head}(${args
@@ -207,7 +200,7 @@ function pythonToolLines(call: ToolCall) {
   ]);
   for (const [name, value] of Object.entries(input)) {
     if (signature.positional.includes(name)) continue;
-    args.push([signature.rename?.[name] ?? name, value]);
+    args.push([name, value]);
   }
   return [...prelude, `result = ${pythonCall(`kn.${call.tool}`, args)}`];
 }

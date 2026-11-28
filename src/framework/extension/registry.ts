@@ -54,6 +54,22 @@ export type StudioExtension = {
    * guards by a point has to declare it here.
    */
   permissions?: readonly string[];
+  /**
+   * Translates one of this extension's permission points into bkn-safe grants. `granted(type,
+   * operation)` asks whether the user holds a grant; return undefined for a point that is not
+   * this extension's, so the next extension can answer. A point nobody answers is denied.
+   */
+  permissionRule?: (
+    permission: string,
+    granted: (type: string, operation: string) => boolean,
+  ) => boolean | undefined;
+  /** Points the read-only mock persona holds for this extension's pages. */
+  mockViewerPermissions?: readonly string[];
+  /**
+   * Where an account's permission request for a resource of a type this build does not carry
+   * lives in the API, or undefined when the extension does not know the type.
+   */
+  permissionRequestResourcePath?: (resourceType: string, resourceId: string) => string | undefined;
   /** Routes inside the app shell, beside the module routes. */
   routes?: RouteObject[];
   /** Routes without the shell, like the knowledge-network workspace pages. */
@@ -216,6 +232,36 @@ export function versionNotesText(notes: string): string {
 /** The permission points the installed extensions declare, without duplicates. */
 export function extensionPermissions(): string[] {
   return [...new Set(installed.flatMap((extension) => extension.permissions ?? []))];
+}
+
+export function extensionPermissionGranted(
+  permission: string,
+  granted: (type: string, operation: string) => boolean,
+): boolean {
+  for (const extension of installed) {
+    const answer = extension.permissionRule?.(permission, granted);
+    if (answer !== undefined) {
+      return answer;
+    }
+  }
+  return false;
+}
+
+export function extensionMockViewerPermissions(): string[] {
+  return installed.flatMap((extension) => [...(extension.mockViewerPermissions ?? [])]);
+}
+
+export function extensionPermissionRequestResourcePath(
+  resourceType: string,
+  resourceId: string,
+): string | undefined {
+  for (const extension of installed) {
+    const path = extension.permissionRequestResourcePath?.(resourceType, resourceId);
+    if (path !== undefined) {
+      return path;
+    }
+  }
+  return undefined;
 }
 
 /**

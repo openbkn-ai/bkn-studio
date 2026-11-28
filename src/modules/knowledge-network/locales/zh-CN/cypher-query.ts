@@ -41,16 +41,6 @@ export const cypherQueryPart = {
       shortcut: "⌘/Ctrl + Enter",
       clear: "清空",
     },
-    publish: {
-      open: "发布为函数",
-      hint: "在函数工具箱中把这条语句建成 Cypher 函数，供 Agent 调用或作逻辑属性取值",
-      title: "发布为 Cypher 函数",
-      description:
-        "选择函数工具箱，在其中新建这条语句的 Cypher 函数。命名、说明和保存在工具箱中完成。",
-      toolbox: "函数工具箱",
-      noToolbox: "没有可用的函数工具箱，先在执行工厂中新建一个。",
-      ok: "去创建",
-    },
     frames: {
       explainSchema: "相关结构（直接据此解释，无需再查）：",
       explain: "让 AI 解释",

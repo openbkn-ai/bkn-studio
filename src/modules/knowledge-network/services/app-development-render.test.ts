@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import { docsUrl } from "@/modules/knowledge-network/services/app-development-docs";
 import {
-  actionCall,
   cypherCall,
   queryObjectsCall,
   searchCall,
@@ -97,8 +96,8 @@ describe("REST", () => {
   });
 
   it("shows a request without a command when REST cannot run it in one step", () => {
-    const text = renderRestRequest(ORIGIN, actionCall(KN, "close", [], null));
-    expect(text.startsWith(`POST ${ORIGIN}/api/agent-retrieval/v1/kn/execute_action?`)).toBe(true);
+    const text = renderRestRequest(ORIGIN, searchCall(KN, "x"));
+    expect(text.startsWith(`POST ${ORIGIN}/api/agent-retrieval/v1/kn/search_instance?`)).toBe(true);
     expect(text).not.toContain("curl");
   });
 });
@@ -113,16 +112,6 @@ describe("Python", () => {
     expect(text).toContain(
       'result = kn.run_cypher("supply", QUERY, parameters={"id": "367-000061"})',
     );
-  });
-
-  it("maps tool inputs onto bkn_osdk.kn arguments", () => {
-    const action = renderPython(
-      ORIGIN,
-      actionCall(KN, "close", [{ name: "ok", type: "boolean" }], productRow),
-    );
-    expect(action).toContain("instance_identities=");
-    expect(action).not.toContain("_instance_identities");
-    expect(action).toContain('"ok": False');
   });
 });
 

@@ -42,16 +42,6 @@ export const cypherQueryPart = {
       shortcut: "⌘/Ctrl + Enter",
       clear: "Clear",
     },
-    publish: {
-      open: "Publish as function",
-      hint: "Make this statement a Cypher function in a function toolbox, for Agents to call or as a logic property's value",
-      title: "Publish as Cypher function",
-      description:
-        "Choose a function toolbox to create this statement's Cypher function in. Name, describe and save it there.",
-      toolbox: "Function toolbox",
-      noToolbox: "No function toolbox is available. Create one in the execution factory first.",
-      ok: "Continue",
-    },
     frames: {
       explainSchema: "Relevant schema (explain from this; no need to look it up):",
       explain: "Ask AI to explain",

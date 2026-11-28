@@ -42,20 +42,9 @@ describe("mock runtime users", () => {
       "knowledge-network:metric:view",
       "catalog:view_detail",
       "resource:view_detail",
-      "execution-factory:toolbox:view",
-      "execution-factory:function:view",
-      "execution-factory:tool:view",
-      "execution-factory:mcp:view",
-      "execution-factory:skill:view",
-      "execution-factory:catalog:view",
     ]);
-    expect(viewer.permissions).not.toContain("execution-factory:catalog:install");
-    // The enterprise build's Execution Factory permissions are not in the community manifests.
-    expect(defaultDevPermissions).toEqual(
-      expect.arrayContaining(
-        viewer.permissions.filter((item) => !item.startsWith("execution-factory:")),
-      ),
-    );
+    // The viewer holds nothing of modules this build does not carry; extensions add their own.
+    expect(defaultDevPermissions).toEqual(expect.arrayContaining(viewer.permissions));
     // Project fixtures continue to belong to the administrator, not to the viewer.
     expect(defaultDevRuntimeUser.roles).toEqual(["admin"]);
     expect(defaultDevRuntimeUser.isSuperAdmin).toBe(true);

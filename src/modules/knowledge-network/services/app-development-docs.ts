@@ -18,8 +18,6 @@ const PAGES = {
   search_instance:
     "context-loader/object-instance.html#tag/ObjectInstance/operation/searchInstance",
   run_cypher: "context-loader/cypher.html#tag/Cypher/operation/runCypher",
-  execute_action: "context-loader/action.html#tag/Action/operation/executeAction",
-  execute_tool: "context-loader/tool.html#tag/Tool/operation/executeTool",
   agent:
     "bkn-agent/bkn-agent.html#tag/BknAgentExecution/operation/execute_api_bkn_agent_v1_executions_post",
   auth: "auth.html",

@@ -34,14 +34,6 @@ export type RuntimeInput = {
   features?: {
     capabilityUxV2?: boolean;
     marketCatalog?: boolean;
-    executionFactoryLab?: Partial<{
-      catalog: boolean;
-      function: boolean;
-      impex: boolean;
-      mcp_sse_wizard: boolean;
-      skill_files: boolean;
-      hide_legacy_execution_factory_menu: boolean;
-    }>;
   };
   /**
    * Navigation keys to leave out of the console side navigation and the knowledge-network
@@ -73,14 +65,6 @@ export type RuntimeConfig = {
   features?: {
     capabilityUxV2?: boolean;
     marketCatalog?: boolean;
-    executionFactoryLab?: Partial<{
-      catalog: boolean;
-      function: boolean;
-      impex: boolean;
-      mcp_sse_wizard: boolean;
-      skill_files: boolean;
-      hide_legacy_execution_factory_menu: boolean;
-    }>;
   };
   /** See RuntimeInput.hiddenNavigation. Empty unless the deployment sets it. */
   hiddenNavigation: string[];
