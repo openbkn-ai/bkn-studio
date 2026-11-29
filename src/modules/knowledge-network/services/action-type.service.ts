@@ -7,7 +7,15 @@
 
 import { filterMockOperations } from "@/framework/runtime/mock-user";
 import { getActionTypeOperationKind } from "../utils/action-type-operation";
-import { getActionTypeToolboxMetadataType } from "./action-type-tool.service";
+import {
+  getActionTypeToolboxMetadataType,
+  resolveActionTypeToolInputSchema,
+} from "./action-type-tool.service";
+import type { ActionTypeToolInputParam } from "../utils/tool-input-params";
+import {
+  mapActionTypeActionSourceFromBackend,
+  type BackendActionSource,
+} from "./mappers/action-type.mapper";
 import type { ActionTypeOperationKind } from "../types/action-type";
 
 import { isRequestNotFound, readErrorCode } from "@/framework/request/error-message";
@@ -433,11 +441,56 @@ export async function retryKnowledgeNetworkActionTypeIndexSync(
   return data.retried_results;
 }
 
+// Labels are optional display metadata; the executor remains authoritative for input shape.
+async function resolveExecutionParameterLabels(
+  schema: ActionExecutionSchema,
+  source?: Parameters<typeof resolveActionTypeToolInputSchema>[0],
+): Promise<ActionExecutionSchema> {
+  if (!source || !schema.properties?.dynamic_params) return schema;
+  const parameters = await resolveActionTypeToolInputSchema(source).catch(() => []);
+  const labels = new Map<string, ActionTypeToolInputParam | null>();
+  const collect = (items: ActionTypeToolInputParam[]) => {
+    for (const item of items) {
+      labels.set(item.key, labels.has(item.key) ? null : item);
+      collect(item.children ?? []);
+    }
+  };
+  collect(parameters);
+  const enrich = (node: ActionExecutionSchema, path: string[]): ActionExecutionSchema => {
+    const parameter = labels.get(path.join("."));
+    const title = node.title?.trim() || parameter?.title?.trim() || parameter?.description?.trim();
+    return {
+      ...node,
+      ...(title ? { title } : {}),
+      ...(!node.description && parameter?.description
+        ? { description: parameter.description }
+        : {}),
+      ...(node.properties
+        ? {
+            properties: Object.fromEntries(
+              Object.entries(node.properties).map(([key, child]) => [
+                key,
+                enrich(child, [...path, key]),
+              ]),
+            ),
+          }
+        : {}),
+    };
+  };
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      dynamic_params: enrich(schema.properties.dynamic_params, []),
+    },
+  };
+}
+
 /** Discovery returns the execution contract without scanning objects. */
 export async function getActionTypeExecutionSchema(
   networkId: string,
   actionTypeId: string,
-  options: { publishedOnly?: boolean } = {},
+  options: { publishedOnly?: boolean; includeParameterLabels?: boolean } = {},
 ): Promise<ActionExecutionSchema> {
   if (useMock) {
     const detail = await getKnowledgeNetworkActionTypeDetail(networkId, actionTypeId);
@@ -525,9 +578,15 @@ export async function getActionTypeExecutionSchema(
         required.push("_instance_identities");
       }
     }
-    return { type: "object", properties: fields, required };
+    const schema = { type: "object", properties: fields, required };
+    return options.includeParameterLabels
+      ? resolveExecutionParameterLabels(schema, detail.executionConfig.actionSource)
+      : schema;
   }
-  const response = await http.post<{ execution_schema?: ActionExecutionSchema }>(
+  const response = await http.post<{
+    execution_schema?: ActionExecutionSchema;
+    action_source?: BackendActionSource;
+  }>(
     `/ontology-query/v1/knowledge-networks/${networkId}/action-types/${actionTypeId}`,
     {},
     {
@@ -542,7 +601,12 @@ export async function getActionTypeExecutionSchema(
   ) {
     throw new Error("Action execution schema is unavailable");
   }
-  return response.data.execution_schema;
+  return options.includeParameterLabels
+    ? resolveExecutionParameterLabels(
+        response.data.execution_schema,
+        mapActionTypeActionSourceFromBackend(response.data.action_source),
+      )
+    : response.data.execution_schema;
 }
 
 export async function executeKnowledgeNetworkActionTypeNow(

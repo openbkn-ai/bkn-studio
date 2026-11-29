@@ -8,6 +8,7 @@
 export type ActionTypeToolInputParam = {
   children?: ActionTypeToolInputParam[];
   description?: string;
+  title?: string;
   key: string;
   name: string;
   required?: boolean;
@@ -68,6 +69,7 @@ function processNestedProperties(
 
       return {
         name,
+        ...(typeof resolvedProperty.title === "string" ? { title: resolvedProperty.title } : {}),
         key,
         type:
           typeof resolvedProperty.type === "string" ? resolvedProperty.type : DEFAULT_PARAM_TYPE,
@@ -114,6 +116,7 @@ export function getInputParamsFromToolOpenAPISpec(apiSpec: unknown): ActionTypeT
 
       inputParams.push({
         name,
+        ...(typeof schema?.title === "string" ? { title: schema.title } : {}),
         key: name,
         type: typeof schema?.type === "string" ? schema.type : DEFAULT_PARAM_TYPE,
         description: typeof resolvedParam.description === "string" ? resolvedParam.description : "",
