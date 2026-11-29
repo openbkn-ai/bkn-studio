@@ -30,6 +30,22 @@ describe("object-type trial helpers", () => {
     ]);
   });
 
+  it("includes cypher logical properties", () => {
+    const logicProperties = [
+      {
+        dataSource: { statement: "MATCH (n:a) RETURN 1", type: "cypher" },
+        displayName: "One",
+        name: "one",
+        type: "cypher",
+      },
+      { displayName: "Plain", name: "plain" },
+    ] as ObjectTypeLogicProperty[];
+
+    expect(filterInstanceTrialLogicProperties(logicProperties).map((item) => item.name)).toEqual([
+      "one",
+    ]);
+  });
+
   it("builds instance identity from primary keys only", () => {
     expect(
       buildInstanceIdentityFromSampleRow({ order_id: 1001, order_no: "NO-1" }, ["order_id"]),
