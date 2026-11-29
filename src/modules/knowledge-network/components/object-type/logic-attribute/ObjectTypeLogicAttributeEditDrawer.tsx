@@ -102,6 +102,12 @@ export function ObjectTypeLogicAttributeEditDrawer({
   const [samples, setSamples] = useState<Record<string, string>>({});
   const [trial, setTrial] = useState<TrialState>({ status: "idle" });
   const isDisplayNameManuallyEdited = useRef(false);
+  // Counts what a trial answer must still match: any edit, reopening or new run moves it on.
+  const trialSeq = useRef(0);
+  const invalidateTrial = () => {
+    trialSeq.current += 1;
+    setTrial({ status: "idle" });
+  };
   const isAddMode = !attrInfo?.name;
   // A saved `tool` source is retired: it is shown, not edited.
   const isRetiredTool = attrInfo?.dataSource?.type === "tool";
@@ -156,6 +162,11 @@ export function ObjectTypeLogicAttributeEditDrawer({
   );
 
   useEffect(() => {
+    // Opening or closing starts afresh: no answer, sample or in-flight run carries over.
+    trialSeq.current += 1;
+    setSamples({});
+    setTrial({ status: "idle" });
+    setErrorMark(null);
     if (!open) {
       form.resetFields();
       setSettingList([]);
@@ -218,7 +229,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
     setStatement(value);
     setStatementError(null);
     setErrorMark(null);
-    setTrial({ status: "idle" });
+    invalidateTrial();
     setSettingList((current) =>
       syncLogicParameters({
         createId: createParameterId,
@@ -230,6 +241,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
   };
 
   const updateSettingData = (id: string, updateValue: Partial<SettingItem>) => {
+    invalidateTrial();
     setSettingList((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updateValue, error: {} } : item)),
     );
@@ -273,7 +285,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
   );
 
   /** Plans the statement (`explain`) or runs it with the sample values; null when it passes. */
-  const runStatement = async (explain: boolean): Promise<TrialState | null> => {
+  const runStatement = async (explain: boolean, seq?: number): Promise<TrialState | null> => {
     const local = localStatementProblem(statement);
     if (local) return { message: t(`knowledgeNetwork.${local}`), status: "error" };
     if (!canRun || !knId) return null;
@@ -288,7 +300,9 @@ export function ObjectTypeLogicAttributeEditDrawer({
         query: statement,
       });
       if (!run.ok) {
-        setErrorMark(errorMarkFrom(run.error.message, statement));
+        if (seq === undefined || seq === trialSeq.current) {
+          setErrorMark(errorMarkFrom(run.error.message, statement));
+        }
         return { message: run.error.message, status: "error" };
       }
       if (explain) return null;
@@ -311,8 +325,10 @@ export function ObjectTypeLogicAttributeEditDrawer({
 
   const handleTrial = async () => {
     setErrorMark(null);
+    const seq = ++trialSeq.current;
     setTrial({ status: "running" });
-    setTrial((await runStatement(false)) ?? { status: "idle" });
+    const answer = (await runStatement(false, seq)) ?? { status: "idle" as const };
+    if (seq === trialSeq.current) setTrial(answer);
   };
 
   const handleSubmit = async () => {
@@ -430,9 +446,10 @@ export function ObjectTypeLogicAttributeEditDrawer({
           <Input
             aria-label={t("knowledgeNetwork.objectTypeLogicTrialSample")}
             disabled={!canRun}
-            onChange={(event) =>
-              setSamples((current) => ({ ...current, [record.name]: event.target.value }))
-            }
+            onChange={(event) => {
+              invalidateTrial();
+              setSamples((current) => ({ ...current, [record.name]: event.target.value }));
+            }}
             placeholder={t("knowledgeNetwork.objectTypeLogicTrialSamplePlaceholder")}
             value={samples[record.name] ?? ""}
           />

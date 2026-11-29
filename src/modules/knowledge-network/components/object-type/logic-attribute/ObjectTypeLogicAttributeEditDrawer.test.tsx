@@ -254,4 +254,64 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
     expect(screen.queryByRole("button", { name: "common.ok" })).toBeNull();
     expect(screen.queryByLabelText("statement")).toBeNull();
   });
+
+  const renderDrawer = (open: boolean) => (
+    <ObjectTypeLogicAttributeEditDrawer
+      allData={person}
+      attrInfo={{} as ObjectTypeLogicProperty}
+      logicFields={[]}
+      networkId="net-1"
+      objectTypeId="person"
+      onClose={vi.fn()}
+      onOk={vi.fn()}
+      open={open}
+    />
+  );
+  const okRun = (value: number) => ({
+    exchange: {},
+    ok: true,
+    result: { columns: [{ name: "value" }], entries: [{ value }] },
+  });
+
+  it("drops a trial answer that arrives after the statement was edited", async () => {
+    let resolve: (run: unknown) => void = () => undefined;
+    runCypherQuery.mockReturnValue(new Promise((done) => (resolve = done)));
+    render(renderDrawer(true));
+
+    await screen.findByLabelText("statement");
+    const run = screen.getByRole("button", { name: "knowledgeNetwork.objectTypeLogicTrialRun" });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    fireEvent.change(screen.getByLabelText("statement"), {
+      target: { value: "MATCH (n:person) WHERE n.pid = $id RETURN n.age AS value" },
+    });
+    resolve(okRun(7));
+
+    await waitFor(() => expect(runCypherQuery).toHaveBeenCalledTimes(1));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByTestId("logic-trial-value")).toBeNull();
+  });
+
+  it("does not carry a trial answer or sample over a close and reopen", async () => {
+    runCypherQuery.mockResolvedValue(okRun(5));
+    const view = render(renderDrawer(true));
+
+    await screen.findByLabelText("statement");
+    fireEvent.change(screen.getByLabelText("knowledgeNetwork.objectTypeLogicTrialSample"), {
+      target: { value: "p-1" },
+    });
+    const run = screen.getByRole("button", { name: "knowledgeNetwork.objectTypeLogicTrialRun" });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    expect((await screen.findByTestId("logic-trial-value")).textContent).toBe("5");
+
+    view.rerender(renderDrawer(false));
+    view.rerender(renderDrawer(true));
+
+    await screen.findByLabelText("statement");
+    expect(screen.queryByTestId("logic-trial-value")).toBeNull();
+    expect(
+      screen.getByLabelText<HTMLInputElement>("knowledgeNetwork.objectTypeLogicTrialSample").value,
+    ).toBe("");
+  });
 });

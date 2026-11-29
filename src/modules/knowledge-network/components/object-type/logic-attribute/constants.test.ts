@@ -23,6 +23,16 @@ describe("buildDefaultLogicStatement", () => {
     expect(statement).toContain("n.pid = $id");
   });
 
+  it("quotes parameter names of keys that are not plain identifiers, so they stay bound", () => {
+    const primaryKeys = ["order-no", "9th"];
+    const statement = buildDefaultLogicStatement({ objectTypeId: "order", primaryKeys });
+    expect(statement).toContain("n.`order-no` = $`order-no` AND n.`9th` = $`9th`");
+    expect(syncLogicParameters({ createId, current: [], primaryKeys, statement })).toMatchObject([
+      { name: "order-no", value: "order-no", valueFrom: "property" },
+      { name: "9th", value: "9th", valueFrom: "property" },
+    ]);
+  });
+
   it("takes one parameter per key of a composite primary key", () => {
     const statement = buildDefaultLogicStatement({
       objectTypeId: "order",
