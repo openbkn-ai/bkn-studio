@@ -394,6 +394,14 @@ export const networkPart = {
   workspaceApis: "API",
   workspaceMcpTools: "MCP",
   workspaceSkills: "SKILLs",
+  // The mount pages are Professional; Community still names them on their upgrade pages.
+  capabilityFunctionsDescription:
+    "挂载执行工厂的工具，供本知识网络的 Agent 与 SKILL 受管调用。绑定的是工具，工具集只是选择时的分组。",
+  capabilityApisDescription:
+    "挂载执行工厂里 OpenAPI 工具集中的 API。与函数同属工具绑定，区别只在工具集是 OpenAPI 类还是代码函数类。",
+  capabilityMcpToolsDescription:
+    "挂载 MCP 服务里的工具。按工具名寻址，调用走 MCP 协议，与工具集里的函数、API 是两条链路。",
+  capabilitySkillsDescription: "挂载已发布的 SKILL 包。只有挂载过的 SKILL 才会被本知识网络召回。",
   workspaceDynamicModel: "动力模型",
   workspaceObjectTypes: "对象类",
   workspaceConceptModel: "概念模型",
