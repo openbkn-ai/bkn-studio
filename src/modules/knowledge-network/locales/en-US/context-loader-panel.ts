@@ -21,43 +21,10 @@ export const contextLoaderPanelPart = {
         description:
           "Find knowledge networks and inspect their structure, object types, relation types, and properties.",
       },
-      model: {
-        label: "Knowledge model search",
-        description: "Semantic search, object types, relation types, action types, and metrics",
-      },
       query: {
         label: "Knowledge network data queries",
         description:
-          "Query business instances, relationships, metrics, and logical property calculation results.",
-      },
-      data: {
-        label: "Data resources and SQL",
-        description: "Data resource lists, field schemas, and SQL queries",
-      },
-      logic: {
-        label: "Logical attributes and actions",
-        description: "Logical attribute calculation, action details, and execution",
-      },
-      resource: {
-        label: "Data resources",
-        description: "Data resource inspection, skill recall, and execution",
-      },
-      action: {
-        label: "Action execution",
-        description:
-          "Inspect action types, execute business actions, and view results and history.",
-      },
-      execution: {
-        label: "Code and command execution",
-        description: "Run code and commands to process data and call tools.",
-      },
-      skill: {
-        label: "Skills",
-        description: "Find available skills and read their instructions, usage, and related files.",
-      },
-      tool: {
-        label: "Tools",
-        description: "Find available capabilities and call functions, APIs, MCP tools, and more.",
+          "Query business instances, relationships, and logical property calculation results.",
       },
       evaluation: {
         label: "Quality evaluation",
@@ -70,25 +37,9 @@ export const contextLoaderPanelPart = {
       search_schema: "Schema exploration",
       get_object_types: "Object type definitions",
       get_relation_types: "Relation type definitions",
-      get_action_types: "Action type definitions",
-      get_metric_types: "Metric definitions",
       query_object_instance: "Object instance query",
       query_instance_subgraph: "Relation subgraph query",
-      list_resources: "Data resource list",
-      describe_resource: "Resource field schema",
-      run_sql: "SQL data query",
       get_logic_properties_values: "Logical attribute calculation",
-      get_action_info: "Action details and inputs",
-      execute_action: "Execute action",
-      get_action_execution: "Action status and results",
-      list_action_execution: "Action execution history",
-      list_action_executions: "Action execution history",
-      query_metric: "Metric data query",
-      search_capabilities: "Capability search",
-      execute_tool: "Execute tool",
-      list_skills: "Skill list",
-      get_skill_content: "View skill content",
-      read_skill_file: "Read skill file",
       list_knowledge_networks: "Knowledge network list",
       get_kn_detail: "Knowledge network details",
       bkn_create_conversation: "Create conversation",
@@ -104,7 +55,6 @@ export const contextLoaderPanelPart = {
       bkn_get_operation: "View operation status",
       bkn_retry_operation: "Retry operation",
       bkn_get_receipt: "View call receipt",
-      execute_skill: "Execute skill",
       bkn_eval_list_suites: "List evaluation suites",
       bkn_eval_start_run: "Start evaluation run",
       bkn_eval_next_case: "Get next evaluation case",
@@ -164,10 +114,6 @@ export const contextLoaderPanelPart = {
       requestFailed: "Request failed. It may be blocked by CORS or the service may be unavailable.",
       noQueryableObjectType:
         "The current knowledge network has no object type bound to a data resource, so test data cannot be generated.",
-      noObjectTypeForMetric:
-        "The current knowledge network has no object types, so metric test data cannot be generated.",
-      noMetricForObjectType:
-        "Object type {{name}} has no available metrics, so test data cannot be generated.",
       testDataFilled: "Test data filled",
       testDataFilledWithNote: "Test data filled - {{note}}",
       generateTestDataFailed: "Failed to generate test data",

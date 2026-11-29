@@ -11,6 +11,7 @@ import type { RouteObject } from "react-router-dom";
 
 import { RequireCapability } from "@/framework/entitlement/RequireCapability";
 import { RequireEdition } from "@/framework/entitlement/RequireEdition";
+import type { StudioSlots } from "@/framework/extension/slots";
 import type { SupportedLocale } from "@/framework/runtime/types";
 import { capabilityMinEdition } from "@/modules/subscription/capability-catalog";
 
@@ -45,6 +46,30 @@ export type StudioExtension = {
    */
   actionExecutionGate?: ComponentType<ActionExecutionGateProps>;
   actionControlSummary?: ComponentType<{ networkId: string; actionTypeId: string }>;
+  /** Components and functions this extension plugs into Studio's own screens, by slot name. */
+  slots?: Partial<StudioSlots>;
+  /**
+   * Permission points this extension's pages check. Studio derives the signed-in user's
+   * permissions from the grants only within the points modules declare, so a page the extension
+   * guards by a point has to declare it here.
+   */
+  permissions?: readonly string[];
+  /**
+   * Translates one of this extension's permission points into bkn-safe grants. `granted(type,
+   * operation)` asks whether the user holds a grant; return undefined for a point that is not
+   * this extension's, so the next extension can answer. A point nobody answers is denied.
+   */
+  permissionRule?: (
+    permission: string,
+    granted: (type: string, operation: string) => boolean,
+  ) => boolean | undefined;
+  /** Points the read-only mock persona holds for this extension's pages. */
+  mockViewerPermissions?: readonly string[];
+  /**
+   * Where an account's permission request for a resource of a type this build does not carry
+   * lives in the API, or undefined when the extension does not know the type.
+   */
+  permissionRequestResourcePath?: (resourceType: string, resourceId: string) => string | undefined;
   /** Routes inside the app shell, beside the module routes. */
   routes?: RouteObject[];
   /** Routes without the shell, like the knowledge-network workspace pages. */
@@ -202,6 +227,56 @@ export function handOverLimit(handOver: InstanceHandOver): number {
 export function versionNotesText(notes: string): string {
   const read = installed.find((extension) => extension.versionNotes)?.versionNotes;
   return read ? read(notes) : notes;
+}
+
+/** The permission points the installed extensions declare, without duplicates. */
+export function extensionPermissions(): string[] {
+  return [...new Set(installed.flatMap((extension) => extension.permissions ?? []))];
+}
+
+export function extensionPermissionGranted(
+  permission: string,
+  granted: (type: string, operation: string) => boolean,
+): boolean {
+  for (const extension of installed) {
+    const answer = extension.permissionRule?.(permission, granted);
+    if (answer !== undefined) {
+      return answer;
+    }
+  }
+  return false;
+}
+
+export function extensionMockViewerPermissions(): string[] {
+  return installed.flatMap((extension) => [...(extension.mockViewerPermissions ?? [])]);
+}
+
+export function extensionPermissionRequestResourcePath(
+  resourceType: string,
+  resourceId: string,
+): string | undefined {
+  for (const extension of installed) {
+    const path = extension.permissionRequestResourcePath?.(resourceType, resourceId);
+    if (path !== undefined) {
+      return path;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The implementation of a slot, from the first installed extension that provides it, or
+ * undefined when this build has none (Community). Call it while rendering, not at module load,
+ * which may run before the extensions register; the answer never changes once the app mounted.
+ */
+export function extensionSlot<K extends keyof StudioSlots>(key: K): StudioSlots[K] | undefined {
+  for (const extension of installed) {
+    const value = extension.slots?.[key];
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 export function extensionAccountPendingCount() {

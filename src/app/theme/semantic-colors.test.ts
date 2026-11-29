@@ -96,9 +96,6 @@ describe("semantic colors", () => {
     const conversation = readStyle(
       "src/modules/knowledge-network/components/shared/AiConversationPanel.module.css",
     );
-    const objectMetricForm = readStyle(
-      "src/modules/knowledge-network/scenes/ObjectMetricFormScene.tsx",
-    );
     const jsonEditor = readStyle("src/framework/code-editor/CodeEditor.module.css");
     const resourceDetail = readStyle(
       "src/modules/data-catalog/components/ResourceDetailPanel.module.css",
@@ -109,7 +106,6 @@ describe("semantic colors", () => {
       "--business-color-selection: var(--color-selection-accent);",
     );
     expect(adminTemplate).toContain("--admin-color-primary: var(--color-selection-accent);");
-    expect(objectMetricForm).toContain("<AiConversationPanel");
     expect(conversation).toContain("background: var(--color-action-primary);");
     expect(conversation).toContain("color: var(--color-action-primary-text);");
     expect(conversation).not.toMatch(/#[0-9a-f]{3,8}\b|data-theme/i);

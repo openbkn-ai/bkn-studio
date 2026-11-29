@@ -69,18 +69,6 @@ describe("English count pluralization", () => {
       zero: "Approximately 0 rows",
     },
     {
-      key: "executionFactory.toolCountLabel",
-      one: "1 tool",
-      other: "2 tools",
-      zero: "0 tools",
-    },
-    {
-      key: "executionFactory.skillFileCountLabel",
-      one: "1 file",
-      other: "2 files",
-      zero: "0 files",
-    },
-    {
       key: "bknTrace.businessProvenance.workspace.callCount",
       one: "1 call",
       other: "2 calls",

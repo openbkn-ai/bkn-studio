@@ -154,100 +154,6 @@ export function searchCall(knId: string, text: string): ToolCall {
   return { tool: "search_instance", knId, query: {}, body: { kn_id: knId, query: text } };
 }
 
-export function metricCall(knId: string, metricId: string, version: number): ToolCall {
-  return {
-    tool: "query_metric",
-    knId,
-    query: {},
-    body: { kn_id: knId, metric_id: metricId, version },
-  };
-}
-
-function placeholderFor(name: string, type?: string): unknown {
-  switch ((type ?? "").toLowerCase()) {
-    case "integer":
-    case "number":
-    case "float":
-    case "double":
-      return 0;
-    case "boolean":
-    case "bool":
-      return false;
-    case "object":
-    case "map":
-      return {};
-    case "array":
-    case "list":
-      return [];
-    default:
-      return `<${name}>`;
-  }
-}
-
-export type ActionInputParameter = { name: string; type?: string };
-
-/**
- * Names its target instances unless the action creates objects, which has none. An empty
- * `_instance_identities` means "every instance the action's own condition matches", which is not
- * something a copied example should do by accident.
- */
-export function actionCall(
-  knId: string,
-  actionTypeId: string,
-  inputs: ActionInputParameter[],
-  targetRow: SampleRow | null,
-  options: { createsObjects?: boolean } = {},
-): ToolCall {
-  const body: Record<string, unknown> = { kn_id: knId, at_id: actionTypeId };
-  if (!options.createsObjects) {
-    body._instance_identities = [instanceIdentity(targetRow) ?? { "<primary key>": "<value>" }];
-  }
-  if (inputs.length > 0) {
-    body.dynamic_params = Object.fromEntries(
-      inputs.map((input) => [input.name, placeholderFor(input.name, input.type)]),
-    );
-  }
-  return { tool: "execute_action", knId, query: {}, body };
-}
-
-type JsonSchemaObject = {
-  properties?: Record<string, { type?: string } | undefined>;
-  required?: string[];
-};
-
-/** Reads the JSON body schema out of an execution-factory tool input schema. */
-export function functionBodySchema(inputSchema: unknown): JsonSchemaObject | null {
-  if (!inputSchema || typeof inputSchema !== "object") return null;
-  const requestBody = (inputSchema as { request_body?: unknown }).request_body;
-  const content = (
-    requestBody as { content?: Record<string, { schema?: JsonSchemaObject }> } | undefined
-  )?.content;
-  const schema = content?.["application/json"]?.schema;
-  return schema && typeof schema === "object" ? schema : null;
-}
-
-/** Required arguments only, as placeholders: a function definition carries no example values. */
-export function functionCall(
-  knId: string,
-  toolboxId: string,
-  toolId: string,
-  inputSchema: unknown,
-): ToolCall {
-  const schema = functionBodySchema(inputSchema);
-  const args = Object.fromEntries(
-    (schema?.required ?? []).map((name) => [
-      name,
-      placeholderFor(name, schema?.properties?.[name]?.type),
-    ]),
-  );
-  return {
-    tool: "execute_tool",
-    knId,
-    query: {},
-    body: { kn_id: knId, toolbox_id: toolboxId, tool_id: toolId, arguments: args },
-  };
-}
-
 /* ============================ Install ============================ */
 
 /**
@@ -342,6 +248,11 @@ export type ExampleCheck =
   | { status: "ok" }
   | { status: "unchecked" }
   | { status: "mismatch"; missing: string[]; undeclared: string[]; unknownTool: boolean };
+
+type JsonSchemaObject = {
+  properties?: Record<string, { type?: string } | undefined>;
+  required?: string[];
+};
 
 /**
  * Holds one example against the platform's tool definition. `bkn_context` is required there but

@@ -7,7 +7,7 @@
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listAuthorizableObjectsPageMock = vi.hoisted(() => vi.fn());
 const listUsersMock = vi.hoisted(() => vi.fn());
@@ -65,10 +65,34 @@ vi.mock("@/modules/system-admin/services/authz-objects.service", () => ({
   resolveGrantNames: vi.fn(),
 }));
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+
 import { ObjectAuthorizationCreateScene } from "./ObjectAuthorizationCreateScene";
 
 describe("ObjectAuthorizationCreateScene object picker", () => {
+  afterEach(() => {
+    resetExtensionsForTesting();
+  });
+
   beforeEach(() => {
+    // The execution resource group exists only in a build that carries the execution factory.
+    registerExtension({
+      id: "test-authz-resources",
+      slots: {
+        agentCypherAuthzResources: {
+          resourceTypes: ["action_type", "function", "mcp", "metric", "skill", "tool_box"],
+          typeGroups: [{ key: "execution", types: ["function", "tool_box", "mcp", "skill"] }],
+          vocabulary: {
+            objectTypes: ["function", "tool_box", "mcp", "skill"],
+            resourceTypes: [{ type: "function", operations: ["view", "modify", "execute"] }],
+            fallbackLabels: { function: "函数集", tool_box: "工具集", mcp: "MCP", skill: "Skill" },
+            operationRequirements: { "function:modify": ["view"] },
+            descriptionTypes: [],
+            requestOperations: {},
+          },
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
     vi.clearAllMocks();
     capability.current = "available";
     for (const name of Object.keys(capabilities)) delete capabilities[name];
@@ -152,6 +176,18 @@ describe("ObjectAuthorizationCreateScene object picker", () => {
     expect(
       executionGroup.compareDocumentPosition(functionSet) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("offers no execution resource group without an extension that provides it", async () => {
+    resetExtensionsForTesting();
+    render(<ObjectAuthorizationCreateScene />);
+    await act(async () => {});
+
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+
+    expect(screen.getByText("数据目录")).toBeTruthy();
+    expect(screen.queryByText("systemAdmin.objectGrants.objectTypeGroups.execution")).toBeNull();
+    expect(screen.queryByText("函数集")).toBeNull();
   });
 
   it("offers knowledge bases only while the knowledge base product is available", async () => {

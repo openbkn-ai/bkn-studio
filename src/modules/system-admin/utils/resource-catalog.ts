@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import i18n from "@/app/locales/i18n";
 
 export type OperationDef = {
@@ -81,18 +82,14 @@ const RESOURCE_FALLBACK_LABELS: Record<string, string> = {
   knowledge_base: "Knowledge base",
   knowledge_network: "Knowledge network",
   large_model: "Large model",
-  mcp: "MCP service",
   metric: "Metric",
   object_type: "Object type",
   resource: "Data resource",
   relation_type: "Relation type",
   risk_type: "Risk type",
   safe_admin: "bkn-safe management API",
-  skill: "Skill package",
   small_model: "Small model",
   stream_data_pipeline: "Stream data pipeline",
-  tool_box: "API toolset",
-  function: "Function set",
 };
 
 const CATALOG_CRUD_AUTHZ = [
@@ -135,19 +132,8 @@ const CATALOG_AUTHZ = [
   "data_write",
 ];
 const RESOURCE_AUTHZ = ["view_detail", "modify", "delete", "query_data", "data_write"];
-const PUBLISHABLE = [
-  "view",
-  "create",
-  "modify",
-  "delete",
-  "execute",
-  "authorize",
-  "public_access",
-  "publish",
-  "unpublish",
-];
 
-export const RESOURCE_TYPES: ResourceTypeDef[] = [
+const COMMUNITY_RESOURCE_TYPES: ResourceTypeDef[] = [
   resourceType("catalog", CATALOG_AUTHZ),
   resourceType("resource", RESOURCE_AUTHZ),
   resourceType("connector_type", CONNECTOR_TYPE_AUTHZ),
@@ -169,10 +155,6 @@ export const RESOURCE_TYPES: ResourceTypeDef[] = [
   resourceType("risk_type", STRUCTURAL_KNOWLEDGE_NETWORK_CHILD_AUTHZ),
   resourceType("small_model", ["create", "display", "modify", "delete", "execute"]),
   resourceType("large_model", ["create", "display", "modify", "delete", "execute"]),
-  resourceType("function", PUBLISHABLE),
-  resourceType("tool_box", PUBLISHABLE),
-  resourceType("skill", PUBLISHABLE),
-  resourceType("mcp", PUBLISHABLE),
   resourceType("agent", [
     "use",
     "publish",
@@ -224,15 +206,22 @@ const ROLE_GRANT_EXCLUDED_RESOURCE_TYPES = new Set([
   "small_model",
 ]);
 
-export const ROLE_GRANT_RESOURCE_TYPES = RESOURCE_TYPES.filter(
-  (item) => !ROLE_GRANT_EXCLUDED_RESOURCE_TYPES.has(item.type),
-);
+export function roleGrantResourceTypes(): ResourceTypeDef[] {
+  return resourceTypeDefs().filter((item) => !ROLE_GRANT_EXCLUDED_RESOURCE_TYPES.has(item.type));
+}
 
 export function isRoleGrantResourceType(type: string): boolean {
   return !ROLE_GRANT_EXCLUDED_RESOURCE_TYPES.has(type);
 }
 
-const byType = new Map(RESOURCE_TYPES.map((item) => [item.type, item]));
+/** Every resource type this build knows: Community's and the ones an extension adds. */
+export function resourceTypeDefs(): ResourceTypeDef[] {
+  const added = extensionSlot("agentCypherAuthzResources")?.vocabulary?.resourceTypes ?? [];
+  return [
+    ...COMMUNITY_RESOURCE_TYPES,
+    ...added.map((item) => resourceType(item.type, [...item.operations])),
+  ];
+}
 
 function resourceType(type: string, operations: string[]): ResourceTypeDef {
   return {
@@ -259,7 +248,7 @@ export function operationLabel(type: string, op: string): string {
 }
 
 export function operationsForType(type: string): OperationDef[] {
-  return (byType.get(type)?.operations ?? []).map((op) => ({
+  return (resourceTypeDefs().find((item) => item.type === type)?.operations ?? []).map((op) => ({
     ...(op === "view_summary" ? { grantable: false } : {}),
     key: op,
     label: operationLabel(type, op),
@@ -268,7 +257,12 @@ export function operationsForType(type: string): OperationDef[] {
 }
 
 export function requiredOperationsFor(type: string, operation: string): string[] {
-  return LOCAL_OPERATION_REQUIREMENTS[`${type}:${operation}`] ?? [];
+  const key = `${type}:${operation}`;
+  return [
+    ...(LOCAL_OPERATION_REQUIREMENTS[key] ??
+      extensionSlot("agentCypherAuthzResources")?.vocabulary?.operationRequirements[key] ??
+      []),
+  ];
 }
 
 // Demo-mode fixture only. Production authoring reads the same explicit edges
@@ -306,26 +300,6 @@ const LOCAL_OPERATION_REQUIREMENTS: Record<string, string[]> = {
   "metric:delete": ["view_detail"],
   "risk_type:modify": ["view_detail"],
   "risk_type:delete": ["view_detail"],
-  "function:modify": ["view"],
-  "function:delete": ["view"],
-  "function:publish": ["view"],
-  "function:unpublish": ["view"],
-  "function:authorize": ["view"],
-  "tool_box:modify": ["view"],
-  "tool_box:delete": ["view"],
-  "tool_box:publish": ["view"],
-  "tool_box:unpublish": ["view"],
-  "tool_box:authorize": ["view"],
-  "mcp:modify": ["view"],
-  "mcp:delete": ["view"],
-  "mcp:publish": ["view"],
-  "mcp:unpublish": ["view"],
-  "mcp:authorize": ["view"],
-  "skill:modify": ["view"],
-  "skill:delete": ["view"],
-  "skill:publish": ["view"],
-  "skill:unpublish": ["view"],
-  "skill:authorize": ["view"],
   "small_model:modify": ["display"],
   "small_model:delete": ["display"],
   "large_model:modify": ["display"],
@@ -337,10 +311,15 @@ function operationFallbackLabel(op: string): string {
 }
 
 function resourceTypeFallbackLabel(type: string): string {
-  return RESOURCE_FALLBACK_LABELS[type] ?? type;
+  return (
+    RESOURCE_FALLBACK_LABELS[type] ??
+    extensionSlot("agentCypherAuthzResources")?.vocabulary?.fallbackLabels[type] ??
+    type
+  );
 }
 
 export function resourceTypeDescription(type: string): string {
-  if (type !== "tool_box" && type !== "function") return "";
+  const described = extensionSlot("agentCypherAuthzResources")?.vocabulary?.descriptionTypes;
+  if (!described?.includes(type)) return "";
   return i18n.t(`systemAdmin.resourceCatalog.descriptions.${type}`);
 }

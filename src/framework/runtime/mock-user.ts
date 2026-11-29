@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionMockViewerPermissions } from "@/framework/extension/registry";
 import type { RuntimeUser } from "@/framework/runtime/types";
 
 /** Fixed mock account data; its name is an identity value rather than translated UI copy. */
@@ -21,12 +22,7 @@ export function getMockViewerUser(): RuntimeUser {
       "knowledge-network:metric:view",
       "catalog:view_detail",
       "resource:view_detail",
-      "execution-factory:toolbox:view",
-      "execution-factory:function:view",
-      "execution-factory:tool:view",
-      "execution-factory:mcp:view",
-      "execution-factory:skill:view",
-      "execution-factory:catalog:view",
+      ...extensionMockViewerPermissions(),
     ],
     roles: ["viewer"],
   };

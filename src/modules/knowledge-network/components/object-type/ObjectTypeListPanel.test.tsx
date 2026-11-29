@@ -8,14 +8,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { KnEventType } from "@/modules/knowledge-network/types/event-type";
 import type { KnowledgeNetworkObjectTypeRecord } from "@/modules/knowledge-network/types/knowledge-network";
 
 const mocks = vi.hoisted(() => ({
   canAuthorize: true,
   confirm: vi.fn(),
   getObjectType: vi.fn(),
-  listEventTypes: vi.fn(),
   listObjectTypes: vi.fn(),
   modalError: vi.fn(),
   navigate: vi.fn(),
@@ -67,10 +65,6 @@ vi.mock("@/modules/account/services/permission-requests.service", () => ({
 vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectType,
   listKnowledgeNetworkObjectTypePage: mocks.listObjectTypes,
-}));
-
-vi.mock("@/modules/knowledge-network/services/event-type.service", () => ({
-  listKnEventTypes: mocks.listEventTypes,
 }));
 
 vi.mock("@/modules/knowledge-network/hooks/useKnVersionView", () => ({
@@ -150,19 +144,6 @@ const overdue = {
   tags: ["event"],
 };
 
-const overdueType: KnEventType = {
-  check_schedule: { cron: "0 8 * * *", timezone: "Asia/Shanghai" },
-  code: "order_overdue",
-  merge_hours: 0,
-  name: "Overdue order",
-  object_type_id: "order_overdue",
-  rule: { basis: "function", tool: { box_id: "box-1", tool_id: "tool-1" } },
-  rule_tool: { box_id: "box-1", tool_id: "tool-1" },
-  severity: "P2",
-  source: "rule",
-  subject: "order",
-};
-
 const originalMatchMedia = window.matchMedia;
 
 beforeAll(() => {
@@ -187,7 +168,6 @@ beforeEach(() => {
   searchParams.delete("view");
   mocks.listObjectTypes.mockResolvedValue({ entries: [order], totalCount: 1 });
   mocks.getObjectType.mockResolvedValue(customer);
-  mocks.listEventTypes.mockResolvedValue([]);
   mocks.objectWritable = undefined;
   mocks.versioned = false;
   mocks.versionView = "running";
@@ -333,10 +313,9 @@ describe("ObjectTypeListPanel graph view", () => {
   });
 });
 
-describe("ObjectTypeListPanel event classes", () => {
+describe("ObjectTypeListPanel without the Dynamic Model", () => {
   beforeEach(() => {
     mocks.listObjectTypes.mockResolvedValue({ entries: [overdue, order], totalCount: 2 });
-    mocks.listEventTypes.mockResolvedValue([overdueType]);
   });
 
   const renderPanel = (
@@ -352,101 +331,34 @@ describe("ObjectTypeListPanel event classes", () => {
       />,
     );
 
-  const toEventClasses = (action: string) => [
-    "/knowledge-network/workspace/network-1/event-classes",
-    { state: { eventClassIntent: { action, code: "order_overdue" } } },
-  ];
-
-  it("tags only the event class, and creates event classes only under the dynamic model", async () => {
-    renderPanel();
-
-    expect(await screen.findByTestId("event-class-tag")).toBeInTheDocument();
-    expect(screen.getAllByTestId("event-class-tag")).toHaveLength(1);
-    expect(screen.queryByText("knowledgeNetwork.eventClasses.create")).not.toBeInTheDocument();
-    expect(screen.getByText("common.create")).toBeInTheDocument();
-  });
-
-  it("sends the delete of an event class to its definition under the dynamic model", async () => {
-    const onDelete = vi.fn().mockResolvedValue(undefined);
-    renderPanel({ onDelete });
-
-    await screen.findByTestId("event-class-tag");
-    expect(screen.getByTestId("object-resource-graph").dataset.objectTypeId).toBe("order_overdue");
-    fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
-
-    expect(mocks.navigate).toHaveBeenCalledWith(...toEventClasses("delete"));
-    expect(mocks.confirm).not.toHaveBeenCalled();
-    expect(onDelete).not.toHaveBeenCalled();
-  });
-
-  it("links an event class in the list to its definition, and leaves it out of a batch delete", async () => {
-    searchParams.set("view", "list");
-    renderPanel();
-
-    const link = await screen.findByRole("button", {
-      name: "knowledgeNetwork.eventClasses.openDefinition",
-    });
-    fireEvent.click(link);
-
-    expect(mocks.navigate).toHaveBeenCalledTimes(1);
-    expect(mocks.navigate).toHaveBeenCalledWith(...toEventClasses("view"));
-    const eventRow = screen.getByText("Overdue order").closest("tr");
-    const objectRow = screen.getByText("Order").closest("tr");
-    expect(within(eventRow as HTMLElement).getByRole("checkbox")).toBeDisabled();
-    expect(within(objectRow as HTMLElement).getByRole("checkbox")).toBeEnabled();
-  });
-
-  it("hides event class tags when the event module cannot be reached", async () => {
-    mocks.listEventTypes.mockRejectedValue(new Error("not found"));
+  it("has no event classes: nothing is tagged and every object type is an ordinary one", async () => {
     renderPanel();
 
     expect(await screen.findByTestId("object-resource-graph")).toBeInTheDocument();
-    await vi.waitFor(() => expect(mocks.listEventTypes).toHaveBeenCalled());
     expect(screen.queryByTestId("event-class-tag")).not.toBeInTheDocument();
+    expect(mocks.objectWritable?.("order_overdue")).toBe(true);
+    expect(mocks.objectWritable?.("order")).toBe(true);
   });
 
-  it("offers no event class writes on the running version of a versioned network", async () => {
-    // The running version is not edited, so its event classes are not written either.
-    mocks.versioned = true;
+  it("deletes a tagged-looking object type like any other, never through an event class page", async () => {
     renderPanel();
 
-    await screen.findByTestId("event-class-tag");
-    expect(mocks.objectWritable?.("order_overdue")).toBe(false);
-    expect(mocks.objectWritable?.("order")).toBe(true);
-
+    await screen.findByTestId("object-resource-graph");
     fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
-    expect(mocks.confirm).not.toHaveBeenCalled();
+
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("offers event class writes on the draft of a versioned network", async () => {
-    mocks.versioned = true;
-    mocks.versionView = "draft";
+  it("offers no definition link and leaves no row out of a batch delete in the list", async () => {
+    searchParams.set("view", "list");
     renderPanel();
 
-    await screen.findByTestId("event-class-tag");
-    expect(mocks.objectWritable?.("order_overdue")).toBe(true);
-  });
-
-  it("offers no edit or delete until it is known which object types are event classes", async () => {
-    let answer: (types: KnEventType[]) => void = () => undefined;
-    mocks.listEventTypes.mockReturnValue(
-      new Promise<KnEventType[]>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    renderPanel();
-
-    expect(await screen.findByTestId("object-resource-graph")).toBeInTheDocument();
-    expect(mocks.objectWritable?.("order_overdue")).toBe(false);
-    // Deleting now would take the event class down the object type path.
-    fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
-    expect(mocks.confirm).not.toHaveBeenCalled();
-
-    answer([overdueType]);
-    await screen.findByTestId("event-class-tag");
-    expect(mocks.objectWritable?.("order_overdue")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
-    expect(mocks.navigate).toHaveBeenCalledWith(...toEventClasses("delete"));
+    await screen.findByText("Overdue order");
+    expect(
+      screen.queryByRole("button", { name: "knowledgeNetwork.eventClasses.openDefinition" }),
+    ).not.toBeInTheDocument();
+    const eventRow = screen.getByText("Overdue order").closest("tr");
+    expect(within(eventRow as HTMLElement).getByRole("checkbox")).toBeEnabled();
   });
 });

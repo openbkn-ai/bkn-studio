@@ -167,7 +167,6 @@ export const networkPart = {
   descriptionField: "Description",
   editDescription: "Update the current knowledge network name, identifier, color, and tags.",
   editTitle: "Edit knowledge network",
-  emptyActionTypes: "No action types yet.",
   emptyConceptGroups: "No concept groups yet.",
   emptyCreateAction: "Create",
   emptyCreateHint: "Click",
@@ -177,7 +176,6 @@ export const networkPart = {
   emptyObjectTypes: "No object types yet.",
   emptyRecentObjects: "No recent object types yet.",
   emptyRelationTypes: "No relation types yet.",
-  emptyMetrics: "No metrics yet.",
   emptyTitle: "No knowledge networks yet",
   enterWorkspace: "Open workspace",
   authorizeAction: "Permissions",
@@ -429,6 +427,15 @@ export const networkPart = {
   workspaceApis: "APIs",
   workspaceMcpTools: "MCP",
   workspaceSkills: "Skills",
+  // The mount pages are Professional; Community still names them on their upgrade pages.
+  capabilityFunctionsDescription:
+    "Mount execution factory tools so agents and skills of this network can call them under governance. A binding points at a tool; the toolset only groups the picker.",
+  capabilityApisDescription:
+    "Mount APIs from an OpenAPI toolset in the execution factory. Same binding as a function; only the owning toolset differs — OpenAPI rather than code.",
+  capabilityMcpToolsDescription:
+    "Mount tools of an MCP Server. They are addressed by name and run over the MCP protocol, a different path from the functions and APIs of a toolset.",
+  capabilitySkillsDescription:
+    "Mount published skill packages. Only mounted skills are recalled for this network.",
   workspaceDynamicModel: "Dynamic model",
   workspaceObjectTypes: "Object types",
   workspaceConceptModel: "Concept model",
@@ -439,4 +446,6 @@ export const networkPart = {
   workspaceRelationTypes: "Relation types",
   workspaceResources: "Resources",
   workspaceTitle: "Knowledge network workspace",
+  /** The workspace sidebar names the entry before the enterprise copy of the page is there. */
+  eventClasses: { nav: "Event classes" },
 };

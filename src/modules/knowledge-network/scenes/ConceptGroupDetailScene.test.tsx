@@ -13,6 +13,8 @@ const { getConceptGroup } = vi.hoisted(() => ({
   getConceptGroup: vi.fn(),
 }));
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -97,6 +99,7 @@ afterAll(() => {
 
 afterEach(() => {
   cleanup();
+  resetExtensionsForTesting();
   getConceptGroup.mockReset();
 });
 
@@ -122,5 +125,51 @@ describe("ConceptGroupDetailScene", () => {
     expect(screen.getByText("common.edit")).not.toBeNull();
     expect(screen.getByText("knowledgeNetwork.conceptGroupExport")).not.toBeNull();
     expect(screen.getByText("common.delete")).not.toBeNull();
+  });
+
+  it("lists object and relation types only, without an action type tab", async () => {
+    getConceptGroup.mockResolvedValue({
+      actionTypes: [],
+      description: "",
+      id: "group-1",
+      name: "Source Layer",
+      objectTypes: [],
+      relationTypes: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      operations: ["view_detail"],
+    });
+
+    render(<ConceptGroupDetailScene />);
+
+    expect(await screen.findByText("knowledgeNetwork.objectTypes")).not.toBeNull();
+    expect(screen.getByText("knowledgeNetwork.relationTypes")).not.toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.actionTypes")).toBeNull();
+  });
+
+  it("adds the action type tab when an extension provides its columns", async () => {
+    registerExtension({
+      capability: "dynamic_model",
+      id: "action-tab",
+      slots: {
+        graphConceptGroupActionTypeColumns: () => [{ dataIndex: "name", key: "name" }],
+        graphConceptGroupActionTypeTabLabel: () => "Action types tab",
+      },
+    });
+    getConceptGroup.mockResolvedValue({
+      actionTypes: [],
+      description: "",
+      id: "group-1",
+      name: "Source Layer",
+      objectTypes: [],
+      relationTypes: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      operations: ["view_detail"],
+    });
+
+    render(<ConceptGroupDetailScene />);
+
+    expect(await screen.findByText("Action types tab")).not.toBeNull();
   });
 });

@@ -12,9 +12,6 @@ export type BackendAccountInfo = {
   name?: string | null;
 };
 
-export type BackendActionTypeEnum =
-  "ADD" | "UPDATE" | "DELETE" | "NOTIFY" | "add" | "modify" | "delete" | "notify";
-
 export type BackendKnowledgeNetwork = {
   code?: string;
   color?: string;
@@ -178,7 +175,7 @@ export type BackendSmallModel = {
 export type BackendConceptGroup = {
   action_types?: Array<
     BackendObjectType & {
-      action_type?: BackendActionTypeEnum;
+      action_type?: string;
       object_type?: {
         color?: string;
         icon?: string;
@@ -229,52 +226,6 @@ export type BackendRelationType = import("./declarations").BackendRelationDeclar
     update_time?: number;
     updater?: BackendAccountInfo;
   };
-
-export type BackendActionType = import("./declarations").BackendDefinitionDeclarationFields & {
-  operation_config?: import("../../utils/action-type-operation").BackendActionOperationConfig;
-  action_source?: {
-    box_id?: string;
-    box_name?: string;
-    mcp_id?: string;
-    mcp_name?: string;
-    tool_id?: string;
-    tool_name?: string;
-    type?: "manual" | "mcp" | "tool";
-  };
-  action_type?: BackendActionTypeEnum;
-  affect?: {
-    comment?: string;
-    object_type_id?: string;
-  };
-  color?: string;
-  comment?: string;
-  condition?: {
-    field?: string;
-    object_type_id?: string;
-    operation?: string;
-    sub_conditions?: BackendActionType["condition"][];
-    value?: string | string[];
-    /** `check_time` and `check_date` only in a record-event action's condition. */
-    value_from?: "const" | "property" | "input" | "check_time" | "check_date";
-  };
-  id: string;
-  name: string;
-  operations?: string[];
-  object_type?: {
-    id?: string;
-    name?: string;
-  };
-  object_type_id?: string;
-  parameters?: Array<{
-    name: string;
-    type?: string;
-    value?: unknown;
-    value_from?: "property" | "input" | "const" | "source_identity" | "target_identity";
-  }>;
-  tags?: string[];
-  update_time?: number;
-  updater?: BackendAccountInfo;
-};
 
 export type BackendListResponse<T> = {
   entries: T[];

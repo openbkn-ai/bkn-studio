@@ -8,14 +8,14 @@
 import { describe, expect, it } from "vitest";
 
 import i18n from "@/app/locales/i18n";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { systemAdminEnUS } from "@/modules/system-admin/locales/en-US";
 import { systemAdminZhCN } from "@/modules/system-admin/locales/zh-CN";
 import {
   operationLabel,
   operationsForType,
-  ROLE_GRANT_RESOURCE_TYPES,
+  roleGrantResourceTypes,
   resourceTypeLabel,
-  resourceTypeDescription,
 } from "@/modules/system-admin/utils/resource-catalog";
 
 describe("resource-catalog", () => {
@@ -119,7 +119,7 @@ describe("resource-catalog", () => {
   });
 
   it("limits role grants to supported type-wide resource types", () => {
-    const roleGrantTypes = ROLE_GRANT_RESOURCE_TYPES.map((item) => item.type);
+    const roleGrantTypes = roleGrantResourceTypes().map((item) => item.type);
 
     for (const type of [
       "admin-agent",
@@ -142,7 +142,7 @@ describe("resource-catalog", () => {
     ]) {
       expect(roleGrantTypes).not.toContain(type);
     }
-    expect(roleGrantTypes).toEqual(expect.arrayContaining(["function", "knowledge_network"]));
+    expect(roleGrantTypes).toEqual(expect.arrayContaining(["knowledge_network"]));
   });
 
   it("uses the corrected names for catalog and resource", async () => {
@@ -153,29 +153,9 @@ describe("resource-catalog", () => {
     expect(resourceTypeLabel("resource")).toBe("数据资源");
   });
 
-  it("uses the execution-factory names for executable resource types", async () => {
-    await i18n.changeLanguage("zh-CN");
-
-    expect(resourceTypeLabel("tool_box")).toBe("API 工具集");
-    expect(resourceTypeLabel("function")).toBe("函数集");
-    expect(resourceTypeLabel("mcp")).toBe("MCP 服务");
-    expect(resourceTypeLabel("skill")).toBe("SKILL 包");
-  });
-
-  it("explains the separate function set and toolset grants in both locales", async () => {
-    await i18n.changeLanguage("zh-CN");
-    expect(resourceTypeDescription("tool_box")).toContain("修改");
-    expect(resourceTypeDescription("function")).toContain("修改");
-    expect(resourceTypeDescription("function")).toContain("AI 生成");
-    expect(resourceTypeDescription("function")).toContain("临时代码执行");
-    await i18n.changeLanguage("en-US");
-    expect(resourceTypeLabel("tool_box")).toBe("API toolset");
-    expect(resourceTypeLabel("function")).toBe("Function set");
-    expect(resourceTypeDescription("tool_box")).toContain("Modify");
-    expect(resourceTypeDescription("function")).toContain("AI function generation");
-    expect(resourceTypeDescription("function")).toContain("temporary code execution");
-    expect(resourceTypeDescription("skill")).toBe("");
-    expect(resourceTypeDescription("operator")).toBe("");
+  it("knows the vocabulary of a type only through an extension", () => {
+    expect(operationsForType("tool_box")).toEqual([]);
+    expect(resourceTypeLabel("tool_box")).toBe("tool_box");
   });
 
   it("keeps task management out of knowledge-network grants", () => {
@@ -225,13 +205,31 @@ describe("resource-catalog", () => {
     expect(operationsForType("knowledge_network").map((item) => item.key)).toContain("execute");
   });
 
-  it("keeps function permissions aligned with the registry fixture", () => {
-    expect(operationsForType("function").map((item) => item.key)).toEqual(
-      expect.arrayContaining(["view", "modify", "execute"]),
-    );
-    expect(operationsForType("function").find((item) => item.key === "modify")?.requires).toEqual([
+  it("takes the types an extension adds, with their prerequisites and labels", () => {
+    registerExtension({
+      id: "test-vocabulary",
+      slots: {
+        agentCypherAuthzResources: {
+          resourceTypes: ["extra"],
+          vocabulary: {
+            objectTypes: ["extra"],
+            resourceTypes: [{ type: "extra", operations: ["view", "modify"] }],
+            fallbackLabels: { extra: "Extra type" },
+            operationRequirements: { "extra:modify": ["view"] },
+            descriptionTypes: [],
+            requestOperations: {},
+          },
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+
+    expect(operationsForType("extra").map((item) => item.key)).toEqual(["view", "modify"]);
+    expect(operationsForType("extra").find((item) => item.key === "modify")?.requires).toEqual([
       "view",
     ]);
+    expect(resourceTypeLabel("extra")).toBe("Extra type");
+    expect(roleGrantResourceTypes().map((item) => item.type)).toContain("extra");
+    resetExtensionsForTesting();
   });
 
   it("uses only bkn-safe-declared authoring prerequisites", () => {

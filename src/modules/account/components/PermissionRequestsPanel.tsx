@@ -6,17 +6,16 @@
  */
 
 import {
-  ApiOutlined,
+  resourceDetailUrl,
+  resourceLinkAction,
+} from "@/modules/account/components/permission-request-resource-link";
+import {
   ApartmentOutlined,
   AppstoreOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
-  FileTextOutlined,
-  LineChartOutlined,
   ReadOutlined,
   ShareAltOutlined,
-  ThunderboltOutlined,
-  ToolOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -39,6 +38,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   isRequestConflict,
   isRequestForbidden,
@@ -98,32 +98,21 @@ function resourceIcon(resourceType: string) {
   if (resourceType === "concept_group") return <AppstoreOutlined />;
   if (resourceType === "object_type") return <ApartmentOutlined />;
   if (resourceType === "relation_type") return <ShareAltOutlined />;
-  if (resourceType === "action_type") return <ThunderboltOutlined />;
-  if (resourceType === "metric") return <LineChartOutlined />;
   if (["catalog", "resource"].includes(resourceType)) return <DatabaseOutlined />;
   if (resourceType === "knowledge_base") return <ReadOutlined />;
-  if (["tool_box", "function"].includes(resourceType)) return <ToolOutlined />;
-  if (resourceType === "mcp") return <ApiOutlined />;
-  if (resourceType === "skill") return <FileTextOutlined />;
-  return <AppstoreOutlined />;
+  return extensionSlot("agentCypherAuthzResources")?.icons?.[resourceType] ?? <AppstoreOutlined />;
 }
 
 function resourceDetailPath(request: PermissionRequest) {
   const encodedID = encodeURIComponent(request.resource_id);
   if (request.resource_type === "knowledge_network")
     return `knowledge-network/workspace/${encodedID}/overview`;
-  if (
-    ["concept_group", "object_type", "relation_type", "action_type", "metric"].includes(
-      request.resource_type,
-    )
-  ) {
+  if (["concept_group", "object_type", "relation_type"].includes(request.resource_type)) {
     const [networkID, childID] = request.resource_id.split("/", 2);
     const segment: Record<string, string> = {
       concept_group: "concept-groups",
       object_type: "object-types",
       relation_type: "relation-types",
-      action_type: "action-types",
-      metric: "metrics",
     };
     if (networkID && childID)
       return `knowledge-network/workspace/${encodeURIComponent(networkID)}/${segment[request.resource_type]}/${encodeURIComponent(childID)}/detail`;
@@ -131,10 +120,11 @@ function resourceDetailPath(request: PermissionRequest) {
   if (request.resource_type === "knowledge_base") return `knowledge-base/${encodedID}`;
   if (request.resource_type === "catalog") return `data-catalog/catalog/${encodedID}`;
   if (request.resource_type === "resource") return `data-catalog/resource/${encodedID}`;
-  if (request.resource_type === "tool_box") return `execution-factory/toolboxes/${encodedID}/edit`;
-  if (request.resource_type === "mcp") return `execution-factory/mcp/${encodedID}`;
-  if (request.resource_type === "skill") return `execution-factory/skills/${encodedID}`;
-  return undefined;
+  // Action types, metrics, toolboxes, MCP services and Skills have a page only in a build with the execution factory.
+  return extensionSlot("agentCypherExecutionResourcePath")?.(
+    request.resource_type,
+    request.resource_id,
+  );
 }
 
 export function PermissionRequestsPanel({
@@ -204,12 +194,6 @@ export function PermissionRequestsPanel({
       .join(t("account.permissionRequests.operationSeparator"));
   const resourceName = (request: PermissionRequest) =>
     request.resource_name || `${request.resource_type}:${request.resource_id}`;
-  const resourceCheckMessageKey = (result: ResourceCheckState["result"]) => {
-    if (result === "not_found") return "account.permissionRequests.resourceDeletedNotice";
-    if (result === "forbidden") return "account.permissionRequests.resourceDetailsForbidden";
-    if (result === "unsupported") return "account.permissionRequests.resourceDetailsUnavailable";
-    return "account.permissionRequests.resourceCheckFailed";
-  };
   const requestContentText = (request: PermissionRequest) =>
     t("account.permissionRequests.contentTextValue", {
       resource: resourceName(request),
@@ -259,7 +243,7 @@ export function PermissionRequestsPanel({
   const openResourceDetail = (request: PermissionRequest) => {
     const path = resourceDetailPath(request);
     if (resourceCheck?.id !== request.id || resourceCheck.result !== "exists" || !path) return;
-    window.open(`${import.meta.env.BASE_URL}${path}`, "_blank", "noopener,noreferrer");
+    window.open(resourceDetailUrl(import.meta.env.BASE_URL, path), "_blank", "noopener,noreferrer");
   };
   function proposalContent(request: PermissionRequest) {
     if (!request.proposal_kind || request.proposal_kind === "grant" || !request.proposal_payload)
@@ -311,16 +295,11 @@ export function PermissionRequestsPanel({
       <button
         className={`${styles.resourcePill} ${styles.resourcePillAction}`}
         onClick={() => {
-          const path = resourceDetailPath(request);
-          if (result === "exists" && path) {
-            openResourceDetail(request);
-            return;
-          }
-          if (result === "checking") {
+          const action = resourceLinkAction(result, resourceDetailPath(request));
+          if (action.kind === "open") openResourceDetail(request);
+          else if (action.kind === "checking")
             void message.info(t("account.permissionRequests.resourceChecking"));
-            return;
-          }
-          void message.warning(t(resourceCheckMessageKey(result)));
+          else void message.warning(t(action.key));
         }}
         title={resourceName(request)}
         type="button"

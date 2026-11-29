@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionPermissionRequestResourcePath } from "@/framework/extension/registry";
 import { isRequestForbidden, isRequestNotFound } from "@/framework/request/error-message";
 import { http } from "@/framework/request/http";
 import { type SingleEntryResponse, unwrapSingleEntryResponse } from "@/framework/request/normalize";
@@ -17,18 +18,12 @@ function resourceReadPath(request: PermissionRequest) {
   const resourceID = encodeURIComponent(request.resource_id);
   if (request.resource_type === "knowledge_network")
     return `/bkn-backend/v1/knowledge-networks/${resourceID}`;
-  if (
-    ["concept_group", "object_type", "relation_type", "action_type", "metric"].includes(
-      request.resource_type,
-    )
-  ) {
+  if (["concept_group", "object_type", "relation_type"].includes(request.resource_type)) {
     const [networkID, childID] = request.resource_id.split("/", 2);
     const segment: Record<string, string> = {
       concept_group: "concept-groups",
       object_type: "object-types",
       relation_type: "relation-types",
-      action_type: "action-types",
-      metric: "metrics",
     };
     if (networkID && childID)
       return `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(networkID)}/${segment[request.resource_type]}/${encodeURIComponent(childID)}`;
@@ -37,12 +32,8 @@ function resourceReadPath(request: PermissionRequest) {
     return `/kb/v1/knowledge_base/datasets/${resourceID}`;
   if (request.resource_type === "catalog") return `/vega-backend/v1/catalogs/${resourceID}`;
   if (request.resource_type === "resource") return `/vega-backend/v1/resources/${resourceID}`;
-  if (request.resource_type === "tool_box")
-    return `/agent-operator-integration/v1/tool-box/${resourceID}`;
-  if (request.resource_type === "mcp") return `/agent-operator-integration/v1/mcp/${resourceID}`;
-  if (request.resource_type === "skill")
-    return `/agent-operator-integration/v1/skills/${resourceID}`;
-  return undefined;
+  // Resource types of modules this build does not carry are answered by their extension.
+  return extensionPermissionRequestResourcePath(request.resource_type, request.resource_id);
 }
 
 // kb-api (professional edition) wraps its body as `{ code, msg, data }`. Refusals carry their HTTP

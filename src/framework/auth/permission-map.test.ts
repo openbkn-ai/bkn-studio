@@ -5,16 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   deriveStudioPermissions,
   flattenSafeGrants,
   isStudioPermissionGranted,
 } from "@/framework/auth/permission-map";
-import { executionFactoryLabPermissions } from "@/modules/execution-factory-lab/permissions";
-import { executionFactoryLabModuleManifest } from "@/modules/execution-factory-lab/module.manifest";
-import { executionFactoryModuleManifest } from "@/modules/execution-factory/module.manifest";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { defaultDevPermissions } from "@/framework/runtime/module-manifests";
 
 /**
@@ -86,7 +84,35 @@ describe("flattenSafeGrants", () => {
   });
 });
 
+afterEach(() => {
+  resetExtensionsForTesting();
+});
+
 describe("isStudioPermissionGranted", () => {
+  it("denies the points of a module this build does not carry", () => {
+    const grants = flattenSafeGrants(REAL_NON_ADMIN_GRANTS);
+    expect(isStudioPermissionGranted("somewhere:thing:view", grants, false)).toBe(false);
+    expect(isStudioPermissionGranted("garbage", grants, false)).toBe(false);
+  });
+
+  it("asks the extensions to translate their points, the first answer winning", () => {
+    registerExtension({
+      id: "one",
+      capability: "one",
+      permissionRule: (permission, granted) =>
+        permission.startsWith("other:") ? granted("catalog", "create") : undefined,
+    });
+    registerExtension({
+      id: "two",
+      capability: "two",
+      permissionRule: (permission) => (permission === "other:never:x" ? false : undefined),
+    });
+    const grants = flattenSafeGrants(REAL_NON_ADMIN_GRANTS);
+    expect(isStudioPermissionGranted("other:thing:view", grants, false)).toBe(true);
+    expect(isStudioPermissionGranted("other:never:x", grants, false)).toBe(true);
+    expect(isStudioPermissionGranted("somewhere:thing:view", grants, false)).toBe(false);
+  });
+
   const grants = flattenSafeGrants(REAL_NON_ADMIN_GRANTS);
 
   it("直接同名的权限点保持既有行为", () => {
@@ -95,139 +121,11 @@ describe("isStudioPermissionGranted", () => {
     expect(isStudioPermissionGranted("catalog:task_manage", grants, false)).toBe(true);
   });
 
-  it("能力的写操作按 function 判定，且 edit 落到 modify、debug 落到 execute", () => {
-    expect(
-      isStudioPermissionGranted("execution-factory-lab:capability:create", grants, false),
-    ).toBe(true);
-    expect(isStudioPermissionGranted("execution-factory-lab:capability:view", grants, false)).toBe(
-      true,
-    );
-    expect(isStudioPermissionGranted("execution-factory:function:edit", grants, false)).toBe(true);
-    expect(isStudioPermissionGranted("execution-factory:function:debug", grants, false)).toBe(true);
-  });
-
-  it("能力列表接受任一执行单元的查看权限", () => {
-    for (const type of ["function", "tool_box", "mcp", "skill"]) {
-      const viewOnly = flattenSafeGrants([{ operations: ["view"], resource: { id: "*", type } }]);
-      expect(
-        isStudioPermissionGranted("execution-factory-lab:capability:view", viewOnly, false),
-      ).toBe(true);
-    }
-  });
-
-  it("函数权限与 bkn-safe 的 function 资源类型一致", () => {
-    expect(isStudioPermissionGranted("execution-factory-lab:function:create", grants, false)).toBe(
-      true,
-    );
-    expect(isStudioPermissionGranted("execution-factory-lab:function:debug", grants, false)).toBe(
-      true,
-    );
-  });
-
-  it("已下线的 operator 权限点不再映射到任何资源类型", () => {
-    expect(isStudioPermissionGranted("execution-factory:operator:view", grants, false)).toBe(false);
-  });
-
-  it("函数集授权不连带 API 工具集", () => {
-    const functionGrants = flattenSafeGrants([
-      { operations: ["create", "execute"], resource: { id: "*", type: "function" } },
-    ]);
-    expect(
-      isStudioPermissionGranted("execution-factory-lab:function:create", functionGrants, false),
-    ).toBe(true);
-    expect(
-      isStudioPermissionGranted("execution-factory-lab:function:debug", functionGrants, false),
-    ).toBe(true);
-    expect(
-      isStudioPermissionGranted("execution-factory:toolbox:create", functionGrants, false),
-    ).toBe(false);
-  });
-
-  it("工具没有独立资源类型，写操作落到父工具箱的 modify", () => {
-    const withoutToolboxModify = flattenSafeGrants([
-      { operations: ["view", "create"], resource: { id: "*", type: "tool_box" } },
-    ]);
-
-    expect(
-      isStudioPermissionGranted("execution-factory:tool:view", withoutToolboxModify, false),
-    ).toBe(true);
-    expect(
-      isStudioPermissionGranted("execution-factory:tool:create", withoutToolboxModify, false),
-    ).toBe(false);
-    expect(
-      isStudioPermissionGranted("execution-factory:tool:edit", withoutToolboxModify, false),
-    ).toBe(false);
-  });
-
-  it("API 工具调试权限由已声明的 toolbox:debug 和 tool_box:execute 派生", () => {
-    const permission = "execution-factory:toolbox:debug";
-    const executeGrants = flattenSafeGrants([
-      { operations: ["execute"], resource: { id: "*", type: "tool_box" } },
-    ]);
-    const functionGrants = flattenSafeGrants([
-      { operations: ["execute"], resource: { id: "*", type: "function" } },
-    ]);
-    const wildcardGrants = flattenSafeGrants([
-      { operations: ["*"], resource: { id: "*", type: "*" } },
-    ]);
-
-    expect(defaultDevPermissions).toContain(permission);
-    expect(deriveStudioPermissions(defaultDevPermissions, executeGrants, false)).toContain(
-      permission,
-    );
-    expect(deriveStudioPermissions(defaultDevPermissions, functionGrants, false)).not.toContain(
-      permission,
-    );
-    expect(deriveStudioPermissions(defaultDevPermissions, wildcardGrants, false)).toContain(
-      permission,
-    );
-  });
-
-  it("市场浏览按 public_access 判定，不误用 bkn-safe 的同名 catalog 数据目录", () => {
-    // A catalog data-directory grant without any public_access must not enable the marketplace entry.
-    const onlyDataCatalog = flattenSafeGrants([
-      { operations: ["view_detail", "create"], resource: { id: "*", type: "catalog" } },
-    ]);
-    expect(
-      isStudioPermissionGranted("execution-factory-lab:catalog:view", onlyDataCatalog, false),
-    ).toBe(false);
-
-    expect(isStudioPermissionGranted("execution-factory-lab:catalog:view", grants, false)).toBe(
-      true,
-    );
-  });
-
-  it("市场安装暂时屏蔽，超管也不放行", () => {
-    expect(isStudioPermissionGranted("execution-factory-lab:catalog:install", grants, false)).toBe(
-      false,
-    );
-    expect(isStudioPermissionGranted("execution-factory-lab:catalog:install", grants, true)).toBe(
-      false,
-    );
-  });
-
-  it("沙箱运行时不由 is_admin 推导，避免三员角色取得业务入口", () => {
-    expect(
-      isStudioPermissionGranted(executionFactoryLabPermissions.sandboxRuntimeView, grants, false),
-    ).toBe(false);
-    expect(
-      isStudioPermissionGranted(executionFactoryLabPermissions.sandboxRuntimeView, grants, true),
-    ).toBe(false);
-  });
-
   it("零权限账号一条都拿不到", () => {
     const empty = flattenSafeGrants([]);
     for (const permission of defaultDevPermissions) {
       expect(isStudioPermissionGranted(permission, empty, false)).toBe(false);
     }
-  });
-
-  it("无法解析的权限点 fail-closed", () => {
-    expect(isStudioPermissionGranted("execution-factory:unknown:view", grants, false)).toBe(false);
-    expect(isStudioPermissionGranted("execution-factory:function:teleport", grants, false)).toBe(
-      false,
-    );
-    expect(isStudioPermissionGranted("garbage", grants, false)).toBe(false);
   });
 
   it("未纳入映射的模块保持原样，不因翻译而误得权限", () => {
@@ -240,44 +138,6 @@ describe("isStudioPermissionGranted", () => {
       true,
     );
     expect(isStudioPermissionGranted("knowledge-network:edit", knowledgeGrants, false)).toBe(false);
-  });
-});
-
-describe("执行工厂权限点覆盖", () => {
-  it("除去有意不映的三条，其余全部可由 bkn-safe 授权解析", () => {
-    // A user granted every operation on all four resource types should match every execution-factory permission point.
-    const fullGrants = flattenSafeGrants(
-      ["function", "tool_box", "mcp", "skill"].map((type) => ({
-        operations: [
-          "create",
-          "modify",
-          "delete",
-          "view",
-          "publish",
-          "unpublish",
-          "authorize",
-          "public_access",
-          "execute",
-        ],
-        resource: { id: "*", type },
-      })),
-    );
-    const all = [
-      ...executionFactoryModuleManifest.permissions,
-      ...executionFactoryLabModuleManifest.permissions,
-    ];
-
-    const unresolved = all.filter(
-      (permission) => !isStudioPermissionGranted(permission, fullGrants, false),
-    );
-
-    // catalog:install remains blocked because the backend has no endpoint. Sandbox runtime is
-    // intentionally absent: its menu is reserved for resource-wildcard super administrators.
-    expect(unresolved.sort()).toEqual([
-      "execution-factory-lab:catalog:install",
-      "execution-factory-lab:sandbox-runtime:view",
-      "execution-factory:catalog:install",
-    ]);
   });
 });
 
@@ -294,62 +154,6 @@ describe("折叠通配契约", () => {
     expect(isStudioPermissionGranted("catalog:task_manage", typeWildcard, false)).toBe(true);
     expect(isStudioPermissionGranted("resource:query_data", typeWildcard, false)).toBe(false);
     expect(isStudioPermissionGranted("resource:query_data", globalWildcard, false)).toBe(true);
-  });
-
-  it("类型级 function:* 放行函数集对应的页面动作", () => {
-    const typeWildcard = flattenSafeGrants([
-      { operations: ["*"], resource: { id: "*", type: "function" } },
-    ]);
-
-    expect(
-      isStudioPermissionGranted("execution-factory:function:create", typeWildcard, false),
-    ).toBe(true);
-    expect(isStudioPermissionGranted("execution-factory:function:edit", typeWildcard, false)).toBe(
-      true,
-    );
-    expect(isStudioPermissionGranted("execution-factory:function:debug", typeWildcard, false)).toBe(
-      true,
-    );
-    // Other resource types remain unaffected.
-    expect(isStudioPermissionGranted("execution-factory:toolbox:create", typeWildcard, false)).toBe(
-      false,
-    );
-  });
-
-  it("全局通配 *:* 放行所有可映射权限点(非 is_admin 也算)", () => {
-    const globalWildcard = flattenSafeGrants([
-      { operations: ["*"], resource: { id: "*", type: "*" } },
-    ]);
-
-    expect(
-      isStudioPermissionGranted("execution-factory:function:create", globalWildcard, false),
-    ).toBe(true);
-    expect(isStudioPermissionGranted("execution-factory:tool:edit", globalWildcard, false)).toBe(
-      true,
-    );
-    expect(
-      isStudioPermissionGranted("execution-factory-lab:catalog:view", globalWildcard, false),
-    ).toBe(true);
-  });
-
-  it("通配不绕过有意屏蔽:catalog:install 与 sandbox-runtime:view 仍锁死", () => {
-    const globalWildcard = flattenSafeGrants([
-      { operations: ["*"], resource: { id: "*", type: "*" } },
-    ]);
-
-    // The backend has no installation endpoint, so it remains permanently blocked even by a wildcard.
-    expect(
-      isStudioPermissionGranted("execution-factory:catalog:install", globalWildcard, false),
-    ).toBe(false);
-    // Sandbox runtime does not use the grant mapper; fetchCurrentUser gives resource-wildcard
-    // super administrators the complete registered permission set directly.
-    expect(
-      isStudioPermissionGranted(
-        "execution-factory-lab:sandbox-runtime:view",
-        globalWildcard,
-        false,
-      ),
-    ).toBe(false);
   });
 
   it("大模型查看权限开放模型统计，小模型查看不开放", () => {
@@ -389,14 +193,5 @@ describe("deriveStudioPermissions", () => {
     for (const permission of derived) {
       expect(defaultDevPermissions).toContain(permission);
     }
-  });
-
-  it("普通用户拿得到能力相关权限——修复前这里恒为空", () => {
-    const grants = flattenSafeGrants(REAL_NON_ADMIN_GRANTS);
-    const derived = deriveStudioPermissions(defaultDevPermissions, grants, false);
-
-    expect(derived).toContain(executionFactoryLabPermissions.capabilityView);
-    expect(derived).toContain(executionFactoryLabPermissions.capabilityCreate);
-    expect(derived).not.toContain(executionFactoryLabPermissions.sandboxRuntimeView);
   });
 });

@@ -511,7 +511,7 @@ const fromForm = (
                 : {}),
             },
             allowed_capabilities: [callableFunction.name],
-            forbidden_capabilities: ["execute_action"],
+            forbidden_capabilities: ["run_cypher"],
           }
         : imported
           ? (draft?.definition.execution_spec ?? { runner: "unbound", runnable: false })

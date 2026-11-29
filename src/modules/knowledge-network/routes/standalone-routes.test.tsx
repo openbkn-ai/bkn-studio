@@ -8,7 +8,6 @@
 import { isValidElement, Suspense, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { WORKSPACE_MOUNT_SECTIONS } from "@/modules/knowledge-network/constants/workspace-mount-sections";
 import { ObjectTypeAuthorizationPage } from "@/modules/knowledge-network/routes/lazy-pages";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { RequireEdition } from "@/framework/entitlement/RequireEdition";
@@ -16,7 +15,6 @@ import { KnowledgeNetworkChildModifyRouteGate } from "@/modules/knowledge-networ
 import { KnowledgeNetworkModifyRouteGate } from "@/modules/knowledge-network/routes/KnowledgeNetworkModifyRouteGate";
 import { knowledgeNetworkStandaloneRoutes } from "@/modules/knowledge-network/routes/standalone-routes";
 import {
-  getKnowledgeNetworkActionTypeDetail,
   getKnowledgeNetworkConceptGroup,
   getKnowledgeNetworkObjectTypeDetail,
   getKnowledgeNetworkRelationTypeDetail,
@@ -32,58 +30,38 @@ function routeChild(path: string): ReactElement {
   return suspense.props.children;
 }
 
-function objectMetricsRouteChild(path: string): ReactElement {
-  const gate = routeChild(path) as ReactElement<{ capability: string; children: ReactElement }>;
-
-  expect(gate.type).toBe(RequireEdition);
-  expect(gate.props).toMatchObject({
-    capability: CAPABILITIES.OBJECT_METRICS,
-    minEdition: "professional",
-    mountLockedContent: false,
-  });
-  return gate.props.children;
-}
-
-function actionModelingRouteChild(path: string): ReactElement {
-  const gate = routeChild(path) as ReactElement<{ children: ReactElement }>;
-
-  expect(gate.type).toBe(RequireEdition);
-  expect(gate.props).toMatchObject({
-    capability: CAPABILITIES.KN_ACTION_MODELING,
-    minEdition: "professional",
-    mountLockedContent: false,
-  });
-  return gate.props.children;
-}
-
 describe("knowledge network standalone routes", () => {
-  it.each(["", "/:actionTypeId/detail", "/:actionTypeId/execution"])(
-    "requires Professional for the action type read or execution route %s",
-    (suffix) => {
-      expect(
-        isValidElement(
-          actionModelingRouteChild(`/knowledge-network/workspace/:networkId/action-types${suffix}`),
-        ),
-      ).toBe(true);
-    },
-  );
-
-  it.each([
-    ["event-classes", CAPABILITIES.KN_EVENTS, undefined],
-    ["versions", CAPABILITIES.KN_DRAFT_VERSIONS, undefined],
-    ["functions", CAPABILITIES.KN_TOOL_MOUNTS, WORKSPACE_MOUNT_SECTIONS.functions],
-    ["apis", CAPABILITIES.KN_TOOL_MOUNTS, WORKSPACE_MOUNT_SECTIONS.apis],
-    ["mcp", CAPABILITIES.KN_TOOL_MOUNTS, WORKSPACE_MOUNT_SECTIONS.mcp],
-    ["skills", CAPABILITIES.KN_TOOL_MOUNTS, WORKSPACE_MOUNT_SECTIONS.skills],
-  ])("requires Professional for the %s page", (section, capability, upgradeCopy) => {
-    const gate = routeChild(`/knowledge-network/workspace/:networkId/${section}`);
+  it("requires Professional for the versions page", () => {
+    const gate = routeChild("/knowledge-network/workspace/:networkId/versions");
     expect(gate.type).toBe(RequireEdition);
     expect(gate.props).toMatchObject({
-      capability,
+      capability: CAPABILITIES.KN_DRAFT_VERSIONS,
       minEdition: "professional",
       mountLockedContent: false,
-      upgradeCopy,
     });
+  });
+
+  it.each([
+    "action-types",
+    "action-types/create",
+    "action-types/:actionTypeId/edit",
+    "action-types/:actionTypeId/detail",
+    "action-types/:actionTypeId/execution",
+    "event-classes",
+    "metrics",
+    "metrics/create",
+    "metrics/:metricId/edit",
+    "metrics/:metricId/detail",
+    "functions",
+    "apis",
+    "mcp",
+    "skills",
+  ])("does not carry the Dynamic Model page %s (the Professional build registers it)", (path) => {
+    expect(
+      knowledgeNetworkStandaloneRoutes.some(
+        (route) => route.path === `/knowledge-network/workspace/:networkId/${path}`,
+      ),
+    ).toBe(false);
   });
 
   it("protects the permission matrix workspace route with the Enterprise gate", () => {
@@ -136,18 +114,10 @@ describe("knowledge network standalone routes", () => {
       path: "/knowledge-network/workspace/:networkId/relation-types/:relationTypeId/mapping",
       resourceIdParam: "relationTypeId",
     },
-    {
-      loadResource: getKnowledgeNetworkActionTypeDetail,
-      path: "/knowledge-network/workspace/:networkId/action-types/:actionTypeId/edit",
-      resourceIdParam: "actionTypeId",
-    },
   ])(
     "uses the child resource operation gate for $path",
     ({ loadResource, path, resourceIdParam }) => {
-      const element = path.includes("/action-types/")
-        ? actionModelingRouteChild(path)
-        : routeChild(path);
-      const gate = element as ReactElement<{
+      const gate = routeChild(path) as ReactElement<{
         loadResource: unknown;
         resourceIdParam: string;
       }>;
@@ -162,25 +132,7 @@ describe("knowledge network standalone routes", () => {
     "/knowledge-network/workspace/:networkId/concept-groups/create",
     "/knowledge-network/workspace/:networkId/object-types/create",
     "/knowledge-network/workspace/:networkId/relation-types/create",
-    "/knowledge-network/workspace/:networkId/action-types/create",
   ])("keeps the parent knowledge-network operation gate for %s", (path) => {
-    const element = path.includes("/action-types/")
-      ? actionModelingRouteChild(path)
-      : routeChild(path);
-    expect(element.type).toBe(KnowledgeNetworkModifyRouteGate);
-  });
-
-  it.each([
-    "/knowledge-network/workspace/:networkId/metrics",
-    "/knowledge-network/workspace/:networkId/metrics/:metricId/detail",
-  ])("guards the Object Metrics read route for %s", (path) => {
-    expect(isValidElement(objectMetricsRouteChild(path))).toBe(true);
-  });
-
-  it.each([
-    "/knowledge-network/workspace/:networkId/metrics/create",
-    "/knowledge-network/workspace/:networkId/metrics/:metricId/edit",
-  ])("guards Object Metrics before the parent modify gate for %s", (path) => {
-    expect(objectMetricsRouteChild(path).type).toBe(KnowledgeNetworkModifyRouteGate);
+    expect(routeChild(path).type).toBe(KnowledgeNetworkModifyRouteGate);
   });
 });

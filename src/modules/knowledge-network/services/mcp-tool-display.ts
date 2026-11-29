@@ -43,19 +43,8 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   lifecycle: "Manage conversation context and start or finish each turn.",
   discovery:
     "Find knowledge networks and inspect their structure, object types, relation types, and properties.",
-  query:
-    "Query business instances, relationships, metrics, and logical property calculation results.",
-  action: "Inspect action types, execute business actions, and view results and history.",
-  resource: "Data resource inspection, skill recall, and execution",
+  query: "Query business instances, relationships, and logical property calculation results.",
   network: "Knowledge network list and current network details",
-  model: "Semantic search and object, relation, action, and metric definitions",
-  data: "Data resource lists, field schemas, and SQL data queries",
-  logic: "Logical property calculation, action details, and action execution",
-  skill: "Find available skills and read their instructions, usage, and related files.",
-  tool: "Find available capabilities and call functions, APIs, MCP tools, and more.",
-  // run_code / run_shell. The server merged them onto the business tool surface,
-  // so they arrive as ordinary tools with their own group rather than a mode switch.
-  execution: "Run code and commands to process data and call tools.",
   evaluation:
     "Find test suites, start evaluations, claim cases, submit results, and track progress.",
   other: "Unclassified MCP capabilities",
@@ -66,12 +55,7 @@ const LOCAL_GROUPS: Array<{ key: string; label: string }> = [
   { key: "lifecycle", label: "Session management" },
   { key: "discovery", label: "Knowledge network concept search" },
   { key: "query", label: "Knowledge network data queries" },
-  { key: "action", label: "Action execution" },
-  { key: "skill", label: "Skills" },
-  { key: "tool", label: "Tools" },
-  { key: "execution", label: "Code and command execution" },
   { key: "evaluation", label: "Quality evaluation" },
-  { key: "resource", label: "Data resources" },
   { key: "other", label: "Other capabilities" },
 ];
 
@@ -95,28 +79,9 @@ const LOCAL_TOOLS: Array<{ id: string; groupKey: string; name: string }> = [
   { id: "search_schema", groupKey: "discovery", name: "Schema exploration" },
   { id: "get_object_types", groupKey: "discovery", name: "Object type definitions" },
   { id: "get_relation_types", groupKey: "discovery", name: "Relation type definitions" },
-  { id: "get_action_types", groupKey: "discovery", name: "Action type definitions" },
-  { id: "get_metric_types", groupKey: "discovery", name: "Metric definitions" },
   { id: "query_object_instance", groupKey: "query", name: "Object instance query" },
   { id: "query_instance_subgraph", groupKey: "query", name: "Relation subgraph query" },
-  { id: "list_resources", groupKey: "resource", name: "Data resource list" },
-  { id: "describe_resource", groupKey: "resource", name: "Resource field schema" },
-  { id: "run_sql", groupKey: "query", name: "SQL data query" },
   { id: "get_logic_properties_values", groupKey: "query", name: "Logical property calculation" },
-  { id: "get_action_info", groupKey: "action", name: "Action details and inputs" },
-  { id: "execute_action", groupKey: "action", name: "Execute action" },
-  { id: "get_action_execution", groupKey: "action", name: "Action status and results" },
-  { id: "list_action_execution", groupKey: "action", name: "Action execution history" },
-  { id: "list_action_executions", groupKey: "action", name: "Action execution history" },
-  { id: "query_metric", groupKey: "query", name: "Metric data query" },
-  { id: "search_capabilities", groupKey: "tool", name: "Capability search" },
-  { id: "execute_tool", groupKey: "tool", name: "Execute tool" },
-  { id: "list_skills", groupKey: "skill", name: "Skill list" },
-  { id: "get_skill_content", groupKey: "skill", name: "View skill content" },
-  { id: "read_skill_file", groupKey: "skill", name: "Read skill file" },
-  { id: "execute_skill", groupKey: "skill", name: "Execute skill" },
-  { id: "run_code", groupKey: "execution", name: "Run code" },
-  { id: "run_shell", groupKey: "execution", name: "Run command" },
   { id: "bkn_eval_list_suites", groupKey: "evaluation", name: "List evaluation suites" },
   { id: "bkn_eval_start_run", groupKey: "evaluation", name: "Start evaluation run" },
   { id: "bkn_eval_next_case", groupKey: "evaluation", name: "Get next evaluation case" },
@@ -160,21 +125,10 @@ function guessLocal(toolId: string): { groupKey: string; name: string } {
   if (id.startsWith("bkn_")) return { groupKey: "lifecycle", name: "Session lifecycle tool" };
   if (id.includes("interaction") || id.includes("conversation"))
     return { groupKey: "lifecycle", name: "Session lifecycle tool" };
-  if (
-    id.includes("object") ||
-    id.includes("relation") ||
-    id.includes("schema") ||
-    id.includes("metric_type")
-  ) {
+  if (id.includes("object") || id.includes("relation") || id.includes("schema")) {
     return { groupKey: "discovery", name: "Knowledge model tool" };
   }
-  if (id.includes("sql")) return { groupKey: "query", name: "SQL data query" };
-  if (id.includes("resource") || id.includes("catalog"))
-    return { groupKey: "resource", name: "Data resource tool" };
-  if (id.includes("skill")) return { groupKey: "skill", name: "Skills and dynamic tools" };
-  if (id.includes("action")) return { groupKey: "action", name: "Action tool" };
-  if (id.includes("logic") || id.includes("metric"))
-    return { groupKey: "query", name: "Calculation tool" };
+  if (id.includes("logic")) return { groupKey: "query", name: "Calculation tool" };
   if (id.includes("instance") || id.includes("subgraph") || id.includes("query"))
     return { groupKey: "query", name: "Object query tool" };
   if (id.includes("kn") || id.includes("network"))

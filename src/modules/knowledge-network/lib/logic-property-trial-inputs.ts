@@ -12,7 +12,7 @@ import type {
 import {
   parseDynamicParamValue,
   setNestedDynamicParamValue,
-} from "@/modules/knowledge-network/utils/action-type-dynamic-params";
+} from "@/modules/knowledge-network/utils/dynamic-param-value";
 
 export type LogicPropertyTrialInputParameter = {
   fieldName: string;

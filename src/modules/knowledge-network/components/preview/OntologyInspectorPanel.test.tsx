@@ -31,6 +31,7 @@ vi.mock(
   }),
 );
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { getKnowledgeNetworkObjectTypeDetail } from "@/modules/knowledge-network/services/knowledge-network.service";
 import { renderWithoutAntdStyles } from "@/test/render-without-antd-styles";
 import type { ObjectTypeDataProperty } from "@/modules/knowledge-network/types/object-type";
@@ -132,7 +133,12 @@ describe("OntologyInspectorPanel", () => {
     expect(href("住院患者")).toBe(`${base}/object-types/inpatient/detail`);
   });
 
-  it("tags event classes in its list and when selected", () => {
+  it("tags event classes in its list and when selected, where an extension provides the mark", () => {
+    registerExtension({
+      capability: "kn_events",
+      id: "test-event-class-mark",
+      slots: { ObjectTypeEventClassMark: () => <span data-testid="event-class-tag" /> },
+    });
     renderPanel(null, new Set(["inpatient"]));
 
     const tags = screen.getAllByTestId("event-class-tag");
@@ -142,6 +148,12 @@ describe("OntologyInspectorPanel", () => {
     cleanup();
     renderPanel("inpatient", new Set(["inpatient"]));
     expect(screen.getByTestId("event-class-tag")).toBeInTheDocument();
+    resetExtensionsForTesting();
+  });
+
+  it("shows no event class mark without an extension", () => {
+    renderPanel(null, new Set(["inpatient"]));
+    expect(screen.queryByTestId("event-class-tag")).toBeNull();
   });
 
   it("tags the deprecated relations of the selected type", () => {

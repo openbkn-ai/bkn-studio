@@ -5,8 +5,6 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { KnowledgeNetworkActionTypeKind } from "./action-type";
-
 export type ConceptGroupRelatedResourceRef = {
   color?: string;
   icon?: string;
@@ -30,7 +28,7 @@ export type ConceptGroupRecord = {
 };
 
 export type ConceptGroupRelatedItem = {
-  actionKind?: KnowledgeNetworkActionTypeKind;
+  actionKind?: string;
   boundObjectType?: ConceptGroupRelatedResourceRef;
   color?: string;
   description: string;

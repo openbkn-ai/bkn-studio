@@ -8,7 +8,7 @@
 import { http } from "@/framework/request/http";
 import {
   operationsForType as mockOperationsForType,
-  RESOURCE_TYPES,
+  resourceTypeDefs,
 } from "@/modules/system-admin/utils/resource-catalog";
 
 export type AuthorizationRegistryOperation = {
@@ -133,7 +133,7 @@ export function normalizeAuthorizationRegistry(
 
 export function mockAuthorizationRegistry(): AuthorizationRegistry {
   return {
-    resourceTypes: RESOURCE_TYPES.map((resourceType) => ({
+    resourceTypes: resourceTypeDefs().map((resourceType) => ({
       id: resourceType.type,
       name: resourceType.label,
       operations: mockOperationsForType(resourceType.type).map((operation) => ({

@@ -5,13 +5,15 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+
 import {
   CONTEXT_LOADER_OPS,
-  REST_CONTEXT_LOADER_OPS,
+  restContextLoaderOps,
   buildTestData,
   opSupportsTestData,
   pickQueryableObjectType,
@@ -21,17 +23,11 @@ import {
 
 const opById = (id: string) => CONTEXT_LOADER_OPS.find((o) => o.id === id)!;
 
-const ot = (
-  id: string,
-  fields: string[],
-  resourceId?: string,
-  relatedMetrics?: KnObjectType["related_metrics"],
-): KnObjectType => ({
+const ot = (id: string, fields: string[], resourceId?: string): KnObjectType => ({
   id,
   name: id,
   data_source: resourceId ? { id: resourceId } : null,
   data_properties: fields.map((name) => ({ name })),
-  related_metrics: relatedMetrics,
 });
 
 const detail = (
@@ -47,22 +43,36 @@ const detail = (
 });
 
 describe("opSupportsTestData", () => {
-  it("covers data and metric ops, excludes relation/action ops", () => {
+  it("covers the data ops and none the extension does not provide", () => {
     expect(opSupportsTestData("query_object_instance")).toBe(true);
     expect(opSupportsTestData("run_sql")).toBe(false);
     expect(opSupportsTestData("search_schema")).toBe(true);
     expect(opSupportsTestData("get_kn_detail")).toBe(true);
     expect(opSupportsTestData("query_instance_subgraph")).toBe(true);
-    expect(opSupportsTestData("query_metric")).toBe(true);
+    expect(opSupportsTestData("query_metric")).toBe(false);
     expect(opSupportsTestData("search_capabilities")).toBe(false);
     expect(opSupportsTestData("get_action_info")).toBe(false);
   });
 });
 
-describe("REST_CONTEXT_LOADER_OPS", () => {
-  it("excludes MCP-only metric queries from the REST debugger", () => {
-    expect(REST_CONTEXT_LOADER_OPS.some((op) => op.id === "query_metric")).toBe(false);
-    expect(REST_CONTEXT_LOADER_OPS.some((op) => op.id === "get_kn_detail")).toBe(false);
+describe("opSupportsTestData with an extension", () => {
+  afterEach(() => resetExtensionsForTesting());
+
+  it("covers the operations the extension fills", () => {
+    resetExtensionsForTesting();
+    registerExtension({
+      id: "test-fill",
+      slots: {
+        contextLoaderTestData: { opIds: ["query_metric"], fill: () => Promise.resolve(null) },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+    expect(opSupportsTestData("query_metric")).toBe(true);
+  });
+});
+
+describe("restContextLoaderOps", () => {
+  it("excludes MCP-only tools from the REST debugger", () => {
+    expect(restContextLoaderOps().some((op) => op.id === "get_kn_detail")).toBe(false);
   });
 });
 
@@ -208,70 +218,5 @@ describe("buildTestData", () => {
   it("query_instance_subgraph notes when no relation type is available", () => {
     const fill = buildTestData(opById("query_instance_subgraph"), "rest", "kn_demo", d, null, null);
     expect(fill.note).toContain("No relation types found in get_kn_detail");
-  });
-
-  it("query_metric uses a real metric without a time dimension", () => {
-    const metricOt = ot("orders", ["status"], undefined, [
-      { id: "m_gmv", name: "GMV", time_dimension: "created_at" },
-      { id: "m_order_count", name: "订单数" },
-    ]);
-    const fill = buildTestData(
-      opById("query_metric"),
-      "mcp",
-      "kn_demo",
-      detail([metricOt]),
-      metricOt,
-      null,
-    );
-    expect(JSON.parse(fill.body)).toEqual({ kn_id: "kn_demo", metric_id: "m_order_count" });
-  });
-
-  it("query_metric uses an instant query when the metric has a time dimension", () => {
-    const metricOt = ot("orders", ["status"], undefined, [
-      { id: "m_gmv", name: "GMV", time_dimension: "created_at" },
-    ]);
-    const fill = buildTestData(
-      opById("query_metric"),
-      "mcp",
-      "kn_demo",
-      detail([metricOt]),
-      metricOt,
-      null,
-    );
-    expect(JSON.parse(fill.body)).toEqual({
-      kn_id: "kn_demo",
-      metric_id: "m_gmv",
-      time: { instant: true },
-    });
-  });
-
-  it("query_metric skips related metrics without an id", () => {
-    const metricOt = ot("orders", ["status"], undefined, [
-      { id: "", name: "invalid" },
-      { id: "m_order_count", name: "订单数" },
-    ]);
-    const fill = buildTestData(
-      opById("query_metric"),
-      "mcp",
-      "kn_demo",
-      detail([metricOt]),
-      metricOt,
-      null,
-    );
-    expect(JSON.parse(fill.body)).toEqual({ kn_id: "kn_demo", metric_id: "m_order_count" });
-  });
-
-  it("query_metric does not generate a request when no related metric has an id", () => {
-    const metricOt = ot("orders", ["status"], undefined, [{ id: "", name: "invalid" }]);
-    const fill = buildTestData(
-      opById("query_metric"),
-      "mcp",
-      "kn_demo",
-      detail([metricOt]),
-      metricOt,
-      null,
-    );
-    expect(fill.note).toContain("No metrics found in object-type details");
-    expect(JSON.parse(fill.body).metric_id).toBe("your_metric_id");
   });
 });

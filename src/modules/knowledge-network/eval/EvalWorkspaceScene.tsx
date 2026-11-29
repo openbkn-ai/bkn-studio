@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { evalReferenceLabel, readableEvalText } from "./eval-readable-references";
 import {
   readRunDetail,
@@ -61,7 +62,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useOpenedOnce } from "@/framework/hooks/use-opened-once";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { EvalCaseResourceSidebar } from "./EvalCaseResourceSidebar";
-import { buildReturnToState } from "@/modules/execution-factory/utils/back-navigation";
+import { buildReturnToState } from "@/framework/navigation/back-navigation";
 import { useEvalFeedback } from "./useEvalFeedback";
 import {
   applyEvalCaseBatch,
@@ -166,17 +167,21 @@ const overviewResourcePath = (networkId: string, resource: OverviewResourceDetai
     case "metric":
       return `${workspace}/metrics/${id}/detail`;
     case "function":
-      return boxID
-        ? `/execution-factory/toolboxes/${boxID}/tools?toolId=${capabilityID}`
-        : `${workspace}/functions`;
     case "api":
-      return boxID
-        ? `/execution-factory/toolboxes/${boxID}/tools/${capabilityID}/edit`
-        : `${workspace}/apis`;
     case "mcp":
-      return boxID ? `/execution-factory/mcp/${boxID}` : `${workspace}/mcp`;
-    case "skill":
-      return `/execution-factory/skills/${capabilityID}`;
+    case "skill": {
+      const kind = caseResourceCanonicalKind(resource.kind) as "function" | "api" | "mcp" | "skill";
+      return (
+        extensionSlot("evalExecutionResourcePath")?.({
+          kind,
+          boxId: boxID,
+          capabilityId: capabilityID,
+        }) ??
+        (kind === "function" || kind === "api" || kind === "mcp"
+          ? `${workspace}/${kind === "function" ? "functions" : kind === "api" ? "apis" : "mcp"}`
+          : workspace)
+      );
+    }
     default:
       return workspace;
   }

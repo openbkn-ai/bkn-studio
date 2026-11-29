@@ -241,7 +241,7 @@ describe("importKnowledgeNetworkPackage", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uploads the package as a file with the chosen options, and reads what it skipped", async () => {
+  it("uploads the package as a file with the chosen options, and hands on the capability report", async () => {
     postMock.mockResolvedValue({
       data: {
         capabilities: {
@@ -279,35 +279,18 @@ describe("importKnowledgeNetworkPackage", () => {
       skipErrorToast: true,
       timeout: 60_000,
     });
-    // Ids and free-text details belong to the environment the package came from: not kept.
-    expect(report).toEqual({
-      bound: 2,
-      skipped: [
-        {
-          boxName: "",
-          capabilityType: "knowledge_base",
-          name: "Contracts",
-          reason: "ambiguous_name",
-        },
-        {
-          boxName: "orders-api",
-          capabilityType: "function",
-          name: "get-order",
-          reason: "not_found",
-        },
-      ],
-    });
+    // The report is handed on as the backend sent it; only an extension reads it.
+    expect(report.capabilities).toMatchObject({ bound: 2 });
   });
 
-  it("reads a reply without a capability report as nothing bound or skipped", async () => {
+  it("hands on nothing for a reply without a capability report", async () => {
     postMock.mockResolvedValue({ data: { kn_id: "orders" } });
     const { importKnowledgeNetworkPackage } =
       await import("@/modules/knowledge-network/services/network.service");
 
-    await expect(importKnowledgeNetworkPackage(new File(["tar"], "orders.tar"))).resolves.toEqual({
-      bound: 0,
-      skipped: [],
-    });
+    await expect(importKnowledgeNetworkPackage(new File(["tar"], "orders.tar"))).resolves.toEqual(
+      {},
+    );
   });
 
   it("reads a name already in use as a conflict, as for a JSON import", async () => {

@@ -8,10 +8,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  actionCall,
   checkExample,
   cypherCall,
-  functionCall,
   queryObjectsCall,
   pythonProjectCommands,
   pythonRun,
@@ -116,45 +114,6 @@ describe("tool inputs", () => {
     expect(call.body.parameters).toEqual({ p_1st_key: "x", p_1st_key_: "y" });
     expect(call.body.query).toContain("RETURN t LIMIT 10");
   });
-
-  it("always names the action's target instances", () => {
-    const withRow = actionCall(KN, "close", [{ name: "approval_token", type: "string" }], bomRow);
-    expect(withRow.body._instance_identities).toEqual([bomRow._instance_identity]);
-    expect(withRow.body.dynamic_params).toEqual({ approval_token: "<approval_token>" });
-
-    const withoutRow = actionCall(KN, "close", [], null);
-    expect(withoutRow.body._instance_identities).toEqual([{ "<primary key>": "<value>" }]);
-    expect(withoutRow.body).not.toHaveProperty("dynamic_params");
-  });
-
-  it("names no target for an action that creates objects", () => {
-    const call = actionCall(KN, "create", [{ name: "task_name" }], bomRow, {
-      createsObjects: true,
-    });
-    expect(call.body).not.toHaveProperty("_instance_identities");
-    expect(call.body.dynamic_params).toEqual({ task_name: "<task_name>" });
-  });
-
-  it("fills a function's required arguments with typed placeholders", () => {
-    const call = functionCall(KN, "box-1", "tool-1", {
-      request_body: {
-        content: {
-          "application/json": {
-            schema: {
-              properties: { product: { type: "string" }, depth: { type: "number" } },
-              required: ["product"],
-            },
-          },
-        },
-      },
-    });
-    expect(call.body).toEqual({
-      kn_id: KN,
-      toolbox_id: "box-1",
-      tool_id: "tool-1",
-      arguments: { product: "<product>" },
-    });
-  });
 });
 
 describe("install", () => {
@@ -183,12 +142,6 @@ describe("checkExample", () => {
       ["kn_id", "ot_id", "filters", "limit", "bkn_context"],
       ["kn_id", "ot_id", "bkn_context"],
     ),
-    tool(
-      "query_metric",
-      ["kn_id", "metric_id", "version", "bkn_context"],
-      ["kn_id", "metric_id", "version", "bkn_context"],
-      true,
-    ),
   ];
 
   it("does not count bkn_context as missing and merges query parameters into the input", () => {
@@ -204,21 +157,6 @@ describe("checkExample", () => {
       status: "mismatch",
       missing: [],
       undeclared: ["need_total"],
-      unknownTool: false,
-    });
-  });
-
-  it("rejects the metric body the tool debugger used to build", () => {
-    const stale = {
-      tool: "query_metric",
-      knId: KN,
-      query: {},
-      body: { kn_id: KN, metric_id: "m", time: { instant: true } },
-    };
-    expect(checkExample(stale, tools)).toEqual({
-      status: "mismatch",
-      missing: ["version"],
-      undeclared: ["time"],
       unknownTool: false,
     });
   });

@@ -7,14 +7,11 @@
 
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Spin } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { CAPABILITIES } from "@/framework/entitlement/capabilities";
-import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
-import { ObjectMetricTrialDrawer } from "@/modules/knowledge-network/components/object-metric/ObjectMetricTrialDrawer";
 import {
   ObjectTypeResourceGraph,
   type ObjectTypeGraphSelectedResource,
@@ -25,12 +22,6 @@ import {
   type KnowledgeNetworkGraphSelection,
 } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import { OntologyGraphCard } from "@/modules/knowledge-network/components/preview/OntologyGraphCard";
-import {
-  queryObjectMetricDataV1,
-  queryObjectMetricDrillThroughV1,
-  trialObjectMetricDataV1,
-  trialObjectMetricDrillThroughV1,
-} from "@/modules/knowledge-network/services/knowledge-network.service";
 import { getKnowledgeNetworkObjectTypeDetail } from "@/modules/knowledge-network/services/object-type.service";
 import { getKnowledgeNetworkOverviewGraph } from "@/modules/knowledge-network/services/overview-graph.service";
 import type {
@@ -41,7 +32,6 @@ import type {
   KnowledgeNetworkPreviewNode,
   KnowledgeNetworkRelationTypeRecord,
 } from "@/modules/knowledge-network/types/knowledge-network";
-import type { ObjectMetricRecordV1 } from "@/modules/knowledge-network/types/object-metric";
 import type { ObjectTypeDetail } from "@/modules/knowledge-network/types/object-type";
 
 import styles from "./ConceptGroupGraphPanel.module.css";
@@ -278,13 +268,8 @@ function FocusedObjectTypeGraph({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const metricsAvailable =
-    useCapability(CAPABILITIES.OBJECT_METRICS, "professional") === "available";
   const [objectType, setObjectType] = useState<ObjectTypeDetail | null>();
   const [error, setError] = useState<string>();
-  const [trialMetric, setTrialMetric] = useState<ObjectMetricRecordV1>();
-  const [trialObjectType, setTrialObjectType] = useState<ObjectTypeDetail | null | undefined>();
-  const trialRequestRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -314,24 +299,6 @@ function FocusedObjectTypeGraph({
   const openWithReturn = (path: string, selection: KnowledgeNetworkGraphSelection) => {
     void navigate(path, { state: knowledgeNetworkReturnState(graphReturnTo(selection)) });
   };
-  const openMetricTrial = async (record: ObjectMetricRecordV1) => {
-    const request = ++trialRequestRef.current;
-    setTrialObjectType(undefined);
-    try {
-      const detail = await getKnowledgeNetworkObjectTypeDetail(
-        networkId,
-        record.definition.owner_object_type_id,
-      );
-      if (request !== trialRequestRef.current) return;
-      setTrialObjectType(detail ?? null);
-    } catch {
-      if (request !== trialRequestRef.current) return;
-      setTrialObjectType(null);
-    } finally {
-      if (request === trialRequestRef.current) setTrialMetric(record);
-    }
-  };
-
   if (objectType === undefined) {
     return (
       <div className={styles.state}>
@@ -367,7 +334,6 @@ function FocusedObjectTypeGraph({
         canRequestObjectPermission={false}
         initialSelectedResource={initialSelectedResource}
         key={objectType.id}
-        metricsAvailable={metricsAvailable}
         networkId={networkId}
         networkName={networkName}
         objectType={objectType}
@@ -386,28 +352,6 @@ function FocusedObjectTypeGraph({
             kind: "object",
           });
         }}
-        onExecuteAction={(action) => {
-          openWithReturn(
-            `/knowledge-network/workspace/${networkId}/action-types/${action.id}/execution`,
-            { id: action.id, kind: "action" },
-          );
-        }}
-        onOpenAction={(action) => {
-          openWithReturn(
-            `/knowledge-network/workspace/${networkId}/action-types/${action.id}/detail`,
-            { id: action.id, kind: "action" },
-          );
-        }}
-        onOpenMetric={(metric) => {
-          openWithReturn(
-            `/knowledge-network/workspace/${networkId}/metrics/${metric.definition.id}/detail?version=${metric.definition.version}`,
-            {
-              id: metric.definition.id,
-              kind: "metric",
-              version: metric.definition.version,
-            },
-          );
-        }}
         onOpenObject={(id) => {
           openWithReturn(`/knowledge-network/workspace/${networkId}/object-types/${id}/detail`, {
             id,
@@ -422,57 +366,10 @@ function FocusedObjectTypeGraph({
         }}
         onSelectedResourceChange={onSelectedResourceChange}
         onSelectObject={onSelectObject}
-        onTrialMetric={(metric) => void openMetricTrial(metric)}
+        openWithReturn={openWithReturn}
         permissionRequestsEnabled={false}
         refreshVersion={refreshVersion}
       />
-      {trialMetric ? (
-        <ObjectMetricTrialDrawer
-          definition={trialMetric.definition}
-          key={`${trialMetric.definition.id}@${trialMetric.definition.version}`}
-          mode={
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? "published"
-              : "draft"
-          }
-          networkId={networkId}
-          objectType={trialObjectType}
-          onClose={() => {
-            trialRequestRef.current += 1;
-            setTrialMetric(undefined);
-            setTrialObjectType(undefined);
-          }}
-          onDrillThrough={(query, bucketKey, cursor) =>
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? queryObjectMetricDrillThroughV1(
-                  networkId,
-                  trialMetric.definition.id,
-                  trialMetric.definition.version,
-                  query,
-                  bucketKey,
-                  cursor,
-                )
-              : trialObjectMetricDrillThroughV1(
-                  networkId,
-                  trialMetric.definition,
-                  query,
-                  bucketKey,
-                  cursor,
-                )
-          }
-          onRun={(query) =>
-            ["published", "deprecated"].includes(trialMetric.definition.lifecycle.status)
-              ? queryObjectMetricDataV1(
-                  networkId,
-                  trialMetric.definition.id,
-                  trialMetric.definition.version,
-                  query,
-                )
-              : trialObjectMetricDataV1(networkId, trialMetric.definition, query)
-          }
-          open
-        />
-      ) : null}
     </div>
   );
 }

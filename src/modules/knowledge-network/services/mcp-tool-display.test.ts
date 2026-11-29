@@ -74,10 +74,10 @@ describe("toolDisplayOf", () => {
 
   it("falls back to the local catalog when the server sends no display metadata", () => {
     // Old servers only send name/description, so fallback metadata must still render the catalog.
-    const display = toolDisplayOf("run_sql", tool("run_sql"));
+    const display = toolDisplayOf("query_object_instance", tool("query_object_instance"));
 
     expect(display).toMatchObject({
-      name: "SQL data query",
+      name: "Object instance query",
       groupKey: "query",
       groupLabel: "Knowledge network data queries",
       fromServer: false,
@@ -85,25 +85,29 @@ describe("toolDisplayOf", () => {
   });
 
   it("keeps the localized title even when the server omits the group metadata", () => {
-    const display = toolDisplayOf("run_sql", tool("run_sql", { title: "Run SQL" }));
+    const display = toolDisplayOf(
+      "query_object_instance",
+      tool("query_object_instance", { title: "Query instances" }),
+    );
 
-    expect(display).toMatchObject({ name: "Run SQL", groupKey: "query", fromServer: false });
-  });
-
-  it("groups unknown SQL tools with SQL queries while keeping resource tools separate", () => {
-    expect(toolDisplayOf("run_sql_v2")).toMatchObject({
-      groupKey: toolDisplayOf("run_sql").groupKey,
-      name: "SQL data query",
-    });
-    expect(toolDisplayOf("describe_resource_v2")).toMatchObject({ groupKey: "resource" });
-    expect(toolDisplayOf("list_catalogs")).toMatchObject({ groupKey: "resource" });
-    expect(toolDisplayOf("run_sql_v2", tool("run_sql_v2", { group: "custom" }))).toMatchObject({
-      groupKey: "custom",
-      fromServer: true,
+    expect(display).toMatchObject({
+      name: "Query instances",
+      groupKey: "query",
+      fromServer: false,
     });
   });
 
-  it("keeps the lifecycle / execution / skill tools in their own groups when the server sends no metadata", () => {
+  it("groups unknown tools by what their name says and keeps the rest apart", () => {
+    expect(toolDisplayOf("query_instance_v2")).toMatchObject({ groupKey: "query" });
+    expect(toolDisplayOf("get_relation_types_v2")).toMatchObject({ groupKey: "discovery" });
+    // A tool only an extending build reports is grouped by the server, never by Community's table.
+    expect(toolDisplayOf("execute_action")).toMatchObject({ groupKey: "other" });
+    expect(
+      toolDisplayOf("query_instance_v2", tool("query_instance_v2", { group: "custom" })),
+    ).toMatchObject({ groupKey: "custom", fromServer: true });
+  });
+
+  it("keeps the lifecycle tools in their own group when the server sends no metadata", () => {
     // The fallback catalog is the full display source for old servers.
     expect(toolDisplayOf("bkn_get_operation")).toMatchObject({
       groupKey: "lifecycle",
@@ -112,22 +116,6 @@ describe("toolDisplayOf", () => {
     expect(toolDisplayOf("bkn_get_receipt")).toMatchObject({
       groupKey: "lifecycle",
       name: "View call receipt",
-    });
-    expect(toolDisplayOf("list_action_execution")).toMatchObject({
-      groupKey: "action",
-      name: "Action execution history",
-    });
-    expect(toolDisplayOf("query_metric")).toMatchObject({
-      groupKey: "query",
-      name: "Metric data query",
-    });
-    expect(toolDisplayOf("read_skill_file")).toMatchObject({
-      groupKey: "skill",
-      name: "Read skill file",
-    });
-    expect(toolDisplayOf("execute_skill")).toMatchObject({
-      groupKey: "skill",
-      name: "Execute skill",
     });
   });
 
@@ -254,18 +242,20 @@ describe("buildMcpToolGroups", () => {
 
   it("reproduces the local catalog order when nothing carries server metadata", () => {
     const groups = groupsOf([
-      tool("run_sql"),
+      tool("query_object_instance"),
       tool("get_kn_detail"),
       tool("search_schema"),
-      tool("list_resources"),
+      tool("get_logic_properties_values"),
     ]);
 
-    expect(groups.map((group) => group.key)).toEqual(["discovery", "query", "resource"]);
+    expect(groups.map((group) => group.key)).toEqual(["discovery", "query"]);
     expect(groups[0].items.map(({ item }) => item.name)).toEqual([
       "get_kn_detail",
       "search_schema",
     ]);
-    expect(groups[1].items.map(({ item }) => item.name)).toEqual(["run_sql"]);
-    expect(groups[2].items.map(({ item }) => item.name)).toEqual(["list_resources"]);
+    expect(groups[1].items.map(({ item }) => item.name)).toEqual([
+      "query_object_instance",
+      "get_logic_properties_values",
+    ]);
   });
 });

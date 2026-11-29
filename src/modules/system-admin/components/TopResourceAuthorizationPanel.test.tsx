@@ -35,7 +35,7 @@ vi.mock("@/modules/system-admin/services/authz-objects.service", () => ({
     root.type === "knowledge_network" ? ["action_type"] : [],
   listTopLevelAuthzObjects: listTopLevelAuthzObjectsMock,
   listTopResourceChildren: listTopResourceChildrenMock,
-  TOP_LEVEL_AUTHZ_RESOURCE_TYPES: [
+  topLevelAuthzResourceTypes: () => [
     "catalog",
     "knowledge_network",
     "function",

@@ -5,11 +5,12 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 
 import { docsUrl } from "@/modules/knowledge-network/services/app-development-docs";
 import {
-  actionCall,
   cypherCall,
   queryObjectsCall,
   searchCall,
@@ -97,8 +98,8 @@ describe("REST", () => {
   });
 
   it("shows a request without a command when REST cannot run it in one step", () => {
-    const text = renderRestRequest(ORIGIN, actionCall(KN, "close", [], null));
-    expect(text.startsWith(`POST ${ORIGIN}/api/agent-retrieval/v1/kn/execute_action?`)).toBe(true);
+    const text = renderRestRequest(ORIGIN, searchCall(KN, "x"));
+    expect(text.startsWith(`POST ${ORIGIN}/api/agent-retrieval/v1/kn/search_instance?`)).toBe(true);
     expect(text).not.toContain("curl");
   });
 });
@@ -114,15 +115,32 @@ describe("Python", () => {
       'result = kn.run_cypher("supply", QUERY, parameters={"id": "367-000061"})',
     );
   });
+});
 
-  it("maps tool inputs onto bkn_osdk.kn arguments", () => {
-    const action = renderPython(
-      ORIGIN,
-      actionCall(KN, "close", [{ name: "ok", type: "boolean" }], productRow),
-    );
-    expect(action).toContain("instance_identities=");
-    expect(action).not.toContain("_instance_identities");
-    expect(action).toContain('"ok": False');
+describe("Python of a tool an extension adds", () => {
+  afterEach(() => {
+    resetExtensionsForTesting();
+  });
+
+  it("takes the SDK signature from the extension, and has none without it", () => {
+    const call = {
+      tool: "extra_tool",
+      knId: KN,
+      query: {},
+      body: { kn_id: KN, thing_id: "t1", _flag: true },
+    };
+    expect(renderPython(ORIGIN, call)).toContain("kn.extra_tool(kn_id=");
+    registerExtension({
+      id: "extra",
+      capability: "extra",
+      slots: {
+        workspaceAppDevelopmentPythonSignatures: {
+          extra_tool: { positional: ["kn_id", "thing_id"], rename: { _flag: "flag" } },
+        },
+      },
+    });
+    const text = renderPython(ORIGIN, call);
+    expect(text).toContain('kn.extra_tool("supply", "t1", flag=True)');
   });
 });
 

@@ -13,7 +13,7 @@ import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { CapabilityUpgradeDialog } from "@/framework/entitlement/CapabilityUpgradeDialog";
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import type { WorkspaceNavEntry, WorkspaceNavSection } from "@/framework/extension/registry";
-import { buildReturnToState } from "@/modules/execution-factory/utils/back-navigation";
+import { buildReturnToState } from "@/framework/navigation/back-navigation";
 import {
   visibleWorkspaceExtensionEntries,
   type WorkspaceUpgradeEntry,

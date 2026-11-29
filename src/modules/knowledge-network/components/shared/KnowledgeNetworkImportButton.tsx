@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import { extractRequestErrorDetails } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { ClearedDeclarationsDialog } from "@/modules/knowledge-network/components/shared/ClearedDeclarationsDialog";
@@ -27,15 +28,10 @@ import {
   stringFromUnknown,
 } from "@/modules/knowledge-network/services/shared/runtime";
 import type {
-  CapabilityImportReport,
   ClearedDeclaration,
   KnowledgeNetworkBindingPolicy,
   KnowledgeNetworkImportMode,
 } from "@/modules/knowledge-network/types/knowledge-network";
-import {
-  capabilitySkipReasonKey,
-  capabilitySkipTypeKey,
-} from "@/modules/knowledge-network/utils/capability-import-skip";
 import { definitionNamesFromPayload } from "@/modules/knowledge-network/utils/declaration-labels";
 
 import modalStyles from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal.module.css";
@@ -103,9 +99,10 @@ export function KnowledgeNetworkImportButton({
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState<ImportSubmitAction | null>(null);
   const [pendingSource, setPendingSource] = useState<ImportSource | null>(null);
-  // Shown after a package import that could not bind every capability it declared.
-  const [skipReport, setSkipReport] = useState<CapabilityImportReport | null>(null);
+  // A build with the Dynamic Model shows what a package import could not mount; Community has none.
+  const [skipReport, setSkipReport] = useState<unknown>(null);
   const [clearedRefusal, setClearedRefusal] = useState<ClearedDeclarationsRefusal | null>(null);
+  const ReportDialog = extensionSlot("NetworkDataPackageImportReportDialog");
   const isSubmitting = submittingAction !== null;
   // A JSON export names its definitions; a BKN package is not read here, so it lists ids only.
   const clearedNames = useMemo(
@@ -138,18 +135,19 @@ export function KnowledgeNetworkImportButton({
 
     try {
       if (source.kind === "package") {
-        const report = await importKnowledgeNetworkPackage(
+        const result = await importKnowledgeNetworkPackage(
           source.file,
           selectedImportMode,
           bindingPolicy,
           strictMode,
           confirmClearDeclarations,
         );
-        if (report.skipped.length) {
-          setSkipReport(report);
+        const report = extensionSlot("networkDataReadPackageImportReport")?.(result.capabilities);
+        if (report?.skipped) {
+          setSkipReport(report.report);
         } else {
           void message.success(
-            report.bound
+            report?.bound
               ? t("knowledgeNetwork.packageImport.successBound", { count: report.bound })
               : t("knowledgeNetwork.importSuccess"),
           );
@@ -538,45 +536,8 @@ export function KnowledgeNetworkImportButton({
         />
       ) : null}
 
-      {skipReport ? (
-        <Modal
-          footer={
-            <AppButton onClick={() => setSkipReport(null)} type="primary">
-              {t("knowledgeNetwork.packageImport.done")}
-            </AppButton>
-          }
-          onCancel={() => setSkipReport(null)}
-          open
-          rootClassName={modalStyles.businessModal}
-          title={t("knowledgeNetwork.packageImport.skippedTitle", {
-            count: skipReport.skipped.length,
-          })}
-        >
-          <Typography.Paragraph className={styles.sectionDescription}>
-            {t("knowledgeNetwork.packageImport.skippedDescription", { count: skipReport.bound })}
-          </Typography.Paragraph>
-          <ul className={styles.skipList}>
-            {skipReport.skipped.map((skip, index) => (
-              <li className={styles.skipItem} key={`${skip.capabilityType}-${skip.name}-${index}`}>
-                <Typography.Text strong>
-                  {t(
-                    skip.boxName
-                      ? "knowledgeNetwork.packageImport.skipItemInBox"
-                      : "knowledgeNetwork.packageImport.skipItem",
-                    {
-                      box: skip.boxName,
-                      name: skip.name || t("knowledgeNetwork.packageImport.unnamed"),
-                      type: t(capabilitySkipTypeKey(skip.capabilityType)),
-                    },
-                  )}
-                </Typography.Text>
-                <Typography.Text type="secondary">
-                  {t(capabilitySkipReasonKey(skip.reason))}
-                </Typography.Text>
-              </li>
-            ))}
-          </ul>
-        </Modal>
+      {skipReport && ReportDialog ? (
+        <ReportDialog onClose={() => setSkipReport(null)} report={skipReport} />
       ) : null}
     </>
   );

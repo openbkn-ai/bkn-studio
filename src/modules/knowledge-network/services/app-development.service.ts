@@ -26,7 +26,7 @@ export async function fetchPlatformVersion(): Promise<string | null> {
   return typeof version === "string" && version ? version : null;
 }
 
-async function postKnTool(
+export async function postKnTool(
   env: ContextLoaderEnv,
   auth: McpAuth | undefined,
   tool: string,
@@ -44,41 +44,6 @@ async function postKnTool(
   const text = await response.text();
   if (!response.ok) throw new Error(text || `${tool} failed (${response.status})`);
   return parsePrecisionSafeJSON(text);
-}
-
-export type MountedFunction = {
-  toolboxId: string;
-  toolId: string;
-  name: string;
-  inputSchema: unknown;
-};
-
-/** The first function mounted on the network, with the input schema the call is filled from. */
-export async function fetchFirstMountedFunction(
-  env: ContextLoaderEnv,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-): Promise<MountedFunction | null> {
-  const payload = (await postKnTool(
-    env,
-    auth,
-    "search_capabilities",
-    { kn_id: env.knId, types: ["function"], limit: 1 },
-    signal,
-  )) as { capabilities?: Array<Record<string, unknown>> } | null;
-  const first = payload?.capabilities?.find(
-    (item) =>
-      item.capability_type === "function" &&
-      typeof item.owner_id === "string" &&
-      typeof item.capability_id === "string",
-  );
-  if (!first) return null;
-  return {
-    toolboxId: first.owner_id as string,
-    toolId: first.capability_id as string,
-    name: typeof first.name === "string" ? first.name : (first.capability_id as string),
-    inputSchema: first.input_schema,
-  };
 }
 
 export type SearchHit = { objectTypeName: string; display: string };

@@ -54,8 +54,6 @@ const data: AppDevelopmentData = {
     anchored: true,
   },
   search: null,
-  action: null,
-  fn: null,
   oauth: {
     authorization: "https://x/oauth2/auth",
     token: "https://x/oauth2/token",
@@ -65,18 +63,27 @@ const data: AppDevelopmentData = {
 };
 
 describe("capabilityEntries", () => {
-  it("leaves metrics out where the edition has none, and keeps empty ones with a way out", () => {
+  it("lists only the examples every edition has, where no extension adds the others", () => {
     const entries = capabilityEntries(data, "/ws", k);
+    expect(entries.map((entry) => entry.key)).toEqual(["queryObjects", "cypher", "search"]);
+    const search = entries.find((entry) => entry.key === "search");
+    expect(search?.call).toBeNull();
+    expect(search?.empty.link).toBe("/ws/object-types");
+  });
+});
+
+describe("capabilityEntries with the Dynamic Model", () => {
+  it("adds metric, action and function examples, empty ones with a way out", () => {
+    const entries = capabilityEntries({ ...data, action: null, fn: null, metric: null }, "/ws", k);
     expect(entries.map((entry) => entry.key)).toEqual([
       "queryObjects",
       "cypher",
       "search",
+      "metric",
       "action",
       "function",
     ]);
-    const search = entries.find((entry) => entry.key === "search");
-    expect(search?.call).toBeNull();
-    expect(search?.empty.link).toBe("/ws/object-types");
+    expect(entries.find((entry) => entry.key === "action")?.empty.link).toBe("/ws/action-types");
   });
 });
 

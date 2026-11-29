@@ -5,25 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  cloneActionTypeExecutionConfig,
-  createDefaultActionTypeExecutionConfig,
-} from "@/modules/knowledge-network/utils/action-type-execution";
 import type {
-  ActionTypeAffect,
-  AttachCapabilityInput,
-  CapabilityBindingListQuery,
-  CapabilityBindingListResult,
-  CapabilityBindingRecord,
-  ActionTypeCondition,
-  ActionTypeExecutionConfig,
-  ActionTypeExecutionLogDetail,
-  ActionTypeExecutionLogQuery,
-  ActionTypeExecutionResultPage,
-  ActionTypeExecutionResultQuery,
   ConceptGroupDetail,
   ConceptGroupRelatedResourceRef,
-  KnowledgeNetworkActionTypeRecord,
   KnowledgeNetworkObjectTypeRecord,
   KnowledgeNetworkRecentObject,
   KnowledgeNetworkRecord,
@@ -40,8 +24,6 @@ import type {
   RelationTypePropertyMapping,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import { formatTimestamp } from "@/modules/knowledge-network/services/shared/runtime";
-import { CAPABILITY_STATUS_MISSING } from "@/modules/knowledge-network/types/capability";
-import { countMockObjectMetrics } from "@/modules/knowledge-network/services/mock/object-metrics";
 
 const mockKnowledgeNetworkOperations = [
   "view_detail",
@@ -74,7 +56,7 @@ export let mockKnowledgeNetworks: KnowledgeNetworkRecord[] = [
     statistics: {
       objectTypesTotal: 18,
       relationTypesTotal: 12,
-      actionTypesTotal: 7,
+      actionTypesTotal: 0,
       conceptGroupsTotal: 6,
       metricsTotal: 0,
       skillsTotal: 0,
@@ -99,7 +81,7 @@ export let mockKnowledgeNetworks: KnowledgeNetworkRecord[] = [
     statistics: {
       objectTypesTotal: 11,
       relationTypesTotal: 9,
-      actionTypesTotal: 5,
+      actionTypesTotal: 0,
       conceptGroupsTotal: 4,
       metricsTotal: 0,
       skillsTotal: 0,
@@ -124,7 +106,7 @@ export let mockKnowledgeNetworks: KnowledgeNetworkRecord[] = [
     statistics: {
       objectTypesTotal: 14,
       relationTypesTotal: 8,
-      actionTypesTotal: 6,
+      actionTypesTotal: 0,
       conceptGroupsTotal: 5,
       metricsTotal: 0,
       skillsTotal: 0,
@@ -194,7 +176,7 @@ export const mockConceptGroups: Record<string, ConceptGroupDetail[]> = {
       tags: ["风控", "核心"],
       objectTypesTotal: 5,
       relationTypesTotal: 4,
-      actionTypesTotal: 2,
+      actionTypesTotal: 0,
       updateTime: "2026-06-04 17:10:00",
       updaterName: "Knowledge Team",
       objectTypes: [
@@ -222,15 +204,7 @@ export const mockConceptGroups: Record<string, ConceptGroupDetail[]> = {
           tags: ["关联"],
         },
       ],
-      actionTypes: [
-        {
-          id: "at-risk-block",
-          name: "阻断处置",
-          description: "命中策略后的阻断动作。",
-          color: "#16a34a",
-          tags: ["处置"],
-        },
-      ],
+      actionTypes: [],
     },
     {
       id: "cg-risk-monitor",
@@ -240,7 +214,7 @@ export const mockConceptGroups: Record<string, ConceptGroupDetail[]> = {
       tags: ["告警"],
       objectTypesTotal: 3,
       relationTypesTotal: 2,
-      actionTypesTotal: 2,
+      actionTypesTotal: 0,
       updateTime: "2026-06-03 19:20:00",
       updaterName: "Knowledge Team",
       objectTypes: [],
@@ -257,7 +231,7 @@ export const mockConceptGroups: Record<string, ConceptGroupDetail[]> = {
       tags: ["履约"],
       objectTypesTotal: 4,
       relationTypesTotal: 3,
-      actionTypesTotal: 1,
+      actionTypesTotal: 0,
       updateTime: "2026-06-03 11:00:00",
       objectTypes: [],
       relationTypes: [],
@@ -273,7 +247,7 @@ export const mockConceptGroups: Record<string, ConceptGroupDetail[]> = {
       tags: ["增长"],
       objectTypesTotal: 4,
       relationTypesTotal: 2,
-      actionTypesTotal: 2,
+      actionTypesTotal: 0,
       updateTime: "2026-06-02 14:35:00",
       objectTypes: [],
       relationTypes: [],
@@ -844,499 +818,10 @@ export function removeMockRelationTypeMappings(networkId: string, relationTypeId
     withoutMockStoreEntry(mockRelationTypeMappings[networkId], relationTypeId) ?? {};
 }
 
-export const mockActionTypes: Record<string, KnowledgeNetworkActionTypeRecord[]> = {
-  "kn-domain-risk": [
-    {
-      id: "at-risk-block",
-      name: "Block Order",
-      declarations: { aliases: ["Hold Order"] },
-      description: "Trigger a blocking workflow for a risky order.",
-      color: "#16a34a",
-      actionKind: "update",
-      operationConfig: { type: "object" },
-      objectTypeId: "ot-risk-order",
-      objectTypeName: "Risk Order",
-      tags: ["disposal"],
-      updateTime: "2026-06-04 18:05:00",
-      updaterName: "Knowledge Team",
-    },
-  ],
-  "kn-domain-supply": [
-    {
-      id: "at-supply-alert",
-      name: "Fulfillment Alert",
-      description: "Notify the fulfillment team when a supplier exception occurs.",
-      color: "#fa8c16",
-      actionKind: "update",
-      operationConfig: { type: "object" },
-      objectTypeId: "ot-supplier",
-      objectTypeName: "Supplier",
-      tags: ["alert"],
-      updateTime: "2026-06-03 09:40:00",
-      updaterName: "Ops Team",
-    },
-  ],
-  "kn-domain-customer": [],
-};
-
-export type ActionTypeDetailExtras = {
-  affect?: ActionTypeAffect;
-  condition?: ActionTypeCondition;
-};
-
-export const mockActionTypeExecutionConfigs: Record<
-  string,
-  Record<string, ActionTypeExecutionConfig>
-> = {
-  "kn-domain-risk": {
-    "at-risk-block": {
-      actionSource: {
-        boxId: "box-risk",
-        boxName: "Risk Tools",
-        toolId: "block_order_tool",
-        toolName: "Block Order",
-        type: "tool",
-      },
-      parameters: [
-        {
-          name: "order_id",
-          sourcePropertyName: "order_id",
-          valueFrom: "property",
-        },
-      ],
-      sourceName: "Risk Tools/Block Order",
-      sourceType: "tool",
-    },
-  },
-};
-
-export const mockActionTypeDetailExtras: Record<string, Record<string, ActionTypeDetailExtras>> = {
-  "kn-domain-risk": {
-    "at-risk-block": {
-      affect: {
-        comment: "Blocks the order and notifies downstream systems.",
-      },
-      condition: {
-        field: "risk_level",
-        objectTypeId: "ot-risk-order",
-        operation: ">=",
-        value: "HIGH",
-        valueFrom: "const",
-      },
-    },
-  },
-};
-
-export { cloneActionTypeExecutionConfig, createDefaultActionTypeExecutionConfig };
-
-export function persistMockActionTypeExecutionConfig(
-  networkId: string,
-  actionTypeId: string,
-  executionConfig: ActionTypeExecutionConfig,
-) {
-  if (!isSafeMockStoreKey(networkId) || !isSafeMockStoreKey(actionTypeId)) return;
-  mockActionTypeExecutionConfigs[networkId] = {
-    ...(mockActionTypeExecutionConfigs[networkId] ?? {}),
-    [actionTypeId]: cloneActionTypeExecutionConfig(executionConfig),
-  };
-}
-
-export function removeMockActionTypeExecutionConfig(networkId: string, actionTypeId: string) {
-  if (!isSafeMockStoreKey(networkId) || !isSafeMockStoreKey(actionTypeId)) return;
-  mockActionTypeExecutionConfigs[networkId] =
-    withoutMockStoreEntry(mockActionTypeExecutionConfigs[networkId], actionTypeId) ?? {};
-}
-
-export function persistMockActionTypeDetailExtras(
-  networkId: string,
-  actionTypeId: string,
-  extras: ActionTypeDetailExtras,
-) {
-  if (!isSafeMockStoreKey(networkId) || !isSafeMockStoreKey(actionTypeId)) return;
-  const current = mockActionTypeDetailExtras[networkId]?.[actionTypeId] ?? {};
-  mockActionTypeDetailExtras[networkId] = {
-    ...(mockActionTypeDetailExtras[networkId] ?? {}),
-    [actionTypeId]: {
-      affect:
-        extras.affect !== undefined
-          ? extras.affect
-            ? { ...extras.affect }
-            : undefined
-          : current.affect,
-      condition:
-        extras.condition !== undefined
-          ? extras.condition
-            ? { ...extras.condition }
-            : undefined
-          : current.condition,
-    },
-  };
-}
-
-export function removeMockActionTypeDetailExtras(networkId: string, actionTypeId: string) {
-  if (!isSafeMockStoreKey(networkId) || !isSafeMockStoreKey(actionTypeId)) return;
-  mockActionTypeDetailExtras[networkId] =
-    withoutMockStoreEntry(mockActionTypeDetailExtras[networkId], actionTypeId) ?? {};
-}
-
-export const mockActionTypeExecutionLogs: Record<string, ActionTypeExecutionLogDetail[]> = {
-  "kn-domain-risk": [
-    {
-      actionTypeId: "at-risk-block",
-      actionTypeName: "Block Order",
-      durationMs: 1280,
-      endTime: "2026-06-04 18:06:18",
-      executorName: "Knowledge Team",
-      failedCount: 0,
-      id: "exec-risk-001",
-      results: [
-        {
-          displayName: "Risk Order / order-1001",
-          durationMs: 1280,
-          status: "success",
-        },
-      ],
-      startTime: "2026-06-04 18:06:17",
-      status: "completed",
-      successCount: 1,
-      totalCount: 1,
-      triggerType: "manual",
-    },
-  ],
-};
-
-function cloneActionTypeExecutionLog(
-  log: ActionTypeExecutionLogDetail,
-): ActionTypeExecutionLogDetail {
-  return {
-    ...log,
-    results: log.results?.map((item) => ({ ...item })),
-  };
-}
-
-function filterMockActionTypeExecutionLogs(
-  networkId: string,
-  query: ActionTypeExecutionLogQuery,
-): ActionTypeExecutionLogDetail[] {
-  const keyword = query.keyword?.trim().toLowerCase() ?? "";
-  return (mockActionTypeExecutionLogs[networkId] ?? []).filter((item) => {
-    if (query.actionTypeId && item.actionTypeId !== query.actionTypeId) {
-      return false;
-    }
-    if (query.status && item.status !== query.status) {
-      return false;
-    }
-    if (query.triggerType && item.triggerType !== query.triggerType) {
-      return false;
-    }
-    if (keyword && !item.id.toLowerCase().includes(keyword)) {
-      return false;
-    }
-    return true;
-  });
-}
-
-export function listMockActionTypeExecutionLogs(
-  networkId: string,
-  query: ActionTypeExecutionLogQuery,
-) {
-  const filtered = filterMockActionTypeExecutionLogs(networkId, query);
-  const offset = query.offset ?? 0;
-  const limit = query.limit ?? 10;
-  const entries = filtered
-    .slice(offset, offset + limit)
-    .map((item) => cloneActionTypeExecutionLog(item));
-
-  return {
-    entries,
-    totalCount: filtered.length,
-  };
-}
-
-export function getMockActionTypeExecutionLogDetail(networkId: string, logId: string) {
-  const log = (mockActionTypeExecutionLogs[networkId] ?? []).find((item) => item.id === logId);
-  return log ? cloneActionTypeExecutionLog(log) : null;
-}
-
-export function listMockActionTypeExecutionResults(
-  networkId: string,
-  logId: string,
-  query: ActionTypeExecutionResultQuery,
-): ActionTypeExecutionResultPage {
-  const log = (mockActionTypeExecutionLogs[networkId] ?? []).find((item) => item.id === logId);
-  const matched = (log?.results ?? []).filter(
-    (item) => !query.status || item.status === query.status,
-  );
-  return {
-    entries: matched.slice(query.offset, query.offset + query.limit).map((item) => ({ ...item })),
-    totalCount: matched.length,
-  };
-}
-
-export function createMockActionTypeExecutionLog(
-  networkId: string,
-  input: {
-    actionTypeId: string;
-    actionTypeName: string;
-  },
-) {
-  const nextLog: ActionTypeExecutionLogDetail = {
-    actionTypeId: input.actionTypeId,
-    actionTypeName: input.actionTypeName,
-    durationMs: 0,
-    executorName: "Local Admin",
-    failedCount: 0,
-    id: `exec-${crypto.randomUUID().slice(0, 8)}`,
-    results: [],
-    startTime: formatTimestamp(Date.now()),
-    status: "pending",
-    successCount: 0,
-    totalCount: 1,
-    triggerType: "manual",
-  };
-
-  mockActionTypeExecutionLogs[networkId] = [
-    nextLog,
-    ...(mockActionTypeExecutionLogs[networkId] ?? []),
-  ];
-
-  return cloneActionTypeExecutionLog(nextLog);
-}
-
-export function completeMockActionTypeExecutionLog(networkId: string, logId: string) {
-  mockActionTypeExecutionLogs[networkId] = (mockActionTypeExecutionLogs[networkId] ?? []).map(
-    (item) =>
-      item.id === logId
-        ? {
-            ...item,
-            durationMs: 980,
-            endTime: formatTimestamp(Date.now()),
-            failedCount: 0,
-            results: [
-              {
-                displayName: `${item.actionTypeName} / manual-run`,
-                durationMs: 980,
-                status: "success" as const,
-              },
-            ],
-            status: "completed" as const,
-            successCount: 1,
-          }
-        : item,
-  );
-}
-
-export function cancelMockActionTypeExecutionLog(networkId: string, logId: string) {
-  mockActionTypeExecutionLogs[networkId] = (mockActionTypeExecutionLogs[networkId] ?? []).map(
-    (item) =>
-      item.id === logId && (item.status === "pending" || item.status === "running")
-        ? {
-            ...item,
-            durationMs: 0,
-            endTime: formatTimestamp(Date.now()),
-            status: "cancelled",
-          }
-        : item,
-  );
-}
-
-export function removeMockActionTypeExecutionLogs(networkId: string, actionTypeId: string) {
-  mockActionTypeExecutionLogs[networkId] = (mockActionTypeExecutionLogs[networkId] ?? []).filter(
-    (item) => item.actionTypeId !== actionTypeId,
-  );
-}
-
-/**
- * Mock capability bindings. Names stay empty on purpose: the real list gets them backfilled from
- * the execution factory, and inventing them here would hide the fallback the panel has to render
- * whenever that backfill is unavailable.
- */
-export const mockCapabilityBindings: Record<string, CapabilityBindingRecord[]> = {
-  // Knowledge bases (professional edition): one mounted, one whose knowledge base is gone.
-  "kn-domain-supply": [
-    {
-      boundAsBox: false,
-      boxId: "",
-      boxName: "",
-      branch: "main",
-      capabilityId: "11",
-      capabilityType: "knowledge_base",
-      comment: "",
-      createTime: "2026-10-27 10:00:00",
-      creatorName: "Local Admin",
-      description: "",
-      id: "binding-kb-11",
-      metadataType: "",
-      name: "Supplier contracts",
-      sources: [{ kind: "manual", refs: [] }],
-      status: "",
-      updateTime: "2026-10-27 10:00:00",
-      updaterName: "Local Admin",
-    },
-    {
-      boundAsBox: false,
-      boxId: "",
-      boxName: "",
-      branch: "main",
-      capabilityId: "19",
-      capabilityType: "knowledge_base",
-      comment: "",
-      createTime: "2026-10-26 10:00:00",
-      creatorName: "Local Admin",
-      description: "",
-      id: "binding-kb-19",
-      metadataType: "",
-      name: "",
-      sources: [{ kind: "manual", refs: [] }],
-      status: CAPABILITY_STATUS_MISSING,
-      updateTime: "2026-10-26 10:00:00",
-      updaterName: "Local Admin",
-    },
-  ],
-};
-
-/** Knowledge-base names used to backfill simulated network dependencies. */
-export const mockKnowledgeBases = [
-  {
-    description: "Signed supplier contracts and their amendments.",
-    document_count: 128,
-    id: 11,
-    name: "Supplier contracts",
-    operations: ["view_detail", "query_data"],
-  },
-  {
-    description: "Delivery and quality incident reports.",
-    document_count: 342,
-    id: 12,
-    name: "Delivery incidents",
-    operations: ["view_detail", "query_data", "document_manage"],
-  },
-  {
-    description: "Board minutes.",
-    document_count: 40,
-    id: 13,
-    name: "Board minutes",
-    operations: ["view_detail"],
-  },
-];
-
-export function listMockCapabilities(
-  networkId: string,
-  query: CapabilityBindingListQuery = {},
-): CapabilityBindingListResult {
-  const all = mockCapabilityBindings[networkId] ?? [];
-  const filtered = all.filter(
-    (item) =>
-      (!query.type || item.capabilityType === query.type) &&
-      (!query.boxId || item.boxId === query.boxId),
-  );
-  const offset = query.offset ?? 0;
-  const limit = query.limit ?? filtered.length;
-  const boxes = new Map<string, { mounted: number; name: string }>();
-  filtered
-    .filter((item) => item.boundAsBox && item.boxId)
-    .forEach((item) => {
-      const summary = boxes.get(item.boxId) ?? { mounted: 0, name: item.boxName };
-      summary.mounted += 1;
-      boxes.set(item.boxId, summary);
-    });
-
-  return {
-    boxes: [...boxes.entries()].map(([boxId, summary]) => ({
-      boxId,
-      boxMissing: false,
-      boxName: summary.name,
-      mountedTools: summary.mounted,
-      totalTools: summary.mounted,
-      unmountedTools: 0,
-    })),
-    entries: filtered.slice(offset, offset + limit),
-    metadataAvailable: true,
-    totalCount: filtered.length,
-  };
-}
-
-export function attachMockCapabilities(
-  networkId: string,
-  inputs: AttachCapabilityInput[],
-  toolBoxKinds: ReadonlyMap<string, string> = new Map(),
-): CapabilityBindingRecord[] {
-  const existing = mockCapabilityBindings[networkId] ?? [];
-  const created: CapabilityBindingRecord[] = [];
-
-  inputs.forEach((input) => {
-    const boxId = input.boxId ?? "";
-    const capabilityId = input.capabilityId ?? "";
-    if (!capabilityId) {
-      return;
-    }
-
-    const duplicate = existing.some(
-      (item) =>
-        item.capabilityType === input.capabilityType &&
-        item.boxId === boxId &&
-        item.capabilityId === capabilityId,
-    );
-    if (duplicate) {
-      return;
-    }
-
-    const timestamp = formatTimestamp(Date.now());
-    created.push({
-      boundAsBox: input.allTools ?? false,
-      boxId,
-      boxName: "",
-      branch: "main",
-      capabilityId,
-      capabilityType: input.capabilityType,
-      comment: input.comment ?? "",
-      createTime: timestamp,
-      creatorName: "Local Admin",
-      description: "",
-      id: `binding-${crypto.randomUUID().slice(0, 8)}`,
-      metadataType:
-        input.capabilityType !== "function"
-          ? ""
-          : toolBoxKinds.get(boxId) === "openapi"
-            ? "openapi"
-            : "function",
-      // The backend backfills a knowledge base's name from kb-api; tools stay unnamed (see above).
-      name:
-        input.capabilityType === "knowledge_base"
-          ? (mockKnowledgeBases.find((item) => String(item.id) === capabilityId)?.name ?? "")
-          : "",
-      sources: [{ kind: input.allTools ? "box" : "manual", refs: [] }],
-      status: "",
-      updateTime: timestamp,
-      updaterName: "Local Admin",
-    });
-  });
-
-  mockCapabilityBindings[networkId] = [...created, ...existing];
-  syncKnowledgeNetworkStatistics(networkId);
-  return created;
-}
-
-export function detachMockCapabilities(networkId: string, bindingIds: string[]) {
-  const removing = new Set(bindingIds);
-  mockCapabilityBindings[networkId] = (mockCapabilityBindings[networkId] ?? []).filter(
-    (item) => !removing.has(item.id),
-  );
-  syncKnowledgeNetworkStatistics(networkId);
-}
-
 export function syncKnowledgeNetworkStatistics(networkId: string) {
   const objectTypeCount = (mockObjectTypes[networkId] ?? []).length;
   const conceptGroupCount = (mockConceptGroups[networkId] ?? []).length;
   const relationTypeCount = (mockRelationTypes[networkId] ?? []).length;
-  const actionTypeCount = (mockActionTypes[networkId] ?? []).length;
-  const bindings = mockCapabilityBindings[networkId] ?? [];
-  const skillCount = bindings.filter((item) => item.capabilityType === "skill").length;
-  const functionCount = bindings.filter((item) => item.capabilityType === "function").length;
-  const mcpToolCount = bindings.filter((item) => item.capabilityType === "mcp_tool").length;
-  // functions_total narrowed to code toolsets when apis_total arrived; the two together are every
-  // tool binding.
-  const apiCount = bindings.filter((item) => item.metadataType === "openapi").length;
 
   mockKnowledgeNetworks = mockKnowledgeNetworks.map((item) =>
     item.id === networkId
@@ -1346,14 +831,8 @@ export function syncKnowledgeNetworkStatistics(networkId: string) {
           updaterName: "Local Admin",
           statistics: {
             ...item.statistics,
-            actionTypesTotal: actionTypeCount,
             conceptGroupsTotal: conceptGroupCount,
-            functionsTotal: functionCount - apiCount,
-            metricsTotal: countMockObjectMetrics(networkId),
             objectTypesTotal: objectTypeCount,
-            skillsTotal: skillCount,
-            mcpToolsTotal: mcpToolCount,
-            apisTotal: apiCount,
             relationTypesTotal: relationTypeCount,
           },
         }
@@ -1387,19 +866,10 @@ export function enrichConceptGroupDetail(
   group: ConceptGroupDetail,
 ): ConceptGroupDetail {
   const relationTypes = mockRelationTypes[networkId] ?? [];
-  const actionTypes = mockActionTypes[networkId] ?? [];
   const objectTypes = mockObjectTypes[networkId] ?? [];
 
   return {
     ...group,
-    actionTypes: group.actionTypes.map((item) => {
-      const record = actionTypes.find((entry) => entry.id === item.id);
-      return {
-        ...item,
-        actionKind: record?.actionKind,
-        boundObjectType: buildConceptGroupObjectTypeRef(networkId, record?.objectTypeId),
-      };
-    }),
     objectTypes: group.objectTypes.map((item) => {
       const record = objectTypes.find((entry) => entry.id === item.id);
       return {

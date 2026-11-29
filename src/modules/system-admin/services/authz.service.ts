@@ -64,10 +64,6 @@ const authzObjects: AuthorizableObject[] = [
   { type: "catalog", id: "cat-events-kafka", name: "Behavior Events - Kafka", sub: "kafka" },
   { type: "small_model", id: "bge-m3", name: "BGE-M3", sub: "bge · embedding" },
   { type: "large_model", id: "qwen3-72b", name: "Qwen3-72B-Instruct", sub: "qwen · chat" },
-  { type: "function", id: "fn-text-clean", name: "Text Cleaning Functions", sub: "function" },
-  { type: "tool_box", id: "tb-web-search", name: "Web Search Toolbox", sub: "toolbox" },
-  { type: "mcp", id: "mcp-filesystem", name: "Filesystem MCP", sub: "mcp" },
-  { type: "skill", id: "sk-sql-gen", name: "SQL Generation Skill", sub: "skill" },
 ];
 
 const objMeta = (type: string, id: string) =>
@@ -118,10 +114,6 @@ let grants: ObjectGrant[] = [
   seed("catalog", "cat-customer-mysql", "u-chen", ["view_detail"]),
   seed("small_model", "bge-m3", "u-chen", ["display", "execute"]),
   seed("large_model", "qwen3-72b", "u-chen", ["display", "execute"]),
-  seed("function", "fn-text-clean", "u-wang", ["view", "execute"]),
-  seed("tool_box", "tb-web-search", "u-wang", ["view", "execute", "publish"]),
-  seed("mcp", "mcp-filesystem", "u-wang", ["view", "execute"]),
-  seed("skill", "sk-sql-gen", "u-chen", ["view", "execute"]),
 ];
 
 const sameTarget = (

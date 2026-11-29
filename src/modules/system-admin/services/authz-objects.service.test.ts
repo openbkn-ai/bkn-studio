@@ -10,18 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
 const listActionTypesMock = vi.hoisted(() => vi.fn());
-const listObjectMetricsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/framework/request/http", () => ({
   http: { get: getMock, post: postMock },
 }));
-vi.mock("@/modules/knowledge-network/services/action-type.service", () => ({
-  listKnowledgeNetworkActionTypes: listActionTypesMock,
-}));
-vi.mock("@/modules/knowledge-network/services/object-metric.service", () => ({
-  listObjectMetricsV1: listObjectMetricsMock,
-}));
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import {
   listDomainObjectsPage,
   listTopResourceChildCategories,
@@ -46,11 +40,12 @@ describe("authz-objects · resolveGrantNames 取名不再打请求风暴", () =>
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
-    listObjectMetricsMock.mockReset();
+    listActionTypesMock.mockReset();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    resetExtensionsForTesting();
   });
 
   it("整批 404 只发「分批数」次请求,不再逐个重拉(120 → 3,非 121)", async () => {
@@ -128,41 +123,17 @@ describe("authz-objects · resolveGrantNames 取名不再打请求风暴", () =>
     );
     expect(getMock.mock.calls.length).toBe(afterFirst);
   });
-
-  it("resolves a metric grant through paged Object Metrics V1 definitions", async () => {
-    postMock.mockResolvedValue({ data: { entries: [] } });
-    listObjectMetricsMock.mockImplementation(
-      (_networkId: string, options?: { offset?: number }) => {
-        const offset = options?.offset ?? 0;
-        return Promise.resolve({
-          entries:
-            offset === 400
-              ? [{ definition: { id: "metric-last", name: "Last metric" } }]
-              : Array.from({ length: 200 }, (_, index) => ({
-                  definition: { id: `metric-${offset + index}`, name: `Metric ${offset + index}` },
-                })),
-          total_count: 401,
-        });
-      },
-    );
-    const grant: ObjectGrant = {
-      accessorId: "u1",
-      objId: "kn-metric-v1/metric-last",
-      objName: "kn-metric-v1/metric-last",
-      objType: "metric",
-      operations: ["view"],
-    };
-    const [resolved] = await resolveGrantNames([grant]);
-    expect(resolved.objName).toBe("Last metric");
-    expect(listObjectMetricsMock).toHaveBeenCalledWith("kn-metric-v1", { offset: 200, limit: 500 });
-    expect(listObjectMetricsMock).toHaveBeenCalledWith("kn-metric-v1", { offset: 400, limit: 500 });
-  });
 });
 
 describe("authz object picker catalog service", () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
+    listActionTypesMock.mockReset();
+  });
+
+  afterEach(() => {
+    resetExtensionsForTesting();
   });
 
   it("keeps the backend total and requests the requested offset page through bkn-safe", async () => {
@@ -240,10 +211,8 @@ describe("authz object picker catalog service", () => {
     expect(getMock).not.toHaveBeenCalled();
   });
 
-  it("函数集授权按工具集 box_id 取名", async () => {
-    postMock.mockResolvedValue({ data: { entries: [{ id: "box-fn-1", name: "金额核对" }] } });
-
-    const [resolved] = await resolveGrantNames([
+  it("without an extension, execution resource grants keep their ids and cost no request", async () => {
+    const [fn, action] = await resolveGrantNames([
       {
         accessorId: "u1",
         objId: "box-fn-1",
@@ -251,17 +220,71 @@ describe("authz object picker catalog service", () => {
         objType: "function",
         operations: ["view"],
       },
+      {
+        accessorId: "u1",
+        objId: "kn-1/act-1",
+        objName: "kn-1/act-1",
+        objType: "action_type",
+        operations: ["execute"],
+      },
     ]);
 
-    expect(resolved.objName).toBe("金额核对");
-    expect(postMock).toHaveBeenCalledWith(
+    expect(fn.objName).toBe("box-fn-1");
+    expect(action.objName).toBe("kn-1/act-1");
+    expect(postMock).not.toHaveBeenCalledWith(
       "/agent-operator-integration/v1/tool-box/names",
-      { ids: ["box-fn-1"] },
-      { skipErrorToast: true },
+      expect.anything(),
+      expect.anything(),
     );
+    expect(listActionTypesMock).not.toHaveBeenCalled();
+    expect(await listDomainObjectsPage("function")).toEqual({ items: [], total: 0 });
+    expect(
+      listTopResourceChildCategories({ id: "kn-1", name: "KN", type: "knowledge_network" }),
+    ).toEqual(["object_type", "relation_type", "concept_group"]);
+  });
+
+  it("resolves a function set and a network child through the names an extension provides", async () => {
+    registerExtension({
+      id: "test-authz",
+      slots: {
+        agentCypherAuthzResources: {
+          listNetworkChildren: { action_type: listActionTypesMock },
+          resolveNames: {
+            function: (ids: string[]) =>
+              Promise.resolve(new Map(ids.map((id: string) => [id, `fn ${id}`]))),
+          },
+          resourceTypes: ["action_type", "function"],
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+    postMock.mockResolvedValue({ data: { entries: [{ id: "kn-1", name: "Supply" }] } });
+    listActionTypesMock.mockResolvedValue([{ id: "act-1", name: "Ship" }]);
+
+    const [fn, action] = await resolveGrantNames([
+      { accessorId: "u1", objId: "box-1", objName: "box-1", objType: "function", operations: [] },
+      {
+        accessorId: "u1",
+        objId: "kn-1/act-1",
+        objName: "kn-1/act-1",
+        objType: "action_type",
+        operations: [],
+      },
+    ]);
+
+    expect(fn.objName).toBe("fn box-1");
+    expect(action).toMatchObject({ objName: "Ship", objSub: "Supply" });
   });
 
   it("知识网络子对象显示业务名称和所属知识网络，而不是 opaque 复合 ID", async () => {
+    registerExtension({
+      id: "test-authz-children",
+      slots: {
+        agentCypherAuthzResources: {
+          listNetworkChildren: { action_type: listActionTypesMock },
+          resourceTypes: ["action_type"],
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
     postMock.mockResolvedValue({
       data: { entries: [{ id: "ecommerce-ops", name: "电商经营决策知识网络" }] },
     });

@@ -201,6 +201,7 @@ vi.mock(
   }),
 );
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { KnowledgeNetworkImportButton } from "./KnowledgeNetworkImportButton";
 
 /** A backend refusal as the request client rejects it. */
@@ -451,10 +452,9 @@ describe("KnowledgeNetworkImportButton", () => {
 
     it("resends a package with the same options, listed by id", async () => {
       mocks.uploadFileName = "orders.tar";
-      mocks.importKnowledgeNetworkPackage.mockRejectedValueOnce(refusal()).mockResolvedValueOnce({
-        bound: 0,
-        skipped: [],
-      });
+      mocks.importKnowledgeNetworkPackage
+        .mockRejectedValueOnce(refusal())
+        .mockResolvedValueOnce({});
       render(<KnowledgeNetworkImportButton onImported={vi.fn()} />);
 
       await overwrite();
@@ -587,7 +587,7 @@ describe("KnowledgeNetworkImportButton", () => {
           readAsText = readAsText;
         },
       );
-      mocks.importKnowledgeNetworkPackage.mockResolvedValueOnce({ bound: 3, skipped: [] });
+      mocks.importKnowledgeNetworkPackage.mockResolvedValueOnce({});
       const onImported = vi.fn();
       render(<KnowledgeNetworkImportButton onImported={onImported} />);
 
@@ -611,29 +611,13 @@ describe("KnowledgeNetworkImportButton", () => {
         ),
       );
       expect(readAsText).not.toHaveBeenCalled();
-      expect(mocks.messageSuccess).toHaveBeenCalledWith(
-        'knowledgeNetwork.packageImport.successBound:{"count":3}',
-      );
+      expect(mocks.messageSuccess).toHaveBeenCalledWith("knowledgeNetwork.importSuccess");
       expect(onImported).toHaveBeenCalled();
     });
 
-    it("lists what it could not bind, each with its reason in words", async () => {
+    it("ignores a capability report when no extension reads it", async () => {
       mocks.importKnowledgeNetworkPackage.mockResolvedValueOnce({
-        bound: 1,
-        skipped: [
-          {
-            boxName: "",
-            capabilityType: "knowledge_base",
-            name: "Contracts",
-            reason: "ambiguous_name",
-          },
-          {
-            boxName: "orders-api",
-            capabilityType: "function",
-            name: "get-order",
-            reason: "brand_new",
-          },
-        ],
+        capabilities: { bound: 1, skipped: [{ name: "Contracts", reason: "not_found" }] },
       });
       render(<KnowledgeNetworkImportButton onImported={vi.fn()} />);
 
@@ -644,26 +628,37 @@ describe("KnowledgeNetworkImportButton", () => {
         }),
       );
 
-      // The import dialog closes; the result opens in its place.
-      const title = await screen.findByText(
-        'knowledgeNetwork.packageImport.skippedTitle:{"count":2}',
+      await waitFor(() =>
+        expect(mocks.messageSuccess).toHaveBeenCalledWith("knowledgeNetwork.importSuccess"),
       );
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
-      const result = title.closest('[role="dialog"]') as HTMLElement;
-      expect(
-        within(result).getByText(
-          'knowledgeNetwork.packageImport.skipItem:{"box":"","name":"Contracts","type":"knowledgeNetwork.packageImport.type.knowledge_base"}',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        within(result).getByText("knowledgeNetwork.packageImport.reason.ambiguous_name"),
-      ).toBeInTheDocument();
-      // A reason this release does not know reads as another reason, never as the raw value.
-      expect(
-        within(result).getByText("knowledgeNetwork.packageImport.reason.other"),
-      ).toBeInTheDocument();
-      expect(within(result).queryByText(/brand_new/)).toBeNull();
+      expect(screen.queryByText(/Contracts/)).toBeNull();
+    });
+
+    it("hands the report to the extension's dialog when it has skips", async () => {
+      resetExtensionsForTesting();
+      registerExtension({
+        capability: "test-network-data",
+        id: "test-network-data",
+        slots: {
+          NetworkDataPackageImportReportDialog: ({ report }) => (
+            <div role="dialog">{`report:${String(report)}`}</div>
+          ),
+          networkDataReadPackageImportReport: () => ({ bound: 1, report: "r1", skipped: 2 }),
+        },
+      });
+      mocks.importKnowledgeNetworkPackage.mockResolvedValueOnce({ capabilities: {} });
+      render(<KnowledgeNetworkImportButton onImported={vi.fn()} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "upload-file" }));
+      fireEvent.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "knowledgeNetwork.importButton",
+        }),
+      );
+
+      expect(await screen.findByText("report:r1")).toBeInTheDocument();
       expect(mocks.messageSuccess).not.toHaveBeenCalled();
+      resetExtensionsForTesting();
     });
 
     it("keeps the place a refused package breaks its spec in the dialog, without a toast", async () => {

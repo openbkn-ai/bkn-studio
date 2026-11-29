@@ -14,7 +14,6 @@ import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { DEFAULT_APP_BASENAME } from "./src/app/router/app-basename";
-import { rewriteObjectMetricDevApiUrl } from "./vite-object-metric-proxy";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const appBase = `${DEFAULT_APP_BASENAME}/`;
@@ -61,12 +60,6 @@ export default defineConfig(({ mode }) => {
   // 监听的端口并返 500。要连本地调试实例时显式设 VITE_*_TARGET。
   const labProxyTarget = process.env.VITE_LAB_PROXY_TARGET ?? devProxyOrigin;
   const ossProxyTarget = process.env.VITE_OSS_PROXY_TARGET ?? devProxyOrigin;
-  // Older remote installations still serve object metrics under v2. Keep the
-  // production API contract unchanged while allowing local UI integration.
-  const objectMetricDevApiVersion = env.VITE_DEV_OBJECT_METRIC_API_VERSION?.trim();
-  const objectMetricDevRewrite =
-    objectMetricDevApiVersion === "v2" ? rewriteObjectMetricDevApiUrl : undefined;
-
   return {
     base: appBase,
     plugins: [react(), redirectRootToAppBase()],
@@ -83,10 +76,9 @@ export default defineConfig(({ mode }) => {
         // Claude Code 的 git worktree 挂在 .claude/worktrees/ 下，是整仓副本。收进来
         // 会拿别的分支的测试跑本仓代码（alias @ 恒指根 src），红得没有意义。
         "**/.claude/**",
-        // Playwright e2e specs run via `pnpm test:execution-factory:e2e`, not
-        // vitest. They import @playwright/test, so collecting them here fails.
+        // Playwright e2e specs run through Playwright, not vitest. They import
+        // @playwright/test, so collecting them here fails.
         "tests/e2e/**",
-        "tests/execution-factory/agent-at/**",
       ],
     },
     server: {
@@ -172,7 +164,6 @@ export default defineConfig(({ mode }) => {
                       changeOrigin: true,
                       secure: false,
                       target: env.VITE_BKN_BACKEND_TARGET,
-                      ...(objectMetricDevRewrite ? { rewrite: objectMetricDevRewrite } : {}),
                     },
                   }
                 : {}),
@@ -182,7 +173,6 @@ export default defineConfig(({ mode }) => {
                       changeOrigin: true,
                       secure: false,
                       target: env.VITE_ONTOLOGY_QUERY_TARGET,
-                      ...(objectMetricDevRewrite ? { rewrite: objectMetricDevRewrite } : {}),
                     },
                   }
                 : {}),
@@ -218,7 +208,6 @@ export default defineConfig(({ mode }) => {
                 // Allow self-signed HTTPS targets used by local gateways.
                 secure: false,
                 target: devProxyOrigin,
-                ...(objectMetricDevRewrite ? { rewrite: objectMetricDevRewrite } : {}),
               },
               // hydra public OAuth2/OIDC endpoints (login flow + token exchange)
               // exposed same-origin at the gateway; mirror them in dev.

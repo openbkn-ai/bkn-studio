@@ -7,6 +7,7 @@
 
 import { baseConsoleNavigation } from "@/app/shell/navigation/base-navigation";
 import { bknProjectNavigation } from "@/app/shell/navigation/bkn-project-navigation";
+import { executionFactoryNavigation } from "@/app/shell/navigation/execution-factory-navigation";
 import { workshopNavigation } from "@/app/shell/navigation/workshop-navigation";
 import type { ConsoleNavContribution, ConsoleNavItem } from "@/app/shell/navigation/types";
 import { capabilityState } from "@/framework/entitlement/capability-state";
@@ -17,8 +18,6 @@ import { bknTraceNavigation } from "@/modules/bkn-trace/navigation";
 import { capabilityMinEdition } from "@/modules/subscription/capability-catalog";
 import { dataCatalogNavigation } from "@/modules/data-catalog/navigation";
 import { dataConnectNavigation } from "@/modules/data-connect/navigation";
-import { executionFactoryLabNavigation } from "@/modules/execution-factory-lab/navigation";
-import { executionFactoryNavigation } from "@/modules/execution-factory/navigation";
 import { homeNavigation } from "@/modules/home/navigation";
 import { knowledgeNetworkNavigation } from "@/modules/knowledge-network/navigation";
 import { modelResourcesNavigation } from "@/modules/model-resources/navigation";
@@ -34,7 +33,6 @@ const navigationContributions: ConsoleNavContribution[] = [
   executionFactoryNavigation,
   modelResourcesNavigation,
   bknTraceNavigation,
-  executionFactoryLabNavigation,
 ];
 
 export type { ConsoleNavItem } from "@/app/shell/navigation/types";
@@ -47,29 +45,23 @@ export const consoleNavigation: ConsoleNavItem[] = buildConsoleNavigation(
 export function filterConsoleNavigation(
   items: ConsoleNavItem[],
   options?: {
-    hideLegacyExecutionFactory?: boolean;
-    hideCatalog?: boolean;
     hideMarketCatalog?: boolean;
   },
 ): ConsoleNavItem[] {
-  return items
-    .filter((item) => !(options?.hideLegacyExecutionFactory && item.key === "execution-factory"))
-    .map((item) => {
-      if (!item.children?.length) {
-        return item;
-      }
+  return items.map((item) => {
+    if (!item.children?.length) {
+      return item;
+    }
 
-      const children = item.children.filter(
-        (child) =>
-          !(options?.hideCatalog && child.key === "execution-factory-lab-catalog") &&
-          !(options?.hideMarketCatalog && child.key === "all-execution-units"),
-      );
+    const children = item.children.filter(
+      (child) => !(options?.hideMarketCatalog && child.key === "all-execution-units"),
+    );
 
-      return {
-        ...item,
-        children,
-      };
-    });
+    return {
+      ...item,
+      children,
+    };
+  });
 }
 
 /**

@@ -29,8 +29,6 @@ locales/
     concept-group.ts
     object-type.ts
     relation-type.ts
-    action-type.ts
-    metric.ts
     task.ts
     index.ts           # 聚合为 knowledgeNetworkZhCN
   en-US/               # 同上
@@ -61,8 +59,6 @@ types/
   concept-group.ts
   object-type.ts
   relation-type.ts
-  action-type.ts
-  metric.ts
   task.ts
   knowledge-network.ts   # 对外 re-export 入口（import 路径不变）
 ```
@@ -88,10 +84,6 @@ components/
   concept-group/   # ConceptGroupListPanel
   object-type/     # 列表、data-attribute/、logic-attribute/
   relation-type/   # 列表、映射编辑
-  action-type/     # 列表、SourcePicker、Overview/Task、执行日志（逻辑见 utils/action-type-execution.ts）
-  services/
-    action-type-tool.service.ts  # 工具目录（mock / GET /tools/catalog）
-  object-metric/   # 对象指标列表、条件树与表达式树编辑器
 ```
 
 ## 分层规则
@@ -122,9 +114,7 @@ services/
   knowledge-network.service.ts  # 对象类、关系类及工具型逻辑属性
   shared/agent-operator-client.ts   # agent-operator 公共头与分页（复用 execution-factory headers）
   relation-type.service.ts       # 关系类 CRUD / 映射规则
-  action-type.service.ts         # 行动类 CRUD / 执行日志
   concept-group.service.ts       # 概念分组 CRUD / 资源归组
-  object-metric.service.ts       # 对象指标 V1 CRUD / 数据查询
   shared/runtime.ts              # useMock、wait、formatTimestamp、导入冲突等
   mappers/
     backend-types.ts             # 后端 DTO 类型
@@ -141,8 +131,6 @@ services/
 | 对象类   | `ObjectTypeFormScene` / `ObjectTypeDetailScene`      | `.../object-types/create`            |
 | 概念分组 | `ConceptGroupFormScene` / `ConceptGroupDetailScene`  | `.../concept-groups/create`          |
 | 关系类   | `RelationTypeFormScene` / `RelationTypeMappingScene` | `.../relation-types/create`          |
-| 行动类   | `ActionTypeFormScene` / `ActionTypeExecutionScene`   | `.../action-types/create`            |
-| 对象指标 | `ObjectMetricFormScene` / `ObjectMetricDetailScene`  | `.../metrics/create`                 |
 
 ## 开发 Mock
 

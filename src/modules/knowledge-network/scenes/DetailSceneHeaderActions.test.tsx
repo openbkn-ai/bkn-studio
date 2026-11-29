@@ -9,25 +9,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { KnEventType } from "@/modules/knowledge-network/types/event-type";
-
 type SetSearchParams = (
   next: URLSearchParams | ((current: URLSearchParams) => URLSearchParams),
   options?: { replace?: boolean },
 ) => void;
 
 const mocks = vi.hoisted(() => ({
-  getKnowledgeNetworkActionType: vi.fn(),
-  getKnowledgeNetworkActionTypeDetail: vi.fn(),
   getKnowledgeNetwork: vi.fn(),
-  getKnowledgeNetworkMetric: vi.fn(),
   getKnowledgeNetworkObjectTypeDetail: vi.fn(),
   getKnowledgeNetworkRelationTypeDetail: vi.fn(),
   getObjectTypeSampleData: vi.fn(),
-  listKnEventTypes: vi.fn(),
-  listKnowledgeNetworkActionTypePage: vi.fn(),
-  listKnowledgeNetworkActionTypes: vi.fn(),
-  listObjectMetricsV1: vi.fn(),
   listKnowledgeNetworkObjectTypes: vi.fn(),
   listKnowledgeNetworkRelationTypePage: vi.fn(),
   listKnowledgeNetworkRelationTypes: vi.fn(),
@@ -107,13 +98,6 @@ vi.mock("@/framework/runtime/config", async (importOriginal) => ({
   getRuntimeConfig: () => ({ currentUser: { isSuperAdmin: false } }),
 }));
 
-vi.mock(
-  "@/modules/knowledge-network/components/action-type/ActionTypeExecutionConfigTable",
-  () => ({
-    ActionTypeExecutionConfigTable: () => <div data-testid="execution-config-table" />,
-  }),
-);
-
 vi.mock("@/framework/entitlement/use-entitlement", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/framework/entitlement/use-entitlement")>()),
   useCapability: () => "available",
@@ -157,29 +141,15 @@ vi.mock(
 );
 
 vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => ({
-  deleteKnowledgeNetworkActionType: vi.fn(),
   deleteKnowledgeNetworkObjectType: vi.fn(),
   deleteKnowledgeNetworkRelationType: vi.fn(),
-  getKnowledgeNetworkActionType: mocks.getKnowledgeNetworkActionType,
-  getKnowledgeNetworkActionTypeDetail: mocks.getKnowledgeNetworkActionTypeDetail,
   getKnowledgeNetwork: mocks.getKnowledgeNetwork,
-  getKnowledgeNetworkMetric: mocks.getKnowledgeNetworkMetric,
   getKnowledgeNetworkObjectTypeDetail: mocks.getKnowledgeNetworkObjectTypeDetail,
   getKnowledgeNetworkRelationTypeDetail: mocks.getKnowledgeNetworkRelationTypeDetail,
   getObjectTypeSampleData: mocks.getObjectTypeSampleData,
-  listKnowledgeNetworkActionTypePage: mocks.listKnowledgeNetworkActionTypePage,
-  listKnowledgeNetworkActionTypes: mocks.listKnowledgeNetworkActionTypes,
-  listObjectMetricsV1: mocks.listObjectMetricsV1,
   listKnowledgeNetworkObjectTypes: mocks.listKnowledgeNetworkObjectTypes,
   listKnowledgeNetworkRelationTypePage: mocks.listKnowledgeNetworkRelationTypePage,
   listKnowledgeNetworkRelationTypes: mocks.listKnowledgeNetworkRelationTypes,
-}));
-
-vi.mock("@/modules/knowledge-network/services/event-type.service", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/modules/knowledge-network/services/event-type.service")
-  >()),
-  listKnEventTypes: mocks.listKnEventTypes,
 }));
 
 vi.mock("@/modules/knowledge-network/services/relation-type.service", async (importOriginal) => ({
@@ -217,7 +187,6 @@ vi.mock(
   }),
 );
 
-import { ActionTypeDetailScene } from "./ActionTypeDetailScene";
 import { ObjectTypeDetailScene } from "./ObjectTypeDetailScene";
 import { RelationTypeDetailScene } from "./RelationTypeDetailScene";
 
@@ -228,200 +197,17 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.listKnowledgeNetworkActionTypePage.mockResolvedValue({ entries: [], totalCount: 0 });
-  mocks.listKnowledgeNetworkActionTypes.mockResolvedValue([]);
-  mocks.listObjectMetricsV1.mockResolvedValue({ entries: [], total_count: 0 });
   mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([]);
   mocks.listKnowledgeNetworkRelationTypePage.mockResolvedValue({ entries: [], totalCount: 0 });
   mocks.listKnowledgeNetworkRelationTypes.mockResolvedValue([]);
   mocks.getObjectTypeSampleData.mockResolvedValue({ columns: [], rows: [] });
   mocks.getKnowledgeNetwork.mockResolvedValue({ id: "network-1", name: "Customer network" });
-  mocks.listKnEventTypes.mockResolvedValue([]);
   mocks.locationState.current = null;
   mocks.searchParams.current = "";
   mocks.setSearchParams.mockReset();
 });
 
 describe("knowledge network detail scene headers", () => {
-  it("names both object types in relation action condition labels", async () => {
-    mocks.routeParams.current = { actionTypeId: "action-relation", networkId: "network-1" };
-    mocks.searchParams.current = "?view=detail";
-    mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([
-      { id: "product-spu", name: "Product SPU" },
-      { id: "brand", name: "Brand" },
-    ]);
-    mocks.getKnowledgeNetworkRelationTypeDetail.mockResolvedValue({
-      id: "product-brand",
-      name: "Product belongs to brand",
-      sourceObjectTypeId: "brand",
-      sourceObjectTypeName: "Brand",
-      targetObjectTypeId: "product-spu",
-      targetObjectTypeName: "Product SPU",
-    });
-    mocks.getKnowledgeNetworkActionTypeDetail.mockResolvedValue({
-      actionKind: "create",
-      color: "#126ee3",
-      description: "",
-      executionConfig: {
-        actionSource: { type: "manual" },
-        parameters: [],
-        sourceName: "Manual",
-        sourceType: "manual",
-      },
-      id: "action-relation",
-      name: "Link brand",
-      objectTypeId: "product-spu",
-      objectTypeName: "Product SPU",
-      operationConfig: {
-        type: "relation",
-        relationTypeId: "product-brand",
-        relationOperation: "create",
-        anchorRole: "target",
-      },
-      tags: [],
-      updateTime: "2026-11-11 10:00:00",
-      updaterName: "admin",
-    });
-
-    render(<ActionTypeDetailScene />);
-
-    expect(
-      await screen.findByText("knowledgeNetwork.actionRelationCurrentCondition:Product SPU"),
-    ).not.toBeNull();
-    expect(
-      await screen.findByText("knowledgeNetwork.actionRelationOtherCondition:Brand"),
-    ).not.toBeNull();
-  });
-
-  it("links a recognition action to its event class, and comes back to the action", async () => {
-    mocks.routeParams.current = {
-      actionTypeId: "order_overdue_recognition",
-      networkId: "network-1",
-    };
-    mocks.searchParams.current = "?view=detail";
-    mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([
-      { id: "order", name: "Order" },
-      { id: "order_overdue", name: "Overdue order" },
-    ]);
-    mocks.getKnowledgeNetworkActionTypeDetail.mockResolvedValue({
-      actionKind: "create",
-      color: "#126ee3",
-      description: "",
-      eventClassId: "order_overdue",
-      executionConfig: {
-        actionSource: { type: "manual" },
-        parameters: [],
-        sourceName: "Manual",
-        sourceType: "manual",
-      },
-      id: "order_overdue_recognition",
-      name: "Overdue order recognition",
-      objectTypeId: "order",
-      objectTypeName: "Order",
-      tags: [],
-      updateTime: "2026-11-25 10:00:00",
-      updaterName: "admin",
-    });
-
-    render(<ActionTypeDetailScene />);
-
-    fireEvent.click(await screen.findByText("Overdue order"));
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/knowledge-network/workspace/network-1/object-types/order_overdue/detail",
-      {
-        state: {
-          knowledgeNetworkReturnTo:
-            "/knowledge-network/workspace/network-1/action-types/order_overdue_recognition/detail",
-        },
-      },
-    );
-  });
-
-  it("edits a recognition action through its event class, and offers no delete of it", async () => {
-    mocks.routeParams.current = {
-      actionTypeId: "order_overdue_recognition",
-      networkId: "network-1",
-    };
-    mocks.getKnowledgeNetworkActionTypeDetail.mockResolvedValue({
-      actionKind: "create",
-      color: "#126ee3",
-      description: "",
-      eventClassId: "order_overdue",
-      executionConfig: {
-        actionSource: { type: "manual" },
-        parameters: [],
-        sourceName: "Manual",
-        sourceType: "manual",
-      },
-      id: "order_overdue_recognition",
-      name: "Overdue order recognition",
-      objectTypeId: "order",
-      objectTypeName: "Order",
-      operations: ["view_detail", "modify", "execute", "delete"],
-      tags: [],
-      updateTime: "2026-11-25 10:00:00",
-      updaterName: "admin",
-    });
-
-    render(<ActionTypeDetailScene />);
-
-    fireEvent.click(await screen.findByText("common.edit"));
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/knowledge-network/workspace/network-1/event-classes",
-      {
-        state: { eventClassIntent: { action: "edit", code: "order_overdue" } },
-      },
-    );
-    expect(screen.queryByText("common.delete")).toBeNull();
-    // Its executions stay where they are.
-    expect(screen.getByText("knowledgeNetwork.actionTypeExecutionEntry")).not.toBeNull();
-  });
-
-  it("shows action type operations granted by the detail record", async () => {
-    const graphReturnTo =
-      "/knowledge-network/workspace/network-1/action-types?objectTypeId=object-1&graphResourceKind=action&graphResourceId=action-1";
-    mocks.locationState.current = { knowledgeNetworkReturnTo: graphReturnTo };
-    mocks.routeParams.current = { actionTypeId: "action-1", networkId: "network-1" };
-    mocks.getKnowledgeNetworkActionTypeDetail.mockResolvedValue({
-      actionKind: "update",
-      color: "#126ee3",
-      description: "Action description",
-      executionConfig: {
-        actionSource: { type: "manual" },
-        parameters: [],
-        sourceName: "Manual",
-        sourceType: "manual",
-      },
-      id: "action-1",
-      name: "Update order",
-      objectTypeId: "object-1",
-      objectTypeName: "Order",
-      operations: ["view_detail", "modify", "execute", "delete"],
-      tags: [],
-      updateTime: "2026-08-20 16:09:36",
-      updaterName: "admin",
-    });
-
-    render(<ActionTypeDetailScene />);
-
-    expect(screen.getByTestId("detail-shell").dataset.loading).toBe("true");
-    expect(await screen.findByText("Update order")).not.toBeNull();
-    expect(screen.getByTestId("detail-shell").dataset.loading).toBe("false");
-    expect(screen.getByText("common.edit")).not.toBeNull();
-    expect(screen.getByText("knowledgeNetwork.actionTypeExecutionEntry")).not.toBeNull();
-    expect(screen.getByText("knowledgeNetwork.authorizeAction")).not.toBeNull();
-    expect(screen.getByText("common.delete")).not.toBeNull();
-
-    fireEvent.click(screen.getByText("knowledgeNetwork.actionTypeExecutionEntry"));
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/knowledge-network/workspace/network-1/action-types/action-1/execution",
-      { state: { knowledgeNetworkReturnTo: graphReturnTo } },
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "back" }));
-    expect(mocks.navigate).toHaveBeenCalledWith(graphReturnTo);
-  });
-
   it("shows object type operations granted by the detail record", async () => {
     const graphReturnTo =
       "/knowledge-network/workspace/network-1/object-types?view=graph&objectTypeId=object-1&graphResourceKind=object&graphResourceId=object-1";
@@ -482,10 +268,9 @@ describe("knowledge network detail scene headers", () => {
     expect(mocks.navigate).toHaveBeenCalledWith(graphReturnTo);
   });
 
-  it("counts and lists the actions an event class uses", async () => {
-    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "late_order" };
+  it("offers an object type's edit and delete at once and has no event class, metric or action sections", async () => {
+    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
     mocks.searchParams.current = "?tab=related&relatedSection=actions";
-    // The tables of the related tab ask for the viewport size.
     vi.stubGlobal(
       "matchMedia",
       vi.fn().mockImplementation((query: string) => ({
@@ -498,75 +283,6 @@ describe("knowledge network detail scene headers", () => {
         removeEventListener: vi.fn(),
         removeListener: vi.fn(),
       })),
-    );
-    mocks.listKnEventTypes.mockResolvedValue([
-      {
-        code: "late_order",
-        handling_action: { action_type_id: "notify_buyer", mode: "suggest" },
-        name: "Late order",
-        object_type_id: "late_order",
-        recognition_action_id: "late_order_recognition",
-        source: "rule",
-        subject: "order",
-      },
-    ]);
-    mocks.getKnowledgeNetworkActionType.mockImplementation((_network: string, id: string) =>
-      id === "late_order_recognition"
-        ? Promise.resolve({
-            id,
-            name: "Find late orders",
-            objectTypeId: "order",
-            objectTypeName: "Order",
-          })
-        : Promise.reject(new Error("not found")),
-    );
-    mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
-      color: "#126ee3",
-      conceptGroupIds: [],
-      conceptGroupNames: [],
-      dataProperties: [],
-      description: "",
-      displayKey: "",
-      hasIndex: false,
-      id: "late_order",
-      incrementalKey: "",
-      logicProperties: [],
-      name: "Late order",
-      operations: ["view_detail"],
-      primaryKeys: [],
-      tags: [],
-      updateTime: "2026-08-20 16:09:36",
-      updaterName: "admin",
-    });
-
-    render(<ObjectTypeDetailScene />);
-
-    expect(await screen.findByText("knowledgeNetwork.objectTypeDetailEventActions")).not.toBeNull();
-    expect(await screen.findByText("Find late orders")).not.toBeNull();
-    expect(
-      screen.getByText("knowledgeNetwork.objectTypeDetailEventActionRoles.recognition"),
-    ).not.toBeNull();
-    // A handling action the network no longer has is still listed, as missing.
-    expect(await screen.findByText("notify_buyer")).not.toBeNull();
-    expect(screen.getByText("knowledgeNetwork.objectTypeDetailEventActionMissing")).not.toBeNull();
-    expect(
-      screen.getByText("knowledgeNetwork.objectTypeDetailEventActionRoles.handling"),
-    ).not.toBeNull();
-
-    fireEvent.click(screen.getByText("Find late orders"));
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/knowledge-network/workspace/network-1/action-types/late_order_recognition/detail",
-      expect.anything(),
-    );
-  });
-
-  it("offers no object type edit or delete until it is known whether it is an event class", async () => {
-    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
-    let answer: (types: KnEventType[]) => void = () => undefined;
-    mocks.listKnEventTypes.mockReturnValue(
-      new Promise<KnEventType[]>((resolve) => {
-        answer = resolve;
-      }),
     );
     mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
       color: "#126ee3",
@@ -589,14 +305,15 @@ describe("knowledge network detail scene headers", () => {
 
     render(<ObjectTypeDetailScene />);
 
-    expect(await screen.findByText("Overdue order")).not.toBeNull();
-    // Editing now would open the object type form for an event class.
-    expect(screen.queryByText("common.edit")).toBeNull();
-    expect(screen.queryByText("common.delete")).toBeNull();
-
-    answer([]);
     expect(await screen.findByText("common.edit")).not.toBeNull();
     expect(screen.getByText("common.delete")).not.toBeNull();
+    // A requested section only an extension offers falls back to the relations.
+    expect(
+      await screen.findByText("knowledgeNetwork.objectTypeRelatedRelationsDescription"),
+    ).not.toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.objectTypeDetailRelatedSectionActions")).toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.objectTypeDetailRelatedSectionMetrics")).toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.eventClasses.subject.section")).toBeNull();
   });
 
   it("opens the permission request dialog from the requestPermission query and clears it on close", async () => {

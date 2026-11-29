@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { AppButton } from "@/framework/ui/common/AppButton";
-import { buildReturnToState } from "@/modules/execution-factory/utils/back-navigation";
+import { buildReturnToState } from "@/framework/navigation/back-navigation";
 
 const graphOverviewPath = (networkId: string) =>
   `/knowledge-network/workspace/${encodeURIComponent(networkId)}/graph-overview`;

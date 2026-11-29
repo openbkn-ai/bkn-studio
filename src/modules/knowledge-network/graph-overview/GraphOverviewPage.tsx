@@ -35,7 +35,7 @@ import { useResolvedTheme } from "@/app/theme/theme-context";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
 import { extensionInstanceHandOvers, handOverLimit } from "@/framework/extension/registry";
-import { readReturnTo } from "@/modules/execution-factory/utils/back-navigation";
+import { readReturnTo } from "@/framework/navigation/back-navigation";
 import {
   fetchKnDetailRest,
   type KnDetail,

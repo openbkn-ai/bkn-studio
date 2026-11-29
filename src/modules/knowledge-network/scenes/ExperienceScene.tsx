@@ -10,6 +10,7 @@
  * Tabs: Agent chat, REST APIs, and MCP tools. REST and MCP map one-to-one.
  */
 
+import { extensionSlot } from "@/framework/extension/registry";
 import {
   ArrowLeftOutlined,
   CopyOutlined,
@@ -38,13 +39,13 @@ import {
 } from "@/modules/knowledge-network/hooks/useExperienceNetwork";
 import {
   CONTEXT_LOADER_OPS,
-  REST_CONTEXT_LOADER_OPS,
+  restContextLoaderOps,
   buildCurl,
   buildTestData,
+  narrowTestDataFill,
   exampleBodyText,
   fetchKnDetailRest,
   fetchObjectInstances,
-  fetchObjectTypes,
   pickQueryableObjectType,
   requestDataAssistantKindOf,
   listMcpCatalog,
@@ -442,7 +443,7 @@ export function ExperienceScene({
   // The MCP surface is the deployment's: tools/list decides what is in this list, and the local
   // ops only describe what it reports. See mcpOpsFrom.
   const mcpOps = useMemo<ContextLoaderOp[]>(() => mcpOpsFrom(toolDefs), [toolDefs]);
-  const activeOps = mode === "mcp" ? mcpOps : REST_CONTEXT_LOADER_OPS;
+  const activeOps = mode === "mcp" ? mcpOps : restContextLoaderOps();
   const op = useMemo(
     () => activeOps.find((item) => item.id === selectedId) ?? activeOps[0] ?? null,
     [activeOps, selectedId],
@@ -622,32 +623,23 @@ export function ExperienceScene({
             return null;
           }
         }
-        if (op.id === "query_metric") {
-          const metricOwner =
-            detail.object_types.find((item) => (item.related_metric_count ?? 0) > 0) ??
-            detail.object_types[0];
-          if (!metricOwner) {
-            message.warning(
-              t("knowledgeNetwork.contextLoaderPanel.experience.noObjectTypeForMetric"),
-            );
-            return null;
-          }
-          const objectTypes = await fetchObjectTypes(
+        const extensionFill = extensionSlot("contextLoaderTestData");
+        if (extensionFill?.opIds.includes(op.id)) {
+          const result = await extensionFill.fill({
+            op,
+            mode,
+            knId,
             env,
-            [metricOwner.id],
-            tokenProvider,
-            controller.signal,
-          );
+            auth: tokenProvider,
+            detail,
+            signal: controller.signal,
+          });
           if (fillSequence !== fillSequenceRef.current) return null;
-          ot = objectTypes.find((item) => item.id === metricOwner.id) ?? objectTypes[0] ?? null;
-          if (!ot?.related_metrics?.length) {
-            message.warning(
-              t("knowledgeNetwork.contextLoaderPanel.experience.noMetricForObjectType", {
-                name: metricOwner.name || metricOwner.id,
-              }),
-            );
+          if (result && "warning" in result) {
+            message.warning(result.warning);
             return null;
           }
+          return result ? narrowTestDataFill(result, mode, currentTool?.inputSchema) : null;
         }
         if (op.id === "query_object_instance" && ot) {
           const rows = await fetchObjectInstances(env, ot.id, 1, tokenProvider, controller.signal);

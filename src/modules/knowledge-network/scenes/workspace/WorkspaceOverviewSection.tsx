@@ -25,12 +25,15 @@ import { useTranslation } from "react-i18next";
 import { useHref, useNavigate } from "react-router-dom";
 
 import { writeTextToClipboard } from "@/framework/compat/clipboard";
-import { extensionWorkspaceActions, type WorkspaceAction } from "@/framework/extension/registry";
+import {
+  extensionSlot,
+  extensionWorkspaceActions,
+  type WorkspaceAction,
+} from "@/framework/extension/registry";
 import { formatNumber } from "@/framework/i18n/format";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
-import { ActionTypeCreateEntryModal } from "@/modules/knowledge-network/components/action-type/ActionTypeCreateEntryModal";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 import { OverviewOntologyBlock } from "@/modules/knowledge-network/components/preview/OverviewOntologyBlock";
 import { WorkspaceGraphOverviewAction } from "@/modules/knowledge-network/scenes/workspace/WorkspaceGraphOverviewAction";
@@ -79,7 +82,7 @@ export function WorkspaceOverviewSection({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { message } = useAppServices();
-  const [createActionEntryOpen, setCreateActionEntryOpen] = useState(false);
+  const CreateActionTypeEntry = extensionSlot("WorkspaceCreateActionTypeEntry");
   const [authorizeOpen, setAuthorizeOpen] = useState(false);
   const [authorizeRequested, setAuthorizeRequested] = useState(false);
   // Judged on the record's own operations, not on a platform permission point. bkn-backend writes
@@ -302,26 +305,24 @@ export function WorkspaceOverviewSection({
             ) : null}
           </div>
 
-          <div className={styles.overviewStatCard}>
-            <dl className={styles.overviewStatDefinition}>
-              <dt className={styles.overviewStatIcon} style={{ backgroundColor: "#90c06b" }}>
-                <ThunderboltOutlined />
-              </dt>
-              <dd>
-                <p>{t("knowledgeNetwork.actionTypes")}</p>
-                <p>{formatOverviewCount(detail?.statistics.actionTypesTotal)}</p>
-              </dd>
-            </dl>
-            {canCreateActionType ? (
-              <AppButton
+          {CreateActionTypeEntry ? (
+            <div className={styles.overviewStatCard}>
+              <dl className={styles.overviewStatDefinition}>
+                <dt className={styles.overviewStatIcon} style={{ backgroundColor: "#90c06b" }}>
+                  <ThunderboltOutlined />
+                </dt>
+                <dd>
+                  <p>{t("knowledgeNetwork.actionTypes")}</p>
+                  <p>{formatOverviewCount(detail?.statistics.actionTypesTotal)}</p>
+                </dd>
+              </dl>
+              <CreateActionTypeEntry
+                canCreate={canCreateActionType}
                 className={styles.overviewStatAction}
-                onClick={() => setCreateActionEntryOpen(true)}
-                type="link"
-              >
-                {t("knowledgeNetwork.createActionTypeEntry")}
-              </AppButton>
-            ) : null}
-          </div>
+                networkId={networkId}
+              />
+            </div>
+          ) : null}
         </div>
       </Spin>
 
@@ -398,17 +399,6 @@ export function WorkspaceOverviewSection({
           />
         </Suspense>
       ) : null}
-
-      <ActionTypeCreateEntryModal
-        onCancel={() => setCreateActionEntryOpen(false)}
-        onChoose={(operation) => {
-          setCreateActionEntryOpen(false);
-          void navigate(
-            `/knowledge-network/workspace/${networkId}/action-types/create?operation=${operation}`,
-          );
-        }}
-        open={canCreateActionType && createActionEntryOpen}
-      />
     </div>
   );
 }

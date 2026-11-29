@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+import type { WorkspaceCreateActionTypeEntryProps } from "@/framework/extension/slots/workspace";
 import type { KnowledgeNetworkRecord } from "@/modules/knowledge-network/types/knowledge-network";
 
 import { WorkspaceOverviewSection } from "./WorkspaceOverviewSection";
@@ -217,8 +218,31 @@ it("loads authorization management on demand and preserves drawer close behavior
   expect(drawer).toHaveAttribute("data-open", "false");
 });
 
-it.each([false, true])("shows the action create shortcut when allowed: %s", (canCreate) => {
-  renderOverview(undefined, detail, canCreate);
-  const button = screen.queryByRole("button", { name: "knowledgeNetwork.createActionTypeEntry" });
-  expect(Boolean(button)).toBe(canCreate);
+describe("WorkspaceOverviewSection action type card", () => {
+  it("shows no action type card in a build without the Dynamic Model", () => {
+    renderOverview(undefined, detail, true);
+
+    expect(screen.queryByText("knowledgeNetwork.actionTypes")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "knowledgeNetwork.createActionTypeEntry" }),
+    ).toBeNull();
+  });
+
+  it.each([false, true])("hands the card's entry the create permission: %s", (canCreate) => {
+    registerExtension({
+      capability: "kn_action_modeling",
+      id: "dynamic-model-test",
+      slots: {
+        WorkspaceCreateActionTypeEntry: ({
+          canCreate: allowed,
+          networkId,
+        }: WorkspaceCreateActionTypeEntryProps) =>
+          allowed ? <button type="button">create in {networkId}</button> : null,
+      },
+    });
+    renderOverview(undefined, detail, canCreate);
+
+    expect(screen.getByText("knowledgeNetwork.actionTypes")).toBeTruthy();
+    expect(Boolean(screen.queryByRole("button", { name: "create in network-1" }))).toBe(canCreate);
+  });
 });

@@ -6,20 +6,11 @@
  */
 
 .root {
-  --graph-metric-atomic: #0f766e;
-  --graph-metric-derived: #a16207;
-  --graph-metric-composite: #6d28d9;
   display: flex;
   height: 100%;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-}
-
-:global(:root[data-theme="dark"]) .root {
-  --graph-metric-atomic: #178c9e;
-  --graph-metric-derived: #c77c18;
-  --graph-metric-composite: #8555c7;
 }
 
 .toolbar {
@@ -64,8 +55,7 @@
   white-space: nowrap;
 }
 
-.toolbarControls,
-.actionFocusControls {
+.toolbarControls {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -74,27 +64,6 @@
 .toolbarControls {
   flex: 0 1 auto;
   gap: 12px;
-}
-
-.actionFocusControls {
-  gap: 6px;
-  padding-left: 12px;
-  border-left: 1px solid var(--color-border);
-}
-
-.actionFocusControls strong {
-  max-width: 140px;
-  overflow: hidden;
-  color: var(--color-text-primary);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.actionFocusCount {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 .root > :global(.ant-alert) {
@@ -149,9 +118,7 @@
   opacity: 0.28;
 }
 
-.relationEdge,
-.metricEdge,
-.actionEdge {
+.relationEdge {
   fill: none;
   stroke-width: 1.6;
 }
@@ -160,84 +127,14 @@
   stroke: #7a92b2;
 }
 
-.metricEdge {
-  stroke: #8f75c9;
-  stroke-dasharray: 5 4;
-}
-
-.metricDependencyEdge {
-  fill: none;
-  stroke: var(--graph-metric-composite);
-  stroke-width: 1.6;
-  stroke-opacity: 0.78;
-  pointer-events: none;
-}
-
-.groupEdgeHitArea {
-  fill: none;
-  pointer-events: stroke;
-  stroke: transparent;
-  stroke-width: 18px;
-  cursor: grab;
-}
-
-.groupEdgeHitArea:active {
-  cursor: grabbing;
-}
-
-.metricArrow {
-  fill: var(--graph-metric-composite) !important;
-}
-
-.actionEdge {
-  stroke: #db9b35;
-  stroke-dasharray: 3 4;
-}
-
-.actionArrow {
-  fill: #db9b35 !important;
-}
-
-.actionSemanticEdge,
-.actionImpactEdge {
-  fill: none;
-  stroke: #db9b35;
-  stroke-width: 1.8;
-}
-
-.actionImpactEdge {
-  stroke: #8f75c9;
-}
-
-.actionSemanticEdgeHitArea {
-  fill: none;
-  cursor: grab;
-  pointer-events: stroke;
-  stroke: transparent;
-  stroke-width: 18px;
-}
-
-.actionSemanticEdgeHitArea:active {
-  cursor: grabbing;
-}
-
 .ownerNode,
-.neighborNode,
-.resourceNode,
-.actionNode,
-.groupNode {
+.neighborNode {
   cursor: grab;
   outline: none;
 }
 
-.groupNode {
-  cursor: pointer;
-}
-
 .ownerNode:active,
-.neighborNode:active,
-.resourceNode:active,
-.actionNode:active {
+.neighborNode:active {
   cursor: grabbing;
 }
 
@@ -254,10 +151,7 @@
 
 .ownerLabel,
 .relationNode text,
-.neighborNode text,
-.resourceNode text,
-.actionNode text,
-.groupNode text {
+.neighborNode text {
   pointer-events: none;
   user-select: none;
 }
@@ -290,186 +184,12 @@
   stroke-width: 2;
 }
 
-.metricNodeBody {
-  stroke: var(--color-text-inverse);
-  stroke-width: 2;
-}
-
-.metricAtomic .metricNodeBody {
-  fill: var(--graph-metric-atomic);
-}
-
-.metricDerived .metricNodeBody {
-  fill: var(--graph-metric-derived);
-}
-
-.metricComposite .metricNodeBody {
-  fill: var(--graph-metric-composite);
-}
-
-.moreMetricsNode {
-  cursor: pointer;
-  outline: none;
-}
-
-.moreMetricsNode circle {
-  fill: var(--color-bg-raised);
-  stroke-dasharray: 3 3;
-  stroke-width: 1.5;
-}
-
-.moreMetricsNode text {
-  fill: var(--color-text-primary);
-  font-size: 12px;
-  font-weight: 700;
-  pointer-events: none;
-}
-
-.moreMetricsNode:hover circle,
-.moreMetricsNode:focus-visible circle {
-  fill-opacity: 0.28;
-  stroke-width: 2.5;
-}
-
-.moreAtomicMetrics circle {
-  stroke: var(--graph-metric-atomic);
-}
-
-.moreAtomicMetrics:hover circle,
-.moreAtomicMetrics:focus-visible circle {
-  fill: var(--graph-metric-atomic);
-}
-
-.moreDerivedMetrics circle {
-  stroke: var(--graph-metric-derived);
-}
-
-.moreDerivedMetrics:hover circle,
-.moreDerivedMetrics:focus-visible circle {
-  fill: var(--graph-metric-derived);
-}
-
-.moreCompositeMetrics circle {
-  stroke: var(--graph-metric-composite);
-}
-
-.moreCompositeMetrics:hover circle,
-.moreCompositeMetrics:focus-visible circle {
-  fill: var(--graph-metric-composite);
-}
-
-.actionNode > circle {
-  fill: #d89614;
-  stroke: var(--color-text-inverse);
-  stroke-width: 2;
-}
-
-.actionNodeFocused {
-  cursor: grab;
-}
-
-.actionNodeFocused > circle {
-  filter: drop-shadow(0 0 8px rgb(216 150 20 / 42%));
-}
-
-.actionNodeActive > circle {
-  filter: drop-shadow(0 0 10px rgb(22 119 255 / 58%));
-  stroke: #69b1ff;
-  stroke-width: 4;
-}
-
-.actionNodeAvailable {
-  opacity: 0.72;
-}
-
-.actionSemanticNode {
-  cursor: grab;
-}
-
-.actionSemanticNode:active {
-  cursor: grabbing;
-}
-
-.actionSemanticNode rect {
-  fill: color-mix(in srgb, var(--color-bg-raised) 96%, transparent);
-  stroke-width: 1.5;
-}
-
-.actionTriggerNode rect {
-  stroke: #7a92b2;
-}
-
-.actionExecutionNode rect {
-  stroke: #178c9e;
-}
-
-.actionImpactNode rect {
-  stroke: #8f75c9;
-}
-
-.actionSemanticTitle,
-.actionSemanticDescription,
-.actionSemanticToolName {
-  pointer-events: none;
-  user-select: none;
-}
-
-.actionSemanticTitle {
-  fill: var(--color-text-primary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.actionSemanticDescription {
-  fill: var(--color-text-secondary);
-  font-size: 11px;
-}
-
-.actionSemanticToolName {
-  fill: var(--color-text-primary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.groupNode rect {
-  fill: color-mix(in srgb, var(--color-bg-raised) 88%, transparent);
-  stroke-width: 2;
-}
-
-.groupNode text {
-  fill: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.metricGroupNode rect {
-  stroke: #8f75c9;
-}
-
-.actionGroupNode rect {
-  stroke: #db9b35;
-}
-
-.metricGroupNode.groupNodeExpanded rect {
-  fill: color-mix(in srgb, var(--graph-metric-composite) 20%, var(--color-bg-raised));
-}
-
-.actionGroupNode.groupNodeExpanded rect {
-  fill: color-mix(in srgb, #d89614 20%, var(--color-bg-raised));
-}
-
 .ownerNode:focus-visible circle,
 .relationNode:focus-visible rect,
 .neighborNode:focus-visible circle,
-.resourceNode:focus-visible .metricNodeBody,
-.actionNode:focus-visible > circle,
-.groupNode:focus-visible rect,
 .ownerNode:hover circle,
 .relationNode:hover rect,
-.neighborNode:hover circle,
-.resourceNode:hover .metricNodeBody,
-.actionNode:hover > circle,
-.groupNode:hover rect {
+.neighborNode:hover circle {
   filter: drop-shadow(0 0 6px rgba(22, 119, 255, 0.38));
   stroke: #1677ff;
   stroke-width: 3;
@@ -541,52 +261,6 @@
   background: var(--color-bg-raised);
 }
 
-.metricGroupLegend::before,
-.actionGroupLegend::before {
-  width: 16px !important;
-  height: 8px !important;
-  border-radius: 4px !important;
-  background: var(--color-bg-raised);
-}
-
-.metricGroupLegend::before {
-  border: 1px solid #8f75c9;
-}
-
-.actionGroupLegend::before {
-  border: 1px solid #db9b35;
-}
-
-.atomicMetricLegend::before,
-.derivedMetricLegend::before,
-.compositeMetricLegend::before {
-  width: 11px !important;
-  height: 11px !important;
-}
-
-.atomicMetricLegend::before {
-  background: var(--graph-metric-atomic);
-}
-
-.derivedMetricLegend::before {
-  background: var(--graph-metric-derived);
-}
-
-.compositeMetricLegend::before {
-  background: var(--graph-metric-composite);
-}
-
-.metricDependencyLegend::before {
-  width: 16px !important;
-  height: 2px !important;
-  border-radius: 0 !important;
-  background: var(--graph-metric-composite);
-}
-
-.actionLegend::before {
-  background: #d89614;
-}
-
 .emptyHint {
   left: 50%;
   max-width: calc(100% - 32px);
@@ -650,19 +324,6 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-.drawerEllipsis,
-.drawerDescriptionEllipsis {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.drawerEllipsis {
-  max-width: 230px;
 }
 
 @media (max-width: 900px) {

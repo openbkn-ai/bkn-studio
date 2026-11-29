@@ -6,20 +6,18 @@
  */
 
 import {
-  ApiOutlined,
   AppstoreOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
   DownOutlined,
-  FunctionOutlined,
   ReadOutlined,
   RightOutlined,
-  ToolOutlined,
 } from "@ant-design/icons";
 import { Alert, Empty, Input, Select, Spin, Tag } from "antd";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { extensionSlot } from "@/framework/extension/registry";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
@@ -27,7 +25,7 @@ import {
   listTopResourceChildCategories,
   listTopLevelAuthzObjects,
   listTopResourceChildren,
-  TOP_LEVEL_AUTHZ_RESOURCE_TYPES,
+  topLevelAuthzResourceTypes,
   type TopResourceChildPage,
   type TopResourceType,
 } from "@/modules/system-admin/services/authz-objects.service";
@@ -48,10 +46,6 @@ const ICONS: Record<string, ReactNode> = {
   catalog: <DatabaseOutlined />,
   knowledge_base: <ReadOutlined />,
   knowledge_network: <DeploymentUnitOutlined />,
-  mcp: <ApiOutlined />,
-  skill: <AppstoreOutlined />,
-  tool_box: <ToolOutlined />,
-  function: <FunctionOutlined />,
 };
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -165,10 +159,12 @@ export function TopResourceAuthorizationPanel({
             setResourceType(value);
             setPage(1);
           }}
-          options={TOP_LEVEL_AUTHZ_RESOURCE_TYPES.filter(resourceTypeAvailable).map((type) => ({
-            label: resourceTypeLabel(type),
-            value: type,
-          }))}
+          options={topLevelAuthzResourceTypes()
+            .filter(resourceTypeAvailable)
+            .map((type) => ({
+              label: resourceTypeLabel(type),
+              value: type,
+            }))}
           placeholder={t("systemAdmin.objectGrants.topResourceTypeAll")}
           value={resourceType}
         />
@@ -215,7 +211,12 @@ export function TopResourceAuthorizationPanel({
               ) : (
                 <span />
               )}
-              <span className={styles.authzAvatar}>{ICONS[root.type] ?? <AppstoreOutlined />}</span>
+              <span className={styles.authzAvatar}>
+                {ICONS[root.type] ??
+                  extensionSlot("agentCypherAuthzResources")?.icons?.[root.type] ?? (
+                    <AppstoreOutlined />
+                  )}
+              </span>
               <div className={styles.topResourceName}>
                 <strong>{root.name}</strong>
                 <small>{root.sub || root.id}</small>

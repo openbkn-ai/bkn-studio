@@ -177,3 +177,45 @@ describe("RequireEdition · 能力确实可用", () => {
     expect(screen.queryByText("common.entitlement.unlockTitle")).toBeNull();
   });
 });
+
+describe("RequireEdition · page missing from the frontend build", () => {
+  it("names the missing image for a licensed deployment instead of letting the page through", () => {
+    contextState.snapshot = entitlement({
+      capabilities: [CAPABILITIES.RBAC_BASIC],
+      edition: "professional",
+      extensions: [CAPABILITIES.RBAC_BASIC],
+      licensed: true,
+      state: "valid",
+    });
+
+    render(
+      <RequireEdition
+        missingInFrontend
+        mountLockedContent={false}
+        capability={CAPABILITIES.RBAC_BASIC}
+        minEdition="professional"
+      >
+        <p>protected</p>
+      </RequireEdition>,
+    );
+
+    expect(screen.queryByText("protected")).toBeNull();
+    expect(screen.getByText("common.entitlement.imageMissingTitle")).toBeTruthy();
+  });
+
+  it("still points to the licence where it is the licence that falls short", () => {
+    contextState.snapshot = entitlement({});
+
+    render(
+      <RequireEdition
+        missingInFrontend
+        capability={CAPABILITIES.RBAC_BASIC}
+        minEdition="professional"
+      >
+        <p>protected</p>
+      </RequireEdition>,
+    );
+
+    expect(screen.getByText("common.entitlement.unlockTitle")).toBeTruthy();
+  });
+});

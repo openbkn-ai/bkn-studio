@@ -6,9 +6,10 @@
  */
 
 import { render, screen, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/app/locales/i18n";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { resourceTypeLabel } from "@/modules/system-admin/utils/resource-catalog";
 
 type MockSelectOption = { label: string; options?: MockSelectOption[]; value?: string };
@@ -66,8 +67,29 @@ beforeAll(() => {
   );
 });
 
+afterEach(() => {
+  resetExtensionsForTesting();
+});
+
 describe("ResourceGrantEditor resource choices", () => {
-  it("offers Function as its own role grant resource after the registry loads", async () => {
+  it("offers Function as its own role grant resource when an extension adds the execution types", async () => {
+    registerExtension({
+      id: "test-authz-resources",
+      slots: {
+        agentCypherAuthzResources: {
+          resourceTypes: ["action_type", "function", "mcp", "metric", "skill", "tool_box"],
+          typeGroups: [{ key: "execution", types: ["function", "tool_box", "mcp", "skill"] }],
+          vocabulary: {
+            objectTypes: ["function", "tool_box", "mcp", "skill"],
+            resourceTypes: [{ type: "function", operations: ["view", "modify", "execute"] }],
+            fallbackLabels: { function: "函数集", tool_box: "工具集", mcp: "MCP", skill: "Skill" },
+            operationRequirements: { "function:modify": ["view"] },
+            descriptionTypes: [],
+            requestOperations: {},
+          },
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
     render(<ResourceGrantEditor onChange={vi.fn()} value={[]} />);
 
     const executionGroup = await screen.findByRole("group", {
@@ -76,5 +98,18 @@ describe("ResourceGrantEditor resource choices", () => {
     expect(
       within(executionGroup).getByRole("option", { name: resourceTypeLabel("function") }),
     ).toBeTruthy();
+  });
+
+  it("offers no execution group without such an extension", async () => {
+    render(<ResourceGrantEditor onChange={vi.fn()} value={[]} />);
+
+    await screen.findByRole("group", {
+      name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.data"),
+    });
+    expect(
+      screen.queryByRole("group", {
+        name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.execution"),
+      }),
+    ).toBeNull();
   });
 });

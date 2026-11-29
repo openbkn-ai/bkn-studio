@@ -5,51 +5,24 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { Result } from "antd";
 import { useTranslation } from "react-i18next";
 
 import { useAppServices } from "@/framework/context/use-app-services";
-import { CAPABILITIES } from "@/framework/entitlement/capabilities";
-import { capabilitySatisfied } from "@/framework/entitlement/upgrade-reason";
-import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
+import { extensionSlot } from "@/framework/extension/registry";
 import type { KnowledgeNetworkWorkspaceSection } from "@/modules/knowledge-network/contracts/scenes";
-import { ActionTypeListPanel } from "@/modules/knowledge-network/components/action-type/ActionTypeListPanel";
-import { CapabilityListPanel } from "@/modules/knowledge-network/components/capability/CapabilityListPanel";
 import { ConceptGroupListPanel } from "@/modules/knowledge-network/components/concept-group/ConceptGroupListPanel";
-import { EventClassListPanel } from "@/modules/knowledge-network/components/event-class/EventClassListPanel";
-import { ObjectMetricListPanel } from "@/modules/knowledge-network/components/object-metric/ObjectMetricListPanel";
 import { ObjectTypeListPanel } from "@/modules/knowledge-network/components/object-type/ObjectTypeListPanel";
 import { RelationTypeListPanel } from "@/modules/knowledge-network/components/relation-type/RelationTypeListPanel";
 import {
-  deleteKnowledgeNetworkActionType,
   deleteKnowledgeNetworkConceptGroup,
   deleteKnowledgeNetworkObjectType,
   deleteKnowledgeNetworkRelationType,
   importKnowledgeNetworkConceptGroup,
 } from "@/modules/knowledge-network/services/knowledge-network.service";
-import {
-  attachKnowledgeNetworkCapabilities,
-  detachKnowledgeNetworkCapabilities,
-} from "@/modules/knowledge-network/services/capability-binding.service";
 import { useWorkspaceData } from "@/modules/knowledge-network/scenes/workspace/useWorkspaceData";
 import { useDefinitionDeleteRefusal } from "@/modules/knowledge-network/components/definition-declarations/definition-delete-refusal";
 
 type WorkspaceData = ReturnType<typeof useWorkspaceData>;
-
-/** The three capability sections differ only in what they mount; one panel serves all of them. */
-const CAPABILITY_SECTION_KIND = {
-  apis: "api",
-  functions: "function",
-  mcp: "mcp",
-  skills: "skill",
-} as const;
-
-const CAPABILITY_SECTION_TYPE = {
-  apis: "function",
-  functions: "function",
-  mcp: "mcp_tool",
-  skills: "skill",
-} as const;
 
 type WorkspaceResourceSectionProps = {
   canDelete: boolean;
@@ -80,14 +53,7 @@ export function WorkspaceResourceSection({
   const { t } = useTranslation();
   const { message } = useAppServices();
   const showDeleteError = useDefinitionDeleteRefusal();
-  const { snapshot } = useEntitlementContext();
-  // As the workspace sidebar decides whether to offer the entry.
-  const eventClassesLicensed = capabilitySatisfied(
-    CAPABILITIES.KN_EVENTS,
-    snapshot,
-    "professional",
-    false,
-  );
+  const DynamicSection = extensionSlot("WorkspaceDynamicSection");
 
   switch (section) {
     case "concept-groups":
@@ -152,82 +118,24 @@ export function WorkspaceResourceSection({
         />
       );
     case "action-types":
-      return (
-        <ActionTypeListPanel
-          canModify={canModify}
-          canDelete={canDelete}
-          networkId={networkId}
-          networkName={networkName}
-          onDelete={async (records) => {
-            const failed = await deleteEach(records, (record) =>
-              deleteKnowledgeNetworkActionType(networkId, record.id),
-            );
-            if (failed) {
-              showDeleteError(failed.reason, records);
-              return;
-            }
-            void message.success(t("common.success"));
-          }}
-        />
-      );
     case "event-classes":
-      return eventClassesLicensed ? (
-        <EventClassListPanel
-          canDelete={canDelete}
-          canModify={canModify}
-          key={networkId}
-          networkId={networkId}
-          onDefinitionsChanged={() => void data.reloadDetail()}
-        />
-      ) : (
-        <Result status="info" title={t("knowledgeNetwork.eventClasses.unavailable")} />
-      );
     case "metrics":
-      return (
-        <ObjectMetricListPanel
-          canDelete={canDelete}
-          canModify={canModify}
-          key={networkId}
-          networkId={networkId}
-          networkName={networkName}
-        />
-      );
     case "functions":
     case "apis":
     case "mcp":
-    case "skills": {
-      const kind = CAPABILITY_SECTION_KIND[section];
-      const capabilityType = CAPABILITY_SECTION_TYPE[section];
-      const sectionData =
-        section === "skills"
-          ? data.skills
-          : section === "mcp"
-            ? data.mcpTools
-            : section === "apis"
-              ? data.apis
-              : data.functions;
-      return (
-        <CapabilityListPanel
-          canDelete={canModify}
+    case "skills":
+      // Pages of the Dynamic Model: a build without them has nothing to show here.
+      return DynamicSection ? (
+        <DynamicSection
+          applyStatistics={data.applyStatistics}
+          canDelete={canDelete}
           canModify={canModify}
-          data={sectionData}
-          kind={kind}
-          loading={data.sectionLoading}
-          onDetach={async (bindingIds) => {
-            await detachKnowledgeNetworkCapabilities(networkId, bindingIds);
-            await data.reloadCapabilities(capabilityType);
-          }}
-          onMount={async (inputs) => {
-            const created = await attachKnowledgeNetworkCapabilities(networkId, inputs);
-            await data.reloadCapabilities(capabilityType);
-            return created.length;
-          }}
-          onRefresh={async () => {
-            await data.reloadCapabilities(capabilityType);
-          }}
+          networkId={networkId}
+          networkName={networkName}
+          reloadDetail={data.reloadDetail}
+          section={section}
         />
-      );
-    }
+      ) : null;
     default:
       return null;
   }

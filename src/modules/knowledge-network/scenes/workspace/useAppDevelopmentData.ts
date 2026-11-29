@@ -10,31 +10,24 @@ import { useEffect, useMemo, useState } from "react";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
+import { extensionSlot } from "@/framework/extension/registry";
+import type { WorkspaceAppDevelopmentExtras } from "@/framework/extension/slots/workspace";
 import {
-  actionCall,
   cypherCall,
-  functionCall,
-  metricCall,
   queryObjectsCall,
   searchCall,
   type SampleRow,
   type ToolCall,
 } from "@/modules/knowledge-network/services/app-development-examples";
 import {
-  fetchFirstMountedFunction,
   fetchOAuthEndpoints,
   fetchPlatformVersion,
 } from "@/modules/knowledge-network/services/app-development.service";
 import type { OsdkRelation } from "@/modules/knowledge-network/services/app-development-osdk";
 import type { OAuthEndpoints } from "@/modules/knowledge-network/services/app-development-render";
 import {
-  getKnowledgeNetworkActionTypeDetail,
-  listKnowledgeNetworkActionTypes,
-} from "@/modules/knowledge-network/services/action-type.service";
-import {
   fetchKnDetailRest,
   fetchObjectInstances,
-  fetchObjectTypes,
   listMcpTools,
   type ContextLoaderEnv,
   type KnDetail,
@@ -63,10 +56,10 @@ export type AppDevelopmentData = {
   objectTypes: Array<{ id: string; name: string }>;
   cypher: { call: ToolCall; name: string; anchored: boolean } | null;
   search: { call: ToolCall; name: string } | null;
-  /** undefined when the edition has no object metrics: the section is not shown at all. */
-  metric?: { call: ToolCall; metricId: string; name: string; version: number } | null;
-  action: { call: ToolCall; actionTypeId: string; name: string; createsObjects: boolean } | null;
-  fn: { call: ToolCall; name: string } | null;
+  /** Examples of the Dynamic Model; each is undefined, and not shown, in a build without it. */
+  metric?: WorkspaceAppDevelopmentExtras["metric"];
+  action?: WorkspaceAppDevelopmentExtras["action"];
+  fn?: WorkspaceAppDevelopmentExtras["fn"];
   /** null when the platform's OAuth metadata could not be read. */
   oauth: OAuthEndpoints | null;
 };
@@ -75,9 +68,6 @@ type State =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; data: AppDevelopmentData };
-
-/** At most this many object types are read for metrics; the page needs only the first one. */
-const METRIC_SCAN_LIMIT = 50;
 
 function settled<T>(result: PromiseSettledResult<T>): T | null {
   return result.status === "fulfilled" ? result.value : null;
@@ -90,16 +80,13 @@ async function loadAppDevelopmentData(
   metricsAvailable: boolean,
   signal: AbortSignal,
 ): Promise<AppDevelopmentData> {
-  const [detailResult, indexResult, actionsResult, fnResult, versionResult, toolsResult, oauth] =
-    await Promise.allSettled([
-      fetchKnDetailRest(env, auth, signal),
-      listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
-      listKnowledgeNetworkActionTypes(networkId, { skipErrorToast: true }),
-      fetchFirstMountedFunction(env, auth, signal),
-      fetchPlatformVersion(),
-      listMcpTools(env, auth, signal),
-      fetchOAuthEndpoints(signal),
-    ]);
+  const [detailResult, indexResult, versionResult, toolsResult, oauth] = await Promise.allSettled([
+    fetchKnDetailRest(env, auth, signal),
+    listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
+    fetchPlatformVersion(),
+    listMcpTools(env, auth, signal),
+    fetchOAuthEndpoints(signal),
+  ]);
   if (detailResult.status === "rejected") throw detailResult.reason;
   const detail: KnDetail = detailResult.value;
   const knId = env.knId;
@@ -188,61 +175,24 @@ async function loadAppDevelopmentData(
       }
     : null;
 
-  const metric = async () => {
-    if (!metricsAvailable) return undefined;
-    const ids = queryable.slice(0, METRIC_SCAN_LIMIT).map((objectType) => objectType.id);
-    if (ids.length === 0) return null;
-    const objectTypes = await fetchObjectTypes(env, ids, auth, signal).catch(() => []);
-    for (const objectType of objectTypes) {
-      for (const item of objectType.related_metrics ?? []) {
-        if (item.id && typeof item.version === "number") {
-          return {
-            call: metricCall(knId, item.id, item.version),
-            metricId: item.id,
-            name: item.name ?? item.id,
-            version: item.version,
-          };
-        }
-      }
-    }
-    return null;
-  };
+  const loadExtras = extensionSlot("workspaceLoadAppDevelopmentExtras");
+  const extras = async (): Promise<WorkspaceAppDevelopmentExtras> =>
+    loadExtras
+      ? loadExtras({
+          auth,
+          env,
+          metricsAvailable,
+          networkId,
+          queryableObjectTypeIds: queryable.map((objectType) => objectType.id),
+          sample,
+          signal,
+        }).catch(() => ({}))
+      : {};
 
-  const action = async () => {
-    const first = settled(actionsResult)?.at(0);
-    if (!first) return null;
-    const actionDetail = await getKnowledgeNetworkActionTypeDetail(networkId, first.id, {
-      skipErrorToast: true,
-    }).catch(() => null);
-    const inputs = (actionDetail?.executionConfig.parameters ?? [])
-      .filter((parameter) => parameter.valueFrom === "input")
-      .map((parameter) => ({ name: parameter.name, type: parameter.type }));
-    const createsObjects = first.actionKind === "create";
-    const targetRow =
-      !createsObjects && queryableIds.has(first.objectTypeId)
-        ? await sample(first.objectTypeId)
-        : null;
-    return {
-      call: actionCall(knId, first.id, inputs, targetRow, { createsObjects }),
-      actionTypeId: first.id,
-      name: first.name || first.id,
-      createsObjects,
-    };
-  };
-
-  const mounted = settled(fnResult);
-  const fn = mounted
-    ? {
-        call: functionCall(knId, mounted.toolboxId, mounted.toolId, mounted.inputSchema),
-        name: mounted.name,
-      }
-    : null;
-
-  const [queryObjectsData, cypherData, metricData, actionData] = await Promise.all([
+  const [queryObjectsData, cypherData, extrasData] = await Promise.all([
     queryObjects(),
     cypher(),
-    metric(),
-    action(),
+    extras(),
   ]);
 
   return {
@@ -255,9 +205,7 @@ async function loadAppDevelopmentData(
     })),
     cypher: cypherData,
     search,
-    metric: metricData,
-    action: actionData,
-    fn,
+    ...extrasData,
     oauth: settled(oauth),
   };
 }
