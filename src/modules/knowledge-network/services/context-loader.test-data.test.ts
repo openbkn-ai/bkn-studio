@@ -7,6 +7,8 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
+
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 
 import {
@@ -60,7 +62,9 @@ describe("opSupportsTestData with an extension", () => {
     resetExtensionsForTesting();
     registerExtension({
       id: "test-fill",
-      slots: { contextLoaderTestData: { opIds: ["query_metric"], fill: async () => null } },
+      slots: {
+        contextLoaderTestData: { opIds: ["query_metric"], fill: () => Promise.resolve(null) },
+      },
     } as unknown as Parameters<typeof registerExtension>[0]);
     expect(opSupportsTestData("query_metric")).toBe(true);
   });

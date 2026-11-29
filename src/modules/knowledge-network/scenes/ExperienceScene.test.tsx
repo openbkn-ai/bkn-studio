@@ -168,10 +168,11 @@ describe("ExperienceScene extension test data", () => {
       slots: {
         contextLoaderTestData: {
           opIds: ["query_object_instance"],
-          fill: async () => ({
-            body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
-            note: "extension fill",
-          }),
+          fill: () =>
+            Promise.resolve({
+              body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
+              note: "extension fill",
+            }),
         },
       },
     } as unknown as Parameters<typeof registerExtension>[0]);

@@ -31,11 +31,7 @@ vi.mock(
   }),
 );
 
-import {
-  registerExtension,
-  resetExtensionsForTesting,
-  type StudioExtension,
-} from "@/framework/extension/registry";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { getKnowledgeNetworkObjectTypeDetail } from "@/modules/knowledge-network/services/knowledge-network.service";
 import { renderWithoutAntdStyles } from "@/test/render-without-antd-styles";
 import type { ObjectTypeDataProperty } from "@/modules/knowledge-network/types/object-type";
@@ -142,7 +138,7 @@ describe("OntologyInspectorPanel", () => {
       capability: "kn_events",
       id: "test-event-class-mark",
       slots: { ObjectTypeEventClassMark: () => <span data-testid="event-class-tag" /> },
-    } as unknown as StudioExtension);
+    });
     renderPanel(null, new Set(["inpatient"]));
 
     const tags = screen.getAllByTestId("event-class-tag");
