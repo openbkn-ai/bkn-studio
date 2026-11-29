@@ -238,8 +238,12 @@ describe("the value type form in the list drawer", () => {
 
     save();
 
-    expect(await screen.findAllByText(`${PREFIX}.form.enumDuplicate`)).toHaveLength(2);
-    expect(screen.getByText(`${PREFIX}.form.enumValueInvalid`)).toBeInTheDocument();
+    // Each enum row is its own form field, and antd renders each field's error as its validation
+    // settles, so the three messages appear one by one: wait for all of them together.
+    await waitFor(() => {
+      expect(screen.getAllByText(`${PREFIX}.form.enumDuplicate`)).toHaveLength(2);
+      expect(screen.getByText(`${PREFIX}.form.enumValueInvalid`)).toBeInTheDocument();
+    });
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
