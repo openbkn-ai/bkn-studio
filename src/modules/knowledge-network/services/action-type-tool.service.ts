@@ -470,6 +470,7 @@ async function fetchMcpToolInputSchema(
           string,
           {
             description?: string;
+            title?: string;
             properties?: Record<string, unknown>;
             required?: string[];
             type?: string;
@@ -506,13 +507,14 @@ async function fetchMcpToolInputSchema(
             .sort((left, right) => left.localeCompare(right))
             .map((childName) => {
               const child = property.properties?.[childName] as
-                { description?: string; type?: string } | undefined;
+                { description?: string; title?: string; type?: string } | undefined;
 
               return {
                 name: childName,
                 key: `${name}.${childName}`,
                 type: child?.type ?? "string",
                 description: child?.description,
+                ...(child?.title ? { title: child.title } : {}),
                 source: "Body",
               };
             })
@@ -522,7 +524,8 @@ async function fetchMcpToolInputSchema(
         name,
         key: name,
         type: property.type ?? "object",
-        description: property.description ?? tool?.description,
+        description: property.description,
+        ...(property.title ? { title: property.title } : {}),
         source: "Body",
         children,
       };

@@ -14,6 +14,7 @@ const postMock = vi.hoisted(() => vi.fn<HttpPost>());
 const getMock = vi.hoisted(() => vi.fn());
 const putMock = vi.hoisted(() => vi.fn<HttpPost>());
 const getToolboxMetadata = vi.hoisted(() => vi.fn());
+const resolveToolInputs = vi.hoisted(() => vi.fn());
 
 function createdActionEntry(): BackendActionTypeCreateEntry {
   const body = postMock.mock.calls[0]?.[1] as
@@ -39,6 +40,7 @@ vi.mock(
 );
 vi.mock("@/modules/knowledge-network/services/action-type-tool.service", () => ({
   getActionTypeToolboxMetadataType: getToolboxMetadata,
+  resolveActionTypeToolInputSchema: resolveToolInputs,
 }));
 
 describe("action-type.service - listKnowledgeNetworkActionTypePage", () => {
@@ -928,6 +930,106 @@ describe("action-type.service - executeKnowledgeNetworkActionTypeNow", () => {
     );
   });
 
+  it("resolves dynamic parameter labels by full path without changing the input contract", async () => {
+    const service = await import("./action-type.service");
+    const schema = {
+      type: "object",
+      properties: {
+        dynamic_params: {
+          type: "object",
+          properties: {
+            data: {
+              type: "object",
+              properties: {
+                brand_name: { type: "string" },
+                amount: { type: "number", title: "Configured amount" },
+              },
+            },
+            other: { type: "object", properties: { brand_name: { type: "string" } } },
+          },
+        },
+      },
+    };
+    postMock.mockResolvedValueOnce({
+      data: {
+        execution_schema: schema,
+        action_source: { type: "tool", box_id: "box", tool_id: "rename" },
+      },
+    });
+    resolveToolInputs.mockResolvedValueOnce([
+      {
+        key: "data",
+        name: "data",
+        type: "object",
+        children: [
+          {
+            key: "data.brand_name",
+            name: "brand_name",
+            type: "string",
+            title: "品牌名称",
+            description: "新的品牌名称",
+          },
+          { key: "data.amount", name: "amount", type: "number", description: "Amount from tool" },
+        ],
+      },
+    ]);
+    const result = await service.getActionTypeExecutionSchema("kn-1", "rename", {
+      publishedOnly: true,
+      includeParameterLabels: true,
+    });
+    expect(result.properties?.dynamic_params.properties?.data.properties?.brand_name).toEqual({
+      type: "string",
+      title: "品牌名称",
+      description: "新的品牌名称",
+    });
+    expect(result.properties?.dynamic_params.properties?.data.properties?.amount.title).toBe(
+      "Configured amount",
+    );
+    expect(
+      result.properties?.dynamic_params.properties?.other.properties?.brand_name.title,
+    ).toBeUndefined();
+    expect(schema.properties.dynamic_params.properties.data.properties.brand_name).toEqual({
+      type: "string",
+    });
+    expect(resolveToolInputs).toHaveBeenCalledWith(
+      expect.objectContaining({ boxId: "box", toolId: "rename" }),
+    );
+  });
+  it.each(["description", "unavailable", "ambiguous"])(
+    "handles %s tool labels safely",
+    async (mode) => {
+      const service = await import("./action-type.service");
+      const schema = {
+        type: "object",
+        properties: {
+          dynamic_params: { type: "object", properties: { brand_name: { type: "string" } } },
+        },
+      };
+      postMock.mockResolvedValueOnce({
+        data: {
+          execution_schema: schema,
+          action_source: { type: "tool", box_id: "box", tool_id: "rename" },
+        },
+      });
+      const field = {
+        key: "brand_name",
+        name: "brand_name",
+        type: "string",
+        description: "品牌名称",
+      };
+      if (mode === "unavailable") resolveToolInputs.mockRejectedValueOnce(new Error("forbidden"));
+      else
+        resolveToolInputs.mockResolvedValueOnce(
+          mode === "ambiguous" ? [field, { ...field, source: "Query" }] : [field],
+        );
+      const result = await service.getActionTypeExecutionSchema("kn-1", "rename", {
+        includeParameterLabels: true,
+      });
+      expect(result.properties?.dynamic_params.properties?.brand_name.title).toBe(
+        mode === "description" ? "品牌名称" : undefined,
+      );
+    },
+  );
   it("loads definition-only execution schema and rejects a missing contract", async () => {
     const service = await import("./action-type.service");
     postMock.mockResolvedValueOnce({

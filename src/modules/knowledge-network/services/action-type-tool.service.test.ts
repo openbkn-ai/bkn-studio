@@ -191,6 +191,53 @@ describe("resolveActionTypeActionSourceDisplay", () => {
     await expectation;
   });
 
+  it.each(["tool", "mcp"] as const)(
+    "preserves nested %s parameter business titles",
+    async (type) => {
+      vi.resetModules();
+      vi.stubEnv("VITE_USE_MOCK", "false");
+      const properties = {
+        data: {
+          type: "object",
+          properties: {
+            brand_name: { type: "string", title: "品牌名称", description: "新的品牌名称" },
+          },
+        },
+      };
+      executionFactoryMocks.getToolDetail.mockResolvedValue({
+        apiSpec: {
+          request_body: {
+            content: { "application/json": { schema: { type: "object", properties } } },
+          },
+        },
+      });
+      httpGet.mockResolvedValue({
+        data: {
+          tools: [
+            {
+              name: "rename",
+              description: "Tool-level description",
+              inputSchema: { type: "object", properties },
+            },
+          ],
+        },
+      });
+      const { resolveActionTypeToolInputSchema } = await import("./action-type-tool.service");
+      const result = await resolveActionTypeToolInputSchema({
+        type,
+        boxId: "box",
+        toolId: "rename",
+        mcpId: "mcp",
+        toolName: "rename",
+      });
+      expect(result[0].description || undefined).toBeUndefined();
+      expect(result[0].children?.[0]).toMatchObject({
+        key: "data.brand_name",
+        title: "品牌名称",
+        description: "新的品牌名称",
+      });
+    },
+  );
   it("does not return mock input parameters when the real tool lookup fails", async () => {
     vi.resetModules();
     vi.stubEnv("VITE_USE_MOCK", "false");
