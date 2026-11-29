@@ -21,7 +21,8 @@ export type AgentCypherSlots = {
   agentCypherPublishFunction: ComponentType<{ networkId: string; query: string }>;
   /**
    * Where a screen of the execution factory shows a resource a permission request is about
-   * (toolbox, MCP service, Skill); resourceId is the raw id, the build encodes it. undefined when the build has no page for that resource.
+   * (toolbox, MCP service, Skill); resourceId is the raw id, the build encodes it. The path is relative to the app base and has no leading slash
+   * (Studio strips leading slashes either way). undefined when the build has no page for that resource.
    */
   agentCypherExecutionResourcePath: (
     resourceType: string,

@@ -6,6 +6,10 @@
  */
 
 import {
+  resourceDetailUrl,
+  resourceLinkAction,
+} from "@/modules/account/components/permission-request-resource-link";
+import {
   ApartmentOutlined,
   AppstoreOutlined,
   DatabaseOutlined,
@@ -190,12 +194,6 @@ export function PermissionRequestsPanel({
       .join(t("account.permissionRequests.operationSeparator"));
   const resourceName = (request: PermissionRequest) =>
     request.resource_name || `${request.resource_type}:${request.resource_id}`;
-  const resourceCheckMessageKey = (result: ResourceCheckState["result"]) => {
-    if (result === "not_found") return "account.permissionRequests.resourceDeletedNotice";
-    if (result === "forbidden") return "account.permissionRequests.resourceDetailsForbidden";
-    if (result === "unsupported") return "account.permissionRequests.resourceDetailsUnavailable";
-    return "account.permissionRequests.resourceCheckFailed";
-  };
   const requestContentText = (request: PermissionRequest) =>
     t("account.permissionRequests.contentTextValue", {
       resource: resourceName(request),
@@ -245,7 +243,7 @@ export function PermissionRequestsPanel({
   const openResourceDetail = (request: PermissionRequest) => {
     const path = resourceDetailPath(request);
     if (resourceCheck?.id !== request.id || resourceCheck.result !== "exists" || !path) return;
-    window.open(`${import.meta.env.BASE_URL}${path}`, "_blank", "noopener,noreferrer");
+    window.open(resourceDetailUrl(import.meta.env.BASE_URL, path), "_blank", "noopener,noreferrer");
   };
   function proposalContent(request: PermissionRequest) {
     if (!request.proposal_kind || request.proposal_kind === "grant" || !request.proposal_payload)
@@ -297,16 +295,11 @@ export function PermissionRequestsPanel({
       <button
         className={`${styles.resourcePill} ${styles.resourcePillAction}`}
         onClick={() => {
-          const path = resourceDetailPath(request);
-          if (result === "exists" && path) {
-            openResourceDetail(request);
-            return;
-          }
-          if (result === "checking") {
+          const action = resourceLinkAction(result, resourceDetailPath(request));
+          if (action.kind === "open") openResourceDetail(request);
+          else if (action.kind === "checking")
             void message.info(t("account.permissionRequests.resourceChecking"));
-            return;
-          }
-          void message.warning(t(resourceCheckMessageKey(result)));
+          else void message.warning(t(action.key));
         }}
         title={resourceName(request)}
         type="button"

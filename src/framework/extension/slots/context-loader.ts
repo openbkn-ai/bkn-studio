@@ -24,7 +24,10 @@ export type ContextLoaderSlots = {
   /** Test-data fill for operations the extension owns. */
   contextLoaderTestData: {
     opIds: readonly string[];
-    /** A message is returned instead of a fill when the network has nothing to fill from. */
+    /**
+     * A message is returned instead of a fill when the network has nothing to fill from. In MCP
+     * mode Studio narrows the body to the arguments the reported tool declares.
+     */
     fill(context: {
       op: ContextLoaderOp;
       mode: ContextLoaderMode;

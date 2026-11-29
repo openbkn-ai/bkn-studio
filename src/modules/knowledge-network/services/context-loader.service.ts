@@ -351,7 +351,22 @@ export function buildTestData(
   sampleRow: Record<string, unknown> | null,
   inputSchema?: unknown,
 ): TestDataFill {
-  const fill = buildTestDataBody(op, mode, knId, detail, ot, sampleRow);
+  return narrowTestDataFill(
+    buildTestDataBody(op, mode, knId, detail, ot, sampleRow),
+    mode,
+    inputSchema,
+  );
+}
+
+/**
+ * Keeps the arguments the reported MCP tool declares in a filled request. Applies to every fill,
+ * including the ones an extension supplies: `/mcp-compact/` rejects undeclared arguments.
+ */
+export function narrowTestDataFill(
+  fill: TestDataFill,
+  mode: ContextLoaderMode,
+  inputSchema?: unknown,
+): TestDataFill {
   if (mode !== "mcp" || inputSchema === undefined || !fill.body) return fill;
   const args = parseBodyObject(fill.body);
   const narrowed = declaredArgs(args, inputSchema);

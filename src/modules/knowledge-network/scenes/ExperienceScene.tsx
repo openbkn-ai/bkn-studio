@@ -42,6 +42,7 @@ import {
   restContextLoaderOps,
   buildCurl,
   buildTestData,
+  narrowTestDataFill,
   exampleBodyText,
   fetchKnDetailRest,
   fetchObjectInstances,
@@ -638,7 +639,7 @@ export function ExperienceScene({
             message.warning(result.warning);
             return null;
           }
-          return result;
+          return result ? narrowTestDataFill(result, mode, currentTool?.inputSchema) : null;
         }
         if (op.id === "query_object_instance" && ot) {
           const rows = await fetchObjectInstances(env, ot.id, 1, tokenProvider, controller.signal);

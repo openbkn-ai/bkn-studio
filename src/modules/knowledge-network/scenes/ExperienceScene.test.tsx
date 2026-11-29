@@ -10,6 +10,8 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+
 import { ExperienceScene } from "./ExperienceScene";
 import type { ContextLoaderIntegrationPanel } from "./ContextLoaderIntegrationPanel";
 
@@ -155,5 +157,38 @@ describe("ExperienceScene response display", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(screen.getByLabelText("Response text").textContent).toBe(expected));
     expect(screen.getByLabelText("Response kind")).toHaveTextContent("json");
+  });
+});
+
+describe("ExperienceScene extension test data", () => {
+  it("narrows an extension's fill to the arguments the reported tool declares", async () => {
+    resetExtensionsForTesting();
+    registerExtension({
+      id: "test-fill",
+      slots: {
+        contextLoaderTestData: {
+          opIds: ["query_object_instance"],
+          fill: async () => ({
+            body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
+            note: "extension fill",
+          }),
+        },
+      },
+    } as unknown as Parameters<typeof registerExtension>[0]);
+    mocks.listMcpCatalog.mockResolvedValue({
+      tools: [
+        {
+          name: "query_object_instance",
+          inputSchema: {
+            type: "object",
+            properties: { kn_id: { type: "string" }, extra: { type: "number" } },
+          },
+        },
+      ],
+    });
+    const body = await renderConsole("mcp");
+    fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
+    await waitFor(() => expect(JSON.parse(body.value)).toEqual({ kn_id: "kn_demo", extra: 1 }));
+    resetExtensionsForTesting();
   });
 });
