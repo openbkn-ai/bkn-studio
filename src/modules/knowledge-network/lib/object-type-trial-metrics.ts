@@ -9,6 +9,10 @@ import type { ObjectTypeLogicProperty } from "@/modules/knowledge-network/types/
 
 export function filterInstanceTrialLogicProperties(logicProperties: ObjectTypeLogicProperty[]) {
   return logicProperties.filter(
-    (property) => property.type === "tool" || property.dataSource?.type === "tool",
+    (property) =>
+      property.type === "tool" ||
+      property.type === "cypher" ||
+      property.dataSource?.type === "tool" ||
+      property.dataSource?.type === "cypher",
   );
 }

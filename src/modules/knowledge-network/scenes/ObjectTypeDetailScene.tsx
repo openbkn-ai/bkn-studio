@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { logicPropertySourceSummary } from "@/modules/knowledge-network/lib/logic-property-source-summary";
 import { ArrowRightOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Input, Segmented, Spin, Table, Tabs, Tag, Tooltip } from "antd";
 import type { TableProps } from "antd";
@@ -89,8 +90,10 @@ function normalizedSearchText(value: unknown) {
   return "";
 }
 
-function getLogicTypeLabel(_type: ObjectTypeLogicProperty["type"], t: (key: string) => string) {
-  return t("knowledgeNetwork.objectTypeLogicAttributeTypeTool");
+function getLogicTypeLabel(type: ObjectTypeLogicProperty["type"], t: (key: string) => string) {
+  return type === "tool"
+    ? t("knowledgeNetwork.objectTypeLogicAttributeTypeTool")
+    : t("knowledgeNetwork.objectTypeLogicAttributeTypeCypher");
 }
 
 type ObjectTypeDetailTabKey = "overview" | "properties" | "data" | "related";
@@ -811,11 +814,14 @@ export function ObjectTypeDetailScene() {
             return "--";
           }
 
+          const source = logicPropertySourceSummary(record.dataSource);
           return (
             <div className={styles.bindResourceCell}>
               <div className={styles.dataResource}>
-                <span className={styles.resourceIconOperator}>T</span>
-                <span className={styles.resourceName}>{record.dataSource.name || "--"}</span>
+                <span className={styles.resourceIconOperator}>{source.badge}</span>
+                <span className={styles.resourceName} title={source.title}>
+                  {source.text}
+                </span>
               </div>
             </div>
           );
