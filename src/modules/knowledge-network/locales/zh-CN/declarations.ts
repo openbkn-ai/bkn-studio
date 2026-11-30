@@ -51,7 +51,7 @@ export const declarationsPart = {
     networkCheck: {
       action: "网络体检",
       clean: "没有发现问题",
-      cleanDescription: "行动类和逻辑属性的参数写法都正确。",
+      cleanDescription: "所有参数写法都正确。",
       close: "关闭",
       columnCurrent: "当前写法",
       columnOwner: "所属定义",

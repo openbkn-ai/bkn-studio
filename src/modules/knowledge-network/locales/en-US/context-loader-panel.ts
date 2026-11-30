@@ -236,11 +236,11 @@ export const contextLoaderPanelPart = {
       cliMultipleTitle: "CLI setup commands (run in order)",
       title: "Let agents call OpenBKN capabilities",
       description:
-        "This page generates MCP integration config. After copying it into an agent platform, the agent can access OpenBKN retrieval, query, and action capabilities through MCP tools.",
+        "This page generates MCP integration config. After copying it into an agent platform, the agent can access the retrieval, query, and other capabilities OpenBKN exposes through MCP tools.",
       stepIssueKey:
         "Issue an API key in Account Center and put the long-lived bak_ key into the Bearer key on the right.",
       stepUseAgent:
-        "Save it, return to the agent chat, ask directly, and let the agent use MCP tools for retrieval, query, or action calls.",
+        "Save it, return to the agent chat, ask directly, and let the agent use MCP tools for retrieval, queries, and more.",
       genericTab: "Generic mcp.json",
       cliTitle: "CLI one-line setup",
       projectConfigTitle: "Project .mcp.json",

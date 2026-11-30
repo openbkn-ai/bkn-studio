@@ -33,7 +33,7 @@ export const homeEnUS = {
         },
         ontologyBuilder: {
           output:
-            "A business-reviewable ontology design that defines objects, relations, metrics, and actions.",
+            "A business-reviewable ontology design that defines objects, relations, and other business semantics.",
           scenario:
             "You have a PRD, process description, or business materials and need to agree how the knowledge network represents business semantics before creation.",
           title: "Business knowledge network design skill",
@@ -94,10 +94,10 @@ export const homeEnUS = {
         "This deletes sample resources and data created by the failed installation, including user changes. Only resources confirmed to belong to this sample are removed; cleanup stops if ownership is unclear or conflicting. The original failure remains in history. After cleanup succeeds, you can install an imported offline package. If cleanup is incomplete, you can continue it.",
       uninstallTitle: "Uninstall {{name}} {{version}}",
       uninstallWarning:
-        "Uninstall permanently removes this sample's data, knowledge network, metrics, functions and skills, including user changes. Installation history is retained. Only resources owned by this sample are removed. You can install a new version after cleanup completes.",
+        "Uninstall permanently removes this sample's data, knowledge network and published capabilities, including user changes. Installation history is retained. Only resources owned by this sample are removed. You can install a new version after cleanup completes.",
       uninstallStages: {
-        knowledge: "Delete knowledge network and metrics",
-        capabilities: "Delete functions and skills",
+        knowledge: "Delete knowledge network",
+        capabilities: "Delete published capabilities",
         discover: "Delete data source",
         database: "Delete sample database and storage",
         verify: "Verify cleanup",
@@ -353,7 +353,9 @@ export const homeEnUS = {
         },
         model: {
           detail:
-            "First create a knowledge network for the business scope. Object types turn resource fields into business objects, relation types describe the connections between objects, action types define triggerable business operations, and metrics establish consistent measurement definitions. Concept groups organize object types by theme and can limit the retrieval scope, while execution tools provide the actual invocation capability for tool-based logical attributes and action types.",
+            "First create a knowledge network for the business scope. Object types turn resource fields into business objects, relation types describe the connections between objects, and logical attributes derive values with Cypher over objects and relations. Concept groups organize object types by theme and can limit the retrieval scope.",
+          detailWithDynamicModel:
+            "First create a knowledge network for the business scope. Object types turn resource fields into business objects, relation types describe the connections between objects, logical attributes derive values with Cypher over objects and relations, action types define triggerable business operations, and metrics establish consistent measurement definitions. Concept groups organize object types by theme and can limit the retrieval scope, while execution tools provide the actual invocation capability for action types.",
           required: {
             actionType: {
               description:
@@ -369,9 +371,9 @@ export const homeEnUS = {
               description:
                 "Group object types by business theme. Intelligent Q&A and knowledge retrieval can select a concept group to limit concept recall to the corresponding business scope.",
               impact:
-                "Object, relation, action, and metric capabilities still work, but retrieval searches the whole knowledge network with weaker topical focus, increasing the chance of irrelevant concepts in large networks.",
+                "Object and relation capabilities still work, but retrieval searches the whole knowledge network with weaker topical focus, increasing the chance of irrelevant concepts in large networks.",
               outcome:
-                "Object types can be organized by business theme, while retrieval narrows object, relation, and action recall to improve relevance.",
+                "Object types can be organized by business theme, while retrieval narrows its recall to improve relevance.",
               summary: "Group object types by theme and limit knowledge recall scope.",
               title: "Configure concept groups",
             },
@@ -396,11 +398,11 @@ export const homeEnUS = {
             },
             objectType: {
               description:
-                "Select an onboarded data resource, define the business object's data attributes, primary key, and display key, map them to resource fields, and optionally add metric- or tool-based logical attributes.",
+                "Select an onboarded data resource, define the business object's data attributes, primary key, and display key, map them to resource fields, and optionally add logical attributes computed with Cypher.",
               impact:
-                "Raw data cannot be organized into stable business objects, leaving relations, metrics, actions, and object-based queries without a reliable attribute foundation.",
+                "Raw data cannot be organized into stable business objects, leaving relations, logical attributes, and object-based queries without a reliable attribute foundation.",
               outcome:
-                "Creates understandable, queryable, reusable business object semantics that provide the object and attribute foundation for relations, metrics, and actions.",
+                "Creates understandable, queryable, reusable business object semantics that provide the object and attribute foundation for relations, logical attributes, and queries.",
               summary: "Define business objects, attributes, and data mappings.",
               title: "Configure object types",
             },
@@ -435,7 +437,7 @@ export const homeEnUS = {
               description:
                 "Connect agents such as WorkBuddy, Claude Code or Cursor to the platform's MCP service: put only its URL in the config, sign in once in the browser on first connect, and the agent renews its access on its own. Scripts and services can use an API key, the CLI or the SDK instead.",
               impact:
-                "External agent platforms cannot connect to OpenBKN, leaving the built knowledge and action capabilities unavailable in the target agent.",
+                "External agent platforms cannot connect to OpenBKN, leaving the built knowledge networks unavailable in the target agent.",
               outcome:
                 "External agents can discover and invoke OpenBKN platform capabilities through the configured method.",
               title: "Connect an agent platform",

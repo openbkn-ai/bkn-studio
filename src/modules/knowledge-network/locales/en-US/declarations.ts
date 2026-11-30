@@ -51,7 +51,7 @@ export const declarationsPart = {
     networkCheck: {
       action: "Network check",
       clean: "No problems found",
-      cleanDescription: "Every action type and logic property parameter is written correctly.",
+      cleanDescription: "Every parameter is written correctly.",
       close: "Close",
       columnCurrent: "Current",
       columnOwner: "Definition",

@@ -186,7 +186,7 @@ export const objecttypePart = {
   objectTypeDetailLogicTrialCompleted_other:
     "Completed logical-property trials for {{count}} objects.",
   objectTypeDetailLogicTrialNoData: "No data",
-  objectTypeDetailLogicTrialInputTitle: "Enter function inputs",
+  objectTypeDetailLogicTrialInputTitle: "Enter input parameters",
   objectTypeDetailLogicTrialInputDescription:
     "These values apply to every object selected for this trial.",
   objectTypeDetailLogicTrialInputConfirm: "Start trial",

@@ -122,7 +122,7 @@ openbkn help all`,
     sdk: {
       guideTitle: "Build apps on a knowledge network",
       guideDescription:
-        "SDK examples are generated from each knowledge network's actual structure, on its App development page: object types, relations, actions, functions and more, each in Python, TypeScript and REST.",
+        "SDK examples are generated from each knowledge network's actual structure, on its App development page: querying objects, running Cypher, semantic search and more, each in Python, TypeScript and REST.",
       steps: {
         pick: "Pick a knowledge network on the right and open its App development page.",
         start:

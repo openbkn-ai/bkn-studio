@@ -269,6 +269,26 @@ export function oauthLoginCode(origin: string) {
   return `openbkn auth login ${origin}\nexport BKN_TOKEN=$(openbkn auth token)`;
 }
 
+/**
+ * Whether this build adds the action and function examples. A build without the Dynamic Model
+ * (Community) has neither, so the page does not point to them.
+ */
+function hasExecutionExamples(data: AppDevelopmentData) {
+  return data.action !== undefined || data.fn !== undefined;
+}
+
+/** What an API key calls; metrics and execution are named only where this build has them. */
+export function apiKeyNote(data: AppDevelopmentData, k: Copy) {
+  const calls = k(data.metric !== undefined ? "start.apiKeyWithMetrics" : "start.apiKey");
+  return hasExecutionExamples(data) ? `${calls} ${k("start.apiKeyExecution")}` : calls;
+}
+
+/** The Ontology SDK only reads; where this build executes, it says where that is shown. */
+export function osdkScopeNote(data: AppDevelopmentData, k: Copy) {
+  const scope = k("osdk.scope");
+  return hasExecutionExamples(data) ? `${scope} ${k("osdk.scopeExecution")}` : scope;
+}
+
 export function agentScenarios(data: AppDevelopmentData, knId: string, k: Copy) {
   const name = data.queryObjects?.name ?? knId;
   const value = sampleDisplay(data);
@@ -807,7 +827,7 @@ export function buildGuide(
     { kind: "paragraph", text: k("start.oauth") },
     { kind: "code", language: "bash", code: oauthLoginCode(origin) },
     { kind: "heading", level: 4, text: k("start.apiKeyTab") },
-    { kind: "paragraph", text: k("start.apiKey") },
+    { kind: "paragraph", text: apiKeyNote(data, k) },
     { kind: "code", language: "bash", code: apiKeyCode(origin) },
     { kind: "paragraph", text: k("start.install") },
     { kind: "heading", level: 4, text: k("tabs.python") },
@@ -864,7 +884,7 @@ export function buildGuide(
           },
         ] satisfies GuideNode[])),
     { kind: "paragraph", text: k("osdk.check") },
-    { kind: "paragraph", text: k("osdk.scope") },
+    { kind: "paragraph", text: osdkScopeNote(data, k) },
     { kind: "link", text: k("osdk.moreExamples"), href: osdkExamplesUrl() },
 
     { kind: "heading", level: 2, text: k("capabilitiesTitle") },

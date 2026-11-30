@@ -29,7 +29,7 @@ export const accountEnUS = {
       },
       permissionRequests: {
         title: "My work orders",
-        description: "View and process permission and action requests.",
+        description: "View and process permission requests and other tickets.",
       },
     },
     profileSoon: "Profile editing is coming soon.",

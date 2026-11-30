@@ -243,10 +243,10 @@ export const networkPart = {
   importBindingPolicyDescription:
     "导入文件可能引用当前环境之外的数据源或工具。请选择如何处理这些绑定。",
   importBindingPolicyDetachDescription:
-    "适用于跨环境迁移。导入模型结构，但清空数据源、逻辑属性工具、行动执行源和关系后端资源；导入后需在目标环境重新配置。",
+    "适用于跨环境迁移。导入模型结构，但清空数据源、关系后端资源等环境绑定；导入后需在目标环境重新配置。",
   importBindingPolicyDetachTitle: "脱离绑定",
   importBindingPolicyPreserveDescription:
-    "适用于同一环境恢复或资源 ID 完全一致的全量克隆。保留原数据源、工具和行动执行来源；目标环境缺少任一绑定时，导入会失败。",
+    "适用于同一环境恢复或资源 ID 完全一致的全量克隆。保留原数据源等环境绑定；目标环境缺少任一绑定时，导入会失败。",
   importBindingPolicyPreserveTitle: "保留绑定",
   importBindingPolicyTitle: "选择外部依赖处理方式",
   importBindingInvalidTitle: "导入绑定不完整",

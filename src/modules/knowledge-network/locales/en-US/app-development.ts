@@ -34,7 +34,10 @@ export const appDevelopmentPart = {
       apiKeyTab: "API key",
       oauthTab: "OAuth sign-in",
       apiKey:
-        "Long-lived, for scripts, scheduled jobs and server-side apps; it calls as its issuer, with the issuer's permissions: querying objects, running Cypher, semantic search, metrics and BKN Agent Q&A. For running actions and calling functions, use a token from OAuth sign-in.",
+        "Long-lived, for scripts, scheduled jobs and server-side apps; it calls as its issuer, with the issuer's permissions: querying objects, running Cypher, semantic search and BKN Agent Q&A.",
+      apiKeyWithMetrics:
+        "Long-lived, for scripts, scheduled jobs and server-side apps; it calls as its issuer, with the issuer's permissions: querying objects, running Cypher, semantic search, metrics and BKN Agent Q&A.",
+      apiKeyExecution: "For running actions and calling functions, use a token from OAuth sign-in.",
       apiKeyLink: "Create an API key",
       oauth:
         "Calls as the signed-in user and works with every API; the token expires after an hour. Sign in with the CLI while you develop; for an app other people use, see “Sign users in to your app” below.",
@@ -82,8 +85,8 @@ export const appDevelopmentPart = {
       use: "Use. The class, property and relation names below are the ones generated for this network.",
       check:
         "Commit the generated package and run bkn-osdk check in CI: it reports changes to the network's structure and tells additive changes from breaking ones.",
-      scope:
-        "The Ontology SDK only reads. To run actions or call functions, use the examples under Capabilities.",
+      scope: "The Ontology SDK only reads.",
+      scopeExecution: "To run actions or call functions, use the examples under Capabilities.",
       moreExamples: "More examples",
       examples: {
         query: {

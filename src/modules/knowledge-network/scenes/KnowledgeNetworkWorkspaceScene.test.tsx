@@ -121,7 +121,7 @@ vi.mock("@/modules/knowledge-network/scenes/ExperienceScene", () => ({
 }));
 
 vi.mock("@/modules/knowledge-network/scenes/workspace/WorkspaceExtensionNavItems", () => ({
-  WorkspaceExtensionNavItems: () => null,
+  WorkspaceExtensionNavItems: () => <button title="extension-entry" type="button" />,
 }));
 
 vi.mock("@/modules/knowledge-network/scenes/workspace/workspaceExtensionEntries", () => ({
@@ -299,7 +299,7 @@ describe("KnowledgeNetworkWorkspaceScene sidebar groups", () => {
     );
   });
 
-  it("places evaluation under ability verification and version management below overview", () => {
+  it("places app development above the extension entries, and evaluation last, under ability verification", () => {
     renderScene(entitlement({ edition: "professional", licensed: true }), false);
 
     const verification = screen.getByRole("button", {
@@ -311,6 +311,7 @@ describe("KnowledgeNetworkWorkspaceScene sidebar groups", () => {
       "智能问答",
       "数据查询",
       "knowledgeNetwork.appDevelopment.nav",
+      "extension-entry",
       "评测",
     ]);
     fireEvent.click(screen.getByTitle("版本管理"));

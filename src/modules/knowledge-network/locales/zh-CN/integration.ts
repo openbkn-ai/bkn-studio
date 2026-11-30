@@ -119,7 +119,7 @@ openbkn help all`,
     sdk: {
       guideTitle: "基于知识网络开发应用",
       guideDescription:
-        "SDK 示例按知识网络的真实结构生成，放在每个网络的「应用开发」页：对象类、关系、行动、函数等能力，每项都有 Python、TypeScript 和 REST 写法。",
+        "SDK 示例按知识网络的真实结构生成，放在每个网络的「应用开发」页：查对象、运行 Cypher、语义搜索等能力，每项都有 Python、TypeScript 和 REST 写法。",
       steps: {
         pick: "在右侧选择知识网络，进入它的「应用开发」页。",
         start: "在「应用开发」页按步骤获取令牌、安装 SDK，并生成这个网络的本体 SDK。",

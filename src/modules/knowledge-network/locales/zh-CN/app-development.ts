@@ -32,7 +32,10 @@ export const appDevelopmentPart = {
       apiKeyTab: "API Key",
       oauthTab: "OAuth 登录",
       apiKey:
-        "长期有效，适合脚本、定时任务和服务端应用，以签发人的身份和权限调用：查对象、运行 Cypher、语义搜索、指标和 BKN Agent 问答。执行行动、调用函数建议用 OAuth 登录的令牌。",
+        "长期有效，适合脚本、定时任务和服务端应用，以签发人的身份和权限调用：查对象、运行 Cypher、语义搜索和 BKN Agent 问答。",
+      apiKeyWithMetrics:
+        "长期有效，适合脚本、定时任务和服务端应用，以签发人的身份和权限调用：查对象、运行 Cypher、语义搜索、指标和 BKN Agent 问答。",
+      apiKeyExecution: "执行行动、调用函数建议用 OAuth 登录的令牌。",
       apiKeyLink: "去创建 API Key",
       oauth:
         "以登录用户的身份调用，可用于全部接口，令牌 1 小时过期。自己开发调试时用命令行登录；给别人用的应用见下方「让用户登录你的应用」。",
@@ -78,7 +81,8 @@ export const appDevelopmentPart = {
       use: "使用。下面的类名、属性名和关系名就是为这个网络生成的名字。",
       check:
         "把生成的包提交到代码库，在 CI 里运行 bkn-osdk check：网络结构变化时会报出来，并区分新增和不兼容的变化。",
-      scope: "本体 SDK 只用于读取。执行行动、调用函数用下面「能力」里的写法。",
+      scope: "本体 SDK 只用于读取。",
+      scopeExecution: "执行行动、调用函数用下面「能力」里的写法。",
       moreExamples: "更多示例",
       examples: {
         query: {
