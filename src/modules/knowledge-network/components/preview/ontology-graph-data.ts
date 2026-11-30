@@ -142,7 +142,11 @@ export type OntologyStructureInput = {
   ungroupedLabel: string;
 };
 
-/** Nodes at their arranged positions, plain relations, and a box per concept group. */
+/**
+ * Nodes at their arranged positions, relations, and concept-group boxes. G6 uses a single ID
+ * space, whereas ontology object, relation and group IDs are scoped by kind. Namespace only
+ * the canvas IDs; layout, selection and the model keep their original IDs.
+ */
 export function buildOntologyStructure(input: OntologyStructureInput): Required<GraphData> {
   const { graph, layout, renderMode, groupOf, groupNames, tokens } = input;
   const grouped = renderMode === "group" && groupOf !== undefined && groupOf.size > 0;
@@ -170,8 +174,8 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
     const color = colorOf.get(node.id) ?? DEFAULT_NODE_COLOR;
     const combo = comboOf.get(node.id);
     return {
-      id: node.id,
-      ...(combo ? { combo } : {}),
+      id: `node:${node.id}`,
+      ...(combo ? { combo: `combo:${combo}` } : {}),
       data: {
         name: node.name,
         hub: node.id === layout.hubId,
@@ -202,9 +206,9 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
   const edges: EdgeData[] = graph.edges.map((edge) => {
     const faint = !edge.preview && (edge.faded || isDeprecated(edge));
     return {
-      id: edge.id,
-      source: edge.sourceId,
-      target: edge.targetId,
+      id: `edge:${edge.id}`,
+      source: `node:${edge.sourceId}`,
+      target: `node:${edge.targetId}`,
       data: { name: edge.name },
       ...(edge.curveOffset ? { type: "quadratic" } : {}),
       style: {
@@ -236,7 +240,7 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
   });
 
   const combos: ComboData[] = clusters.map((cluster) => ({
-    id: cluster.id,
+    id: `combo:${cluster.id}`,
     data: { ungrouped: cluster.ungrouped },
     style: {
       radius: 22,
@@ -505,9 +509,9 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
   const nodes: NodeData[] = graph.nodes.map((node) => {
     const selected = node.id === selectedId;
     const dim = selectedId !== null && !selected && !neighbours.has(node.id);
-    states[node.id] = selected ? ["selected"] : dim ? ["inactive"] : [];
+    states[`node:${node.id}`] = selected ? ["selected"] : dim ? ["inactive"] : [];
     return {
-      id: node.id,
+      id: `node:${node.id}`,
       style: {
         labelText: nodeNames.get(node.id) ?? "",
         // A small green dot on the disc's edge at its top right: the object type has an index;
@@ -522,11 +526,11 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
 
   const edges: EdgeData[] = graph.edges.map((edge) => {
     const active = isActive(edge);
-    states[edge.id] = active ? ["active"] : selectedId !== null ? ["inactive"] : [];
+    states[`edge:${edge.id}`] = active ? ["active"] : selectedId !== null ? ["inactive"] : [];
     return {
-      id: edge.id,
-      source: edge.sourceId,
-      target: edge.targetId,
+      id: `edge:${edge.id}`,
+      source: `node:${edge.sourceId}`,
+      target: `node:${edge.targetId}`,
       style: {
         labelText: relationNames.get(edge.id) ?? "",
       },

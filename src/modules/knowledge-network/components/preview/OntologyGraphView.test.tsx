@@ -25,7 +25,7 @@ vi.mock("./OntologyG6Canvas", () => ({
         {props.structure.combos?.map((combo) => (
           <span key={combo.id}>{String(combo.style?.labelText ?? "")}</span>
         ))}
-        <button onClick={() => props.onNodeClick("customer")} type="button">
+        <button onClick={() => props.onNodeClick("node:customer")} type="button">
           customer
         </button>
         <button onClick={() => props.onBlankClick()} type="button">
@@ -71,6 +71,24 @@ describe("OntologyGraphView", () => {
     expect(onSelect).toHaveBeenLastCalledWith(null);
     fireEvent.click(screen.getByText("blank"));
     expect(onSelect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("returns the original relation ID, including a colon, when an edge is clicked", async () => {
+    const onSelectEdge = vi.fn();
+    render(
+      <OntologyGraphView
+        graph={{ ...graph, edges: [{ ...graph.edges[0], id: "customer:relation" }] }}
+        indexedIds={new Set()}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onSelectEdge={onSelectEdge}
+      />,
+    );
+    await screen.findByTestId("ontology-graph-canvas");
+    const edgeId = canvas.props?.structure.edges?.[0].id;
+    expect(edgeId).toBe("edge:customer:relation");
+    canvas.props?.onEdgeClick?.(String(edgeId));
+    expect(onSelectEdge).toHaveBeenCalledWith("customer:relation");
   });
 
   it("shows relation names from the toolbar, on a crowded graph too", async () => {

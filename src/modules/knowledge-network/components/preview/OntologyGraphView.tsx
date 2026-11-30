@@ -246,13 +246,14 @@ export function OntologyGraphView({
           onBlankClick={() => onSelect(null)}
           onNodeClick={(id) => {
             if (leaveMaximizedOnSelect) setMaximized(false);
-            onSelect(id === selectedId ? null : id);
+            const modelId = id.slice("node:".length);
+            onSelect(modelId === selectedId ? null : modelId);
           }}
           onEdgeClick={
             onSelectEdge
               ? (id) => {
                   if (leaveMaximizedOnSelect) setMaximized(false);
-                  onSelectEdge(id);
+                  onSelectEdge(id.slice("edge:".length));
                 }
               : undefined
           }

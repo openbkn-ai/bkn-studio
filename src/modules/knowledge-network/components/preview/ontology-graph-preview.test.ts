@@ -81,15 +81,16 @@ describe("previewed relations and highlighted types", () => {
   });
 
   it("rings a highlighted type in the warning colour", () => {
-    const style = (id: string) => structure.nodes.find((node) => node.id === id)?.style;
+    const style = (id: string) => structure.nodes.find((node) => node.id === `node:${id}`)?.style;
     expect(style("c")).toMatchObject({ lineWidth: 3, stroke: tokens.warning });
     expect(style("a")).toMatchObject({ lineWidth: 1.5, stroke: tokens.inverse });
   });
 
   it("draws a previewed relation dashed in the success colour, sizing no dot by it", () => {
-    const edge = structure.edges.find((item) => item.id === "preview:1")?.style;
+    const edge = structure.edges.find((item) => item.id === "edge:preview:1")?.style;
     expect(edge).toMatchObject({ lineDash: [6, 4], opacity: 1, stroke: tokens.success });
-    const size = (id: string) => structure.nodes.find((node) => node.id === id)?.style?.size;
+    const size = (id: string) =>
+      structure.nodes.find((node) => node.id === `node:${id}`)?.style?.size;
     const plain = buildOntologyStructure({
       graph,
       layout,
@@ -97,7 +98,7 @@ describe("previewed relations and highlighted types", () => {
       tokens,
       ungroupedLabel: "",
     });
-    expect(size("c")).toBe(plain.nodes.find((node) => node.id === "c")?.style?.size);
+    expect(size("c")).toBe(plain.nodes.find((node) => node.id === "node:c")?.style?.size);
   });
 
   it("names a previewed relation even with relation names off", () => {
@@ -111,7 +112,7 @@ describe("previewed relations and highlighted types", () => {
       zoom: 1,
     });
     const label = (id: string) =>
-      decorations.edges.find((edge) => edge.id === id)?.style?.labelText;
+      decorations.edges.find((edge) => edge.id === `edge:${id}`)?.style?.labelText;
     expect(label("preview:1")).toBe("New");
     expect(label("ab")).toBe("");
   });
