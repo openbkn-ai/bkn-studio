@@ -87,32 +87,38 @@ describe("throwIfStillReferenced", () => {
     expect((thrown as DefinitionStillReferencedError).references).toEqual(references);
   });
 
-  it("says in the user's language that an event class handles its events with an action type", () => {
-    const error = backendError(409, "BknBackend.ActionType.StillReferenced", {
-      references: ['action type "notify" handles the events of event class "late" (Late)'],
-    }) as { response: { data: Record<string, unknown> } };
-    error.response.data.metadata = {
-      references: [
-        {
-          id: "notify",
-          kind: "action_type",
-          message: 'action type "notify" handles the events of event class "late" (Late)',
-          referrer_id: "late",
-          referrer_kind: "object_type",
-          via: "handling_action",
-        },
-      ],
-    };
-    let thrown: unknown;
-    try {
-      throwIfStillReferenced(error, { id: "notify", kind: "action_type" });
-    } catch (caught) {
-      thrown = caught;
-    }
-    expect((thrown as DefinitionStillReferencedError).references).toEqual([
-      "事件类「late」用它处置事件，先在事件类里改掉处置行动类",
-    ]);
-  });
+  it.each([
+    ["handlings", "事件类「late」用它处置事件，先在事件类的处置里去掉它"],
+    // What a platform before handlings answers.
+    ["handling_action", "事件类「late」用它处置事件，先在事件类的处置里去掉它"],
+    ["escalation", "事件类「late」升级事件时执行它，先在事件类的升级里改掉"],
+  ])(
+    "says in the user's language that an event class uses an action type (via %s)",
+    (via, said) => {
+      const error = backendError(409, "BknBackend.ActionType.StillReferenced", {
+        references: ['action type "notify" handles the events of event class "late" (Late)'],
+      }) as { response: { data: Record<string, unknown> } };
+      error.response.data.metadata = {
+        references: [
+          {
+            id: "notify",
+            kind: "action_type",
+            message: 'action type "notify" handles the events of event class "late" (Late)',
+            referrer_id: "late",
+            referrer_kind: "object_type",
+            via,
+          },
+        ],
+      };
+      let thrown: unknown;
+      try {
+        throwIfStillReferenced(error, { id: "notify", kind: "action_type" });
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect((thrown as DefinitionStillReferencedError).references).toEqual([said]);
+    },
+  );
 
   it("leaves any other error alone", () => {
     expect(() =>

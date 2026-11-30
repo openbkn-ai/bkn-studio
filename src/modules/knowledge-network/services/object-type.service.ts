@@ -192,6 +192,10 @@ export async function listKnowledgeNetworkObjectTypes(
 
 export type KnowledgeNetworkObjectTypePageQuery = {
   direction?: "asc" | "desc";
+  /** Leaves out the object types of this kind: `event` lists the ones that are not event classes. */
+  excludeKind?: "event";
+  /** Keeps only the object types of this kind: `event` lists the event classes. */
+  kind?: "event";
   limit: number;
   namePattern?: string;
   offset: number;
@@ -217,7 +221,8 @@ export async function listKnowledgeNetworkObjectTypePage(
         !keyword ||
         item.id.toLowerCase().includes(keyword) ||
         item.name.toLowerCase().includes(keyword);
-      return matchesKeyword && (!query.tag || item.tags.includes(query.tag));
+      // The mock network has no event classes.
+      return matchesKeyword && (!query.tag || item.tags.includes(query.tag)) && !query.kind;
     });
     const sorted = [...filtered].sort((left, right) => {
       const leftValue = query.sort === "name" ? left.name : left.updateTime;
@@ -247,6 +252,8 @@ export async function listKnowledgeNetworkObjectTypePage(
         offset: query.offset,
         sort: query.sort ?? "update_time",
         tag: query.tag?.trim() || undefined,
+        kind: query.kind,
+        exclude_kind: query.excludeKind,
       },
       skipErrorToast: options.skipErrorToast,
     },

@@ -6,6 +6,7 @@
  */
 
 import {
+  AlertOutlined,
   ApiOutlined,
   ClockCircleOutlined,
   CopyOutlined,
@@ -83,6 +84,7 @@ export function WorkspaceOverviewSection({
   const navigate = useNavigate();
   const { message } = useAppServices();
   const CreateActionTypeEntry = extensionSlot("WorkspaceCreateActionTypeEntry");
+  const EventClassesEntry = extensionSlot("WorkspaceEventClassesEntry");
   const [authorizeOpen, setAuthorizeOpen] = useState(false);
   const [authorizeRequested, setAuthorizeRequested] = useState(false);
   // Judged on the record's own operations, not on a platform permission point. bkn-backend writes
@@ -321,6 +323,26 @@ export function WorkspaceOverviewSection({
                 className={styles.overviewStatAction}
                 networkId={networkId}
               />
+            </div>
+          ) : null}
+
+          {EventClassesEntry ? (
+            <div className={styles.overviewStatCard}>
+              <dl className={styles.overviewStatDefinition}>
+                <dt className={styles.overviewStatIcon} style={{ backgroundColor: "#d46b08" }}>
+                  <AlertOutlined />
+                </dt>
+                <dd>
+                  <p>{t("knowledgeNetwork.eventClasses.nav")}</p>
+                  <p>
+                    {/* A platform that does not count event classes leaves the number out. */}
+                    {detail?.statistics.eventClassesTotal === undefined
+                      ? "--"
+                      : formatOverviewCount(detail.statistics.eventClassesTotal)}
+                  </p>
+                </dd>
+              </dl>
+              <EventClassesEntry className={styles.overviewStatAction} networkId={networkId} />
             </div>
           ) : null}
         </div>

@@ -149,6 +149,9 @@ export const objecttypePart = {
   objectTypeDetailTabRelated: "Related",
   objectTypeListView: "List",
   objectTypeGraphView: "Graph",
+  objectTypeKindFilter: "Kind",
+  objectTypeKindObject: "Plain object types",
+  objectTypeKindEvent: "Event classes",
   objectTypeGraphSummary:
     "{{relations}} relations · {{metrics}} metrics · {{actions}} action types",
   objectTypeGraphRelations: "Relation types",

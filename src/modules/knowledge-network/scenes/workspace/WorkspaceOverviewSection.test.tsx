@@ -10,7 +10,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
-import type { WorkspaceCreateActionTypeEntryProps } from "@/framework/extension/slots/workspace";
+import type {
+  WorkspaceCreateActionTypeEntryProps,
+  WorkspaceEventClassesEntryProps,
+} from "@/framework/extension/slots/workspace";
 import type { KnowledgeNetworkRecord } from "@/modules/knowledge-network/types/knowledge-network";
 
 import { WorkspaceOverviewSection } from "./WorkspaceOverviewSection";
@@ -244,5 +247,52 @@ describe("WorkspaceOverviewSection action type card", () => {
 
     expect(screen.getByText("knowledgeNetwork.actionTypes")).toBeTruthy();
     expect(Boolean(screen.queryByRole("button", { name: "create in network-1" }))).toBe(canCreate);
+  });
+});
+
+describe("WorkspaceOverviewSection event class card", () => {
+  it("shows no event class card in a build without event classes", () => {
+    renderOverview(undefined, {
+      ...detail,
+      statistics: { ...detail.statistics, eventClassesTotal: 3 },
+    });
+
+    expect(screen.queryByText("knowledgeNetwork.eventClasses.nav")).toBeNull();
+  });
+
+  it("counts the event classes and hands the card's link to the extension", () => {
+    registerExtension({
+      capability: "kn_events",
+      id: "event-classes-test",
+      slots: {
+        WorkspaceEventClassesEntry: ({ networkId }: WorkspaceEventClassesEntryProps) => (
+          <button type="button">open event classes of {networkId}</button>
+        ),
+      },
+    });
+    renderOverview(undefined, {
+      ...detail,
+      statistics: { ...detail.statistics, eventClassesTotal: 3 },
+    });
+
+    const card = screen.getByText("knowledgeNetwork.eventClasses.nav").closest("div");
+    expect(card).toHaveTextContent("3");
+    expect(screen.getByRole("button", { name: "open event classes of network-1" })).toBeTruthy();
+  });
+
+  it("shows no number when the platform does not count the event classes", () => {
+    registerExtension({
+      capability: "kn_events",
+      id: "event-classes-test",
+      slots: {
+        WorkspaceEventClassesEntry: () => <button type="button">open event classes</button>,
+      },
+    });
+    // The fixture's statistics leave eventClassesTotal out, as such a platform does.
+    renderOverview(undefined, detail);
+
+    const card = screen.getByText("knowledgeNetwork.eventClasses.nav").closest("div");
+    expect(card).toHaveTextContent("--");
+    expect(card).not.toHaveTextContent("0");
   });
 });

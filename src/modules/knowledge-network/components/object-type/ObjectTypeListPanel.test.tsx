@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import type { KnowledgeNetworkObjectTypeRecord } from "@/modules/knowledge-network/types/knowledge-network";
 
 const mocks = vi.hoisted(() => ({
@@ -166,6 +167,7 @@ afterAll(() => {
 beforeEach(() => {
   searchParams.delete("objectTypeId");
   searchParams.delete("view");
+  searchParams.delete("kind");
   mocks.listObjectTypes.mockResolvedValue({ entries: [order], totalCount: 1 });
   mocks.getObjectType.mockResolvedValue(customer);
   mocks.objectWritable = undefined;
@@ -350,6 +352,20 @@ describe("ObjectTypeListPanel without the Dynamic Model", () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
+  it("offers no kind filter and asks for every object type", async () => {
+    searchParams.set("kind", "event");
+    renderPanel();
+
+    await screen.findByTestId("object-resource-graph");
+    expect(
+      screen.queryByRole("combobox", { name: "knowledgeNetwork.objectTypeKindFilter" }),
+    ).not.toBeInTheDocument();
+    for (const [, query] of mocks.listObjectTypes.mock.calls as [string, object][]) {
+      expect(query).not.toHaveProperty("kind");
+      expect(query).not.toHaveProperty("excludeKind");
+    }
+  });
+
   it("offers no definition link and leaves no row out of a batch delete in the list", async () => {
     searchParams.set("view", "list");
     renderPanel();
@@ -360,5 +376,73 @@ describe("ObjectTypeListPanel without the Dynamic Model", () => {
     ).not.toBeInTheDocument();
     const eventRow = screen.getByText("Overdue order").closest("tr");
     expect(within(eventRow as HTMLElement).getByRole("checkbox")).toBeEnabled();
+  });
+});
+
+describe("ObjectTypeListPanel with event classes", () => {
+  beforeEach(() => {
+    resetExtensionsForTesting();
+    registerExtension({
+      capability: "dynamic_model",
+      id: "event-classes-test",
+      slots: {
+        useObjectTypeEventClasses: () => ({
+          byClassId: new Map([["order_overdue", {}]]),
+          loading: false,
+        }),
+      },
+    });
+    mocks.listObjectTypes.mockResolvedValue({ entries: [overdue, order], totalCount: 2 });
+  });
+
+  afterEach(() => {
+    resetExtensionsForTesting();
+  });
+
+  const renderPanel = () =>
+    render(
+      <ObjectTypeListPanel
+        canDelete
+        canModify
+        networkId="network-1"
+        networkName="Sales"
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+  it("lists only the event classes once the kind filter asks for them, and keeps it in the URL", async () => {
+    searchParams.set("view", "list");
+    renderPanel();
+    await screen.findByText("Overdue order");
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.objectTypeKindFilter" }),
+    );
+    fireEvent.click(await screen.findByTitle("knowledgeNetwork.objectTypeKindEvent"));
+
+    await vi.waitFor(() =>
+      expect(mocks.listObjectTypes).toHaveBeenLastCalledWith(
+        "network-1",
+        expect.objectContaining({ kind: "event", offset: 0 }),
+      ),
+    );
+    const written = mocks.setSearchParams.mock.calls.at(-1)?.[0] as URLSearchParams;
+    expect(written.get("kind")).toBe("event");
+  });
+
+  it("leaves the event classes out when the URL asks for the plain object types", async () => {
+    searchParams.set("kind", "object");
+    renderPanel();
+
+    await vi.waitFor(() =>
+      expect(mocks.listObjectTypes).toHaveBeenCalledWith(
+        "network-1",
+        expect.objectContaining({ excludeKind: "event" }),
+      ),
+    );
+    expect(mocks.listObjectTypes.mock.calls[0]?.[1]).not.toHaveProperty("kind");
+    expect(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.objectTypeKindFilter" }),
+    ).toBeInTheDocument();
   });
 });
