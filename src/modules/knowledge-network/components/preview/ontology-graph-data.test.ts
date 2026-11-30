@@ -65,8 +65,8 @@ describe("buildOntologyStructure", () => {
       tokens,
       ungroupedLabel: "Ungrouped",
     });
-    const node = (id: string) => structure.nodes.find((item) => item.id === id)?.style;
-    const edge = (id: string) => structure.edges.find((item) => item.id === id)?.style;
+    const node = (id: string) => structure.nodes.find((item) => item.id === `node:${id}`)?.style;
+    const edge = (id: string) => structure.edges.find((item) => item.id === `edge:${id}`)?.style;
     expect(node("product")?.opacity).toBeLessThan(1);
     expect(node("order")?.opacity).toBe(1);
     expect(edge("contains")?.opacity).toBeLessThan(1);
@@ -90,8 +90,8 @@ describe("buildOntologyStructure", () => {
       tokens,
       ungroupedLabel: "Ungrouped",
     });
-    const node = (id: string) => structure.nodes.find((item) => item.id === id)?.style;
-    const edge = (id: string) => structure.edges.find((item) => item.id === id)?.style;
+    const node = (id: string) => structure.nodes.find((item) => item.id === `node:${id}`)?.style;
+    const edge = (id: string) => structure.edges.find((item) => item.id === `edge:${id}`)?.style;
     expect(node("product")?.opacity).toBeLessThan(1);
     expect(node("order")?.opacity).toBe(1);
     expect(edge("contains")?.opacity).toBeLessThan(1);
@@ -110,21 +110,21 @@ describe("buildOntologyStructure", () => {
     });
 
     expect(structure.nodes).toHaveLength(3);
-    const order = structure.nodes.find((node) => node.id === "order");
+    const order = structure.nodes.find((node) => node.id === "node:order");
     expect(order?.style?.x).toBe(layout.positions.get("order")?.x);
     expect(order?.style?.fill).toBe("#16a34a");
     // Relations stay one grey whatever the types' colours.
     expect(structure.edges[0].style?.stroke).toBe(tokens.faint);
     // A type without a colour of its own takes the first palette slot.
-    expect(structure.nodes.find((node) => node.id === "product")?.style?.fill).toBe(
+    expect(structure.nodes.find((node) => node.id === "node:product")?.style?.fill).toBe(
       GRAPH_PALETTE[0],
     );
     // "order" has two relations, the most: it is drawn as the hub, larger than the others.
-    const customer = structure.nodes.find((node) => node.id === "customer");
+    const customer = structure.nodes.find((node) => node.id === "node:customer");
     expect(Number(order?.style?.size)).toBeGreaterThan(Number(customer?.style?.size));
     expect(structure.edges.map((edge) => [edge.source, edge.target])).toEqual([
-      ["customer", "order"],
-      ["order", "product"],
+      ["node:customer", "node:order"],
+      ["node:order", "node:product"],
     ]);
     expect(structure.combos).toEqual([]);
     // Names sit under the dots in every arrangement.
@@ -152,11 +152,13 @@ describe("buildOntologyStructure", () => {
     });
 
     expect(structure.combos.map((combo) => [combo.id, combo.style?.labelText])).toEqual([
-      [UNGROUPED_ID, "Ungrouped"],
-      ["sales", "Sales"],
+      [`combo:${UNGROUPED_ID}`, "Ungrouped"],
+      ["combo:sales", "Sales"],
     ]);
-    expect(structure.nodes.find((node) => node.id === "product")?.combo).toBe(UNGROUPED_ID);
-    expect(structure.nodes.find((node) => node.id === "order")?.combo).toBe("sales");
+    expect(structure.nodes.find((node) => node.id === "node:product")?.combo).toBe(
+      `combo:${UNGROUPED_ID}`,
+    );
+    expect(structure.nodes.find((node) => node.id === "node:order")?.combo).toBe("combo:sales");
     // In the grid of a group box the name goes under the dot, clear of the next type.
     expect(structure.nodes[0].style?.labelPlacement).toBe("bottom");
   });
@@ -258,11 +260,46 @@ describe("spreadParallelEdges", () => {
       tokens,
       ungroupedLabel: "",
     });
-    const edge = (id: string) => structure.edges.find((item) => item.id === id)!;
+    const edge = (id: string) => structure.edges.find((item) => item.id === `edge:${id}`)!;
     expect(edge("places")).toMatchObject({ type: "quadratic", style: { curveOffset: -28 } });
     expect(edge("pays")).toMatchObject({ type: "quadratic", style: { curveOffset: 28 } });
     expect(edge("contains").type).toBeUndefined();
     expect(edge("contains").style).not.toHaveProperty("curveOffset");
+  });
+});
+
+describe("canvas element IDs", () => {
+  it("keeps an object, relation and group with the same model ID distinct", () => {
+    const collision = {
+      ...graph,
+      edges: [{ id: "customer", name: "Places", sourceId: "customer", targetId: "order" }],
+    };
+    const groupOf = new Map(collision.nodes.map((node) => [node.id, "customer"]));
+    const structure = buildOntologyStructure({
+      graph: collision,
+      layout: layoutOntologyGraph(collision, "group", groupOf),
+      renderMode: "group",
+      groupOf,
+      tokens,
+      ungroupedLabel: "Ungrouped",
+    });
+    const ids = [...structure.nodes, ...structure.edges, ...structure.combos].map(
+      (item) => item.id,
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(structure.edges[0]).toMatchObject({
+      id: "edge:customer",
+      source: "node:customer",
+      target: "node:order",
+    });
+    expect(structure.nodes[0].combo).toBe("combo:customer");
+    const decorations = decorate({ graph: collision, selectedId: "customer" });
+    expect(decorations.states["node:customer"]).toEqual(["selected"]);
+    expect(decorations.states["edge:customer"]).toEqual(["active"]);
+    expect(decorations.nodes[0].style?.labelText).toBe("Customer");
+    expect(decorations.edges[0].style?.labelText).toBe("Places");
+    expect(decorations.edges[0].id).toBe(structure.edges[0].id);
+    expect(collision.edges[0].id).toBe("customer");
   });
 });
 
@@ -272,11 +309,11 @@ describe("buildOntologyDecorations", () => {
 
     expect(edges).toHaveLength(2);
     expect(states).toMatchObject({
-      customer: ["selected"],
-      order: [],
-      product: ["inactive"],
-      places: ["active"],
-      contains: ["inactive"],
+      "node:customer": ["selected"],
+      "node:order": [],
+      "node:product": ["inactive"],
+      "edge:places": ["active"],
+      "edge:contains": ["inactive"],
     });
   });
 
@@ -322,8 +359,8 @@ describe("buildOntologyDecorations", () => {
 
   it("marks indexed types with a badge", () => {
     const { nodes } = decorate({ indexedIds: new Set(["order"]) });
-    expect(nodes.find((node) => node.id === "order")?.style?.badges).toHaveLength(1);
-    expect(nodes.find((node) => node.id === "customer")?.style?.badges).toEqual([]);
+    expect(nodes.find((node) => node.id === "node:order")?.style?.badges).toHaveLength(1);
+    expect(nodes.find((node) => node.id === "node:customer")?.style?.badges).toEqual([]);
   });
 
   it("measures fixed-size labels in canvas units without changing their raster font size", () => {
