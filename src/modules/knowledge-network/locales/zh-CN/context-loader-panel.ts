@@ -212,11 +212,10 @@ export const contextLoaderPanelPart = {
       cliMultipleTitle: "CLI 接入命令（依次执行）",
       title: "让智能体调用 OpenBKN 能力",
       description:
-        "这里生成的是 MCP 接入配置。复制到智能体平台后，智能体可通过 MCP 工具访问 OpenBKN 暴露的检索、查询和行动能力。",
+        "这里生成的是 MCP 接入配置。复制到智能体平台后，智能体可通过 MCP 工具访问 OpenBKN 暴露的检索、查询等能力。",
       stepIssueKey:
         "前往个人中心签发 API Key，并将 bak_ 开头的长期 Key 填入右侧配置的 Bearer Key。",
-      stepUseAgent:
-        "保存后回到智能体对话，直接提问并让智能体通过 MCP 工具完成检索、查询或行动调用。",
+      stepUseAgent: "保存后回到智能体对话，直接提问并让智能体通过 MCP 工具完成检索、查询等操作。",
       genericTab: "通用 mcp.json",
       cliTitle: "CLI 一行接入",
       projectConfigTitle: "项目 .mcp.json",

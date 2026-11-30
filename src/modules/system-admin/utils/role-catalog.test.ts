@@ -55,7 +55,7 @@ describe("role-catalog", () => {
         description: "backend description",
         builtin: true,
       }),
-    ).toBe("Business network builder for data, knowledge, and execution factory assets.");
+    ).toBe("Business network builder for data, knowledge, and related assets.");
     expect(
       roleDescription({ name: "系统管理员", description: "用户自定义描述", builtin: false }),
     ).toBe("用户自定义描述");
@@ -69,7 +69,7 @@ describe("role-catalog", () => {
     ).toBe("内置隐藏 / 受控角色，拥有平台全量权限。");
     expect(
       roleDescription({ name: "network_builder", description: "后端描述", builtin: true }),
-    ).toBe("负责数据、知识和执行工厂资产的业务网络构建者。");
+    ).toBe("负责数据、知识等资产的业务网络构建者。");
     expect(
       roleSearchText({ name: "admin", description: "backend description", builtin: true }),
     ).toContain("运维");

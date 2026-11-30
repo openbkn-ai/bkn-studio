@@ -25,6 +25,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { writeTextToClipboard } from "@/framework/compat/clipboard";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
+import { capabilitySatisfied } from "@/framework/entitlement/upgrade-reason";
+import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
+import type { EntitlementView } from "@/framework/entitlement/types";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
@@ -32,6 +36,7 @@ import { extensionSlot } from "@/framework/extension/registry";
 import type { HomeBuildStep } from "@/framework/extension/slots/home";
 import { canAccessHomeAction } from "@/modules/home/lib/action-access";
 import { systemAdminPermissions } from "@/modules/system-admin/permissions";
+import { capabilityReportedByEndpoint } from "@/modules/subscription";
 import {
   readHomeBuildState,
   type HomeBuildStage,
@@ -44,10 +49,13 @@ import styles from "./HomeScene.module.css";
 
 type BuildStageId = HomeBuildStage;
 
+/** A Community step for a paid capability is listed only where that capability is available. */
+type CommunityBuildStep = HomeBuildStep & { capability?: string };
+
 type BuildStage = {
   id: BuildStageId;
   icon: ReactNode;
-  required: HomeBuildStep[];
+  required: CommunityBuildStep[];
 };
 
 const COMMUNITY_PLATFORM_STAGES: BuildStage[] = [
@@ -211,6 +219,7 @@ const COMMUNITY_PLATFORM_STAGES: BuildStage[] = [
         titleKey: "home.platform.stages.model.required.relationType.title",
       },
       {
+        capability: CAPABILITIES.OBJECT_METRICS,
         descriptionKey: "home.platform.stages.model.required.metric.description",
         impactKey: "home.platform.stages.model.required.metric.impact",
         outcomeKey: "home.platform.stages.model.required.metric.outcome",
@@ -226,6 +235,7 @@ const COMMUNITY_PLATFORM_STAGES: BuildStage[] = [
         titleKey: "home.platform.stages.model.required.metric.title",
       },
       {
+        capability: CAPABILITIES.KN_ACTION_MODELING,
         descriptionKey: "home.platform.stages.model.required.actionType.description",
         impactKey: "home.platform.stages.model.required.actionType.impact",
         outcomeKey: "home.platform.stages.model.required.actionType.outcome",
@@ -323,19 +333,42 @@ const COMMUNITY_PLATFORM_STAGES: BuildStage[] = [
   },
 ];
 
-/** The stages with the steps an extending build adds to the model stage, ahead of the action type step. */
-function platformStages(): BuildStage[] {
+function capabilityAvailable(capability: string, snapshot: EntitlementView | null) {
+  return capabilitySatisfied(
+    capability,
+    snapshot,
+    "professional",
+    capabilityReportedByEndpoint(capability),
+  );
+}
+
+/**
+ * The stages with the steps an extending build adds to the model stage, ahead of the action type
+ * step, and without the steps for paid capabilities this deployment does not have.
+ */
+function platformStages(snapshot: EntitlementView | null): BuildStage[] {
   const extra = extensionSlot("homeModelStageSteps") ?? [];
-  if (extra.length === 0) return COMMUNITY_PLATFORM_STAGES;
   return COMMUNITY_PLATFORM_STAGES.map((stage) => {
-    if (stage.id !== "model") return stage;
-    const at = stage.required.findIndex((step) => step.titleKey.endsWith("actionType.title"));
-    const index = at < 0 ? stage.required.length : at;
+    let required = stage.required;
+    if (stage.id === "model" && extra.length > 0) {
+      const at = required.findIndex((step) => step.titleKey.endsWith("actionType.title"));
+      const index = at < 0 ? required.length : at;
+      required = [...required.slice(0, index), ...extra, ...required.slice(index)];
+    }
     return {
       ...stage,
-      required: [...stage.required.slice(0, index), ...extra, ...stage.required.slice(index)],
+      required: required.filter(
+        (step) => step.capability === undefined || capabilityAvailable(step.capability, snapshot),
+      ),
     };
   });
+}
+
+/** The model stage names action types and metrics only where this deployment models them. */
+function stageDetailKey(stage: BuildStageId, snapshot: EntitlementView | null) {
+  return stage === "model" && capabilityAvailable(CAPABILITIES.KN_ACTION_MODELING, snapshot)
+    ? "home.platform.stages.model.detailWithDynamicModel"
+    : `home.platform.stages.${stage}.detail`;
 }
 
 const ENGINEERING_SKILLS = [
@@ -379,13 +412,14 @@ export function HomeScene() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
   const { path: activePath, stage: activeStage } = readHomeBuildState(searchParams);
+  const { snapshot } = useEntitlementContext();
+  const stages = platformStages(snapshot);
 
   const userName = runtimeConfig.currentUser.name?.trim();
   const greeting = userName
     ? t(greetingKey(new Date().getHours(), true), { name: userName })
     : t(greetingKey(new Date().getHours(), false));
-  const currentStage =
-    platformStages().find((stage) => stage.id === activeStage) ?? COMMUNITY_PLATFORM_STAGES[0];
+  const currentStage = stages.find((stage) => stage.id === activeStage) ?? stages[0];
 
   const copyInstallCommand = (command: string) => {
     void writeTextToClipboard(command).then(
@@ -469,7 +503,7 @@ export function HomeScene() {
               </div>
 
               <ol className={styles.stageRail}>
-                {platformStages().map((stage, index) => (
+                {stages.map((stage, index) => (
                   <li className={styles.stageRailItem} key={stage.id}>
                     <button
                       aria-current={activeStage === stage.id ? "step" : undefined}
@@ -499,7 +533,7 @@ export function HomeScene() {
               <div className={styles.stageDetail}>
                 <div className={styles.actionSectionHeader}>
                   <h3>{t("home.platform.required")}</h3>
-                  <p>{t(`home.platform.stages.${currentStage.id}.detail`)}</p>
+                  <p>{t(stageDetailKey(currentStage.id, snapshot))}</p>
                 </div>
 
                 <div className={styles.actionList}>

@@ -381,14 +381,14 @@ export const systemAdminEnUS = {
         },
         knowledge_network: {
           view_detail:
-            "View detailed configuration and content for the knowledge network. When a concept group, object type, relation type, action type, metric, or risk type in the knowledge network is not explicitly granted view permission, access falls back to the knowledge network view permission.",
+            "View detailed configuration and content for the knowledge network. When a resource in the knowledge network, such as a concept group, object type, or relation type, is not explicitly granted view permission, access falls back to the knowledge network view permission.",
           create: "Create a knowledge network.",
           modify:
-            "Modify the knowledge network configuration. When a concept group, object type, relation type, action type, metric, or risk type in the knowledge network is not explicitly granted modify or delete permission, access falls back to the knowledge network modify permission. Also requires the knowledge network view permission.",
+            "Modify the knowledge network configuration. When a resource in the knowledge network, such as a concept group, object type, or relation type, is not explicitly granted modify or delete permission, access falls back to the knowledge network modify permission. Also requires the knowledge network view permission.",
           delete:
             "Delete the knowledge network. Also requires the knowledge network view permission.",
           query_data:
-            "Query data in the knowledge network. When an object type, relation type, or metric in the knowledge network is not explicitly granted query permission, access falls back to the knowledge network query permission.",
+            "Query data in the knowledge network. When a resource in the knowledge network, such as an object type or relation type, is not explicitly granted query permission, access falls back to the knowledge network query permission.",
           authorize:
             "Configure access permissions for the knowledge network. Also requires the knowledge network view permission.",
           execute:
@@ -553,7 +553,7 @@ export const systemAdminEnUS = {
         auditDescription:
           "Audit administrator for audit logs, permission review, and admin behavior supervision.",
         network_builderDescription:
-          "Business network builder for data, knowledge, and execution factory assets.",
+          "Business network builder for data, knowledge, and related assets.",
         normal_userDescription:
           "Regular user for viewing, querying, executing, and invoking module capabilities.",
         securityDescription:
@@ -601,7 +601,7 @@ export const systemAdminEnUS = {
     objectGrants: {
       title: "Permissions",
       description:
-        "On top of role permissions, configure allowed operations on a specific object (catalog / model / function / toolbox, etc.) for a user.",
+        "On top of role permissions, configure allowed operations on a specific object (such as a catalog, model, or knowledge network) for a user.",
       create: "New Permission Rule",
       authorizedSubjects: "Authorized subjects",
       unresolvedObject: "Unresolved {{type}}",

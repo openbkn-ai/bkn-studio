@@ -263,10 +263,10 @@ export const networkPart = {
   importBindingPolicyDescription:
     "The file may reference data sources or tools outside this environment. Choose how to handle those bindings.",
   importBindingPolicyDetachDescription:
-    "For migration to another environment. The network model is imported, but data sources, logic-property tools, action sources, and relation backing resources are cleared and must be configured again in the target environment.",
+    "For migration to another environment. The network model is imported, but environment bindings such as data sources and relation backing resources are cleared and must be configured again in the target environment.",
   importBindingPolicyDetachTitle: "Detach bindings",
   importBindingPolicyPreserveDescription:
-    "For restore in the same environment or a full clone with identical resource IDs. The original data-source, tool, and action-source bindings are retained; the import fails if any target binding is missing.",
+    "For restore in the same environment or a full clone with identical resource IDs. The original environment bindings, such as data sources, are retained; the import fails if any target binding is missing.",
   importBindingPolicyPreserveTitle: "Preserve bindings",
   importBindingPolicyTitle: "Choose how to handle external dependencies",
   importBindingInvalidTitle: "Import bindings are incomplete",

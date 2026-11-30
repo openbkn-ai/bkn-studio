@@ -61,6 +61,7 @@ import type {
 import {
   agentScenarios,
   apiKeyCode,
+  apiKeyNote,
   buildGuide,
   capabilityEntries,
   LANGUAGE_TAB,
@@ -79,6 +80,7 @@ import {
   osdkExamples,
   osdkGenerateCommand,
   osdkLayout,
+  osdkScopeNote,
   PYTHON_TOOLS,
   typeScriptVersionNote,
   type CapabilityEntry,
@@ -546,12 +548,9 @@ function PythonToolTabs({ tool, onToolChange }: PythonToolProps) {
   );
 }
 
-function GetStarted({
-  platformVersion,
-  tool,
-  onToolChange,
-}: { platformVersion: string | null } & PythonToolProps) {
+function GetStarted({ data, tool, onToolChange }: { data: AppDevelopmentData } & PythonToolProps) {
   const k = useCopy();
+  const { platformVersion } = data;
   const [credential, setCredential] = useState<"oauth" | "apiKey">("oauth");
   const [sdkLanguage, setSdkLanguage] = useState<"python" | "typescript">("python");
   const origin = platformOrigin();
@@ -578,7 +577,7 @@ function GetStarted({
           ) : (
             <>
               <p className={styles.note}>
-                {k("start.apiKey")} <Link to="/account/api-keys">{k("start.apiKeyLink")}</Link>
+                {apiKeyNote(data, k)} <Link to="/account/api-keys">{k("start.apiKeyLink")}</Link>
               </p>
               <CodeBlock code={apiKeyCode(origin)} language="shell" />
             </>
@@ -667,7 +666,7 @@ function OsdkBlock({
             </p>
           )}
           <p className={styles.note}>{k("osdk.check")}</p>
-          <p className={styles.note}>{k("osdk.scope")}</p>
+          <p className={styles.note}>{osdkScopeNote(data, k)}</p>
         </li>
       </ol>
     </Block>
@@ -1020,7 +1019,7 @@ export function WorkspaceDevelopSection({
         <Alert message={k("loadFailed", { message: state.message })} showIcon type="error" />
       ) : (
         <>
-          <GetStarted platformVersion={state.data.platformVersion} {...toolProps} />
+          <GetStarted data={state.data} {...toolProps} />
           <LoginBlock data={state.data} />
           <OsdkBlock data={state.data} knId={knId} {...toolProps} />
           <Capabilities auth={auth} data={state.data} env={env} networkId={networkId} />

@@ -13,11 +13,13 @@ import {
   queryObjectsCall,
 } from "@/modules/knowledge-network/services/app-development-examples";
 import {
+  apiKeyNote,
   buildGuide,
   capabilityEntries,
   loginCode,
   loginLanguages,
   osdkExamples,
+  osdkScopeNote,
   sampleAppCode,
   sampleAppKeyCode,
   sampleAppLayout,
@@ -69,6 +71,36 @@ describe("capabilityEntries", () => {
     const search = entries.find((entry) => entry.key === "search");
     expect(search?.call).toBeNull();
     expect(search?.empty.link).toBe("/ws/object-types");
+  });
+});
+
+describe("apiKeyNote and osdkScopeNote", () => {
+  it("names no metric, action or function in a build without the Dynamic Model", () => {
+    expect(apiKeyNote(data, k)).toBe("start.apiKey");
+    expect(osdkScopeNote(data, k)).toBe("osdk.scope");
+  });
+
+  it("names metrics only with the metric example, and execution with the action or function one", () => {
+    expect(apiKeyNote({ ...data, action: null, fn: null }, k)).toBe(
+      "start.apiKey start.apiKeyExecution",
+    );
+    expect(apiKeyNote({ ...data, action: null, fn: null, metric: null }, k)).toBe(
+      "start.apiKeyWithMetrics start.apiKeyExecution",
+    );
+    expect(osdkScopeNote({ ...data, fn: null }, k)).toBe("osdk.scope osdk.scopeExecution");
+  });
+
+  it("carries the same notes into the exported guide", () => {
+    const guide = (value: AppDevelopmentData) =>
+      toMarkdown(
+        buildGuide({ data: value, knId: "supply", networkName: "供应链", origin: "https://x" }, k),
+      );
+    const markdown = guide(data);
+    expect(markdown).not.toContain("apiKeyExecution");
+    expect(markdown).not.toContain("scopeExecution");
+    const full = guide({ ...data, action: null, fn: null, metric: null });
+    expect(full).toContain("start.apiKeyWithMetrics start.apiKeyExecution");
+    expect(full).toContain("osdk.scope osdk.scopeExecution");
   });
 });
 

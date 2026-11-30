@@ -653,15 +653,15 @@ export function KnowledgeNetworkWorkspaceScene({
                     {experienceNavItems.map((item) =>
                       renderSideNavItem(item, { showCount: false }),
                     )}
+                    {developmentNavItems.map((item) =>
+                      renderSideNavItem(item, { showCount: false }),
+                    )}
                     <WorkspaceExtensionNavItems
                       activeKey={activeExtensionKey}
                       collapsed={sideCollapsed}
                       hiddenKeys={hiddenNavigation}
                       networkId={activeNetworkId}
                     />
-                    {developmentNavItems.map((item) =>
-                      renderSideNavItem(item, { showCount: false }),
-                    )}
                     {evaluationNavItems.map((item) =>
                       renderSideNavItem(item, { showCount: false }),
                     )}
