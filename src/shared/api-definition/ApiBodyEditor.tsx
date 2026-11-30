@@ -6,6 +6,7 @@
  */
 
 import { Button, Checkbox, Input, Select, Typography } from "antd";
+import BigNumber from "bignumber.js";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -63,16 +64,24 @@ function bodyValueSource(text: string, type: string): unknown {
   const jsonNumber = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
   if (!jsonNumber.test(text)) return undefined;
   try {
-    return parsePrecisionPreservingJSON(text);
+    const source = parsePrecisionPreservingJSON(text);
+    if (type !== "integer") return source;
+    const isInteger = BigNumber.isBigNumber(source) ? source.isInteger() : Number.isInteger(source);
+    return isInteger ? source : undefined;
   } catch {
     return undefined;
   }
 }
 
-function BodyValueInput({ value, onChange, disabled, label }: BodyNodeProps) {
+function BodyValueInput({
+  value,
+  onChange,
+  disabled,
+  label,
+  type,
+}: BodyNodeProps & { type: string }) {
   const { t } = useTranslation();
   const id = useId();
-  const type = bodyNodeType(value);
   const container = type === "array" || type === "object";
   const inputLabel = t(
     container ? "dataConnect.apiEditor.bodyReference" : "dataConnect.apiEditor.fieldValue",
@@ -83,7 +92,7 @@ function BodyValueInput({ value, onChange, disabled, label }: BodyNodeProps) {
       ? ""
       : precisionPreservingValueText(raw);
   const [text, setText] = useState(current);
-  useEffect(() => setText(current), [current]);
+  useEffect(() => setText(current), [current, type]);
   const valid = (raw === undefined && text === "") || bodyValueSource(text, type) !== undefined;
   useEditorValidity(valid || !!disabled);
   return (
@@ -198,14 +207,29 @@ function BodySerialization({ value, onChange, disabled }: BodyNodeProps) {
   );
 }
 
-function BodyNodeValue({ root = false, ...props }: BodyNodeProps & { root?: boolean }) {
+function BodyNodeValue({
+  root = false,
+  requireInteger = false,
+  ...props
+}: BodyNodeProps & { root?: boolean; requireInteger?: boolean }) {
   const { value, onChange, label } = props;
   const { t } = useTranslation();
   const type = bodyNodeType(value);
   const raw = value.value;
+  // Serialization changes the output before the node's declared type is checked.
+  const requireIntegerSource =
+    (requireInteger || type === "integer") && value.serialize === undefined;
+  // A template is stored as a string even when its resolved value must be numeric.
+  const declaredType = value.type;
+  const acceptsInteger =
+    declaredType === undefined ||
+    declaredType === "number" ||
+    (Array.isArray(declaredType) &&
+      (declaredType.includes("number") || declaredType.includes("integer")));
+  const sourceType = requireIntegerSource && acceptsInteger ? "integer" : type;
   const serialization =
     props.enableJsonSerialization &&
-    type === "string" &&
+    sourceType === "string" &&
     (value.serialize === undefined || value.serialize === "json") ? (
       <BodySerialization {...props} />
     ) : null;
@@ -218,6 +242,7 @@ function BodyNodeValue({ root = false, ...props }: BodyNodeProps & { root?: bool
           {...props}
           label={nestedPath}
           value={nested}
+          requireInteger={requireIntegerSource}
           onChange={(next) =>
             onChange(replaceMember(value, "value", Array.isArray(raw) ? next.value : next))
           }
@@ -229,7 +254,7 @@ function BodyNodeValue({ root = false, ...props }: BodyNodeProps & { root?: bool
   if (type !== "object" && type !== "array") {
     return (
       <>
-        <BodyValueInput {...props} />
+        <BodyValueInput {...props} type={sourceType} />
         {serialization}
       </>
     );
@@ -246,7 +271,7 @@ function BodyNodeValue({ root = false, ...props }: BodyNodeProps & { root?: bool
     type === "object" ? <BodyObjectEditor {...props} /> : <BodyArrayEditor {...props} />;
   return (
     <>
-      {reference || count === 0 ? <BodyValueInput {...props} /> : null}
+      {reference || count === 0 ? <BodyValueInput {...props} type={type} /> : null}
       {reference ? null : root ? (
         children
       ) : (
@@ -291,8 +316,10 @@ function BodyArrayEditor({
             const serialized = Object.hasOwn(next, "serialize");
             // Only unwrap nodes added to serialize a raw element in this draft.
             if (!preserveConstruction && serialized) addedWrappers.current.add(next);
+            // A bare JSON number cannot carry an integer constraint.
+            const declaresInteger = next.type === "integer";
             const item =
-              preserveConstruction || serialized || !Object.hasOwn(next, "value")
+              preserveConstruction || declaresInteger || serialized || !Object.hasOwn(next, "value")
                 ? next
                 : next.value;
             onChange(replaceMember(value, "value", items.replace(index, item)));
