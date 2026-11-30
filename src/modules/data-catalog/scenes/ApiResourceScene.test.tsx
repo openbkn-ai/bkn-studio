@@ -8,6 +8,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiResourceDefinitionEditor } from "../components/ApiResourceDefinitionEditor";
 import type { ApiResourceSceneProps } from "../contracts/api-resource";
 import { createApiResourceInput } from "../lib/api-resource";
 import { ApiResourcePage } from "../pages/ApiResourcePage";
@@ -83,16 +84,23 @@ vi.mock("../components/ApiResourceWorkspaceView", () => ({
     </div>
   ),
 }));
-vi.mock("../components/ApiResourceDefinitionEditor", () => ({
-  ApiResourceDefinitionEditor: ({
-    value,
-    onChange,
-    disabled,
-  }: {
-    value: ApiResource;
-    onChange: (value: ApiResource) => void;
-    disabled: boolean;
-  }) => (
+const definitionEditor = vi.hoisted(() => ({ useActual: false }));
+type DefinitionEditorProps = Parameters<typeof ApiResourceDefinitionEditor>[0];
+
+vi.mock("../components/ApiResourceDefinitionEditor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components/ApiResourceDefinitionEditor")>();
+  return {
+    ApiResourceDefinitionEditor: (props: DefinitionEditorProps) =>
+      definitionEditor.useActual ? (
+        <actual.ApiResourceDefinitionEditor {...props} />
+      ) : (
+        <DefinitionEditorStub {...props} />
+      ),
+  };
+});
+
+function DefinitionEditorStub({ value, onChange, disabled }: DefinitionEditorProps) {
+  return (
     <>
       <button
         disabled={disabled}
@@ -126,8 +134,8 @@ vi.mock("../components/ApiResourceDefinitionEditor", () => ({
         edit output labels
       </button>
     </>
-  ),
-}));
+  );
+}
 import { ApiResourceScene } from "./ApiResourceScene";
 
 const resource: ApiResource = {
@@ -171,6 +179,7 @@ function LocationProbe() {
 describe("API Resource management", () => {
   afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
+    definitionEditor.useActual = false;
     vi.stubEnv("VITE_USE_MOCK", "false");
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: false,
@@ -507,6 +516,78 @@ describe("API Resource management", () => {
     );
     expect(await screen.findByText(key("savedValidated"))).toBeVisible();
   });
+
+  it.each([
+    { name: "number type", schema: { type: "number" } },
+    { name: "no type", schema: {} },
+    { name: "nullable number type", schema: { type: ["number", "null"] } },
+  ])(
+    "blocks fractional edits after using a template in an integer source with $name",
+    async ({ schema }) => {
+      definitionEditor.useActual = true;
+      const body = (value: number) => ({
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            value: [
+              {
+                type: "integer",
+                value: { type: "number", value: { ...schema, value } },
+              },
+            ],
+          },
+        },
+      });
+      const request = { method: "POST", path: "orders", body: body(0) };
+      const saved = {
+        ...resource,
+        api_definition: {
+          ...resource.api_definition,
+          variables: { quantity: { value: 7 } },
+          request,
+        },
+      };
+      get.mockResolvedValue(saved);
+      render(<ApiResourceScene resourceId="resource" />);
+      fireEvent.click(await screen.findByRole("button", { name: "edit resource" }));
+      fireEvent.click(await screen.findByRole("tab", { name: key("request") }));
+      fireEvent.change(screen.getByRole("textbox", { name: "dataConnect.apiEditor.path" }), {
+        target: { value: "orders-updated" },
+      });
+      const itemPath = "dataConnect.apiEditor.body.items[0]";
+      const item = within(screen.getByRole("group", { name: itemPath }));
+      const input = item.getByRole("textbox", {
+        name: `${itemPath}.value.value dataConnect.apiEditor.fieldValue`,
+      });
+      fireEvent.change(input, { target: { value: "0.5" } });
+      expect(input).toHaveAccessibleDescription("dataConnect.apiEditor.errors.bodyValue");
+      fireEvent.change(input, { target: { value: "{{ quantity }}" } });
+      expect(input).not.toHaveAttribute("aria-invalid");
+      expect(item.queryByText("dataConnect.apiEditor.serialization")).not.toBeInTheDocument();
+      fireEvent.change(input, { target: { value: "0.5" } });
+      fireEvent.blur(input);
+      const submit = screen.getByRole("button", { name: key("saveValidate") });
+      fireEvent.click(submit);
+      expect(await screen.findByText(key("errors.incomplete"))).toBeVisible();
+      expect(save).not.toHaveBeenCalled();
+      expect(input).toHaveAccessibleDescription("dataConnect.apiEditor.errors.bodyValue");
+
+      fireEvent.change(input, { target: { value: "-7" } });
+      expect(input).not.toHaveAttribute("aria-invalid");
+      fireEvent.click(submit);
+      await waitFor(() => expect(save).toHaveBeenCalledOnce());
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api_definition: {
+            ...saved.api_definition,
+            request: { ...request, path: "orders-updated", body: body(-7) },
+          },
+        }),
+        saved,
+      );
+    },
+  );
 
   it("keeps the draft on a concurrency conflict and requires reload before another save", async () => {
     save.mockRejectedValueOnce({

@@ -5,10 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { transformPrecisionSafeJSONRequest } from "@/framework/request/precision-safe-json";
+import {
+  parsePrecisionPreservingJSON,
+  transformNumberLiteralJSONRequest,
+  transformPrecisionSafeJSONRequest,
+} from "@/framework/request/precision-safe-json";
 import { ApiRequestEditor } from "./ApiRequestEditor";
 import { objectValue, type DefinitionObject } from "./model";
 
@@ -37,9 +41,10 @@ function renderBody(properties?: DefinitionObject, disabled = false) {
       />
     );
   }
-  render(<Editor />);
+  const { unmount } = render(<Editor />);
   return {
     changed,
+    unmount,
     validity,
     properties: () => objectValue(objectValue(changed.mock.calls.at(-1)?.[0].body).properties),
   };
@@ -139,6 +144,80 @@ describe("request Body field cards", () => {
       },
     });
   });
+
+  it("preserves an integer declaration on a legacy array element across a JSON round trip", async () => {
+    const editor = renderBody({ items: { type: "array", value: [1, true, null] } });
+    const path = `${body}.items[0]`;
+    await chooseType(path, "integer");
+    expect(editor.properties().items).toEqual({
+      type: "array",
+      value: [{ type: "integer", value: 0 }, true, null],
+    });
+
+    const input = screen.getByRole("textbox", { name: fieldValue(path) });
+    fireEvent.change(input, { target: { value: "0.5" } });
+    fireEvent.blur(input);
+    expect(input).toHaveAccessibleDescription(title("errors.bodyValue"));
+    await waitFor(() => expect(editor.validity).toHaveBeenLastCalledWith(false));
+
+    const largeInteger = "9007199254740993";
+    fireEvent.change(input, { target: { value: largeInteger } });
+    await waitFor(() => expect(editor.validity).toHaveBeenLastCalledWith(true));
+    const json = transformNumberLiteralJSONRequest(editor.properties());
+    expect(json).toContain(`"value":[{"type":"integer","value":${largeInteger}},true,null]`);
+    editor.unmount();
+
+    const reopened = renderBody(
+      objectValue(parsePrecisionPreservingJSON(json, { preserveNumberLiterals: true })),
+    );
+    const item = within(screen.getByRole("group", { name: path }));
+    expect(item.getByText(title("types.integer"))).toBeVisible();
+    const reopenedInput = item.getByRole("textbox", { name: fieldValue(path) });
+    expect(reopenedInput).toHaveValue(largeInteger);
+    fireEvent.change(reopenedInput, { target: { value: "{{ credential }}" } });
+    expect(reopened.properties().items).toEqual({
+      type: "array",
+      value: [{ type: "integer", value: "{{ credential }}" }, true, null],
+    });
+  });
+
+  it.each([
+    { name: "a saved", values: [{ type: "integer", value: 0 }] },
+    { name: "a new", values: [] },
+  ])(
+    "validates exact integers on $name array node and allows switching to number",
+    async ({ values }) => {
+      const editor = renderBody({ items: { type: "array", value: values } });
+      const path = `${body}.items[0]`;
+      if (!values.length) {
+        fireEvent.click(screen.getByRole("button", { name: `${body}.items ${title("addItem")}` }));
+        await chooseType(path, "integer");
+      }
+      const input = screen.getByRole("textbox", { name: fieldValue(path) });
+      editor.changed.mockClear();
+      fireEvent.change(input, { target: { value: "9007199254740993.00000000001" } });
+      await waitFor(() => expect(editor.validity).toHaveBeenLastCalledWith(false));
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(editor.changed).not.toHaveBeenCalled();
+
+      fireEvent.change(input, { target: { value: "12.0" } });
+      expect(editor.properties().items).toEqual({
+        type: "array",
+        value: [{ type: "integer", value: 12 }],
+      });
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.change(input, { target: { value: "0.5" } });
+      await waitFor(() => expect(editor.validity).toHaveBeenLastCalledWith(false));
+      await chooseType(path, "number");
+      expect(input).toHaveValue("0");
+      fireEvent.change(input, { target: { value: "0.5" } });
+      await waitFor(() => expect(editor.validity).toHaveBeenLastCalledWith(true));
+      expect(editor.properties().items).toEqual({
+        type: "array",
+        value: [{ type: "number", value: 0.5 }],
+      });
+    },
+  );
 
   it("keeps duplicate name drafts local and never overwrites a sibling", async () => {
     const editor = renderBody({
