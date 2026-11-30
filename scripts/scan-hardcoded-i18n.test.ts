@@ -73,7 +73,7 @@ describe("hardcoded i18n scanner", () => {
       for (const entry of entries) {
         const file = path.join(root, entry.path);
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, `${entry.source}\nconst label = "用户界面文案";\n`);
+        fs.appendFileSync(file, `${entry.source}\nconst label = "用户界面文案";\n`);
       }
       const output = execFileSync(process.execPath, [scriptPath, "--json"], {
         cwd: root,
