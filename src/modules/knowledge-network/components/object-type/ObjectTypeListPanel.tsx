@@ -81,6 +81,13 @@ type ObjectTypeListPanelProps = {
   onDelete: (records: KnowledgeNetworkObjectTypeRecord[]) => Promise<void>;
 };
 
+/** Which object types the list shows: all, those that are not event classes, or event classes. */
+type KindFilter = "all" | "event" | "object";
+
+function readKind(value: string | null): KindFilter {
+  return value === "event" || value === "object" ? value : "all";
+}
+
 function readSortBy(value: string | null): "name" | "updateTime" {
   return value === "name" ? "name" : "updateTime";
 }
@@ -113,6 +120,7 @@ export function ObjectTypeListPanel({
   const canAuthorizeChildren = useKnowledgeNetworkCanOperate(networkId, "authorize");
   const [keyword, setKeyword] = useState(() => searchParams.get("q") ?? "");
   const [selectedTag, setSelectedTag] = useState(() => searchParams.get("tag") ?? "all");
+  const [selectedKind, setSelectedKind] = useState(() => readKind(searchParams.get("kind")));
   const [sortBy, setSortBy] = useState<"name" | "updateTime">(() =>
     readSortBy(searchParams.get("sort")),
   );
@@ -148,6 +156,9 @@ export function ObjectTypeListPanel({
   const eventTypes = useObjectTypeEventClasses(networkId, refreshVersion);
   const eventClassIds = useMemo(() => new Set(eventTypes.byClassId.keys()), [eventTypes.byClassId]);
   const EventClassMark = extensionSlot("ObjectTypeEventClassMark");
+  // Only a build with event classes filters by kind; elsewhere every object type is a plain one.
+  const kindFilterAvailable = Boolean(extensionSlot("useObjectTypeEventClasses"));
+  const kind = kindFilterAvailable ? selectedKind : "all";
   const openObjectTypeEventClass = extensionSlot("openObjectTypeEventClass");
   // An event class is written like any definition, so its writes are offered only where
   // definitions are edited: a network without versions, or the draft of a versioned one.
@@ -188,6 +199,8 @@ export function ObjectTypeListPanel({
       offset: (page - 1) * pageSize,
       sort: sortBy === "name" ? "name" : "update_time",
       tag: selectedTag === "all" ? undefined : selectedTag,
+      ...(kind === "event" ? { kind: "event" } : {}),
+      ...(kind === "object" ? { excludeKind: "event" } : {}),
     })
       .then((result) => {
         if (cancelled) {
@@ -220,6 +233,7 @@ export function ObjectTypeListPanel({
     };
   }, [
     debouncedKeyword,
+    kind,
     networkId,
     page,
     pageSize,
@@ -334,6 +348,7 @@ export function ObjectTypeListPanel({
   useEffect(() => {
     const nextKeyword = searchParams.get("q") ?? "";
     const nextTag = searchParams.get("tag") ?? "all";
+    const nextKind = readKind(searchParams.get("kind"));
     const nextSortBy = readSortBy(searchParams.get("sort"));
     const nextSortDirection = readSortDirection(searchParams.get("order"));
     const nextPage = readPositiveInteger(searchParams.get("page"), 1);
@@ -345,6 +360,7 @@ export function ObjectTypeListPanel({
 
     setKeyword((current) => (current === nextKeyword ? current : nextKeyword));
     setSelectedTag((current) => (current === nextTag ? current : nextTag));
+    setSelectedKind((current) => (current === nextKind ? current : nextKind));
     setSortBy((current) => (current === nextSortBy ? current : nextSortBy));
     setSortDirection((current) => (current === nextSortDirection ? current : nextSortDirection));
     setPage((current) => (current === nextPage ? current : nextPage));
@@ -370,6 +386,12 @@ export function ObjectTypeListPanel({
       nextParams.set("tag", selectedTag);
     } else {
       nextParams.delete("tag");
+    }
+
+    if (selectedKind !== "all") {
+      nextParams.set("kind", selectedKind);
+    } else {
+      nextParams.delete("kind");
     }
 
     if (sortBy !== "updateTime") {
@@ -418,6 +440,7 @@ export function ObjectTypeListPanel({
     pageSize,
     searchParams,
     selectedGraphObjectTypeId,
+    selectedKind,
     selectedTag,
     setSearchParams,
     sortBy,
@@ -437,8 +460,8 @@ export function ObjectTypeListPanel({
   }, [items, selectedTag]);
 
   const hasActiveFilter = useMemo(
-    () => Boolean(keyword.trim()) || selectedTag !== "all",
-    [keyword, selectedTag],
+    () => Boolean(keyword.trim()) || selectedTag !== "all" || kind !== "all",
+    [keyword, kind, selectedTag],
   );
 
   const selectedRows = useMemo(
@@ -848,6 +871,27 @@ export function ObjectTypeListPanel({
                   value={selectedTag === "all" ? [] : [selectedTag]}
                 />
               </div>
+              {kindFilterAvailable ? (
+                <div className={styles.filterGroup}>
+                  <span className={styles.filterLabel}>
+                    {t("knowledgeNetwork.objectTypeKindFilter")}
+                  </span>
+                  <Select
+                    aria-label={t("knowledgeNetwork.objectTypeKindFilter")}
+                    className={styles.filterSelect}
+                    onChange={(value: KindFilter) => {
+                      setSelectedKind(value);
+                      setPage(1);
+                    }}
+                    options={[
+                      { label: t("common.all"), value: "all" },
+                      { label: t("knowledgeNetwork.objectTypeKindObject"), value: "object" },
+                      { label: t("knowledgeNetwork.objectTypeKindEvent"), value: "event" },
+                    ]}
+                    value={selectedKind}
+                  />
+                </div>
+              ) : null}
               <Dropdown
                 menu={{
                   items: [

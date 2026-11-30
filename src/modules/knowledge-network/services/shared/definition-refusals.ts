@@ -129,8 +129,8 @@ function errorDescription(error: unknown, fallback: string) {
 
 /**
  * Throws a `DefinitionStillReferencedError` for the backend's 409 on deleting a definition that
- * another one still names in `replaced_by` or `fallback_for`, or an event class still handles its
- * events with; does nothing for any other error.
+ * another one still names in `replaced_by` or `fallback_for`, or an event class still handles or
+ * escalates its events with; does nothing for any other error.
  */
 export function throwIfStillReferenced(error: unknown, definition: NamedDefinition) {
   const code = readErrorCode(error);
@@ -141,16 +141,24 @@ export function throwIfStillReferenced(error: unknown, definition: NamedDefiniti
   const sentences = Array.isArray(details?.references)
     ? details.references.filter((item): item is string => typeof item === "string" && item !== "")
     : [];
-  // An event class that handles its events with the action type is said in the user's language.
+  // An event class that handles or escalates its events with the action type is said in the
+  // user's language. `handling_action` is what a platform before handlings answers.
   const records = referenceRecords(error);
+  const eventClassReference = (via: string | undefined) =>
+    via === "handlings" || via === "handling_action"
+      ? "handlingAction"
+      : via === "escalation"
+        ? "escalationAction"
+        : undefined;
   const references = records.length
-    ? records.map((record, index) =>
-        record.via === "handling_action" && record.referrer_id
-          ? i18n.t("knowledgeNetwork.definitionDeclarations.deleteRefused.handlingAction", {
+    ? records.map((record, index) => {
+        const key = eventClassReference(record.via);
+        return key && record.referrer_id
+          ? i18n.t(`knowledgeNetwork.definitionDeclarations.deleteRefused.${key}`, {
               eventClass: record.referrer_id,
             })
-          : record.message || sentences[index] || "",
-      )
+          : record.message || sentences[index] || "";
+      })
     : sentences;
   throw new DefinitionStillReferencedError(
     errorDescription(error, code),

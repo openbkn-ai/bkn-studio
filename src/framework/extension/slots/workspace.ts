@@ -46,6 +46,12 @@ export type WorkspaceCreateActionTypeEntryProps = {
   networkId: string;
 };
 
+export type WorkspaceEventClassesEntryProps = {
+  /** The class of the overview card's link button, so the entry looks like its siblings. */
+  className?: string;
+  networkId: string;
+};
+
 /** What the App development page shows beside the Community examples. undefined hides the example. */
 export type WorkspaceAppDevelopmentExtras = {
   /** undefined when the edition has no object metrics: the example is not shown at all. */
@@ -76,6 +82,8 @@ export type WorkspaceSlots = {
   WorkspaceDynamicSection: ComponentType<WorkspaceDynamicSectionProps>;
   /** The overview's action type shortcut (button and the dialog behind it); the card shows only with it. */
   WorkspaceCreateActionTypeEntry: ComponentType<WorkspaceCreateActionTypeEntryProps>;
+  /** The overview's link to the event classes; the event class card shows only with it. */
+  WorkspaceEventClassesEntry: ComponentType<WorkspaceEventClassesEntryProps>;
   /** Loads the examples of actions, metrics and mounted functions for the App development page. */
   workspaceLoadAppDevelopmentExtras: (
     context: WorkspaceAppDevelopmentContext,

@@ -27,7 +27,8 @@ export const definitionDeclarationsPart = {
     },
     bannerReplacedBy: "请改用",
     deleteRefused: {
-      handlingAction: "事件类「{{eventClass}}」用它处置事件，先在事件类里改掉处置行动类",
+      escalationAction: "事件类「{{eventClass}}」升级事件时执行它，先在事件类的升级里改掉",
+      handlingAction: "事件类「{{eventClass}}」用它处置事件，先在事件类的处置里去掉它",
       references: "引用它的定义",
       title: "不能删除「{{name}}」",
     },

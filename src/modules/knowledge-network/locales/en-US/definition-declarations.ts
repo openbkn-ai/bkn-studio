@@ -27,8 +27,10 @@ export const definitionDeclarationsPart = {
     },
     bannerReplacedBy: "Use instead",
     deleteRefused: {
+      escalationAction:
+        "Event class “{{eventClass}}” runs it when it escalates its events; change the event class’s escalation first",
       handlingAction:
-        "Event class “{{eventClass}}” handles its events with it; change the event class’s handling action first",
+        "Event class “{{eventClass}}” handles its events with it; remove it from the event class’s handlings first",
       references: "Definitions that reference it",
       title: "“{{name}}” cannot be deleted",
     },
