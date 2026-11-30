@@ -334,7 +334,12 @@ export function WorkspaceOverviewSection({
                 </dt>
                 <dd>
                   <p>{t("knowledgeNetwork.eventClasses.nav")}</p>
-                  <p>{formatOverviewCount(detail?.statistics.eventClassesTotal)}</p>
+                  <p>
+                    {/* A platform that does not count event classes leaves the number out. */}
+                    {detail?.statistics.eventClassesTotal === undefined
+                      ? "--"
+                      : formatOverviewCount(detail.statistics.eventClassesTotal)}
+                  </p>
                 </dd>
               </dl>
               <EventClassesEntry className={styles.overviewStatAction} networkId={networkId} />

@@ -279,4 +279,20 @@ describe("WorkspaceOverviewSection event class card", () => {
     expect(card).toHaveTextContent("3");
     expect(screen.getByRole("button", { name: "open event classes of network-1" })).toBeTruthy();
   });
+
+  it("shows no number when the platform does not count the event classes", () => {
+    registerExtension({
+      capability: "kn_events",
+      id: "event-classes-test",
+      slots: {
+        WorkspaceEventClassesEntry: () => <button type="button">open event classes</button>,
+      },
+    });
+    // The fixture's statistics leave eventClassesTotal out, as such a platform does.
+    renderOverview(undefined, detail);
+
+    const card = screen.getByText("knowledgeNetwork.eventClasses.nav").closest("div");
+    expect(card).toHaveTextContent("--");
+    expect(card).not.toHaveTextContent("0");
+  });
 });
