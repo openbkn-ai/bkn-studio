@@ -5,6 +5,7 @@ Entry point for AI agents (Claude Code / Codex / others) working in this repo. B
 ## Rules for every task
 
 - **Review before external writes**: Unless the requester explicitly directs otherwise, after making and verifying code changes, present the working-tree diff for review first. Do **not** commit, push, create or update a PR, or post Issue/PR comments before the requester approves.
+- **Update the EE Studio import after every landed Studio change.** Ensure the `studio/bkn-studio` submodule pin in `openbkn-ee` moves to a commit that includes the change on the corresponding branch (`main` or the matching `release/X.Y.Z`). Reuse the automated repin PR when it covers the change. If automation has not covered it, prepare the pin update and follow the external-write rule above. Report the EE repin status in the handoff.
 - **Language**: Communicate with users in Chinese by default. Use another language only when the requester explicitly asks for it or the artifact itself requires it.
 - **Clarify material ambiguity**: Before editing, ask for direction when an ambiguity would materially change scope, behavior, risk, or the intended solution; otherwise proceed with a stated, reasonable assumption.
 - **Bug regression coverage**: For bug fixes, add or update a focused regression test that demonstrates the reported failure whenever it is practical.
