@@ -5,21 +5,38 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { EvalFieldLabel, EvalHelpTooltip } from "./EvalFieldLabel";
+import { EvalFieldLabel } from "./EvalFieldLabel";
 import { JsonInput } from "@/framework/json/JsonInput";
 import { caseUiText } from "./case-ui-text";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { evalScalarText } from "./eval-scalar-text";
 
-import { Button, Checkbox, Input, InputNumber, Select, Space, Typography, Alert } from "antd";
-import { useEffect, useRef, useState } from "react";
+import {
+  Button,
+  Checkbox,
+  Input,
+  InputNumber,
+  Radio,
+  Select,
+  Space,
+  Typography,
+  Alert,
+} from "antd";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import BigNumber from "bignumber.js";
 import {
   parsePrecisionPreservingJSON,
   transformPrecisionSafeJSONRequest,
   formatPrecisionSafeJSON,
 } from "@/framework/request/precision-safe-json";
-import type { EvalRuleProgram, RuleConditionGroup, RuleValueCondition } from "./rule-check-model";
+import {
+  newRuleProgram,
+  type EvalRuleProgram,
+  type RuleConditionGroup,
+  type RuleValueCondition,
+} from "./rule-check-model";
+
+import styles from "./EvalCaseEditorDrawer.module.css";
 
 const operators = () =>
   [
@@ -37,6 +54,14 @@ const operators = () =>
     ["date", caseUiText("validDateFormat")],
   ].map(([value, label]) => ({ value, label }));
 const unary = (operator: string) => ["non_empty", "exists"].includes(operator);
+
+function newProgramCondition(kind: string, reference = false): RuleValueCondition {
+  const field = kind === "objectProperty" ? "$property" : "";
+  return reference
+    ? { field, operator: "eq", reference_field: "" }
+    : { field, operator: "non_empty" };
+}
+
 function Literal({
   condition,
   disabled,
@@ -92,7 +117,7 @@ function Literal({
         aria-label={caseUiText("dateFormat")}
         disabled={disabled}
         value={condition.value as string | undefined}
-        style={{ minWidth: 160 }}
+        className={styles.ruleOperandValue}
         options={[
           { value: "date", label: caseUiText("date20261108") },
           { value: "datetime", label: caseUiText("dateAndTime20261108123000") },
@@ -102,7 +127,7 @@ function Literal({
       />
     );
   return (
-    <Space.Compact style={{ flex: 1, minWidth: 180 }}>
+    <Space.Compact className={styles.ruleLiteral}>
       {!list && condition.operator !== "regex" && (
         <Select
           aria-label={caseUiText("comparisonValueType")}
@@ -201,9 +226,18 @@ function Conditions({
       conditions: value.conditions.map((c, i) => (i === index ? { ...c, ...patch } : c)),
     });
   return (
-    <Space direction="vertical" size={8} style={{ width: "100%" }}>
-      <Space>
-        <Typography.Text strong>{label}</Typography.Text>
+    <Space
+      className={styles.ruleConditionGroup}
+      direction="vertical"
+      size={8}
+      style={{ width: "100%" }}
+    >
+      <Space wrap>
+        {reference ? (
+          <EvalFieldLabel required={!disabled}>{label}</EvalFieldLabel>
+        ) : (
+          <Typography.Text strong>{label}</Typography.Text>
+        )}
         <Select
           aria-label={caseUiText("conditionGroupMode", { label })}
           disabled={disabled}
@@ -220,12 +254,12 @@ function Conditions({
           key={index}
           role="group"
           aria-label={caseUiText("conditionGroupRow", { label, position: index + 1 })}
-          style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}
+          className={styles.ruleConditionRow}
         >
           <Input
             aria-label={caseUiText("checkField")}
             disabled={disabled}
-            style={{ width: 150 }}
+            className={styles.ruleConditionField}
             value={condition.field}
             placeholder={
               kind === "objectProperty"
@@ -237,7 +271,7 @@ function Conditions({
           <Select
             aria-label={caseUiText("comparisonOperator")}
             disabled={disabled}
-            style={{ width: 140 }}
+            className={styles.ruleConditionOperator}
             value={condition.operator}
             options={operators()}
             onChange={(operator) =>
@@ -250,12 +284,12 @@ function Conditions({
             }
           />
           {!unary(condition.operator) && (
-            <>
+            <div className={styles.ruleConditionOperand}>
               {!["in", "not_in", "date", "regex"].includes(condition.operator) && (
                 <Select
                   aria-label={caseUiText("compareAgainst")}
                   disabled={disabled}
-                  style={{ width: 120 }}
+                  className={styles.ruleOperandKind}
                   value={
                     condition.other_field !== undefined
                       ? "field"
@@ -283,7 +317,7 @@ function Conditions({
                 <Input
                   aria-label={caseUiText("comparisonField")}
                   disabled={disabled}
-                  style={{ flex: 1, minWidth: 140 }}
+                  className={styles.ruleOperandValue}
                   value={condition.other_field ?? condition.reference_field}
                   placeholder={caseUiText("actualFieldName")}
                   onChange={(e) =>
@@ -303,9 +337,10 @@ function Conditions({
                   onChange={(value) => update(index, { value })}
                 />
               )}
-            </>
+            </div>
           )}
           <Button
+            className={styles.ruleRowRemove}
             type="text"
             disabled={disabled}
             onClick={() =>
@@ -322,10 +357,7 @@ function Conditions({
         onClick={() =>
           onChange({
             ...value,
-            conditions: [
-              ...value.conditions,
-              { field: kind === "objectProperty" ? "$property" : "", operator: "non_empty" },
-            ],
+            conditions: [...value.conditions, newProgramCondition(kind, reference)],
           })
         }
       >
@@ -334,17 +366,113 @@ function Conditions({
     </Space>
   );
 }
+type ProgramFieldsProps = {
+  kind: string;
+  value: EvalRuleProgram;
+  disabled?: boolean;
+  onChange: (value: EvalRuleProgram) => void;
+  scopeControls?: ReactNode;
+};
+
+type RecordSource = "direct" | "reference";
+
 export function EvalRuleProgramFields({
   kind,
   value,
   disabled,
   onChange,
-}: {
-  kind: string;
-  value: EvalRuleProgram;
-  disabled?: boolean;
-  onChange: (value: EvalRuleProgram) => void;
-}) {
+  scopeControls,
+}: ProgramFieldsProps) {
+  useEvalTranslation();
+  const source: RecordSource = value.reference ? "reference" : "direct";
+  const [drafts, setDrafts] = useState<Partial<Record<RecordSource, EvalRuleProgram>>>({});
+  const direct = source === "direct" ? value : drafts.direct;
+  const reference = source === "reference" ? value : drafts.reference;
+
+  const changeSource = (next: RecordSource) => {
+    if (next === source) return;
+    setDrafts((previous) => ({ ...previous, [source]: value }));
+    const program =
+      drafts[next] ??
+      (next === "direct"
+        ? newRuleProgram(kind)
+        : {
+            version: 1 as const,
+            reference: { keys: [{ field: "", reference_field: "" }], rows: [] },
+            expect: { mode: "all" as const, conditions: [newProgramCondition(kind, true)] },
+          });
+    onChange({ ...program, standard: value.standard });
+  };
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <div>
+        <EvalFieldLabel
+          required={!disabled}
+          hint={
+            <>
+              {caseUiText("fieldNamesMustMatchTheResourceDeclarationAnd")}
+              {kind === "objectProperty" &&
+                caseUiText("propertyRefersToThePropertySelectedWhenApplying")}
+              {source === "direct" && caseUiText("filtersAndRowChecksCoverOnlyThisSample")}
+            </>
+          }
+        >
+          {caseUiText("ruleRecordSource")}
+        </EvalFieldLabel>
+        <div role="radiogroup" aria-label={caseUiText("ruleRecordSource")}>
+          <Radio.Group
+            disabled={disabled}
+            value={source}
+            onChange={(event) =>
+              changeSource(event.target.value === "reference" ? "reference" : "direct")
+            }
+            options={[
+              { value: "direct", label: caseUiText("queryObjectRecords") },
+              { value: "reference", label: caseUiText("lookUpSpecifiedRecords") },
+            ]}
+          />
+        </div>
+      </div>
+      <div>
+        {/* Keep mounted drafts so partially typed values survive a source switch. */}
+        <div hidden={source !== "direct"}>
+          {direct && (
+            <ProgramConfiguration
+              kind={kind}
+              value={direct}
+              disabled={disabled}
+              onChange={(program) => {
+                if (source === "direct") onChange(program);
+              }}
+              scopeControls={scopeControls}
+            />
+          )}
+        </div>
+        <div hidden={source !== "reference"}>
+          {reference && (
+            <ProgramConfiguration
+              kind={kind}
+              value={reference}
+              disabled={disabled}
+              onChange={(program) => {
+                if (source === "reference") onChange(program);
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </Space>
+  );
+}
+
+function ProgramConfiguration({
+  kind,
+  value,
+  disabled,
+  onChange,
+  scopeControls,
+}: ProgramFieldsProps) {
   const { t } = useEvalTranslation();
   const businessText = (key: string) => t(`knowledgeNetwork.eval.objectRuleUi.${key}`);
   const [referenceJSON, setReferenceJSON] = useState(() =>
@@ -352,42 +480,22 @@ export function EvalRuleProgramFields({
   );
   const [referenceError, setReferenceError] = useState("");
   const update = (patch: Partial<EvalRuleProgram>) => onChange({ ...value, ...patch });
+  const referenceCheck = value.reference
+    ? (value.expect ?? { mode: "all" as const, conditions: [newProgramCondition(kind, true)] })
+    : undefined;
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
-      <EvalFieldLabel
-        hint={
-          <>
-            {caseUiText("fieldNamesMustMatchTheResourceDeclarationAnd")}
-            {kind === "objectProperty"
-              ? caseUiText("propertyRefersToThePropertySelectedWhenApplying")
-              : ""}
-            {caseUiText("filtersAndRowChecksCoverOnlyThisSample")}
-          </>
-        }
-      >
-        {caseUiText("knowledgeNetwork.eval.templateUi.columns.check")}
-      </EvalFieldLabel>
-      <Checkbox
-        disabled={disabled}
-        checked={!!value.reference}
-        onChange={(e) => {
-          setReferenceJSON("[]");
-          update({
-            reference: e.target.checked
-              ? { keys: [{ field: "", reference_field: "" }], rows: [], evidence_refs: [] }
-              : undefined,
-            where: undefined,
-            aggregates: undefined,
-          });
-        }}
-      >
-        {caseUiText("locateAndVerifyUsingAnIndependentReferenceSample")}
-        <EvalHelpTooltip title={caseUiText("mapEveryComponentOfTheObjectPrimaryKey")} />
-      </Checkbox>
+      {scopeControls}
       {value.reference && (
         <Space direction="vertical" size={8} style={{ width: "100%" }}>
+          <EvalFieldLabel
+            required={!disabled}
+            hint={caseUiText("mapEveryComponentOfTheObjectPrimaryKey")}
+          >
+            {caseUiText("ruleSamplePrimaryKeys")}
+          </EvalFieldLabel>
           {value.reference.keys.map((key, i) => (
-            <Space key={i}>
+            <div key={i} className={styles.ruleKeyMapping}>
               <Input
                 aria-label={caseUiText("objectPrimaryKeyField")}
                 placeholder={caseUiText("objectPrimaryKeyField")}
@@ -422,6 +530,7 @@ export function EvalRuleProgramFields({
                 }
               />
               <Button
+                className={styles.ruleRowRemove}
                 disabled={disabled}
                 onClick={() =>
                   update({
@@ -434,7 +543,7 @@ export function EvalRuleProgramFields({
               >
                 {caseUiText("knowledgeNetwork.eval.caseEditor.remove")}
               </Button>
-            </Space>
+            </div>
           ))}
           <Button
             disabled={disabled || value.reference.keys.length >= 16}
@@ -464,7 +573,9 @@ export function EvalRuleProgramFields({
             />
           </label>
           <label>
-            {caseUiText("verifiedReferenceRecordsJsonArray")}
+            <EvalFieldLabel required={!disabled}>
+              {caseUiText("verifiedReferenceRecordsJsonArray")}
+            </EvalFieldLabel>
             <JsonInput
               ariaLabel={caseUiText("independentReferenceRecords")}
               readOnly={disabled}
@@ -547,41 +658,50 @@ export function EvalRuleProgramFields({
           )}
         </>
       )}
-      <Checkbox
-        disabled={disabled}
-        checked={!!value.expect}
-        onChange={(e) =>
-          update({
-            expect: e.target.checked
-              ? {
-                  mode: "all",
-                  conditions: [
-                    { field: kind === "objectProperty" ? "$property" : "", operator: "non_empty" },
-                  ],
-                }
-              : undefined,
-          })
-        }
-      >
-        {caseUiText("rowChecks")}
-      </Checkbox>
-      {value.expect && (
+      {referenceCheck ? (
         <Conditions
-          label={caseUiText("rowChecks")}
-          value={value.expect}
+          label={caseUiText("ruleSampleComparedFields")}
+          value={referenceCheck}
           kind={kind}
-          reference={!!value.reference}
+          reference
           disabled={disabled}
           onChange={(expect) => update({ expect })}
         />
+      ) : (
+        <>
+          <Checkbox
+            disabled={disabled}
+            checked={!!value.expect}
+            onChange={(e) =>
+              update({
+                expect: e.target.checked
+                  ? { mode: "all", conditions: [newProgramCondition(kind)] }
+                  : undefined,
+              })
+            }
+          >
+            {caseUiText("rowChecks")}
+          </Checkbox>
+          {value.expect && (
+            <Conditions
+              label={caseUiText("rowChecks")}
+              value={value.expect}
+              kind={kind}
+              reference={false}
+              disabled={disabled}
+              onChange={(expect) => update({ expect })}
+            />
+          )}
+        </>
       )}
       {!value.reference && (
         <>
           {!!value.aggregates?.length && (
             <Space direction="vertical" style={{ width: "100%" }}>
-              <Space>
+              <div className={styles.ruleInlineField}>
                 <Typography.Text strong>{caseUiText("aggregateComparisons")}</Typography.Text>
                 <Select
+                  className={styles.ruleAggregateScope}
                   aria-label={caseUiText("aggregationScope")}
                   disabled={disabled}
                   value={value.aggregate_scope ?? "complete"}
@@ -594,14 +714,14 @@ export function EvalRuleProgramFields({
                   ]}
                   onChange={(aggregate_scope) => update({ aggregate_scope })}
                 />
-              </Space>
+              </div>
               {value.aggregates.map((a, i) => (
-                <Space key={i} wrap>
+                <div key={i} className={styles.ruleAggregateRow}>
                   <Select
                     aria-label={caseUiText("aggregationMethod")}
                     disabled={disabled}
                     value={a.function}
-                    style={{ width: 130 }}
+                    className={styles.ruleAggregateMethod}
                     options={[
                       ["count", caseUiText("recordCount")],
                       ["non_null_count", caseUiText("nonNullValueCount")],
@@ -635,7 +755,7 @@ export function EvalRuleProgramFields({
                     <Input
                       aria-label={businessText("businessKeyFields")}
                       disabled={disabled}
-                      style={{ width: 250 }}
+                      className={styles.ruleConditionField}
                       placeholder={businessText("businessKeyFields")}
                       value={a.fields?.join(", ") ?? ""}
                       onChange={(e) =>
@@ -656,7 +776,7 @@ export function EvalRuleProgramFields({
                     <Input
                       aria-label={caseUiText("aggregationField")}
                       disabled={disabled}
-                      style={{ width: 150 }}
+                      className={styles.ruleConditionField}
                       placeholder={caseUiText("actualFieldName")}
                       value={a.field}
                       onChange={(e) =>
@@ -671,7 +791,7 @@ export function EvalRuleProgramFields({
                   <Select
                     aria-label={caseUiText("aggregateComparisonOperator")}
                     disabled={disabled}
-                    style={{ width: 120 }}
+                    className={styles.ruleConditionOperator}
                     value={a.operator}
                     options={operators().filter((o) =>
                       ["eq", "ne", "gt", "gte", "lt", "lte"].includes(o.value),
@@ -703,6 +823,7 @@ export function EvalRuleProgramFields({
                     }
                   />
                   <Button
+                    className={styles.ruleRowRemove}
                     disabled={disabled}
                     onClick={() =>
                       update({ aggregates: value.aggregates!.filter((_, index) => index !== i) })
@@ -710,7 +831,7 @@ export function EvalRuleProgramFields({
                   >
                     {caseUiText("knowledgeNetwork.eval.caseEditor.remove")}
                   </Button>
-                </Space>
+                </div>
               ))}
             </Space>
           )}

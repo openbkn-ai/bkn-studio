@@ -289,7 +289,12 @@ export function EvalRepairPanel({
     try {
       if (alive.current) updatePhase("retesting");
       await preflight();
-      const created = await createM1Run(networkId, originalScope(), runRequestId.current);
+      const created = await createM1Run(
+        networkId,
+        originalScope(),
+        runRequestId.current,
+        modal.confirm,
+      );
       if (!alive.current) return;
       currentRun.current = created;
       setRun(created);

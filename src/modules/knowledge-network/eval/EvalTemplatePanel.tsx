@@ -5,10 +5,17 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { EvalHelpTooltip } from "./EvalFieldLabel";
+import { EvalFieldLabel, EvalHelpTooltip } from "./EvalFieldLabel";
 import { caseUiText } from "./case-ui-text";
 import { EvalRuleCheckFields } from "./EvalRuleCheckFields";
-import { validateRuleCheck } from "./rule-check-model";
+import {
+  ruleCheckDescription,
+  ruleCheckMaterials,
+  ruleEvidenceInputHint,
+  ruleNeedsExpectedEvidence,
+  validateRuleCheck,
+  type EvalRuleCheck,
+} from "./rule-check-model";
 
 import { EvalPaginatedTable as Table } from "./EvalPaginatedTable";
 import { EllipsisOutlined } from "@ant-design/icons";
@@ -27,9 +34,16 @@ import {
   Typography,
 } from "antd";
 import type { TableColumnsType } from "antd";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
-import { isVisibleTemplateRule, resourceKindGroups, rulePreset } from "./eval-template-rules";
+import {
+  applicabilityFieldLabel,
+  isLegacyDescriptionRule,
+  isVisibleTemplateRule,
+  resourceKindGroups,
+  rulePreset,
+  templateRuleScopeText,
+} from "./eval-template-rules";
 import {
   previewEvalRuleMatches,
   saveEvalTemplateConfig,
@@ -51,40 +65,9 @@ type Props = {
   onApply?: (seed: RuleApplicationSeed) => void;
 };
 
-const applicabilityFieldLabel = (): Record<string, string> => ({
-  id: caseUiText("resourceId"),
-  "data_source.id": caseUiText("dataSourceId"),
-  primary_keys: caseUiText("primaryKey"),
-  display_key: caseUiText("displayKey"),
-  data_properties: caseUiText("dataProperties"),
-  "data_properties.name": caseUiText("propertyName"),
-  "data_properties.type": caseUiText("propertyType"),
-  "data_properties.required": caseUiText("propertyRequiredDeclaration"),
-  source_object_type_id: caseUiText("sourceObjectType"),
-  target_object_type_id: caseUiText("targetObjectType"),
-  type: caseUiText("relationType"),
-  mapping_rules: caseUiText("joinKeyMappings"),
-  cardinality: caseUiText("relationCardinality"),
-  "constraints.required": caseUiText("requiredRelationEndpoints"),
-  "constraints.characteristics": caseUiText("relationCharacteristics"),
-  reverse_name: caseUiText("reverseName"),
-  verification: caseUiText("verificationStatus"),
-  fallback_for: caseUiText("fallbackRelation"),
-  "definition.result_semantics.value.physical_type": caseUiText("metricResultType"),
-  "definition.result_semantics.statistical_grain": caseUiText("statisticalGrain"),
-  "definition.specification.kind": caseUiText("calculationDefinitionType"),
-  object_type_id: caseUiText("boundObjectType"),
-  action_type: caseUiText("actionType"),
-  "action_source.type": caseUiText("capabilitySourceType"),
-  parameters: caseUiText("parameters"),
-  condition: caseUiText("preconditions"),
-  impact_contracts: caseUiText("impactContracts"),
-  affect: caseUiText("writeTargets"),
-  capability_id: caseUiText("capabilityBindingId"),
-});
 const fieldOption = (value: string) => ({
   value,
-  label: applicabilityFieldLabel()[value] ?? value,
+  label: applicabilityFieldLabel(value),
 });
 const scalarApplicabilityFields = new Set([
   "id",
@@ -213,6 +196,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
   const [rules, setRules] = useState(config.rules);
   const availableRules = rules.filter(isVisibleTemplateRule);
   const [editing, setEditing] = useState<EvalTemplateRule | null>(null);
+  const originalCheck = useRef<EvalRuleCheck | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<"create" | "copy" | "edit">("edit");
   const [busy, setBusy] = useState(false);
   const [matchLoading, setMatchLoading] = useState(false);
@@ -222,10 +206,27 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
   } | null>(null);
   useEffect(() => setRules(config.rules), [config]);
   const canEdit = canManage;
+  const savedCheck = (rule: EvalTemplateRule) =>
+    rule.check ?? config.execution_support?.[rule.id]?.check;
+  const needsExpectedEvidence =
+    editing?.origin === "custom" && ruleNeedsExpectedEvidence(editing.check);
+  const evidenceInputHint =
+    editing?.origin === "custom" ? ruleEvidenceInputHint(editing.check) : undefined;
+  const detailCheck = detail && savedCheck(detail);
+  const needsCheck = (rule: EvalTemplateRule) => isLegacyDescriptionRule(rule, savedCheck(rule));
   const openRuleEditor = (mode: "create" | "copy" | "edit", rule: EvalTemplateRule) => {
+    const check = savedCheck(rule);
+    originalCheck.current = check;
     setEditorMode(mode);
     setMatchPreview(null);
-    setEditing({ ...rule, check: rule.check ?? config.execution_support?.[rule.id]?.check });
+    setEditing({
+      ...rule,
+      check,
+      applicability:
+        rule.origin === "custom" && !rule.applicability
+          ? { all: [{ field: "", operator: "exists" }] }
+          : rule.applicability,
+    });
   };
   const matchSignature = editing ? JSON.stringify([editing.kind, editing.applicability]) : "";
   const previewMatches = async () => {
@@ -266,20 +267,18 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
     setStateFilter("all");
     setRulePage(1);
   };
-  const visible = useMemo(
-    () =>
-      rules.filter(
-        (rule) =>
-          isVisibleTemplateRule(rule) &&
-          rule.kind === kind &&
-          (!groupFilter || rule.group === groupFilter) &&
-          (presetFilter === "all" || rulePreset(rule) === presetFilter) &&
-          (stateFilter === "all" || rule.enabled === (stateFilter === "enabled")) &&
-          `${rule.title} ${rule.description} ${rule.appliesWhen} ${rule.group}`
-            .toLocaleLowerCase()
-            .includes(query.trim().toLocaleLowerCase()),
-      ),
-    [rules, kind, query, groupFilter, presetFilter, stateFilter],
+  const search = query.trim().toLocaleLowerCase();
+  const visible = rules.filter(
+    (rule) =>
+      isVisibleTemplateRule(rule) &&
+      rule.kind === kind &&
+      (!groupFilter || rule.group === groupFilter) &&
+      (presetFilter === "all" || rulePreset(rule) === presetFilter) &&
+      (stateFilter === "all" || rule.enabled === (stateFilter === "enabled")) &&
+      (!search ||
+        `${rule.title} ${rule.description} ${templateRuleScopeText(rule)} ${rule.group}`
+          .toLocaleLowerCase()
+          .includes(search)),
   );
   const columns: TableColumnsType<EvalTemplateRule> = [
     {
@@ -310,7 +309,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                     {
                       key: "apply",
                       label: t("knowledgeNetwork.eval.ruleApplication.apply"),
-                      disabled: !rule.enabled,
+                      disabled: !rule.enabled || needsCheck(rule),
                       onClick: () => onApply({ ruleIds: [rule.id] }),
                     },
                   ]
@@ -327,7 +326,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                       label: rule.enabled
                         ? caseUiText("knowledgeNetwork.eval.templateUi.disabled")
                         : caseUiText("knowledgeNetwork.eval.templateUi.enabled"),
-                      disabled: busy,
+                      disabled: busy || (!rule.enabled && needsCheck(rule)),
                       onClick: () =>
                         runAction(async () => {
                           await saveRules(
@@ -348,9 +347,10 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                       onClick: () =>
                         openRuleEditor("copy", {
                           ...rule,
-                          check: rule.check ?? config.execution_support?.[rule.id]?.check,
+                          check: savedCheck(rule),
                           id: `custom-${crypto.randomUUID()}`,
                           origin: "custom" as const,
+                          generationMode: "manual",
                           builtinVersion: undefined,
                           revision: 1,
                           title: caseUiText("copiedRuleName", { name: rule.title }),
@@ -416,23 +416,10 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
       key: "condition",
       width: 220,
       render: (_, rule) => {
-        const structured =
-          rule.origin === "custom" && rule.applicability?.all.length
-            ? rule.applicability.all
-                .map((condition) =>
-                  caseUiText("matchCondition", {
-                    field: applicabilityFieldLabel()[condition.field] ?? condition.field,
-                    comparison:
-                      condition.operator === "exists"
-                        ? caseUiText("exists")
-                        : caseUiText("equalsValue", { value: condition.value }),
-                  }),
-                )
-                .join(caseUiText("and"))
-            : "";
+        const scope = templateRuleScopeText(rule);
         return (
-          <span className={styles.templateRuleCondition} title={structured || rule.appliesWhen}>
-            {structured || rule.appliesWhen}
+          <span className={styles.templateRuleCondition} title={scope}>
+            {scope}
           </span>
         );
       },
@@ -483,32 +470,56 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
     if (!editing || busy) return;
     if (
       editing.origin === "custom" &&
-      [
-        editing.title,
-        editing.group,
-        editing.description,
-        editing.appliesWhen,
-        editing.evidence,
-      ].some((value) => !value.trim())
+      [editing.title, editing.group].some((value) => !value.trim())
     ) {
-      message.error(caseUiText("provideTheRuleNameTagsCheckContentScope"));
+      message.error(caseUiText("provideRuleNameAndTags"));
+      return;
+    }
+    if (needsExpectedEvidence) {
+      const evidence = editing.evidence.trim();
+      if (!evidence || Array.from(evidence).length > 512) {
+        message.error(caseUiText("provideRuleExpectedEvidence"));
+        return;
+      }
+    }
+    if (editing.origin === "custom" && !editing.check) {
+      message.error(caseUiText("selectExecutableCheckMethod"));
       return;
     }
     if (editing.origin === "custom" && !validLocalApplicability(editing)) {
       message.error(caseUiText("selectAllResourcesOfThisTypeOrConfigure"));
       return;
     }
+    const capabilities = config.check_capabilities ?? [];
     try {
-      validateRuleCheck(editing.kind, editing.check, config.check_capabilities ?? []);
+      validateRuleCheck(editing.kind, editing.check, capabilities);
     } catch (error) {
       message.error(
         error instanceof Error ? error.message : caseUiText("checkTheExecutionConfiguration"),
       );
       return;
     }
+    const description =
+      editing.origin === "custom" &&
+      editing.check &&
+      (editing.check !== originalCheck.current || !editing.description.trim())
+        ? ruleCheckDescription(editing.kind, editing.check, capabilities) || editing.title.trim()
+        : editing.description;
+    const ruleToSave = {
+      ...editing,
+      description,
+      appliesWhen: templateRuleScopeText(editing),
+      evidence: needsExpectedEvidence
+        ? editing.evidence.trim()
+        : editing.origin === "custom" &&
+            editing.check &&
+            (editing.check !== originalCheck.current || !editing.evidence.trim())
+          ? ruleCheckMaterials(editing.check)
+          : editing.evidence,
+    };
     const nextRules = rules.some((item) => item.id === editing.id)
-      ? rules.map((item) => (item.id === editing.id ? editing : item))
-      : [...rules, editing];
+      ? rules.map((item) => (item.id === editing.id ? ruleToSave : item))
+      : [...rules, ruleToSave];
     void runAction(async () => {
       await saveRules(nextRules);
       setKind(editing.kind);
@@ -642,10 +653,12 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
               </label>
               {canEdit && onApply && (
                 <Button
-                  disabled={!visible.some((rule) => rule.enabled)}
+                  disabled={!visible.some((rule) => rule.enabled && !needsCheck(rule))}
                   onClick={() =>
                     onApply({
-                      ruleIds: visible.filter((rule) => rule.enabled).map((rule) => rule.id),
+                      ruleIds: visible
+                        .filter((rule) => rule.enabled && !needsCheck(rule))
+                        .map((rule) => rule.id),
                     })
                   }
                 >
@@ -708,7 +721,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                 ? caseUiText("adjustBuiltInRule")
                 : caseUiText("editCustomRule")
         }
-        width={560}
+        width="min(760px, 100vw)"
         open={!!editing}
         onClose={() => {
           if (!busy) setEditing(null);
@@ -724,101 +737,106 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
         }
       >
         {editing && (
-          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.columns.rule")}
-              <Input
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.rule")}
-                value={editing.title}
+          <div className={styles.templateRuleEditorForm}>
+            <div className={styles.templateRuleMetadata}>
+              <label>
+                <EvalFieldLabel required={editing.origin === "custom"}>
+                  {caseUiText("knowledgeNetwork.eval.templateUi.columns.rule")}
+                </EvalFieldLabel>
+                <Input
+                  aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.rule")}
+                  aria-required={editing.origin === "custom"}
+                  value={editing.title}
+                  disabled={editing.origin === "builtin"}
+                  onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+                />
+              </label>
+              <label>
+                <EvalFieldLabel required={editing.origin === "custom"}>
+                  {caseUiText("knowledgeNetwork.eval.templateUi.resourceType")}
+                </EvalFieldLabel>
+                <Select
+                  aria-label={caseUiText("knowledgeNetwork.eval.templateUi.resourceType")}
+                  aria-required={editing.origin === "custom"}
+                  value={editing.kind}
+                  disabled={editing.origin === "builtin"}
+                  style={{ width: "100%" }}
+                  options={resourceKindGroups
+                    .flatMap((group) =>
+                      group.kinds.flatMap((item) =>
+                        item === "objectType" ? [item, "objectProperty" as const] : [item],
+                      ),
+                    )
+                    .map((item) => ({ value: item, label: label(`kinds.${item}`) }))}
+                  onChange={(value) =>
+                    setEditing({
+                      ...editing,
+                      kind: value,
+                      check: undefined,
+                      applicability: { all: [{ field: "", operator: "exists" }] },
+                    })
+                  }
+                />
+              </label>
+              <label className={styles.templateRuleTagField}>
+                <EvalFieldLabel required={editing.origin === "custom"}>
+                  {caseUiText("knowledgeNetwork.eval.templateUi.columns.dimension")}
+                </EvalFieldLabel>
+                <Input
+                  aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.dimension")}
+                  aria-required={editing.origin === "custom"}
+                  value={editing.group}
+                  disabled={editing.origin === "builtin"}
+                  onChange={(event) => setEditing({ ...editing, group: event.target.value })}
+                />
+              </label>
+            </div>
+            {editing.origin === "builtin" && (
+              <Typography.Text type="secondary">
+                {caseUiText(
+                  editing.check ? "builtinRuleEditingHelp" : "builtinRuleNeedsCaseDesign",
+                )}
+              </Typography.Text>
+            )}
+            {(editing.origin === "custom" || editing.check) && (
+              <EvalRuleCheckFields
+                key={editing.id + editing.kind}
+                kind={editing.kind}
+                value={editing.check}
+                capabilities={config.check_capabilities ?? []}
                 disabled={editing.origin === "builtin"}
-                onChange={(event) => setEditing({ ...editing, title: event.target.value })}
-              />
-            </label>
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.resourceType")}
-              <Select
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.resourceType")}
-                value={editing.kind}
-                disabled={editing.origin === "builtin"}
-                style={{ width: "100%" }}
-                options={resourceKindGroups
-                  .flatMap((group) =>
-                    group.kinds.flatMap((item) =>
-                      item === "objectType" ? [item, "objectProperty" as const] : [item],
-                    ),
-                  )
-                  .map((item) => ({ value: item, label: label(`kinds.${item}`) }))}
-                onChange={(value) =>
+                onChange={(check) =>
                   setEditing({
                     ...editing,
-                    kind: value,
-                    check: undefined,
-                    applicability: { all: [{ field: "", operator: "exists" }] },
+                    check,
+                    evidence:
+                      ruleNeedsExpectedEvidence(check) && !ruleNeedsExpectedEvidence(editing.check)
+                        ? ""
+                        : editing.evidence,
                   })
                 }
               />
-            </label>
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.columns.dimension")}
-              <Input
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.dimension")}
-                value={editing.group}
-                disabled={editing.origin === "builtin"}
-                onChange={(event) => setEditing({ ...editing, group: event.target.value })}
-              />
-            </label>
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.columns.check")}
-              <Input.TextArea
-                rows={3}
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.check")}
-                value={editing.description}
-                disabled={editing.origin === "builtin"}
-                onChange={(event) => setEditing({ ...editing, description: event.target.value })}
-              />
-            </label>
-            <EvalRuleCheckFields
-              key={editing.id + editing.kind}
-              kind={editing.kind}
-              value={editing.check}
-              capabilities={config.check_capabilities ?? []}
-              disabled={editing.origin === "builtin"}
-              onChange={(check) => setEditing({ ...editing, check })}
-            />
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.columns.condition")}
-              <Input.TextArea
-                rows={2}
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.columns.condition")}
-                value={editing.appliesWhen}
-                disabled={editing.origin === "builtin"}
-                placeholder={caseUiText("describeWhichResourcesThisRuleAppliesToAutomatic")}
-                onChange={(event) => setEditing({ ...editing, appliesWhen: event.target.value })}
-              />
-            </label>
+            )}
             {editing.origin === "custom" && (
               <div className={styles.templateApplicability}>
                 <Typography.Text strong>
-                  {caseUiText("automaticMatchingConditionsAllRequired")}
-                  <EvalHelpTooltip
-                    label={caseUiText("automaticMatchingConditionsAllRequired")}
-                    title={
+                  <EvalFieldLabel
+                    required
+                    hint={
                       <>
                         <div>{caseUiText("onlyResourceDeclarationsAreReadExistsMeansThat")}</div>
-                        <div>{caseUiText("matchingConditionsSelectResourcesForTheRuleThe")}</div>
+                        <div>{caseUiText("allScopeConditionsMustMatch")}</div>
                       </>
                     }
-                  />
+                  >
+                    {caseUiText("knowledgeNetwork.eval.templateUi.columns.condition")}
+                  </EvalFieldLabel>
                 </Typography.Text>
                 <Checkbox
                   checked={editing.applicability?.all.length === 0}
                   onChange={(event) =>
                     setEditing({
                       ...editing,
-                      appliesWhen:
-                        event.target.checked && !editing.appliesWhen.trim()
-                          ? caseUiText("knowledgeNetwork.eval.definitionUi.allResources")
-                          : editing.appliesWhen,
                       applicability: {
                         all: event.target.checked ? [] : [{ field: "", operator: "exists" }],
                       },
@@ -837,6 +855,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                       >
                         <Select
                           aria-label={caseUiText("conditionFieldLabel", { position: index + 1 })}
+                          aria-required
                           value={condition.field || undefined}
                           placeholder={caseUiText("selectADeclarationField")}
                           options={applicabilityFieldOptions()[editing.kind]}
@@ -894,6 +913,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                         {condition.operator === "equals" && (
                           <Input
                             aria-label={caseUiText("conditionValueLabel", { position: index + 1 })}
+                            aria-required
                             value={condition.value ?? ""}
                             onChange={(event) =>
                               setEditing({
@@ -926,6 +946,10 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                         </Button>
                       </div>
                     ))}
+                  </div>
+                )}
+                <div className={styles.templateApplicabilityActions}>
+                  {editing.applicability?.all.length !== 0 && (
                     <Button
                       disabled={(editing.applicability?.all.length ?? 0) >= 5}
                       onClick={() => {
@@ -947,9 +971,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                     >
                       {caseUiText("addCondition")}
                     </Button>
-                  </div>
-                )}
-                <div>
+                  )}
                   <Button
                     loading={matchLoading}
                     disabled={!validLocalApplicability(editing)}
@@ -999,48 +1021,53 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                 )}
               </div>
             )}
-            <label>
-              {caseUiText("knowledgeNetwork.eval.templateUi.evidence")}
-              <EvalHelpTooltip
-                label={caseUiText("knowledgeNetwork.eval.templateUi.evidence")}
-                title={caseUiText("describeTheMaterialsNeededToVerifyTheCriteria")}
-              />
-              <Input.TextArea
-                aria-label={caseUiText("knowledgeNetwork.eval.templateUi.evidence")}
-                rows={2}
-                value={editing.evidence}
-                disabled={editing.origin === "builtin"}
-                placeholder={caseUiText("forExampleAnObjectDeclarationSnapshotInstanceQuery")}
-                onChange={(event) => setEditing({ ...editing, evidence: event.target.value })}
-              />
-            </label>
-            <label>
-              {label("columns.preset")}
-              <Select
-                value={rulePreset(editing)}
-                style={{ width: "100%" }}
-                options={[
-                  {
-                    value: "required",
-                    label: caseUiText("knowledgeNetwork.eval.templateUi.presets.required"),
-                  },
-                  {
-                    value: "standard",
-                    label: caseUiText("knowledgeNetwork.eval.templateUi.presets.standard"),
-                  },
-                ]}
-                onChange={(value) => setEditing({ ...editing, preset: value })}
-              />
-            </label>
-            <div className={styles.templateRuleEditorEnableSetting}>
-              <span>{caseUiText("knowledgeNetwork.eval.templateUi.enabled")}</span>
-              <Switch
-                aria-label={caseUiText("enableRule")}
-                checked={editing.enabled}
-                onChange={(enabled) => setEditing({ ...editing, enabled })}
-              />
+            {needsExpectedEvidence && (
+              <label>
+                <EvalFieldLabel required hint={caseUiText("ruleExpectedEvidenceHelp")}>
+                  {caseUiText("ruleExpectedEvidence")}
+                </EvalFieldLabel>
+                <Input.TextArea
+                  aria-label={caseUiText("ruleExpectedEvidence")}
+                  aria-required
+                  rows={2}
+                  value={editing.evidence}
+                  placeholder={caseUiText("ruleExpectedEvidenceExample")}
+                  onChange={(event) => setEditing({ ...editing, evidence: event.target.value })}
+                />
+              </label>
+            )}
+            {evidenceInputHint && (
+              <Typography.Text type="secondary">{evidenceInputHint}</Typography.Text>
+            )}
+            <div className={styles.templateRuleSettings}>
+              <label>
+                {label("columns.preset")}
+                <Select
+                  value={rulePreset(editing)}
+                  style={{ width: "100%" }}
+                  options={[
+                    {
+                      value: "required",
+                      label: caseUiText("knowledgeNetwork.eval.templateUi.presets.required"),
+                    },
+                    {
+                      value: "standard",
+                      label: caseUiText("knowledgeNetwork.eval.templateUi.presets.standard"),
+                    },
+                  ]}
+                  onChange={(value) => setEditing({ ...editing, preset: value })}
+                />
+              </label>
+              <div className={styles.templateRuleEditorEnableSetting}>
+                <span>{caseUiText("knowledgeNetwork.eval.templateUi.enabled")}</span>
+                <Switch
+                  aria-label={caseUiText("enableRule")}
+                  checked={editing.enabled}
+                  onChange={(enabled) => setEditing({ ...editing, enabled })}
+                />
+              </div>
             </div>
-          </Space>
+          </div>
         )}
       </Drawer>
       <Drawer
@@ -1076,26 +1103,21 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                 {detail.description}
               </Descriptions.Item>
               <Descriptions.Item label={label("columns.condition")}>
-                {detail.appliesWhen}
+                {templateRuleScopeText(detail)}
               </Descriptions.Item>
-              {detail.origin === "custom" && (
-                <Descriptions.Item label={caseUiText("automaticMatchingConditions")}>
-                  {detail.applicability?.all.length === 0
-                    ? definitionText("allResources")
-                    : detail.applicability?.all
-                        .map((condition) =>
-                          caseUiText("matchCondition", {
-                            field: applicabilityFieldLabel()[condition.field] ?? condition.field,
-                            comparison:
-                              condition.operator === "exists"
-                                ? caseUiText("exists")
-                                : caseUiText("equalsValue", { value: condition.value }),
-                          }),
-                        )
-                        .join(caseUiText("and")) || definitionText("unconfigured")}
-                </Descriptions.Item>
+              {detail.origin === "custom" && detailCheck ? (
+                ruleNeedsExpectedEvidence(detailCheck) ? (
+                  <Descriptions.Item label={caseUiText("ruleExpectedEvidence")}>
+                    {detail.evidence}
+                  </Descriptions.Item>
+                ) : (
+                  <Descriptions.Item label={caseUiText("ruleCheckMaterials")}>
+                    {ruleCheckMaterials(detailCheck)}
+                  </Descriptions.Item>
+                )
+              ) : (
+                <Descriptions.Item label={label("evidence")}>{detail.evidence}</Descriptions.Item>
               )}
-              <Descriptions.Item label={label("evidence")}>{detail.evidence}</Descriptions.Item>
               {config.execution_support?.[detail.id] && (
                 <Descriptions.Item label={label("executionSupport")}>
                   <Tag

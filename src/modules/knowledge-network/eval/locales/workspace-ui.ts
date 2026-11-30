@@ -290,6 +290,12 @@ export const workspaceUiResources = {
     couldNotLoadDetailsAndEvidenceForTheSpecified:
       "未能读取指定运行的明细与证据；不要猜测采样范围或实际结果。",
     noResourcesAvailableForCaseGenerationHaveBeenLoaded: "当前尚未读取到可用于生成用例的资源。",
+    actionTargetUnresolved: "未定位到唯一可读取的行动，请核对行动名称。",
+    actionRuleRequired: "该行动暂无启用的评测规则。",
+    missingScenarioArguments: "待填写参数 {{fields}}",
+    validScenarios: "已预检场景",
+    scenarioPreflightSummary:
+      "有效场景 {{count}} 条，待补充 {{blocked}} 条，可保存 {{ready}} 条，当前不可用 {{unavailable}} 条。已过滤 {{discarded}} 条重复、无效或未匹配的建议。",
     recommendationPreflightSummary:
       "{{value0}}\n预检共 {{value1}} 个检查点，当前展示 {{value2}} 个。{{value3}}",
     generationStopped: "已停止本次生成。",
@@ -797,6 +803,13 @@ export const workspaceUiResources = {
       "Could not load details and evidence for the specified run. Do not guess its sampling scope or actual results.",
     noResourcesAvailableForCaseGenerationHaveBeenLoaded:
       "No resources available for case generation have been loaded yet.",
+    actionTargetUnresolved:
+      "A unique readable action could not be resolved. Check the action name.",
+    actionRuleRequired: "There are no enabled evaluation rules for this action.",
+    missingScenarioArguments: "Required input {{fields}}",
+    validScenarios: "Preflight scenarios",
+    scenarioPreflightSummary:
+      "{{count}} valid scenarios · {{blocked}} need input · {{ready}} ready to save · {{unavailable}} unavailable. {{discarded}} duplicate, invalid or unmatched suggestions filtered.",
     recommendationPreflightSummary:
       "{{value0}}\nPreflight checks: {{value1}} · Shown: {{value2}}. {{value3}}",
     generationStopped: "Generation stopped.",

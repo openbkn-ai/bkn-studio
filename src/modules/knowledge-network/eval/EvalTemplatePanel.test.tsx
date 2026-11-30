@@ -16,6 +16,7 @@ import { App } from "antd";
 import { beforeAll, expect, it, vi } from "vitest";
 import i18n from "i18next";
 import { evalLocales } from "./locales";
+import { compileCriteria, newCriterion } from "./case-form-model";
 
 import { EvalTemplatePanel } from "./EvalTemplatePanel";
 import { previewEvalRuleMatches, saveEvalTemplateConfig } from "./m0-run.service";
@@ -98,15 +99,22 @@ it("describes all-resource matching consistently and puts capability guidance ou
       config={{ ...config, rules: [...rules, custom] }}
       canManage
       onChanged={vi.fn()}
+      onApply={vi.fn()}
     />,
   );
   const row = screen.getByText("全资源检查").closest("tr")!;
+  expect(within(row).getByText("全部同类资源")).toBeVisible();
+  expect(within(row).queryByText(custom.appliesWhen)).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: /全资源检查/ }));
+  expect(
+    await screen.findByRole("menuitem", { name: "knowledgeNetwork.eval.ruleApplication.apply" }),
+  ).toHaveAttribute("aria-disabled", "true");
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "knowledgeNetwork.eval.templateUi.details" }),
   );
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).getByText("全部同类资源")).toBeTruthy();
+  expect(within(drawer).queryByText(custom.appliesWhen)).toBeNull();
   expect(within(drawer).queryByText("未配置")).toBeNull();
   expect(within(drawer).queryByText("用例生成能力")).toBeNull();
   fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "规则能力说明 ?" }));
@@ -203,17 +211,40 @@ it("filters rules and opens their details", () => {
 });
 
 it("creates a rule directly from the drawer", async () => {
+  const createConfig: EvalTemplateConfig = {
+    ...config,
+    check_capabilities: [
+      {
+        type: "mapped_values",
+        name: "独立来源字段对照",
+        kinds: ["objectType"],
+        bindings: ["fields"],
+        help: "",
+      },
+    ],
+  };
   vi.mocked(saveEvalTemplateConfig).mockImplementation((_networkId, _config, nextRules) =>
     Promise.resolve({
-      ...config,
+      ...createConfig,
       revision: 1,
       rules: nextRules,
     }),
   );
   const onChanged = vi.fn();
-  render(<EvalTemplatePanel networkId="kn-1" config={config} canManage onChanged={onChanged} />);
+  render(
+    <EvalTemplatePanel networkId="kn-1" config={createConfig} canManage onChanged={onChanged} />,
+  );
   fireEvent.click(await screen.findByRole("button", { name: /新\s*建/ }));
   const drawer = screen.getByRole("dialog", { name: "新建自定义规则" });
+  for (const name of ["规则名称", "适用资源类型", "标签", "检查方式"]) {
+    const field = within(drawer).getByLabelText(name, { selector: "input, textarea" });
+    expect(field).toHaveAttribute("aria-required", "true");
+    expect(within(field.closest("label")!).getByText("*")).toBeVisible();
+  }
+  expect(within(within(drawer).getByText("适用范围").parentElement!).getByText("*")).toBeVisible();
+  expect(within(drawer).queryByRole("textbox", { name: "适用范围" })).toBeNull();
+  expect(within(drawer).queryByRole("textbox", { name: "检查内容" })).toBeNull();
+  expect(within(drawer).queryByRole("textbox", { name: "所需证据" })).toBeNull();
   const footer = drawer.querySelector(".ant-drawer-footer") as HTMLElement;
   const body = drawer.querySelector(".ant-drawer-body") as HTMLElement;
   expect(within(footer).getByRole("button", { name: /确\s*定/ })).toBeTruthy();
@@ -227,19 +258,10 @@ it("creates a rule directly from the drawer", async () => {
     }),
   ).toBeNull();
   expect(within(drawer).queryByRole("alert")).toBeNull();
-  fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "自动匹配条件（全部满足） ?" }));
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("检查方式决定如何执行");
+  fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "适用范围 ?" }));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("资源必须同时满足所有条件");
   expect(within(drawer).queryByText("Case 生成方式")).toBeNull();
-  expect(within(drawer).queryByText(/此处不会自动采集或校验/)).toBeNull();
-  fireEvent.mouseLeave(within(drawer).getByRole("button", { name: "自动匹配条件（全部满足） ?" }));
-  fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "所需证据 ?" }));
-  await waitFor(() =>
-    expect(
-      screen
-        .getAllByRole("tooltip")
-        .some((tip) => tip.textContent?.includes("此处不会自动采集或校验")),
-    ).toBe(true),
-  );
+  fireEvent.mouseLeave(within(drawer).getByRole("button", { name: "适用范围 ?" }));
   expect(screen.queryByRole("button", { name: "保存修改" })).toBeNull();
   fireEvent.change(within(drawer).getByLabelText("规则名称"), {
     target: { value: "自定义对象检查" },
@@ -247,32 +269,164 @@ it("creates a rule directly from the drawer", async () => {
   fireEvent.change(within(drawer).getByLabelText("标签"), {
     target: { value: "对象检查" },
   });
-  fireEvent.change(within(drawer).getByLabelText("检查内容"), {
-    target: { value: "核对对象声明" },
-  });
-  fireEvent.change(within(drawer).getByLabelText("适用范围"), {
-    target: { value: "对象类声明存在" },
-  });
-  fireEvent.change(within(drawer).getByLabelText("所需证据"), {
-    target: { value: "对象声明快照" },
-  });
-  expect(within(drawer).getByLabelText("所需证据")).toHaveProperty("value", "对象声明快照");
+  const confirm = within(drawer).getByRole("button", { name: /确\s*定/ });
+  fireEvent.click(confirm);
+  expect(
+    await screen.findByText("请选择可执行的检查方式", {
+      selector: ".ant-message-notice-content span",
+    }),
+  ).toBeVisible();
+  expect(saveEvalTemplateConfig).not.toHaveBeenCalled();
+  fireEvent.mouseDown(within(drawer).getByRole("combobox", { name: "检查方式" }));
+  expect(screen.queryByText("仅说明（不自动执行）")).toBeNull();
+  fireEvent.click(await screen.findByText("指定样本字段比对"));
+  expect(within(drawer).getByText("应用规则时填写指定样本及预期。")).toBeVisible();
+  expect(within(drawer).queryByRole("textbox", { name: "预期依据" })).toBeNull();
+  fireEvent.click(confirm);
+  expect(
+    await screen.findByText("请选择全部同类资源，或配置 1 至 5 条不重复的筛选条件。"),
+  ).toBeVisible();
+  expect(saveEvalTemplateConfig).not.toHaveBeenCalled();
   const field = within(drawer).getByRole("combobox", { name: "条件 1 字段" });
   fireEvent.mouseDown(field.closest(".ant-select")!.querySelector(".ant-select-selector")!);
   fireEvent.click(await screen.findByText("资源 ID"));
-  expect(within(drawer).getByText("资源 ID")).toBeTruthy();
-  for (const name of ["规则名称", "标签", "检查内容", "适用范围", "所需证据"]) {
+  fireEvent.mouseDown(within(drawer).getByRole("combobox", { name: "条件 1 比较" }));
+  fireEvent.click(await screen.findByText("等于"));
+  fireEvent.change(within(drawer).getByRole("textbox", { name: "条件 1 值" }), {
+    target: { value: "order" },
+  });
+  fireEvent.click(within(drawer).getByRole("button", { name: "添加条件" }));
+  for (const name of ["规则名称", "标签"]) {
     expect(within(drawer).getByLabelText(name), name).not.toHaveProperty("value", "");
   }
-  fireEvent.click(within(drawer).getByRole("button", { name: /确\s*定/ }));
+  fireEvent.click(confirm);
   expect(
     screen.queryAllByText(/请填写规则名称|请配置 1 至 5 条/).map((item) => item.textContent),
   ).toEqual([]);
   await waitFor(() => expect(saveEvalTemplateConfig).toHaveBeenCalledOnce());
   expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)?.title).toBe("自定义对象检查");
   expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)?.enabled).toBe(false);
+  expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)).toMatchObject({
+    applicability: {
+      all: [
+        { field: "id", operator: "equals", value: "order" },
+        { field: "data_source.id", operator: "exists" },
+      ],
+    },
+    appliesWhen: "资源 ID 等于 order 且 数据源 ID 存在",
+    evidence: "应用规则时填写指定样本及预期。",
+  });
   expect(onChanged).toHaveBeenCalledOnce();
 }, 30000);
+
+it("saves an executable template with its generated description and no description input", async () => {
+  vi.mocked(saveEvalTemplateConfig).mockClear();
+  const executableConfig = {
+    ...config,
+    check_capabilities: [
+      {
+        type: "declaration",
+        name: "声明与跨资源规则检查",
+        kinds: ["objectType"],
+        help: "检查模型定义",
+      },
+    ],
+  };
+  vi.mocked(saveEvalTemplateConfig).mockImplementation((_networkId, _config, nextRules) =>
+    Promise.resolve({
+      ...executableConfig,
+      revision: 1,
+      rules: nextRules,
+    }),
+  );
+  render(
+    <EvalTemplatePanel networkId="kn-1" config={executableConfig} canManage onChanged={vi.fn()} />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /新\s*建/ }));
+  const drawer = within(screen.getByRole("dialog", { name: "新建自定义规则" }));
+  fireEvent.mouseDown(drawer.getByRole("combobox", { name: "检查方式" }));
+  fireEvent.click(await screen.findByText("模型配置检查"));
+  expect(drawer.queryByRole("textbox", { name: "检查内容" })).toBeNull();
+  fireEvent.mouseDown(
+    drawer.getByRole("combobox", { name: "knowledgeNetwork.eval.declaration.template" }),
+  );
+  fireEvent.click(
+    await screen.findByText("knowledgeNetwork.eval.declaration.templates.primaryKeyRequired.name"),
+  );
+  const description = "检查选中的对象类是否至少配置了一个主键字段。";
+  expect(drawer.getByText(description)).toBeVisible();
+  fireEvent.change(drawer.getByLabelText("规则名称"), { target: { value: "主键声明检查" } });
+  fireEvent.change(drawer.getByLabelText("标签"), { target: { value: "模型质量" } });
+  expect(drawer.queryByRole("textbox", { name: /所需证据|预期依据/ })).toBeNull();
+  fireEvent.click(drawer.getByRole("checkbox", { name: "适用全部同类资源" }));
+  fireEvent.click(drawer.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() => expect(saveEvalTemplateConfig).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)).toMatchObject({
+    title: "主键声明检查",
+    description,
+    appliesWhen: "全部同类资源",
+    evidence: "按配置读取目标资源及相关资源的声明。",
+    check: { type: "declaration" },
+  });
+  expect(await screen.findByText(description)).toBeVisible();
+});
+
+it("requires the reference for a fixed result comparison", async () => {
+  vi.mocked(saveEvalTemplateConfig).mockClear();
+  const criteria = compileCriteria([
+    { ...newCriterion(), path: "$.status", value: "shipped", valueProvided: true },
+  ]);
+  const comparison: EvalTemplateRule = {
+    ...rules[0],
+    id: "custom-comparison",
+    origin: "custom",
+    kind: "api",
+    title: "检查订单状态",
+    generationMode: "manual",
+    applicability: { all: [] },
+    evidence: "业务要求第 3 节",
+    check: {
+      type: "result_compare",
+      assertions: criteria.assertions,
+      expected: criteria.expected_spec,
+    },
+  };
+  const comparisonConfig: EvalTemplateConfig = {
+    ...config,
+    rules: [...rules, comparison],
+    check_capabilities: [{ type: "result_compare", name: "结果比较", kinds: ["api"], help: "" }],
+  };
+  vi.mocked(saveEvalTemplateConfig).mockImplementation((_networkId, _config, nextRules) =>
+    Promise.resolve({
+      ...comparisonConfig,
+      rules: nextRules,
+    }),
+  );
+  render(
+    <EvalTemplatePanel networkId="kn-1" config={comparisonConfig} canManage onChanged={vi.fn()} />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /knowledgeNetwork.eval.templateUi.kinds.api/ }),
+  );
+  const row = screen.getByText(comparison.title).closest("tr")!;
+  fireEvent.click(within(row).getByRole("button", { name: /检查订单状态/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
+  const drawer = within(screen.getByRole("dialog", { name: "编辑自定义规则" }));
+  const evidence = drawer.getByRole("textbox", { name: "预期依据" });
+  expect(evidence).toHaveAttribute("aria-required", "true");
+  expect(evidence).toHaveValue(comparison.evidence);
+  const confirm = drawer.getByRole("button", { name: /确\s*定/ });
+  fireEvent.change(evidence, { target: { value: " " } });
+  fireEvent.click(confirm);
+  expect(await screen.findByText("请填写预期依据，最多 512 字符。")).toBeVisible();
+  expect(saveEvalTemplateConfig).not.toHaveBeenCalled();
+  fireEvent.change(evidence, { target: { value: "  已核对的订单记录 A001  " } });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(saveEvalTemplateConfig).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)?.evidence).toBe(
+    "已核对的订单记录 A001",
+  );
+});
 
 it("previews matches for all resources without a placeholder condition", async () => {
   vi.mocked(previewEvalRuleMatches).mockResolvedValue({
@@ -287,7 +441,7 @@ it("previews matches for all resources without a placeholder condition", async (
   fireEvent.click(await screen.findByRole("button", { name: /新\s*建/ }));
   const drawer = screen.getByRole("dialog", { name: "新建自定义规则" });
   fireEvent.click(within(drawer).getByRole("checkbox", { name: "适用全部同类资源" }));
-  expect(within(drawer).getByLabelText("适用范围")).toHaveProperty("value", "全部同类资源");
+  expect(within(drawer).queryByRole("textbox", { name: "适用范围" })).toBeNull();
   expect(within(drawer).queryByRole("combobox", { name: "条件 1 字段" })).toBeNull();
   fireEvent.click(within(drawer).getByRole("button", { name: "预览命中资源" }));
   await waitFor(() => expect(previewEvalRuleMatches).toHaveBeenCalledOnce());
@@ -296,6 +450,7 @@ it("previews matches for all resources without a placeholder condition", async (
 });
 
 it("opens a copied rule as a new rule", async () => {
+  vi.mocked(saveEvalTemplateConfig).mockClear();
   const copiedConfig: EvalTemplateConfig = {
     ...config,
     execution_support: {
@@ -315,6 +470,12 @@ it("opens a copied rule as a new rule", async () => {
       },
     ],
   };
+  vi.mocked(saveEvalTemplateConfig).mockImplementation((_networkId, _config, nextRules) =>
+    Promise.resolve({
+      ...copiedConfig,
+      rules: nextRules,
+    }),
+  );
   render(
     <EvalTemplatePanel networkId="kn-1" config={copiedConfig} canManage onChanged={vi.fn()} />,
   );
@@ -331,8 +492,16 @@ it("opens a copied rule as a new rule", async () => {
   expect(within(drawer).getByText("对象主键（完整组合）")).toBeTruthy();
   expect(within(drawer).getByRole("button", { name: /确\s*定/ })).toBeTruthy();
   expect(within(drawer).queryByRole("alert")).toBeNull();
-  fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "自动匹配条件（全部满足） ?" }));
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("检查方式决定如何执行");
+  fireEvent.mouseEnter(within(drawer).getByRole("button", { name: "适用范围 ?" }));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("资源必须同时满足所有条件");
+  fireEvent.click(within(drawer).getByRole("checkbox", { name: "适用全部同类资源" }));
+  fireEvent.click(within(drawer).getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() => expect(saveEvalTemplateConfig).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2].at(-1)).toMatchObject({
+    origin: "custom",
+    generationMode: "manual",
+    check: { type: "non_empty", binding: "primary_keys" },
+  });
 });
 
 it("saves rule settings without a default case quota", async () => {
@@ -647,4 +816,47 @@ it("hides the deferred relation-property rule without removing its stored defini
   const nav = screen.getByRole("navigation", { name: /规则库|ruleLibrary/ });
   fireEvent.click(within(nav).getByRole("button", { name: /kinds.relationType/ }));
   expect(screen.queryByText("关系属性值符合约束")).not.toBeInTheDocument();
+});
+
+it("saves a scope change while keeping the built-in rule definition intact", async () => {
+  const rule: EvalTemplateRule = {
+    ...rules[0],
+    id: "object-key-completeness",
+    title: "实例主键非空",
+    check: { type: "non_empty", binding: "primary_keys" },
+  };
+  const current: EvalTemplateConfig = {
+    ...config,
+    rules: [rule, rules[1]],
+    check_capabilities: [
+      {
+        type: "non_empty",
+        name: "非空检查",
+        help: "",
+        kinds: ["objectType"],
+        bindings: ["primary_keys", "display_key"],
+        builtin_scope_editable: true,
+      },
+    ],
+  };
+  vi.mocked(saveEvalTemplateConfig).mockClear();
+  vi.mocked(saveEvalTemplateConfig).mockImplementation((_networkId, _config, nextRules) =>
+    Promise.resolve({
+      ...current,
+      rules: nextRules,
+    }),
+  );
+  render(<EvalTemplatePanel networkId="kn-1" config={current} canManage onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /实例主键非空/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
+  const drawer = within(screen.getByRole("dialog", { name: "调整内置规则" }));
+  expect(drawer.getByRole("combobox", { name: "检查字段" })).toBeDisabled();
+  fireEvent.mouseDown(drawer.getByRole("combobox", { name: "默认检查范围" }));
+  fireEvent.click(screen.getByText("全量检查"));
+  fireEvent.click(drawer.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() => expect(saveEvalTemplateConfig).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEvalTemplateConfig).mock.calls[0][2]).toEqual([
+    { ...rule, check: { ...rule.check, scope: { mode: "all" } } },
+    rules[1],
+  ]);
 });

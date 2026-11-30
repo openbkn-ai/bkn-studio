@@ -161,6 +161,7 @@ it("analyzes with the Eval assistant and waits for explicit confirmation before 
     "kn-1",
     { kind: "cases", case_ids: ["case-1"] },
     expect.any(String),
+    expect.any(Function),
   );
   expect(await screen.findByText("本次修复已提交，原失败用例复测通过。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "查看复测结果" }));

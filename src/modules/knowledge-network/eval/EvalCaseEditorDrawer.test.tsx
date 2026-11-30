@@ -228,7 +228,7 @@ const prepareObjectContext = async (override: Partial<EvalCaseDraft["definition"
   );
   fireEvent.mouseDown(await screen.findByRole("combobox", { name: "检查项" }));
   fireEvent.click(
-    await screen.findByText("实例主键非空", { selector: ".ant-select-item-option-content" }),
+    await screen.findByText("实例主键非空", { selector: ".ant-select-item-option-content div" }),
   );
   await waitFor(() =>
     expect(screen.getByLabelText("用例名称", { exact: true, selector: "input" })).toHaveValue(
@@ -818,107 +818,124 @@ it("shows frozen rule gold and rejects an unsupported legacy execution", async (
   expect(replaceEvalCase).not.toHaveBeenCalled();
 });
 
-it("edits and trials a deterministic object check without replacing its predicate or provenance", async () => {
-  const objectDraft: EvalCaseDraft = {
-    ...draft,
-    definition: {
-      ...draft.definition,
-      title: "物料主键检查",
-      category: "fact",
-      input_spec: {
-        question: "检查主键是否非空",
-        arguments: {},
-        check_scope: { mode: "sample", limit: 100 },
-        template_rule_id: "object-key-completeness",
-        template_rule_revision: 1,
-        template_rule_title: "实例主键非空",
-        target: { kind: "objectType", id: "order-1", evaluation_target_name: "采购订单" },
-      },
-      execution_spec: {
-        runner: "object_data_check",
-        runnable: true,
-        target_kind: "resource",
-        target: {
-          resource_id: "order-1",
-          capability_type: "objectType",
-          resource_kind: "objectType",
-          kn_id: "kn-1",
-          name: "采购订单",
+it.each([
+  { mode: "sample", initial: 100, updated: 20, field: "最多检查条数", key: "limit" },
+  {
+    mode: "all",
+    initial: 120,
+    updated: 180,
+    field: "最长运行时间（分钟）",
+    key: "max_runtime_minutes",
+  },
+] as const)(
+  "edits and trials a deterministic $mode object check without replacing its predicate or provenance",
+  async ({ mode, initial, updated, field, key }) => {
+    const objectDraft: EvalCaseDraft = {
+      ...draft,
+      definition: {
+        ...draft.definition,
+        title: "物料主键检查",
+        category: "fact",
+        input_spec: {
+          question: "检查主键是否非空",
+          arguments: {},
+          check_scope: { mode, [key]: initial },
+          template_rule_id: "object-key-completeness",
+          template_rule_revision: 1,
+          template_rule_title: "实例主键非空",
+          target: { kind: "objectType", id: "order-1", evaluation_target_name: "采购订单" },
+        },
+        execution_spec: {
+          runner: "object_data_check",
+          runnable: true,
+          target_kind: "resource",
+          target: {
+            resource_id: "order-1",
+            capability_type: "objectType",
+            resource_kind: "objectType",
+            kn_id: "kn-1",
+            name: "采购订单",
+          },
+        },
+        assertions: [
+          {
+            id: "expected-output",
+            type: "equals",
+            source: "normalized_output",
+            path: "$",
+            required: true,
+          },
+          { id: "execution-evidence", type: "evidence_complete", required: true },
+        ],
+        expected_spec: { violations: 0 },
+        expected_source: {
+          kind: "declared_contract",
+          evidence_refs: ["bkn-rule://object-key-completeness"],
+        },
+        diagnostic_spec: {
+          note: "原说明",
+          template_rule_id: "object-key-completeness",
+          expected_locked: true,
         },
       },
-      assertions: [
-        {
-          id: "expected-output",
-          type: "equals",
-          source: "normalized_output",
-          path: "$",
-          required: true,
-        },
-        { id: "execution-evidence", type: "evidence_complete", required: true },
-      ],
+    };
+    vi.mocked(getEvalCaseDraft).mockResolvedValue(objectDraft);
+    vi.mocked(replaceEvalCase).mockResolvedValue({ ...objectDraft, revision: 3 });
+    render(
+      <EvalCaseEditorDrawer
+        networkId="kn-1"
+        caseId="manual-1"
+        pagedObjectChecks
+        open
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    await screen.findByDisplayValue("物料主键检查");
+    expect(
+      screen.getByLabelText("已保存检查项", { exact: true, selector: "input,textarea" }),
+    ).toHaveValue("实例主键非空");
+    expect(
+      screen.getByLabelText("已保存检查目标", { exact: true, selector: "input,textarea" }),
+    ).toHaveValue("采购订单");
+    fireEvent.change(
+      screen.getByLabelText("用例名称", { exact: true, selector: "input,textarea" }),
+      {
+        target: { value: "修改后的主键检查" },
+      },
+    );
+    const scopeInput = screen.getByRole("spinbutton", { name: field });
+    expect(scopeInput).toHaveValue(String(initial));
+    fireEvent.change(scopeInput, { target: { value: String(updated) } });
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "试运行" }).disabled).toBe(
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "试运行" }));
+    await waitFor(() => expect(trialEvalCase).toHaveBeenCalledOnce());
+    expect(vi.mocked(trialEvalCase).mock.calls[0][1]).toMatchObject({
+      execution_spec: objectDraft.definition.execution_spec,
       expected_spec: { violations: 0 },
-      expected_source: {
-        kind: "declared_contract",
-        evidence_refs: ["bkn-rule://object-key-completeness"],
-      },
-      diagnostic_spec: {
-        note: "原说明",
-        template_rule_id: "object-key-completeness",
-        expected_locked: true,
-      },
-    },
-  };
-  vi.mocked(getEvalCaseDraft).mockResolvedValue(objectDraft);
-  vi.mocked(replaceEvalCase).mockResolvedValue({ ...objectDraft, revision: 3 });
-  render(
-    <EvalCaseEditorDrawer
-      networkId="kn-1"
-      caseId="manual-1"
-      open
-      onClose={vi.fn()}
-      onChanged={vi.fn()}
-    />,
-  );
-  await screen.findByDisplayValue("物料主键检查");
-  expect(
-    screen.getByLabelText("已保存检查项", { exact: true, selector: "input,textarea" }),
-  ).toHaveValue("实例主键非空");
-  expect(
-    screen.getByLabelText("已保存检查目标", { exact: true, selector: "input,textarea" }),
-  ).toHaveValue("采购订单");
-  fireEvent.change(screen.getByLabelText("用例名称", { exact: true, selector: "input,textarea" }), {
-    target: { value: "修改后的主键检查" },
-  });
-  fireEvent.change(
-    screen.getByLabelText("最多检查条数", { exact: true, selector: '[role="spinbutton"]' }),
-    {
-      target: { value: "20" },
-    },
-  );
-  await waitFor(() =>
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "试运行" }).disabled).toBe(false),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "试运行" }));
-  await waitFor(() => expect(trialEvalCase).toHaveBeenCalledOnce());
-  expect(vi.mocked(trialEvalCase).mock.calls[0][1]).toMatchObject({
-    execution_spec: objectDraft.definition.execution_spec,
-    expected_spec: { violations: 0 },
-    expected_source: objectDraft.definition.expected_source,
-    input_spec: { check_scope: { mode: "sample", limit: 20 } },
-  });
-  expect(createEvalCase).not.toHaveBeenCalled();
-  expect(replaceEvalCase).not.toHaveBeenCalled();
-  await screen.findByText("用例试运行结果");
-  fireEvent.click(screen.getByRole("button", { name: "返回编辑" }));
-  saveWithoutEnabling();
-  await waitFor(() => expect(replaceEvalCase).toHaveBeenCalledOnce());
-  expect(vi.mocked(replaceEvalCase).mock.calls[0][1].definition).toMatchObject({
-    title: "修改后的主键检查",
-    execution_spec: objectDraft.definition.execution_spec,
-    assertions: objectDraft.definition.assertions,
-  });
-  expect(vi.mocked(replaceEvalCase).mock.calls[0][2]).toBe(false);
-});
+      expected_source: objectDraft.definition.expected_source,
+      input_spec: { check_scope: { mode, [key]: updated } },
+    });
+    expect(createEvalCase).not.toHaveBeenCalled();
+    expect(replaceEvalCase).not.toHaveBeenCalled();
+    await screen.findByText("用例试运行结果");
+    fireEvent.click(screen.getByRole("button", { name: "返回编辑" }));
+    saveWithoutEnabling();
+    await waitFor(() => expect(replaceEvalCase).toHaveBeenCalledOnce());
+    expect(vi.mocked(replaceEvalCase).mock.calls[0][1].definition).toMatchObject({
+      title: "修改后的主键检查",
+      execution_spec: objectDraft.definition.execution_spec,
+      assertions: objectDraft.definition.assertions,
+      input_spec: { check_scope: { mode, [key]: updated } },
+      diagnostic_spec: { check_scope: { mode, [key]: updated } },
+    });
+    expect(vi.mocked(replaceEvalCase).mock.calls[0][2]).toBe(false);
+  },
+);
 
 it("keeps readable resources selectable while showing partial catalogue failures", async () => {
   vi.mocked(listEvalCaseResources).mockResolvedValue({
@@ -1065,7 +1082,7 @@ it("creates, trials and enables an object check using a server-prepared rule", a
     await screen.findByLabelText("检查项", { exact: true, selector: '[role="combobox"]' }),
   );
   fireEvent.click(
-    await screen.findByText("实例主键唯一", { selector: ".ant-select-item-option-content" }),
+    await screen.findByText("实例主键唯一", { selector: ".ant-select-item-option-content div" }),
   );
   await screen.findByLabelText("最多检查条数", { exact: true, selector: '[role="spinbutton"]' });
   expect(screen.queryByRole("textbox", { name: /测试输入|测试说明/ })).toBeNull();

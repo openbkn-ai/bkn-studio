@@ -140,6 +140,10 @@ export function EvalCaseResult({
   const query = obs?.query_summary;
   const checkedRows = validCount(query?.checked_rows);
   const violations = validCount(query?.violations);
+  const scanIncomplete = query?.scan_complete === false;
+  const violationCounts = Object.entries(query?.violation_counts ?? {}).filter(
+    ([, count]) => validCount(count) !== undefined,
+  );
   const totalCount = validCount(query?.total_count);
   const aggregateChecks = validCount(query?.aggregate_checks);
   // Frozen aggregate results follow the saved criterion order and have no row IDs.
@@ -161,7 +165,7 @@ export function EvalCaseResult({
   const verified = obs?.source_verified !== false;
   const emptyData =
     obs?.failure_class === "NO_DATA" ||
-    (checkedRows === 0 && obs?.failure_class !== "MASK_NOT_APPLICABLE");
+    (checkedRows === 0 && !scanIncomplete && obs?.failure_class !== "MASK_NOT_APPLICABLE");
   const successful = detail.quality_outcome === "pass";
   const terminal = ["completed", "failed", "cancelled"].includes(detail.execution_status);
   const failureClass =
@@ -367,7 +371,12 @@ export function EvalCaseResult({
       ...values,
       interpolation: { escapeValue: false },
     });
-  let resultSummary = obs?.resource_query_summary?.execution_error || reason;
+  let resultSummary = scanIncomplete
+    ? t("knowledgeNetwork.eval.resultUi.scanIncomplete", {
+        checked: checkedRows ?? "—",
+        violations: violations ?? "—",
+      })
+    : obs?.resource_query_summary?.execution_error || reason;
   if (
     detail.execution_status === "completed" &&
     ["pass", "fail"].includes(detail.quality_outcome ?? "") &&
@@ -514,7 +523,11 @@ export function EvalCaseResult({
             </div>
             {query && (
               <Typography.Text type="secondary">
-                {text(query.scope.mode === "sample" ? "sampleBoundary" : "allBoundary")}
+                {scanIncomplete && query.scan_stop_reason
+                  ? t(`knowledgeNetwork.eval.resultUi.scanStop.${query.scan_stop_reason}`, {
+                      defaultValue: text("partialData"),
+                    })
+                  : text(query.scope.mode === "sample" ? "sampleBoundary" : "allBoundary")}
               </Typography.Text>
             )}
             {(!successful || emptyData) && terminal && (
@@ -606,6 +619,22 @@ export function EvalCaseResult({
               )}
             </section>
           )}
+          {violationCounts.length > 0 && (
+            <section className={styles.violationNotice}>
+              <h4>{text("violationBreakdown")}</h4>
+              <Space wrap>
+                {violationCounts.map(([reason, count]) => (
+                  <Tag key={reason}>
+                    {t(`knowledgeNetwork.eval.resultUi.violationReason.${reason}`, {
+                      defaultValue: reason,
+                    })}
+                    {" · "}
+                    {count}
+                  </Tag>
+                ))}
+              </Space>
+            </section>
+          )}
           {query?.violation_examples && query.violation_examples.length > 0 && (
             <section className={styles.violationNotice}>
               <h4>{text("violationExamples")}</h4>
@@ -658,9 +687,14 @@ export function EvalCaseResult({
               />
               {query.violation_examples_truncated && (
                 <Typography.Text type="secondary">
-                  {t("knowledgeNetwork.eval.resultUi.examplesLimited", {
-                    count: query.violation_examples_limit,
-                  })}
+                  {query.scan_complete !== undefined
+                    ? t("knowledgeNetwork.eval.resultUi.scanExamples", {
+                        shown: query.violation_examples.length,
+                        violations: violations ?? "—",
+                      })
+                    : t("knowledgeNetwork.eval.resultUi.examplesLimited", {
+                        count: query.violation_examples_limit,
+                      })}
                 </Typography.Text>
               )}
             </section>
@@ -765,6 +799,11 @@ export function EvalCaseResult({
                   <Descriptions.Item label={text("checked")}>
                     {checkedRows ?? "—"}
                   </Descriptions.Item>
+                  {query.scan_complete !== undefined && (
+                    <Descriptions.Item label={text("scanPages")}>
+                      {validCount(query.scan_pages) ?? "—"}
+                    </Descriptions.Item>
+                  )}
                   {query.total_count != null && (
                     <Descriptions.Item label={text("visibleTotal")}>
                       {totalCount ?? "—"}

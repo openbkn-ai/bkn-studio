@@ -263,6 +263,36 @@ it.each([
   );
 });
 
+it("reads the supplied action schema in the tool-free session and reports invalid structured replies", async () => {
+  await i18n.changeLanguage("zh-CN");
+  const action = { id: "create-brand", kind: "action", name: "新建品牌" };
+  const rule = { ...rules[0], id: "action-availability", kind: "action" as const };
+  startExecution.mockImplementationOnce((params) => {
+    params.onEvent?.({
+      type: "result",
+      answer: '{"kind":"eval_case_recommendation","summary":"3条","suggestions":[{"rule_id":""}]}',
+      content: {},
+    });
+    return Promise.resolve({ status: "succeeded" } as Awaited<
+      ReturnType<ExecutionModule["startExecution"]>
+    >);
+  });
+  await expect(
+    runEvalAssistant({
+      base: "https://example.test",
+      tokenProvider: { getToken: () => "token", refresh: () => Promise.resolve("token") },
+      knId: "network-1",
+      goal: "生成新建品牌用例",
+      resources: [action],
+      rules: [rule],
+      workspace: { activeSection: "测试集管理" },
+      actionInput: { resourceKey: "action:create-brand", schema: { required: ["brand_name"] } },
+    }),
+  ).rejects.toThrow("未推荐可由当前规则验证");
+  expect(startExecution.mock.calls[0][0].context).toEqual({ purpose: "eval_root_cause" });
+  expect(startExecution.mock.calls[0][0].message).toContain('"required":["brand_name"]');
+});
+
 describe("parseEvalCaseDesignProposal", () => {
   it("accepts fenced JSON and keeps only allowlisted resource-rule pairs", () => {
     const proposal = parseEvalCaseDesignProposal(
@@ -278,6 +308,31 @@ describe("parseEvalCaseDesignProposal", () => {
         confidence: "high",
       },
     ]);
+  });
+
+  it("preserves distinct action scenarios and reports truly duplicate or invalid suggestions", () => {
+    const action = { id: "create-brand", kind: "action", name: "新建品牌" };
+    const rule = { ...rules[0], id: "action-availability", kind: "action" as const };
+    const proposal = parseEvalCaseDesignProposal(
+      `{"kind":"eval_case_recommendation","summary":"3条","suggestions":[
+      {"resource_key":"action:create-brand","rule_id":"action-availability","reason":"正常新增","confidence":"high","scenario":{"title":"名称甲","question":"受控创建","arguments":{"object_input":{"brand_name":"甲","id":9007199254740993}}}},
+      {"resource_key":"action:create-brand","rule_id":"action-availability","reason":"同样的输入","confidence":"high","scenario":{"title":"重复标题","question":"受控创建","arguments":{"object_input":{"id":9007199254740993,"brand_name":"甲"}}}},
+      {"resource_key":"action:create-brand","rule_id":"action-availability","reason":"待填品牌名","confidence":"medium","scenario":{"title":"核对调用回执","question":"核对受控调用回执"}},
+      {"resource_key":"action:create-brand","rule_id":"","reason":"无规则","confidence":"high"}]}`,
+      [action],
+      [rule],
+    );
+    expect(proposal.suggestions.map((item) => item.scenario?.title)).toEqual([
+      "名称甲",
+      "核对调用回执",
+    ]);
+    expect(proposal.suggestions[1]?.scenario?.arguments).toEqual({});
+    const first = proposal.suggestions[0]?.scenario?.arguments.object_input as Record<
+      string,
+      unknown
+    >;
+    expect(String(first.id)).toBe("9007199254740993");
+    expect(proposal.discarded).toBe(2);
   });
 
   it("rejects a response without any valid recommendation", () => {

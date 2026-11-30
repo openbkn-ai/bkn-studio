@@ -5,33 +5,57 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { EvalHelpTooltip } from "./EvalFieldLabel";
+import { EvalFieldLabel } from "./EvalFieldLabel";
 import { JsonTextBlock } from "@/framework/json/JsonTextBlock";
 import { caseUiText } from "./case-ui-text";
 import { useEvalTranslation } from "./useEvalTranslation";
-import { Alert, InputNumber, Select, Space } from "antd";
-import { useState } from "react";
+import { Alert, Button, InputNumber, Select, Space, Typography } from "antd";
+import { useRef, useState } from "react";
 import { EvalRuleProgramFields } from "./EvalRuleProgramFields";
 import { JsonInput } from "@/framework/json/JsonInput";
-import { newDeclarationProgram, newRuleProgram } from "./rule-check-model";
 import { EvalCaseCriteria } from "./EvalCaseCriteria";
 import { compileCriteria, newCriterion, type CaseCriterion } from "./case-form-model";
 import {
-  ruleCheckAllowsAll,
+  declarationRuleTemplateDescription,
+  declarationRuleTemplateId,
+  declarationRuleTemplates,
+  newRuleProgram,
+  type EvalRuleProgram,
+  ruleCheckCapabilityText,
   ruleCheckCriteria,
+  ruleCheckScope,
+  ruleCheckScopeKind,
+  ruleCheckUsesPagedFullScan,
   type DeclarationProgram,
   type EvalRuleCheck,
   type RuleCheckCapability,
 } from "./rule-check-model";
-import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
+import {
+  formatPrecisionSafeJSON,
+  parsePrecisionPreservingJSON,
+  transformPrecisionSafeJSONRequest,
+} from "@/framework/request/precision-safe-json";
+
+import styles from "./EvalCaseEditorDrawer.module.css";
 
 type Props = {
   kind: string;
   value?: EvalRuleCheck;
   capabilities: RuleCheckCapability[];
   disabled?: boolean;
-  onChange: (value?: EvalRuleCheck) => void;
+  onChange: (value: EvalRuleCheck) => void;
 };
+
+function checkBindings(kind: string, capability?: RuleCheckCapability) {
+  return (
+    capability?.bindings?.filter(
+      (binding) =>
+        capability.type === "logical_property" ||
+        (kind === "objectProperty" ? binding === "property" : binding !== "property"),
+    ) ?? []
+  );
+}
+
 export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onChange }: Props) {
   const { t } = useEvalTranslation();
   const [criteria, setCriteria] = useState<CaseCriterion[]>(
@@ -46,21 +70,27 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
         : "string";
   });
   const [enumError, setEnumError] = useState("");
-  const [declarationText, setDeclarationText] = useState(() =>
-    JSON.stringify(value?.declaration ?? newDeclarationProgram(kind), null, 2),
-  );
-  const [declarationError, setDeclarationError] = useState("");
+  const directProgramScope = useRef<EvalRuleCheck["scope"]>(undefined);
   const options = capabilities.filter((item) => item.kinds.includes(kind));
   const selected = options.find((item) => item.type === value?.type);
-  const bindings =
-    selected?.bindings?.filter((binding) =>
-      kind === "objectProperty" ? binding === "property" : binding !== "property",
-    ) ?? [];
+  const bindings = checkBindings(kind, selected);
+  const scopeKind = ruleCheckScopeKind(value, undefined, selected?.paged_full_scope);
+  const scope = ruleCheckScope(scopeKind, value?.scope);
+  const timedFullScan = !!selected?.paged_full_scope && ruleCheckUsesPagedFullScan(value);
+  const caseProgram = disabled && value?.program_input;
+  const editableBuiltinScope =
+    disabled &&
+    !!selected?.builtin_scope_editable &&
+    !caseProgram &&
+    (scopeKind === "sample" || scopeKind === "sampleOrAll");
+  const scopeDisabled = disabled && !editableBuiltinScope;
   const names: Record<string, string> = {
     primary_keys: caseUiText("objectPrimaryKeyAllComponents"),
     display_key: caseUiText("objectDisplayKey"),
     property: caseUiText("propertySelectedWhenApplyingTheRule"),
     fields: caseUiText("actualFieldsSpecifiedInTheRule"),
+    call: caseUiText("callParameters"),
+    result: caseUiText("expectedResultComparison"),
     "relation-definition": caseUiText("validRelationDefinitionAndMappings"),
     "relation-query": caseUiText("relationQueryAvailable"),
     "relation-result": caseUiText("correctRelationResults"),
@@ -71,7 +101,29 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
     "relation-characteristics": caseUiText("relationCharacteristicsMatchTheDeclaration"),
     "relation-property-values": caseUiText("relationPropertyValuesSatisfyConstraints"),
   };
-  const update = (patch: Partial<EvalRuleCheck>) => value && onChange({ ...value, ...patch });
+  const changeCheck = (check: EvalRuleCheck) => {
+    const nextScope = ruleCheckScope(
+      ruleCheckScopeKind(check, undefined, selected?.paged_full_scope),
+      check.scope,
+    );
+    onChange({
+      ...check,
+      scope:
+        nextScope?.mode === "all" && !ruleCheckUsesPagedFullScan(check)
+          ? { mode: "all" }
+          : nextScope,
+    });
+  };
+  const update = (patch: Partial<EvalRuleCheck>) => value && changeCheck({ ...value, ...patch });
+  const changeProgram = (program: EvalRuleProgram) => {
+    if (!value) return;
+    const wasReference = !!value.program?.reference;
+    if (program.reference && !wasReference) directProgramScope.current = value.scope;
+    update({
+      program,
+      scope: !program.reference && wasReference ? directProgramScope.current : value.scope,
+    });
+  };
   const changeCriteria = (next: CaseCriterion[]) => {
     setCriteria(next);
     try {
@@ -81,151 +133,176 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
       update({ assertions: [], expected: {} });
     }
   };
-  return (
-    <Space direction="vertical" style={{ width: "100%" }} size={12}>
-      <label>
-        {caseUiText("checkMethod")}
-        {selected && <EvalHelpTooltip title={selected.help} label={caseUiText("checkMethod")} />}
-        <Select
-          aria-label={caseUiText("checkMethod")}
-          style={{ width: "100%" }}
-          disabled={disabled}
-          value={value?.type ?? ""}
-          options={[
-            { value: "", label: caseUiText("descriptionOnlyNoAutomaticExecution") },
-            ...options.map((item) => ({ value: item.type, label: item.name })),
-            ...(value && !selected
-              ? [{ value: value.type, label: caseUiText("theCurrentCheckMethodIsUnavailable") }]
-              : []),
-          ]}
-          onChange={(type) => {
-            const next = options.find((item) => item.type === type);
-            const binding = next?.bindings?.find((b) =>
-              kind === "objectProperty" ? b === "property" : b !== "property",
-            );
-            onChange(
-              type
-                ? {
-                    type,
-                    binding,
-                    ...(type === "program" ? { program: newRuleProgram(kind) } : {}),
-                    ...(type === "declaration" ? { declaration: newDeclarationProgram(kind) } : {}),
-                    scope:
-                      type === "declaration"
-                        ? undefined
-                        : kind === "objectType" || kind === "objectProperty"
-                          ? { mode: "sample", limit: 100 }
-                          : { mode: "invocation" },
-                  }
-                : undefined,
-            );
-            if (type === "declaration")
-              setDeclarationText(JSON.stringify(newDeclarationProgram(kind), null, 2));
-            setCriteria([newCriterion()]);
-            setEnumError("");
-          }}
-        />
-      </label>
-      {value && !!bindings.length && (
-        <label>
-          {caseUiText("checkField")}
-          <Select
-            aria-label={caseUiText("checkField")}
-            style={{ width: "100%" }}
-            disabled={disabled}
-            value={value.binding}
-            options={bindings.map((binding) => ({
-              value: binding,
-              label: names[binding] ?? binding,
-            }))}
-            onChange={(binding) =>
-              update({
-                binding,
-                scope:
-                  kind === "relationType" ? { mode: "invocation" } : { mode: "sample", limit: 100 },
-              })
-            }
-          />
-        </label>
-      )}
-      {value && value.type !== "declaration" && ["objectType", "objectProperty"].includes(kind) && (
-        <Space>
-          <span>{caseUiText("defaultCheckScope")}</span>
-          <Select
-            aria-label={caseUiText("defaultCheckScope")}
-            disabled={disabled}
-            value={value.scope?.mode ?? "sample"}
-            options={[
-              { value: "sample", label: caseUiText("knowledgeNetwork.eval.resultUi.sampleScope") },
-              ...(ruleCheckAllowsAll(value)
-                ? [{ value: "all", label: caseUiText("knowledgeNetwork.eval.suiteCaseUi.allRows") }]
-                : []),
-            ]}
-            onChange={(mode) =>
-              update({ scope: mode === "sample" ? { mode, limit: 100 } : { mode } })
-            }
-          />
-          {value.scope?.mode !== "all" && (
+  const scopeControls = value &&
+    !caseProgram &&
+    (scopeKind === "sample" || scopeKind === "sampleOrAll") && (
+      <div className={styles.ruleScopeControls}>
+        {scopeKind === "sampleOrAll" ? (
+          <label className={styles.ruleInlineField}>
+            <span>{caseUiText("defaultCheckScope")}</span>
+            <Select
+              aria-label={caseUiText("defaultCheckScope")}
+              disabled={scopeDisabled}
+              value={scope?.mode === "all" ? "all" : "sample"}
+              options={[
+                {
+                  value: "sample",
+                  label: caseUiText("knowledgeNetwork.eval.resultUi.sampleScope"),
+                },
+                { value: "all", label: caseUiText("knowledgeNetwork.eval.suiteCaseUi.allRows") },
+              ]}
+              onChange={(mode: "sample" | "all") => update({ scope: { mode } })}
+            />
+          </label>
+        ) : (
+          <span>{caseUiText("sampleOnlyScope")}</span>
+        )}
+        {scope?.mode === "sample" && (
+          <label className={styles.ruleInlineField}>
+            <span>{caseUiText("knowledgeNetwork.eval.ruleApplication.sampleRows")}</span>
             <InputNumber
               aria-label={caseUiText("knowledgeNetwork.eval.ruleApplication.sampleRows")}
-              disabled={disabled}
+              disabled={scopeDisabled}
               min={1}
               max={1000}
               precision={0}
-              value={value.scope?.limit ?? 100}
+              value={scope.limit}
               onChange={(limit) => update({ scope: { mode: "sample", limit: limit ?? 100 } })}
             />
-          )}
-        </Space>
-      )}
-      {value?.type === "declaration" && (
-        <>
-          <JsonInput
-            ariaLabel={t("knowledgeNetwork.eval.declaration.program")}
-            readOnly={disabled}
-            height={360}
-            value={declarationText}
-            onChange={(text) => {
-              setDeclarationText(text);
-              try {
-                const declaration = parsePrecisionPreservingJSON(text);
-                update({ declaration: declaration as DeclarationProgram });
-                setDeclarationError("");
-              } catch {
-                update({ declaration: undefined });
-                setDeclarationError(t("knowledgeNetwork.eval.declaration.invalidJson"));
+          </label>
+        )}
+        {scope?.mode === "all" && timedFullScan && (
+          <label className={styles.ruleInlineField}>
+            <span>{caseUiText("scanRuntimeMinutes")}</span>
+            <InputNumber
+              aria-label={caseUiText("scanRuntimeMinutes")}
+              disabled={scopeDisabled}
+              min={1}
+              max={1440}
+              precision={0}
+              value={scope.max_runtime_minutes ?? 10}
+              onChange={(minutes) =>
+                update({ scope: { mode: "all", max_runtime_minutes: minutes ?? 10 } })
               }
+            />
+          </label>
+        )}
+        {editableBuiltinScope && value.scope && (
+          <Button type="link" onClick={() => onChange({ ...value, scope: undefined })}>
+            {caseUiText("resetBuiltinCheckScope")}
+          </Button>
+        )}
+      </div>
+    );
+  return (
+    <Space direction="vertical" style={{ width: "100%" }} size={12}>
+      <div className={styles.ruleCheckHeader}>
+        <label>
+          <EvalFieldLabel
+            required={!disabled}
+            hint={selected && ruleCheckCapabilityText(selected, "help")}
+          >
+            {caseUiText("checkMethod")}
+          </EvalFieldLabel>
+          <Select
+            aria-label={caseUiText("checkMethod")}
+            aria-required={!disabled}
+            style={{ width: "100%" }}
+            disabled={disabled}
+            placeholder={caseUiText("selectExecutableCheckMethod")}
+            value={value?.type}
+            options={[
+              ...options.map((item) => ({
+                value: item.type,
+                label: ruleCheckCapabilityText(item, "name"),
+              })),
+              ...(value && !selected
+                ? [
+                    {
+                      value: value.type,
+                      label: caseUiText("theCurrentCheckMethodIsUnavailable"),
+                      disabled: true,
+                    },
+                  ]
+                : []),
+            ]}
+            onChange={(type) => {
+              const next = options.find((item) => item.type === type);
+              if (!next) return;
+              directProgramScope.current = undefined;
+              changeCheck({
+                type,
+                binding: checkBindings(kind, next)[0],
+                ...(type === "program" ? { program: newRuleProgram(kind) } : {}),
+              });
+              setCriteria([newCriterion()]);
+              setEnumError("");
             }}
           />
-          {declarationError && <Alert type="error" message={declarationError} />}
-        </>
+        </label>
+        {value && !!bindings.length && (
+          <label>
+            <EvalFieldLabel required={!disabled}>{caseUiText("checkField")}</EvalFieldLabel>
+            <Select
+              aria-label={caseUiText("checkField")}
+              aria-required={!disabled}
+              style={{ width: "100%" }}
+              disabled={disabled}
+              value={value.binding}
+              options={bindings.map((binding) => ({
+                value: binding,
+                label: names[binding] ?? binding,
+              }))}
+              onChange={(binding) => update({ binding })}
+            />
+          </label>
+        )}
+      </div>
+      {value?.type !== "program" && scopeControls}
+      {scopeKind === "availability" && <span>{caseUiText("singleQueryScope")}</span>}
+      {value?.type === "declaration" && (
+        <EvalDeclarationRuleFields
+          kind={kind}
+          value={value.declaration}
+          disabled={disabled}
+          onChange={(declaration) => update({ declaration })}
+        />
       )}
-      {value?.type === "program" && (
+      {caseProgram && (
+        <Typography.Text type="secondary">{caseUiText("builtinProgramSetPerCase")}</Typography.Text>
+      )}
+      {value?.type === "program" && !caseProgram && (
         <EvalRuleProgramFields
           kind={kind}
           value={value.program ?? newRuleProgram(kind)}
           disabled={disabled}
-          onChange={(program) => update({ program })}
+          scopeControls={scopeControls}
+          onChange={changeProgram}
         />
       )}
       {value?.type === "numeric_range" && (
-        <Space>
-          <InputNumber
-            aria-label={caseUiText("knowledgeNetwork.eval.caseEditor.minimum")}
-            placeholder={caseUiText("minimumInclusive")}
-            stringMode
-            disabled={disabled}
-            value={value.minimum}
-            onChange={(minimum) => update({ minimum: minimum ?? undefined })}
-          />
-          <InputNumber
-            aria-label={caseUiText("knowledgeNetwork.eval.caseEditor.maximum")}
-            placeholder={caseUiText("maximumInclusive")}
-            stringMode
-            disabled={disabled}
-            value={value.maximum}
-            onChange={(maximum) => update({ maximum: maximum ?? undefined })}
-          />
+        <Space direction="vertical">
+          <EvalFieldLabel required={!disabled}>
+            {t("knowledgeNetwork.eval.foundation.ruleModel.boundaryRequired")}
+          </EvalFieldLabel>
+          <Space wrap>
+            <InputNumber
+              aria-label={caseUiText("knowledgeNetwork.eval.caseEditor.minimum")}
+              placeholder={caseUiText("minimumInclusive")}
+              stringMode
+              disabled={disabled}
+              value={value.minimum}
+              onChange={(minimum) => update({ minimum: minimum ?? undefined })}
+            />
+            <InputNumber
+              aria-label={caseUiText("knowledgeNetwork.eval.caseEditor.maximum")}
+              placeholder={caseUiText("maximumInclusive")}
+              stringMode
+              disabled={disabled}
+              value={value.maximum}
+              onChange={(maximum) => update({ maximum: maximum ?? undefined })}
+            />
+          </Space>
         </Space>
       )}
       {value?.type === "enum" && (
@@ -251,8 +328,10 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
               setEnumError("");
             }}
           />
+          <EvalFieldLabel required={!disabled}>{caseUiText("allowedValues")}</EvalFieldLabel>
           <Select
             aria-label={caseUiText("allowedValues")}
+            aria-required={!disabled}
             mode="tags"
             style={{ width: "100%" }}
             placeholder={caseUiText("enterAnAllowedValueAndPressEnter")}
@@ -301,6 +380,86 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
             ]}
           />
         ))}
+    </Space>
+  );
+}
+
+function EvalDeclarationRuleFields({
+  kind,
+  value,
+  disabled,
+  onChange,
+}: {
+  kind: string;
+  value?: DeclarationProgram;
+  disabled?: boolean;
+  onChange: (value?: DeclarationProgram) => void;
+}) {
+  const { t } = useEvalTranslation();
+  const label = (key: string) => t(`knowledgeNetwork.eval.declaration.${key}`);
+  const templates = declarationRuleTemplates(kind);
+  const [selection, setSelection] = useState(() =>
+    value ? (declarationRuleTemplateId(value, templates) ?? "advanced") : undefined,
+  );
+  const format = (program?: DeclarationProgram) =>
+    program ? formatPrecisionSafeJSON(transformPrecisionSafeJSONRequest(program)) : "";
+  const [text, setText] = useState(() => (selection === "advanced" ? format(value) : ""));
+  const [invalidJson, setInvalidJson] = useState(false);
+  const advanced = selection === "advanced";
+
+  return (
+    <Space direction="vertical" style={{ width: "100%" }} size={8}>
+      <label>
+        <EvalFieldLabel required={!disabled}>{label("template")}</EvalFieldLabel>
+        <Select
+          aria-label={label("template")}
+          aria-required={!disabled}
+          style={{ width: "100%" }}
+          disabled={disabled}
+          placeholder={label("chooseTemplate")}
+          value={selection}
+          options={[
+            ...templates.map(({ id }) => ({ value: id, label: label(`templates.${id}.name`) })),
+            { value: "advanced", label: label("advanced") },
+          ]}
+          onChange={(id) => {
+            setSelection(id);
+            setInvalidJson(false);
+            if (id === "advanced") {
+              setText(format(value));
+            } else {
+              onChange(templates.find((template) => template.id === id)?.program);
+            }
+          }}
+        />
+      </label>
+      {selection && !advanced && <div>{declarationRuleTemplateDescription(selection)}</div>}
+      {advanced && (
+        <>
+          <EvalFieldLabel required={!disabled}>{label("program")}</EvalFieldLabel>
+          <JsonInput
+            ariaLabel={label("program")}
+            readOnly={disabled}
+            height={360}
+            value={text}
+            onChange={(next) => {
+              setText(next);
+              try {
+                onChange(
+                  next.trim()
+                    ? (parsePrecisionPreservingJSON(next) as DeclarationProgram)
+                    : undefined,
+                );
+                setInvalidJson(false);
+              } catch {
+                onChange(undefined);
+                setInvalidJson(true);
+              }
+            }}
+          />
+          {invalidJson && <Alert type="error" message={label("invalidJson")} />}
+        </>
+      )}
     </Space>
   );
 }

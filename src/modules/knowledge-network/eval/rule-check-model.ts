@@ -9,6 +9,7 @@ import i18n from "i18next";
 import "./locales";
 
 import { evalScalarText } from "./eval-scalar-text";
+import { caseUiText } from "./case-ui-text";
 
 import BigNumber from "bignumber.js";
 import { transformPrecisionSafeJSONRequest } from "@/framework/request/precision-safe-json";
@@ -39,7 +40,7 @@ export type EvalRuleCheck = {
   binding?: string;
   program?: EvalRuleProgram;
   program_input?: boolean;
-  scope?: { mode: "sample" | "all" | "invocation"; limit?: number };
+  scope?: { mode: "sample" | "all" | "invocation"; limit?: number; max_runtime_minutes?: number };
   minimum?: string;
   maximum?: string;
   values?: unknown[];
@@ -52,10 +53,111 @@ export type RuleCheckCapability = {
   kinds: string[];
   bindings?: string[];
   help: string;
+  builtin_scope_editable?: boolean;
+  paged_full_scope?: boolean;
 };
-export const ruleCheckAllowsAll = (check?: EvalRuleCheck) =>
+
+export function ruleCheckCapabilityText(capability: RuleCheckCapability, field: "name" | "help") {
+  return i18n.t(`knowledgeNetwork.eval.checkMethods.${capability.type}.${field}`, {
+    defaultValue: capability[field],
+  });
+}
+
+export function ruleCheckDescription(
+  kind: string,
+  check: EvalRuleCheck,
+  capabilities: RuleCheckCapability[],
+) {
+  if (check.type === "declaration" && check.declaration) {
+    const template = declarationRuleTemplateId(check.declaration, declarationRuleTemplates(kind));
+    if (template) return declarationRuleTemplateDescription(template);
+  }
+  const capability = capabilities.find(
+    (item) => item.type === check.type && item.kinds.includes(kind),
+  );
+  return capability
+    ? ruleCheckCapabilityText(capability, "help").trim() ||
+        ruleCheckCapabilityText(capability, "name").trim()
+    : "";
+}
+
+export function ruleNeedsExpectedEvidence(check?: EvalRuleCheck) {
+  return check?.type === "result_compare";
+}
+
+export function ruleEvidenceInputHint(check?: EvalRuleCheck) {
+  switch (check?.type) {
+    case "instance_lookup":
+    case "mapped_values":
+    case "property_filter":
+      return caseUiText("supplyRuleSamplesWhenApplied");
+    case "resource_result":
+    case "resource_request":
+    case "resource_error":
+      return caseUiText("supplyInvocationExpectationsWhenApplied");
+    case "logical_property":
+      return caseUiText(
+        check.binding === "result"
+          ? "supplyLogicalPropertyExpectationsWhenApplied"
+          : "supplyLogicalPropertyArgumentsWhenApplied",
+      );
+    case "relation_check":
+      if (
+        ["relation-result", "relation-direction", "relation-characteristics"].includes(
+          check.binding ?? "",
+        )
+      )
+        return caseUiText("supplyRelationExpectationsWhenApplied");
+      break;
+    case "declaration":
+      if (Object.keys(check.declaration?.parameters ?? {}).length)
+        return caseUiText("supplyDeclarationParametersWhenApplied");
+      break;
+    case "program":
+      if (check.program_input) return caseUiText("supplyBusinessStandardWhenApplied");
+      break;
+  }
+}
+
+export function ruleCheckMaterials(check: EvalRuleCheck) {
+  const inputHint = ruleEvidenceInputHint(check);
+  if (inputHint) return inputHint;
+  switch (check.type) {
+    case "declaration":
+      return caseUiText("ruleDeclarationMaterials");
+    case "relation_check":
+      return caseUiText("ruleRelationMaterials");
+    case "input_contract":
+    case "output_contract":
+      return caseUiText("ruleContractMaterials");
+    case "resource_available":
+      return caseUiText("ruleInvocationMaterials");
+    default:
+      return caseUiText("ruleInstanceMaterials");
+  }
+}
+
+export function ruleCheckUsesPagedFullScan(check?: EvalRuleCheck): boolean {
+  return (
+    !!check &&
+    ((check.type === "non_empty" &&
+      ["display_key", "primary_keys"].includes(check.binding ?? "")) ||
+      (check.binding === "property" &&
+        ["readable", "type", "unique", "declared_constraints", "semantic_value"].includes(
+          check.type,
+        )))
+  );
+}
+
+export const ruleCheckAllowsAll = (check?: EvalRuleCheck, pagedFullScope = false) =>
   !!check &&
   ((check.binding === "primary_keys" && ["non_empty", "unique"].includes(check.type)) ||
+    (pagedFullScope &&
+      ((check.binding === "display_key" && check.type === "non_empty") ||
+        (check.binding === "property" &&
+          ["readable", "type", "unique", "declared_constraints", "semantic_value"].includes(
+            check.type,
+          )))) ||
     (check.type === "program" &&
       !!check.program?.aggregates?.length &&
       !check.program.expect &&
@@ -63,6 +165,61 @@ export const ruleCheckAllowsAll = (check?: EvalRuleCheck) =>
       !check.program.reference &&
       !check.program.aggregates.some((a) => a.function === "duplicate_count") &&
       check.program.aggregate_scope !== "sample"));
+
+function ruleCheckUsesSpecifiedSamples(check?: EvalRuleCheck) {
+  return (
+    ["instance_lookup", "mapped_values", "property_filter"].includes(check?.type ?? "") ||
+    (check?.type === "program" && !!check.program?.reference)
+  );
+}
+
+export function ruleCheckScopeKind(
+  check?: EvalRuleCheck,
+  legacyRuleId?: string,
+  pagedFullScope = false,
+) {
+  if (!check) {
+    if (["object-key-completeness", "object-key-uniqueness"].includes(legacyRuleId ?? ""))
+      return "sampleOrAll";
+    return legacyRuleId === "object-query-availability" ? "availability" : "sample";
+  }
+  if (check.type === "declaration") return "declaration";
+  if (ruleCheckUsesSpecifiedSamples(check)) return "specifiedSamples";
+  if (check.type === "query_available") return "availability";
+  if (ruleCheckAllowsAll(check, pagedFullScope)) return "sampleOrAll";
+  return [
+    "non_empty",
+    "unique",
+    "type",
+    "readable",
+    "numeric_range",
+    "enum",
+    "program",
+    "declared_constraints",
+    "semantic_value",
+    "masked_value",
+  ].includes(check.type)
+    ? "sample"
+    : "invocation";
+}
+
+export function ruleCheckScope(
+  kind: ReturnType<typeof ruleCheckScopeKind>,
+  scope?: EvalRuleCheck["scope"],
+): EvalRuleCheck["scope"] {
+  if (kind === "declaration") return undefined;
+  if (kind === "invocation") return { mode: "invocation" };
+  if (kind === "sampleOrAll" && scope?.mode === "all") {
+    return scope.max_runtime_minutes === undefined
+      ? { mode: "all" }
+      : { mode: "all", max_runtime_minutes: scope.max_runtime_minutes };
+  }
+  const limit = scope?.mode === "sample" ? scope.limit : undefined;
+  // Reference queries must have room for every supplied row (up to 100).
+  if (kind === "specifiedSamples") return { mode: "sample", limit: Math.max(100, limit ?? 0) };
+  return { mode: "sample", limit: limit ?? (kind === "availability" ? 1 : 100) };
+}
+
 export function ruleCheckCriteria(check: EvalRuleCheck) {
   return (
     readCriteria({
@@ -97,7 +254,7 @@ export function validateRuleCheck(
       !["resource", "property", "dataProperty", "logicProperty"].includes(p.target) ||
       new TextEncoder().encode(transformPrecisionSafeJSONRequest(p)).length > 32768
     )
-      throw Error(ruleText("conditionRequired"));
+      throw Error(i18n.t("knowledgeNetwork.eval.declaration.configurationRequired"));
   }
   if (check.type === "program") {
     if (check.program_input) {
@@ -258,25 +415,82 @@ export type DeclarationProgram = {
     [key: string]: unknown;
   }[];
 };
-export function newDeclarationProgram(kind: string): DeclarationProgram {
-  return {
-    version: 1,
-    target: kind === "objectProperty" ? "property" : "resource",
-    assertions: [
-      {
-        id: "definition",
-        operator: "schema",
-        select: { source: "target", paths: ["$"] },
-        value: {
-          type: "object",
-          required: ["name"],
-          properties: { name: { type: "string", minLength: 1 } },
-        },
-        message: ruleText("nameDeclarationMissing"),
-      },
-    ],
-  };
+export function declarationRuleTemplates(kind: string) {
+  const assertionForTemplate: Record<string, DeclarationProgram["assertions"][number]> =
+    kind === "objectType"
+      ? {
+          primaryKeyRequired: {
+            id: "primary-key-required",
+            operator: "schema",
+            select: { source: "target", paths: ["$"] },
+            value: {
+              type: "object",
+              required: ["primary_keys"],
+              properties: { primary_keys: { type: "array", minItems: 1 } },
+            },
+            message: i18n.t(
+              "knowledgeNetwork.eval.declaration.templates.primaryKeyRequired.message",
+            ),
+          },
+          uniqueObjectName: {
+            id: "unique-object-name",
+            operator: "unique",
+            select: { source: "network", kinds: ["objectType"], paths: ["$"] },
+            fields: ["$.name"],
+            normalize: ["trim", "casefold"],
+            message: i18n.t("knowledgeNetwork.eval.declaration.templates.uniqueObjectName.message"),
+          },
+        }
+      : {
+          nameRequired: {
+            id: "definition",
+            operator: "schema",
+            select: { source: "target", paths: ["$"] },
+            value: {
+              type: "object",
+              required: ["name"],
+              properties: { name: { type: "string", minLength: 1 } },
+            },
+            message: ruleText("nameDeclarationMissing"),
+          },
+        };
+  return Object.entries(assertionForTemplate).map(([id, assertion]) => ({
+    id,
+    program: {
+      version: 1,
+      target: kind === "objectProperty" ? "property" : "resource",
+      assertions: [assertion],
+    } satisfies DeclarationProgram,
+  }));
 }
+
+export function declarationRuleTemplateId(
+  program: DeclarationProgram,
+  templates: ReturnType<typeof declarationRuleTemplates>,
+) {
+  const signature = (value: DeclarationProgram) =>
+    JSON.stringify(
+      {
+        ...value,
+        assertions: value.assertions.map((assertion) => ({ ...assertion, message: undefined })),
+      },
+      (_key, item: unknown) =>
+        item && typeof item === "object" && !Array.isArray(item)
+          ? Object.fromEntries(
+              Object.keys(item)
+                .sort()
+                .map((key) => [key, Reflect.get(item, key)]),
+            )
+          : item,
+    );
+  const saved = signature(program);
+  return templates.find((template) => signature(template.program) === saved)?.id;
+}
+
+export function declarationRuleTemplateDescription(template: string) {
+  return i18n.t(`knowledgeNetwork.eval.declaration.templates.${template}.description`);
+}
+
 export function declarationParametersSchema(program?: DeclarationProgram): Record<string, unknown> {
   const entries = Object.entries(program?.parameters ?? {});
   return {

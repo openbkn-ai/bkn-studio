@@ -248,7 +248,9 @@ it("runs a plan immediately and returns the created Run", async () => {
     await screen.findByText("运行", { selector: ".ant-dropdown-menu-title-content" }),
   );
 
-  await waitFor(() => expect(runEvalRunPlanNow).toHaveBeenCalledWith("kn-1", "plan-1"));
+  await waitFor(() =>
+    expect(runEvalRunPlanNow).toHaveBeenCalledWith("kn-1", "plan-1", expect.any(Function)),
+  );
   expect(onRunCreated).toHaveBeenCalledWith(run);
 });
 

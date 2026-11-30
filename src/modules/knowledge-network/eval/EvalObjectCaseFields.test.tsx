@@ -83,7 +83,11 @@ const preview = (entries: RuleApplicationRow[]): RuleApplicationPreview => ({
 const resource = { kind: "objectType", id: "order", name: "订单" };
 const choose = (name: string, label: string) => {
   fireEvent.mouseDown(screen.getByRole("combobox", { name }));
-  fireEvent.click(screen.getByText(label, { selector: ".ant-select-item-option-content" }));
+  fireEvent.click(
+    screen.getByText(label, {
+      selector: ".ant-select-item-option-content, .ant-select-item-option-content div",
+    }),
+  );
 };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -180,307 +184,180 @@ it("discards a previous resource response when the user changes objects", async 
   await screen.findByText("当前对象没有可用的匹配检查目标。");
   expect(onPrepared).not.toHaveBeenCalledWith(prepared);
 });
-it("requires a specific real property before providing an executable definition", async () => {
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
-  choose("检查属性", "订单号");
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-});
-it.each([
-  { objectName: "仓库", propertyName: "province_id" },
-  { objectName: "仓库", propertyName: "所在省份" },
-  { objectName: "国内 / 仓库", propertyName: "地址 / 省份" },
-])(
-  "shows only the property name for $objectName / $propertyName",
-  async ({ objectName, propertyName }) => {
-    const targetName = `${objectName} / ${propertyName}`;
-    vi.mocked(previewRuleApplication).mockResolvedValue(
-      preview([{ ...row, resource_name: objectName, target_name: targetName }]),
-    );
-    const onPrepared = vi.fn();
-    render(
-      <EvalObjectCaseFields
-        networkId="kn"
-        resource={{ ...resource, name: objectName }}
-        onPrepared={onPrepared}
-      />,
-    );
-    await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-    choose("检查内容", "对象属性");
-    choose("检查项", "属性类型");
-    await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-    choose("检查属性", propertyName);
-    expect(
-      screen.queryByText(targetName, { selector: ".ant-select-item-option-content" }),
-    ).toBeNull();
-    expect(
-      screen.getByRole("combobox", { name: "检查属性" }).closest(".ant-select"),
-    ).toHaveTextContent(propertyName);
-    expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-  },
-);
-
 type ObjectDetail = NonNullable<Awaited<ReturnType<typeof getKnowledgeNetworkObjectTypeDetail>>>;
-
-function mockPropertyUniqueness(entries: RuleApplicationRow[]) {
-  vi.mocked(getEvalTemplateConfig).mockResolvedValue({
-    rules: [
-      {
-        id: "property-unique",
-        kind: "objectProperty",
-        title: "属性值唯一",
-        origin: "builtin",
-        enabled: true,
-        check: { type: "unique", binding: "property" },
-        appliesWhen: "属性明确设置了唯一约束",
-      },
-    ],
-    execution_support: { "property-unique": { status: "supported" } },
-  } as unknown as EvalTemplateConfig);
-  vi.mocked(previewRuleApplication).mockResolvedValue(preview(entries));
-}
-
-it("lets users select an inapplicable property and explains it only after selection", async () => {
-  mockPropertyUniqueness([
-    {
-      ...row,
-      target_name: "订单 / contact_person",
-      ready_for_save: false,
-      prepared_definition: undefined,
-      match: "not_applicable",
-      match_reason: "当前资源不满足规则适用条件。",
-    },
-  ]);
-  vi.mocked(getKnowledgeNetworkObjectTypeDetail).mockResolvedValue(
-    propertyDetail([{ name: "contact_person", displayName: "联系人" }]),
-  );
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性值唯一");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  expect(screen.queryByText("尚未具备完整运行条件")).toBeNull();
-  expect(screen.queryByRole("button", { name: "填写用例定义" })).toBeNull();
-  choose("检查属性", "联系人");
-  expect(
-    screen.getByRole("combobox", { name: "检查属性" }).closest(".ant-select"),
-  ).toHaveTextContent("联系人");
-  expect(screen.getByRole("alert")).toHaveTextContent("属性明确设置了唯一约束");
-  expect(screen.getByRole("alert")).toHaveTextContent("联系人");
-  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
-  fireEvent.click(screen.getByRole("button", { name: "填写用例定义" }));
-  expect(await screen.findByRole("textbox", { name: "测试步骤与验证目标" })).toBeVisible();
-  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
-});
-
-it("reports the selected blocked property even if another property can execute", async () => {
-  mockPropertyUniqueness([
-    row,
-    {
-      ...row,
-      target_key: "blocked",
-      target_name: "订单 / 联系人",
-      ready_for_save: false,
-      prepared_definition: prepared,
-      match: "unverified",
-      match_reason: "无法读取此属性的约束声明",
-    },
-  ]);
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性值唯一");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  choose("检查属性", "联系人");
-  expect(
-    screen.getByRole("combobox", { name: "检查属性" }).closest(".ant-select"),
-  ).toHaveTextContent("联系人");
-  expect(screen.getByRole("alert")).toHaveTextContent("无法读取此属性的约束声明");
-  expect(onPrepared).toHaveBeenLastCalledWith(undefined);
-  choose("检查属性", "订单号");
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-});
-
-it.each(["excluded", "disabled"] as const)("keeps %s properties unavailable", async (match) => {
-  mockPropertyUniqueness([
-    { ...row, match, ready_for_save: false, prepared_definition: undefined },
-  ]);
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性值唯一");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查属性" }));
-  expect(
-    screen
-      .getByText("订单号", { selector: ".ant-select-item-option-content" })
-      .closest(".ant-select-item-option"),
-  ).toHaveClass("ant-select-item-option-disabled");
-  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
-});
 
 function propertyDetail(properties: Array<{ name: string; displayName: string }>) {
   return { dataProperties: properties, logicProperties: [] } as unknown as ObjectDetail;
 }
 
-it.each([
-  { displayName: "详细地址", label: "详细地址" },
-  { displayName: "   ", label: "detail_address" },
-])("uses the business name with a field-name fallback ($label)", async ({ displayName, label }) => {
-  vi.mocked(getKnowledgeNetworkObjectTypeDetail).mockResolvedValue(
-    propertyDetail([{ name: "detail_address", displayName }]),
-  );
-  vi.mocked(previewRuleApplication).mockResolvedValue(
-    preview([{ ...row, target_name: "订单 / detail_address" }]),
-  );
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  choose("检查属性", label);
-  expect(
-    screen.getByRole("combobox", { name: "检查属性" }).closest(".ant-select"),
-  ).toHaveTextContent(label);
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-});
+const readableRule = {
+  id: "property-type",
+  kind: "objectProperty",
+  title: "属性类型",
+  enabled: true,
+};
+const uniqueRule = {
+  id: "property-unique",
+  kind: "objectProperty",
+  title: "属性值唯一",
+  origin: "builtin",
+  enabled: true,
+  check: { type: "unique", binding: "property" },
+  appliesWhen: "属性明确设置了唯一约束",
+};
 
-it("retains usable preview fields if the optional display-name lookup fails", async () => {
-  vi.mocked(getKnowledgeNetworkObjectTypeDetail).mockRejectedValue(Error("unavailable"));
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  choose("检查属性", "订单号");
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-});
-
-it("searches business names while selecting the server's original check target", async () => {
-  vi.mocked(getKnowledgeNetworkObjectTypeDetail).mockResolvedValue(
-    propertyDetail([{ name: "contact_phone", displayName: "联系电话" }]),
-  );
-  vi.mocked(previewRuleApplication).mockImplementation((_network, request) =>
-    Promise.resolve(
-      preview(
-        request.q === "contact_phone" ? [{ ...row, target_name: "订单 / contact_phone" }] : [],
-      ),
-    ),
-  );
-  const onPrepared = vi.fn();
-  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
-  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
-  choose("检查内容", "对象属性");
-  choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  const select = screen.getByRole("combobox", { name: "检查属性" });
-  fireEvent.change(select, { target: { value: "联系电话" } });
-  await waitFor(() =>
-    expect(previewRuleApplication).toHaveBeenLastCalledWith(
-      "kn",
-      expect.objectContaining({ q: "contact_phone" }),
-    ),
-  );
-  choose("检查属性", "联系电话");
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
-});
-
-it("finds matching business names beyond the first preview page", async () => {
-  const secondDefinition = { ...prepared, title: "备用电话检查" };
+function mockPropertyChecks() {
+  vi.mocked(getEvalTemplateConfig).mockResolvedValue({
+    rules: [readableRule, uniqueRule],
+    execution_support: {
+      "property-type": { status: "supported" },
+      "property-unique": { status: "supported" },
+    },
+  } as unknown as EvalTemplateConfig);
   vi.mocked(getKnowledgeNetworkObjectTypeDetail).mockResolvedValue(
     propertyDetail([
-      { name: "contact_phone", displayName: "联系电话" },
-      { name: "backup_phone", displayName: "备用电话" },
+      { name: "warehouse_status", displayName: "仓库状态" },
+      { name: "contact", displayName: "  " },
     ]),
   );
-  const first = { ...row, target_name: "订单 / contact_phone" };
-  const second = {
-    ...row,
-    target_key: "target-2",
-    target_id: "backup-phone-target",
-    target_name: "订单 / backup_phone",
-    prepared_definition: secondDefinition,
-  };
-  const other = Array.from({ length: 99 }, (_, i) => ({
-    ...row,
-    target_key: `other-${i}`,
-    target_name: `订单 / other_${i}`,
-  }));
-  vi.mocked(previewRuleApplication).mockImplementation((_network, request) =>
-    Promise.resolve({
-      ...preview(request.page === 2 ? [second] : [first, ...other]),
-      total: 101,
-      page: request.page ?? 1,
-    }),
+}
+
+function propertyRow(
+  name: string,
+  ruleId = "property-type",
+  overrides: Partial<RuleApplicationRow> = {},
+) {
+  return { ...row, rule_id: ruleId, target_name: `订单 / ${name}`, ...overrides };
+}
+
+it("loads and displays properties before requesting their check options", async () => {
+  mockPropertyChecks();
+  vi.mocked(previewRuleApplication).mockResolvedValue(
+    preview([
+      propertyRow("warehouse_status"),
+      propertyRow("warehouse_status", "property-unique", {
+        match: "not_applicable",
+        match_reason: "当前资源不满足规则适用条件。",
+        ready_for_save: false,
+      }),
+    ]),
   );
   const onPrepared = vi.fn();
   render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
   await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
   choose("检查内容", "对象属性");
-  choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  fireEvent.change(screen.getByRole("combobox", { name: "检查属性" }), {
-    target: { value: "电话" },
-  });
   await waitFor(() =>
-    expect(previewRuleApplication).toHaveBeenLastCalledWith(
-      "kn",
-      expect.objectContaining({ page: 2 }),
-    ),
+    expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalledWith("kn", "order", {
+      includeOperations: false,
+      skipErrorToast: true,
+    }),
   );
-  choose("检查属性", "备用电话");
-  expect(onPrepared).toHaveBeenLastCalledWith(secondDefinition);
+  expect(screen.getByRole("combobox", { name: "检查项" })).toBeDisabled();
+  expect(previewRuleApplication).not.toHaveBeenCalled();
+  choose("检查属性", "仓库状态");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).toBeEnabled());
+  expect(previewRuleApplication).toHaveBeenCalledExactlyOnceWith("kn", {
+    resources: [{ kind: "objectType", id: "order" }],
+    rule_ids: ["property-type", "property-unique"],
+    q: "warehouse_status",
+    page: 1,
+    limit: 100,
+  });
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查项" }));
+  expect(
+    screen
+      .getByText("属性值唯一", { selector: ".ant-select-item-option-content div" })
+      .closest(".ant-select-item-option"),
+  ).toHaveClass("ant-select-item-option-disabled");
+  expect(screen.getByText("属性明确设置了唯一约束")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "填写用例定义" })).toBeNull();
+  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
+  fireEvent.click(
+    screen.getByText("属性类型", { selector: ".ant-select-item-option-content div" }),
+  );
+  await waitFor(() => expect(onPrepared).toHaveBeenLastCalledWith(prepared));
+  expect(previewRuleApplication).toHaveBeenCalledTimes(1);
 });
 
-it("ignores display names returned for a previously selected object", async () => {
-  let resolveOld!: (detail: ObjectDetail) => void;
-  vi.mocked(getKnowledgeNetworkObjectTypeDetail)
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveOld = resolve;
-        }),
-    )
-    .mockResolvedValueOnce(propertyDetail([{ name: "detail_address", displayName: "新地址" }]));
-  vi.mocked(previewRuleApplication).mockResolvedValue(
-    preview([{ ...row, resource_name: "产品", target_name: "产品 / detail_address" }]),
-  );
+it("keeps the chosen property when its preview fails and retries the same field", async () => {
+  mockPropertyChecks();
+  vi.mocked(previewRuleApplication)
+    .mockRejectedValueOnce(Error("network"))
+    .mockResolvedValueOnce(preview([propertyRow("contact")]));
   const onPrepared = vi.fn();
-  const view = render(
-    <EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />,
-  );
+  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
   await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
   choose("检查内容", "对象属性");
-  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalledTimes(1));
-  view.rerender(
-    <EvalObjectCaseFields
-      networkId="kn"
-      resource={{ ...resource, id: "product", name: "产品" }}
-      onPrepared={onPrepared}
-    />,
+  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalled());
+  choose("检查属性", "contact");
+  await screen.findByText("检查配置读取失败，请重试；当前不能保存或运行。");
+  expect(
+    screen.getByRole("combobox", { name: "检查属性" }).closest(".ant-select"),
+  ).toHaveTextContent("contact");
+  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).toBeEnabled());
+  expect(previewRuleApplication).toHaveBeenLastCalledWith(
+    "kn",
+    expect.objectContaining({ q: "contact" }),
   );
-  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalledTimes(2));
-  await act(async () => {
-    resolveOld(propertyDetail([{ name: "detail_address", displayName: "旧地址" }]));
-    await Promise.resolve();
-  });
   choose("检查项", "属性类型");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  choose("检查属性", "新地址");
-  expect(screen.queryByText("旧地址", { selector: ".ant-select-item-option-content" })).toBeNull();
-  expect(onPrepared).toHaveBeenLastCalledWith(prepared);
+  await waitFor(() => expect(onPrepared).toHaveBeenLastCalledWith(prepared));
 });
+
+it("clears the previous execution when switching properties and ignores stale checks", async () => {
+  mockPropertyChecks();
+  let resolveOld!: (response: RuleApplicationPreview) => void;
+  const oldPreview = new Promise<RuleApplicationPreview>((resolve) => {
+    resolveOld = resolve;
+  });
+  vi.mocked(previewRuleApplication)
+    .mockReturnValueOnce(oldPreview)
+    .mockResolvedValueOnce(
+      preview([propertyRow("contact", "property-unique", { match: "excluded" })]),
+    );
+  const onPrepared = vi.fn();
+  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
+  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
+  choose("检查内容", "对象属性");
+  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalled());
+  choose("检查属性", "仓库状态");
+  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(1));
+  choose("检查属性", "contact");
+  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    resolveOld(preview([propertyRow("warehouse_status")]));
+    await oldPreview;
+  });
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查项" }));
+  for (const label of ["属性类型", "属性值唯一"]) {
+    expect(
+      screen
+        .getByText(label, { selector: ".ant-select-item-option-content div" })
+        .closest(".ant-select-item-option"),
+    ).toHaveClass("ant-select-item-option-disabled");
+  }
+  expect(onPrepared).not.toHaveBeenCalledWith(prepared);
+});
+
+it("keeps a declaration lookup error distinct from a check preview error", async () => {
+  mockPropertyChecks();
+  vi.mocked(getKnowledgeNetworkObjectTypeDetail)
+    .mockRejectedValueOnce(Error("unavailable"))
+    .mockResolvedValueOnce(propertyDetail([{ name: "warehouse_status", displayName: "仓库状态" }]));
+  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={vi.fn()} />);
+  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
+  choose("检查内容", "对象属性");
+  await screen.findByText("无法读取检查属性，请重试。");
+  expect(previewRuleApplication).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查属性" }));
+  expect(
+    await screen.findByText("仓库状态", { selector: ".ant-select-item-option-content" }),
+  ).toBeVisible();
+});
+
 it("clears the executable definition when preview fails and allows retry", async () => {
   vi.mocked(previewRuleApplication).mockRejectedValueOnce(Error("dependency"));
   const onPrepared = vi.fn();
@@ -528,15 +405,13 @@ it.each([true, false])(
     await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(1));
     expect(onPrepared).not.toHaveBeenCalledWith(prepared);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(
-      screen.getByText("填写 JSON 数组格式的独立样本后，可校验并生成检查配置。"),
-    ).toBeVisible();
+    expect(screen.getByText("以 JSON 数组填写指定样本，然后校验并生成检查配置。")).toBeVisible();
     expect(screen.getByRole("button", { name: "校验并生成检查配置" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("独立样本"), {
+    fireEvent.change(screen.getByLabelText("指定样本"), {
       target: { value: '[{"id":9007199254740993,"__matches":1},{"id":-1,"__matches":0}]' },
     });
     if (includeNotes)
-      fireEvent.change(screen.getByLabelText("独立依据（选填，每行一条）"), {
+      fireEvent.change(screen.getByLabelText("样本依据（选填，每行一条）"), {
         target: { value: "业务核对表" },
       });
     fireEvent.click(screen.getByRole("button", { name: "校验并生成检查配置" }));
@@ -544,7 +419,7 @@ it.each([true, false])(
     const sample = vi.mocked(previewRuleApplication).mock.calls[1][1].samples![0];
     expect(sample.arguments.evidence_refs).toEqual(includeNotes ? ["业务核对表"] : []);
     expect(String((sample.arguments.rows as { id: unknown }[])[0].id)).toBe("9007199254740993");
-    fireEvent.change(screen.getByLabelText("独立样本"), { target: { value: "[]" } });
+    fireEvent.change(screen.getByLabelText("指定样本"), { target: { value: "[]" } });
     expect(onPrepared).toHaveBeenLastCalledWith(undefined);
   },
 );
@@ -567,15 +442,15 @@ it("ignores a late sample validation response after the sample is changed", asyn
   await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
   choose("检查项", "实例定位正确");
   await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(1));
-  fireEvent.change(screen.getByLabelText("独立样本"), {
+  fireEvent.change(screen.getByLabelText("指定样本"), {
     target: { value: '[{"id":1,"__matches":1},{"id":-1,"__matches":0}]' },
   });
-  fireEvent.change(screen.getByLabelText("独立依据（选填，每行一条）"), {
+  fireEvent.change(screen.getByLabelText("样本依据（选填，每行一条）"), {
     target: { value: "核对记录" },
   });
   fireEvent.click(screen.getByRole("button", { name: "校验并生成检查配置" }));
   await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(2));
-  fireEvent.change(screen.getByLabelText("独立样本"), { target: { value: "[]" } });
+  fireEvent.change(screen.getByLabelText("指定样本"), { target: { value: "[]" } });
   await act(() => Promise.resolve(resolve(preview([row]))));
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "校验并生成检查配置" })).not.toHaveClass(
@@ -610,7 +485,7 @@ it("allows a real logical property without an executable source to be authored b
         target_name: "订单 / profit",
         ready_for_save: false,
         prepared_definition: undefined,
-        match: "not_applicable",
+        match: "applicable",
         execution: "unsupported",
       },
     ]),
@@ -619,13 +494,14 @@ it("allows a real logical property without an executable source to be authored b
   render(<EvalObjectCaseFields networkId="kn-1" resource={resource} onPrepared={onPrepared} />);
   await screen.findByRole("combobox", { name: "检查内容" });
   choose("检查内容", "对象属性");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).not.toBeDisabled());
-  choose("检查项", "逻辑属性调用及参数正确");
-  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalled());
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查属性" }));
-  fireEvent.click(
-    await screen.findByText("计算利润", { selector: ".ant-select-item-option-content" }),
+  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalled());
+  choose("检查属性", "计算利润（逻辑属性）");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).toBeEnabled());
+  expect(previewRuleApplication).toHaveBeenCalledExactlyOnceWith(
+    "kn-1",
+    expect.objectContaining({ q: "profit", rule_ids: ["logic-property-call"] }),
   );
+  choose("检查项", "逻辑属性调用及参数正确");
   fireEvent.change(await screen.findByRole("textbox", { name: "测试步骤与验证目标" }), {
     target: { value: "对独立实例核对利润公式" },
   });

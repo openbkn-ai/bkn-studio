@@ -26,9 +26,14 @@ import {
   type EvalCaseResource,
   type EvalTemplateConfig,
 } from "./m0-run.service";
-import { previewRuleApplication, type RuleApplicationRow } from "./rule-application.service";
+import {
+  previewRuleApplication,
+  type RuleApplicationRow,
+  type RuleApplicationSample,
+} from "./rule-application.service";
 import { transformPrecisionSafeJSONRequest } from "@/framework/request/precision-safe-json";
 import { useEvalTranslation } from "./useEvalTranslation";
+import { isLegacyDescriptionRule } from "./eval-template-rules";
 import { EvalFieldLabel } from "./EvalFieldLabel";
 import { EvalDefinitionOnlyFields } from "./EvalDefinitionOnlyFields";
 import { resourceCaseChecks } from "./rule-check-model";
@@ -52,6 +57,7 @@ export function EvalResourceCaseFields({
   outputSchema,
   onArgumentsChange,
   initialDefinition,
+  initialSample,
   ruleId: lockedRule,
   onPrepared,
   onDefinitionOnlyChange,
@@ -62,6 +68,7 @@ export function EvalResourceCaseFields({
   outputSchema?: CaseTargetSchema["output"];
   onArgumentsChange?: (value: string) => void;
   initialDefinition?: EvalCaseDefinition;
+  initialSample?: Pick<RuleApplicationSample, "sample_id" | "title" | "question">;
   ruleId?: string;
   onPrepared: (definition?: EvalCaseDefinition) => void;
   onDefinitionOnlyChange?: (value: boolean) => void;
@@ -102,7 +109,13 @@ export function EvalResourceCaseFields({
   const preparedCallback = useRef(onPrepared);
   preparedCallback.current = onPrepared;
   const rules = useMemo(
-    () => config?.rules.filter((r) => r.kind === resource.kind && r.enabled) ?? [],
+    () =>
+      config?.rules.filter(
+        (rule) =>
+          rule.kind === resource.kind &&
+          rule.enabled &&
+          !isLegacyDescriptionRule(rule, config.execution_support?.[rule.id]?.check),
+      ) ?? [],
     [config, resource.kind],
   );
   const supported = rules.filter(
@@ -203,6 +216,13 @@ export function EvalResourceCaseFields({
       const compiled = business ? compileCriteria(criteria) : undefined;
       sample = {
         ...base.sample,
+        ...(initialSample
+          ? {
+              sample_id: initialSample.sample_id,
+              title: initialSample.title,
+              question: initialSample.question,
+            }
+          : {}),
         arguments: argumentsValue,
         scope: { mode: "invocation" },
         ...(compiled
@@ -231,12 +251,19 @@ export function EvalResourceCaseFields({
         resources: [{ kind: resource.kind, id: resource.id }],
         rule_ids: [selected.id],
         samples: [sample],
+        ...(initialSample ? { only_samples: true } : {}),
         page: 1,
         limit: 1,
       })
         .then((result) => {
           if (!active) return;
-          const row = result.entries[0];
+          const row = initialSample
+            ? result.entries.find(
+                (entry) =>
+                  entry.target_key === sample.target_key &&
+                  entry.sample.sample_id === initialSample.sample_id,
+              )
+            : result.entries[0];
           if (row?.ready_for_save && row.prepared_definition)
             preparedCallback.current(row.prepared_definition);
           else
@@ -265,6 +292,7 @@ export function EvalResourceCaseFields({
     resource.kind,
     resource.id,
     base,
+    initialSample,
     selected,
     args,
     criteria,

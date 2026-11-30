@@ -10,6 +10,8 @@ import {
   type EvalOverviewProgressOptions,
 } from "./eval-overview-progress";
 import i18n from "i18next";
+import axios from "axios";
+import type { ModalFuncProps } from "antd";
 import "./locales";
 
 import type { EvalRuleCheck, RuleCheckCapability } from "./rule-check-model";
@@ -19,6 +21,9 @@ import {
   parsePrecisionPreservingJSON,
 } from "@/framework/request/precision-safe-json";
 import { http } from "@/framework/request/http";
+import { getAppCallbackPath } from "@/app/router/app-paths";
+import { buildAuthorizationRequestURL } from "@/framework/auth/oauth";
+import { authorizeInOAuthPopup } from "@/framework/auth/oauth-popup";
 import { createPendingRequest } from "@/framework/request/pending-request";
 import type { EvalRuleKind, EvalTemplateRule } from "./types";
 
@@ -758,13 +763,14 @@ export async function setEvalRunPlanEnabled(
   return response.data;
 }
 
-export async function runEvalRunPlanNow(networkId: string, planId: string): Promise<M0Run> {
-  const response = await http.post<M0Run>(
-    `${runPlanBase(networkId)}/${encodeURIComponent(planId)}/run`,
-    {},
-    { skipErrorToast: true },
-  );
-  return response.data;
+export async function runEvalRunPlanNow(
+  networkId: string,
+  planId: string,
+  confirm: ConfirmRunAuthorization,
+): Promise<M0Run> {
+  const endpoint = `${runPlanBase(networkId)}/${encodeURIComponent(planId)}/run`;
+  const request = { idempotency_key: crypto.randomUUID() };
+  return createRunWithBackgroundAuthorization(endpoint, request, request, confirm, true);
 }
 
 export async function beginEvalRunPlanAuthorization(
@@ -955,6 +961,7 @@ export type EvalCaseTrialResult = {
     finding_class?: string;
   };
   error_class?: string;
+  query_summary?: NonNullable<M0CaseDetail["observation"]>["query_summary"];
   resource_query_summary?: EvalResourceQuerySummary;
   evidence_status: string;
 };
@@ -1112,7 +1119,7 @@ export type M0CaseDetail = M0CaseRun & {
     resource_query_summary?: EvalResourceQuerySummary;
     normalized_output?: Record<string, unknown>;
     query_summary?: {
-      scope: { mode: "sample" | "all"; limit?: number };
+      scope: { mode: "sample" | "all"; limit?: number; max_runtime_minutes?: number };
       checked_rows: number;
       read_rows?: number;
       reference_rows?: number;
@@ -1131,6 +1138,10 @@ export type M0CaseDetail = M0CaseRun & {
       }[];
       total_count?: number;
       violations: number;
+      scan_complete?: boolean;
+      scan_pages?: number;
+      scan_stop_reason?: string;
+      violation_counts?: Record<string, number>;
       violation_examples?: {
         resource_id: string;
         resource_name: string;
@@ -1336,13 +1347,97 @@ export async function createM1Run(
   networkId: string,
   scope: M1RunScope,
   idempotencyKey: string,
+  confirm: ConfirmRunAuthorization,
 ): Promise<M0Run> {
-  const response = await http.post<M0Run>(
-    `${base(networkId)}/multi`,
-    { scope, target: { branch: "main", data_baseline_id: "" }, idempotency_key: idempotencyKey },
-    { skipErrorToast: true },
-  );
-  return response.data;
+  const endpoint = `${base(networkId)}/multi`;
+  const request = {
+    scope,
+    target: { branch: "main", data_baseline_id: "" },
+    idempotency_key: idempotencyKey,
+  };
+  return createRunWithBackgroundAuthorization(endpoint, request, { request }, confirm);
+}
+
+type ConfirmRunAuthorization = (config: ModalFuncProps) => unknown;
+
+async function createRunWithBackgroundAuthorization(
+  endpoint: string,
+  request: Record<string, unknown>,
+  authorizationRequest: Record<string, unknown>,
+  confirm: ConfirmRunAuthorization,
+  pinSuiteVersion = false,
+): Promise<M0Run> {
+  try {
+    const response = await http.post<M0Run>(endpoint, request, { skipErrorToast: true });
+    return response.data;
+  } catch (error) {
+    if (
+      !axios.isAxiosError<{ error_code?: string }>(error) ||
+      error.response?.data?.error_code !== "EVAL_RUN_AUTHORIZATION_REQUIRED"
+    ) {
+      throw error;
+    }
+    return new Promise<M0Run>((resolve, reject) => {
+      void confirm({
+        title: i18n.t("knowledgeNetwork.eval.runAuthorization.title"),
+        content: i18n.t("knowledgeNetwork.eval.runAuthorization.description"),
+        okText: i18n.t("knowledgeNetwork.eval.runAuthorization.start"),
+        cancelText: i18n.t("knowledgeNetwork.eval.m0.cancel"),
+        onCancel: () => reject(new Error(i18n.t("knowledgeNetwork.eval.m0.cancel"))),
+        onOk: async () => {
+          try {
+            let suiteVersion: number | undefined;
+            const authorization = await authorizeInOAuthPopup(async () => {
+              const start = await http.post<{
+                state: string;
+                code_challenge: string;
+                suite_version?: number;
+              }>(
+                `${endpoint}/authorization`,
+                {
+                  ...authorizationRequest,
+                  redirect_uri: `${window.location.origin}${getAppCallbackPath()}`,
+                },
+                { skipErrorToast: true },
+              );
+              if (pinSuiteVersion) {
+                suiteVersion = start.data.suite_version;
+                if (
+                  typeof suiteVersion !== "number" ||
+                  !Number.isSafeInteger(suiteVersion) ||
+                  suiteVersion < 1
+                ) {
+                  throw new Error(
+                    i18n.t("knowledgeNetwork.eval.runAuthorization.invalidSuiteVersion"),
+                  );
+                }
+              }
+              return {
+                state: start.data.state,
+                url: buildAuthorizationRequestURL(start.data.code_challenge, start.data.state),
+              };
+            });
+            const response = await http.post<M0Run>(
+              endpoint,
+              {
+                ...request,
+                authorization,
+                ...(suiteVersion === undefined ? {} : { suite_version: suiteVersion }),
+              },
+              { skipErrorToast: true },
+            );
+            resolve(response.data);
+          } catch (authorizationError) {
+            reject(
+              authorizationError instanceof Error
+                ? authorizationError
+                : new Error(String(authorizationError)),
+            );
+          }
+        },
+      });
+    });
+  }
 }
 
 export type M1RunPreview = {

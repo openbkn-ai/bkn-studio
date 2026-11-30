@@ -8,6 +8,28 @@
 export const evalPart = {
   eval: {
     helpLabel: "说明",
+    checkMethods: {
+      declaration: {
+        name: "模型配置检查",
+        help: "检查资源定义中的字段、引用及跨资源约束。",
+      },
+      instance_lookup: {
+        name: "指定样本查找",
+        help: "提供已确认存在和不存在的主键，验证应该查到的记录能查到，应该查不到的记录查不到。",
+      },
+      mapped_values: {
+        name: "指定样本字段比对",
+        help: "用业务系统或已核对的样本提供预期值。按完整主键查找记录，再逐项比对指定字段。",
+      },
+      property_filter: {
+        name: "指定样本筛选",
+        help: "设置属性的筛选条件，验证指定记录是否按预期出现在筛选结果中。",
+      },
+      resource_result: {
+        name: "指定样本结果检查",
+        help: "为每个用例填写测试参数和事先确认的预期结果，再检查实际返回是否符合预期。",
+      },
+    },
     declaration: {
       findings: "声明检查明细",
       checked: "已检查",
@@ -21,6 +43,26 @@ export const evalPart = {
       candidate: "待确认",
 
       graphReadLimit: "实例边读取上限",
+      template: "检查模板",
+      chooseTemplate: "请选择一个检查模板",
+      configurationRequired: "请选择检查模板，或填写完整的高级配置。",
+      advanced: "高级配置（JSON）",
+      templates: {
+        nameRequired: {
+          name: "名称不能为空",
+          description: "检查选中的资源或属性是否填写了名称。",
+        },
+        primaryKeyRequired: {
+          name: "检查是否已配置主键",
+          description: "检查选中的对象类是否至少配置了一个主键字段。",
+          message: "对象类未配置主键。",
+        },
+        uniqueObjectName: {
+          name: "对象类名称不能重复",
+          description: "将选中的对象类与知识网络中可见的其他对象类比较，忽略首尾空格和大小写。",
+          message: "对象类名称重复。",
+        },
+      },
       program: "声明检查配置",
       invalidJson: "请输入有效的 JSON 配置",
       policyVersion: "无环业务策略版本",
@@ -183,6 +225,8 @@ export const evalPart = {
             "用户明确要求生成 N 条场景时，suggestions 必须恰好包含 N 条互不重复的建议；不能只在 summary 中声称已生成，也不能少于或多于 N 条。每条 reason 都要分别写明场景标题、验证目标、涉及资源及待补充的独立输入、预期和证据。",
           generationJson:
             '生成用例时只返回 JSON：{"kind":"eval_case_recommendation","summary":"...","suggestions":[{"resource_key":"...","rule_id":"...","reason":"...","confidence":"high|medium|low"}]}',
+          actionScenario:
+            '行动用例每条 suggestion 都应带 scenario，格式为 {"title":"场景名称","question":"判定目标","arguments":{}}。同一行动和规则可返回多个不同场景。arguments 只填写用户已提供的测试值，缺项留空，沿用来源合同中的层级。只覆盖当前规则能判定的目标，不声称已经执行，也不生成实际业务结果或证据。 目标行动：{{resource}}。来源调用参数定义：{{schema}}。',
           executionFacts:
             "runDetails 是按需分页读取的真实执行摘要，最多50条、并发不超过3条，不加载原始Trace；仅前5条会附带实际输出与问题摘要，没有附带actual或findings不能解释为无返回或无问题。facts 是统一执行事实；scope 区分采样、对象对、路径、声明与调用，scope_details 说明单位、采样上限、检查端及所选实例，checked_rows 表示该单位的实际检查数。read_rows、total_rows 缺省表示未获取，不能补成零或推断全量；completeness 和 evidence_status 分别说明数据覆盖与证据完整性。querySummary 中的 scope、checked_rows、total_count 分别表示检查范围、实际检查数量和当前可见数据总量。complete 仅表示本次执行摘要是否读全，不表示运行已完成；运行状态以executionStatus为准，质量结果以qualityOutcome为准。complete=false 时只读取了部分用例，不能推断其余用例的范围或结果。evidenceStatus表示持久化执行证据的完整性，failureClass表示实际执行失败类别；读取摘要完整不等于执行证据完整。evidenceReadError 表示未成功读取摘要，不得编造。资源统计口径以当前服务说明为准，对象指标仅纳入已发布版本。",
           repairContext: "本次修复上下文：{{value}}",
@@ -563,7 +607,7 @@ export const evalPart = {
         "测试集版本固定成员集合和标签；成员用例使用运行开始时的当前内容，每次运行保存独立快照。",
 
       capabilityHelp: "规则能力说明",
-      customHelp: "自动匹配条件用于筛选适用资源。执行检查还需要完整用例、独立样本和自动运行支持。",
+      customHelp: "适用范围决定检查哪些资源。运行所需的配置由检查方式决定。",
       allResources: "全部同类资源",
       unconfigured: "未配置",
       invocation: "本次输入",
@@ -652,19 +696,24 @@ export const evalPart = {
       businessInvalid: "业务检查配置不完整或校验失败，请核对标准版本、依据、字段及条件。",
       duplicateCount: "联合键重复条数",
       businessKeyFields: "联合业务键字段（逗号分隔）",
+      logicalField: "{{field}}（逻辑属性）",
+      propertyLoadFailed: "无法读取检查属性，请重试。",
+      propertyRuleUnavailable: "此检查项不适用于当前属性。",
       targetNotReady: "{{target}}：暂不能自动检查",
       applicability: "适用条件：{{condition}}",
       sampleHelp:
-        "每条样本需包含完整对象主键及 __matches（1表示应命中，0表示不应命中），至少各一条。样本必须独立确认，不从本次查询生成。",
+        "每条样本填写完整主键和 __matches。应出现在筛选结果中填 1，不应出现填 0，至少各一条。筛选预期须事先确认。",
+      lookupHelp:
+        "每条样本填写完整主键和 __matches。确认存在的记录填 1，确认不存在的主键填 0，至少各一条。",
       mappingHelp:
-        "填入独立来源样本，使用对象字段名，包含完整主键及全部对照字段；可补充来源记录或业务核对依据（选填）。",
-      fields: "对照字段（逗号分隔）",
+        "每条样本填写完整主键和所有待比对字段的预期值，使用对象字段名。预期值须从业务系统或已核对的样本获取。",
+      fields: "要比对的字段（逗号分隔）",
       operator: "筛选操作",
       filterValue: "筛选值（JSON）",
-      rows: "独立样本",
-      refs: "独立依据（选填，每行一条）",
+      rows: "指定样本",
+      refs: "样本依据（选填，每行一条）",
       prepare: "校验并生成检查配置",
-      sampleRequired: "填写 JSON 数组格式的独立样本后，可校验并生成检查配置。",
+      sampleRequired: "以 JSON 数组填写指定样本，然后校验并生成检查配置。",
       standardRequired: "填写业务标准版本和依据，并配置检查条件后，可校验并生成检查配置。",
       sampleInvalid: "样本配置不完整或校验失败，请检查主键、字段和预期命中条数。",
     },
@@ -784,6 +833,13 @@ export const evalPart = {
       less: "收起全文",
       loadMore: "继续显示（剩余 {{count}} 项）",
     },
+    runAuthorization: {
+      invalidSuiteVersion: "未能锁定本次运行的测试集版本，请重试。",
+      title: "授权后台运行",
+      description:
+        "此次检查可能超过当前凭证的有效期。授权后，系统会以你的身份在后台继续读取你有权查看的数据。",
+      start: "授权并运行",
+    },
     resultUi: {
       expandCases: "展开用例列表",
       collapseCases: "收起用例列表",
@@ -856,6 +912,35 @@ export const evalPart = {
       review: "$t(knowledgeNetwork.eval.terms.humanJudgment)",
       unknown: "状态未知",
       partialData: "未取回完整数据，无法判断全量聚合或精确定位结果。请缩小检查范围或调整取数上限。",
+      scanIncomplete: "检查未完成，已检查 {{checked}} 条，发现 {{violations}} 条违规。",
+      scanPages: "已检查页数",
+      scanExamples: "已发现 {{violations}} 条违规，保留 {{shown}} 条示例。",
+      violationBreakdown: "违规原因分布",
+      scanStop: {
+        authorization_expired: "运行授权已失效，请重新授权后启动新运行。",
+        time_limit: "已达到配置的最长运行时间。",
+        interrupted: "执行中断或超时。",
+        permission: "执行身份缺少后续数据的读取权限。",
+        query: "读取后续数据失败。",
+        invalid_page: "查询返回了无法完成校验的数据。",
+        cursor: "查询返回了重复游标。",
+        coverage: "无法确认是否已读取全部可见数据。",
+        response_limit: "单页数据超过全量检查的大小上限。",
+        page_budget: "已达到本次检查的分页上限。",
+        unique_budget: "已达到本次检查的判重内存上限。",
+      },
+      violationReason: {
+        empty_value: "值为空",
+        missing_field: "字段缺失",
+        type_mismatch: "类型不一致",
+        duplicate_value: "值重复",
+        not_allowed_value: "值不在允许范围内",
+        out_of_range: "超出范围",
+        length_mismatch: "长度不符",
+        pattern_mismatch: "格式不符",
+        invalid_coordinate: "坐标无效",
+        invalid_time: "时间无效",
+      },
       noData: "本次未获得可检查的数据，无法判定是否符合要求。",
       maskNotApplicable:
         "当前运行用户未获得该属性的脱敏读取结果，无法验证脱敏形态；不会切换其他身份，也不会将未脱敏读取判为检查通过。",
@@ -1174,6 +1259,8 @@ export const evalPart = {
       },
     },
     ruleApplication: {
+      blockedSelection: "以下用例需完成配置后才能保存",
+      filterConditionRequired: "请选择筛选操作并填写筛选值。",
       noArguments: "规则已配置检查参数，无需填写空 JSON。",
       sampleRows: "最多检查条数",
       pending: "尚未提交",

@@ -145,7 +145,7 @@ export function EvalResourceResultsDrawer({
         onOk: async () => {
           if (!alive.current) return;
           try {
-            const run = await createM1Run(networkId, scope, crypto.randomUUID());
+            const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
             if (alive.current) onRunCreated(run);
           } catch (cause) {
             message.error(text("rerunFailed"));

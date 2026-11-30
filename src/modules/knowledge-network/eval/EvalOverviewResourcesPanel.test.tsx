@@ -547,6 +547,7 @@ it("previews only selected current cases and waits for confirmation before creat
     "kn-1",
     { kind: "cases", case_ids: ["a"] },
     expect.any(String),
+    expect.any(Function),
   );
   expect(p.onRunCreated).toHaveBeenCalledWith({ id: "new-run" });
   confirm.mockRestore();

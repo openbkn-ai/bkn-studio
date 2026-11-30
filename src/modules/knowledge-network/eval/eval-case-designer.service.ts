@@ -17,6 +17,11 @@ import {
 } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
 
 import type { EvalExecutionFacts, EvalTemplateResource } from "./m0-run.service";
+import {
+  parsePrecisionPreservingJSON,
+  transformPrecisionSafeJSONRequest,
+} from "@/framework/request/precision-safe-json";
+import type { CaseSchema } from "./case-form.service";
 import type { EvalTemplateRule } from "./types";
 import {
   readableEvalText,
@@ -37,12 +42,14 @@ export type EvalCaseDesignSuggestion = {
   rule_id: string;
   reason: string;
   confidence: "high" | "medium" | "low";
+  scenario?: { title: string; question: string; arguments: Record<string, unknown> };
 };
 
 export type EvalCaseDesignProposal = {
   kind: "eval_case_recommendation";
   summary: string;
   suggestions: EvalCaseDesignSuggestion[];
+  discarded?: number;
 };
 
 type RunEvalAssistantBaseParams = {
@@ -158,6 +165,7 @@ export type EvalAssistantAction = {
 
 type RunEvalAssistantParams = RunEvalAssistantBaseParams & {
   workspace: EvalAssistantWorkspaceContext;
+  actionInput?: { resourceKey: string; schema?: CaseSchema };
 };
 
 export type EvalAssistantResult = {
@@ -193,13 +201,34 @@ function jsonValue(value: string): unknown {
   const fenced = value.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
   const source = (fenced ?? value).trim();
   try {
-    return JSON.parse(source);
+    return parsePrecisionPreservingJSON(source);
   } catch {
     const start = source.indexOf("{");
     const end = source.lastIndexOf("}");
     if (start < 0 || end <= start) throw new Error(assistantText("unparseable"));
-    return JSON.parse(source.slice(start, end + 1));
+    return parsePrecisionPreservingJSON(source.slice(start, end + 1));
   }
+}
+
+function orderedArguments(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(orderedArguments);
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype)
+    return value;
+  const object = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(object)
+      .sort()
+      .map((key) => [key, orderedArguments(object[key])]),
+  );
+}
+
+function suggestionIdentity(item: EvalCaseDesignSuggestion) {
+  return transformPrecisionSafeJSONRequest([
+    item.resource_key,
+    item.rule_id,
+    item.scenario?.question.replace(/\s+/g, " ").trim() ?? null,
+    item.scenario ? orderedArguments(item.scenario.arguments) : null,
+  ]);
 }
 
 export function parseEvalCaseDesignProposal(
@@ -228,27 +257,44 @@ export function parseEvalCaseDesignProposal(
     const confidence = item?.confidence;
     const resource = resourceMap.get(key);
     const rule = ruleMap.get(ruleId);
-    const pair = `${key}:${ruleId}`;
     if (
       !resource ||
       !rule ||
       !compatible(resource, rule) ||
       !reason ||
-      !["high", "medium", "low"].includes(String(confidence)) ||
-      seen.has(pair)
-    ) {
+      !["high", "medium", "low"].includes(String(confidence))
+    )
       continue;
-    }
-    seen.add(pair);
-    suggestions.push({
+    const proposed = resource.kind === "action" ? record(item?.scenario) : undefined;
+    const title = typeof proposed?.title === "string" ? proposed.title.trim() : "";
+    const question = typeof proposed?.question === "string" ? proposed.question.trim() : "";
+    const args = proposed?.arguments === undefined ? {} : record(proposed.arguments);
+    if (
+      resource.kind === "action" &&
+      item?.scenario !== undefined &&
+      (!proposed || !title || title.length > 255 || !question || question.length > 4000 || !args)
+    )
+      continue;
+    const suggestion: EvalCaseDesignSuggestion = {
       resource_key: key,
       rule_id: ruleId,
       reason,
       confidence: confidence as EvalCaseDesignSuggestion["confidence"],
-    });
+      ...(proposed && args ? { scenario: { title, question, arguments: args } } : {}),
+    };
+    const identity = suggestionIdentity(suggestion);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    suggestions.push(suggestion);
   }
   if (suggestions.length === 0) throw new Error(assistantText("noScenarios"));
-  return { kind: "eval_case_recommendation", summary: proposal.summary.trim(), suggestions };
+  const discarded = proposal.suggestions.length - suggestions.length;
+  return {
+    kind: "eval_case_recommendation",
+    summary: proposal.summary.trim(),
+    suggestions,
+    ...(discarded ? { discarded } : {}),
+  };
 }
 
 function assistantPrompt(params: RunEvalAssistantParams) {
@@ -314,6 +360,14 @@ function assistantPrompt(params: RunEvalAssistantParams) {
     assistantText("prompts.scenarioSkeleton"),
     assistantText("prompts.scenarioCount"),
     assistantText("prompts.generationJson"),
+    ...(params.actionInput
+      ? [
+          assistantText("prompts.actionScenario", {
+            resource: params.actionInput.resourceKey,
+            schema: transformPrecisionSafeJSONRequest(params.actionInput.schema ?? null),
+          }),
+        ]
+      : []),
     assistantText("prompts.workspace", { value: JSON.stringify(params.workspace) }),
     assistantText("prompts.executionFacts"),
     assistantText("prompts.resources", { value: JSON.stringify(candidates) }),
@@ -330,18 +384,28 @@ function optionalProposal(
 ) {
   const structuredRecord = record(structured);
   const candidates = [
+    answer.includes('"eval_case_recommendation"') ? answer : undefined,
     structuredRecord?.proposal,
     structured,
-    answer.includes('"eval_case_recommendation"') ? answer : undefined,
   ];
+  let invalid: Error | undefined;
   for (const candidate of candidates) {
-    if (candidate === undefined) continue;
+    if (
+      typeof candidate === "string"
+        ? !candidate.includes('"eval_case_recommendation"')
+        : record(candidate)?.kind !== "eval_case_recommendation"
+    )
+      continue;
     try {
       return parseEvalCaseDesignProposal(candidate, resources, rules);
-    } catch {
-      // Agent events can contain unrelated structured metadata. Keep looking for a valid proposal.
+    } catch (cause) {
+      invalid =
+        cause instanceof SyntaxError || !(cause instanceof Error)
+          ? new Error(assistantText("invalidProposal"))
+          : cause;
     }
   }
+  if (invalid) throw invalid;
   return undefined;
 }
 
@@ -410,12 +474,13 @@ function mergeExactSuggestions(
   proposals: Array<EvalCaseDesignProposal | undefined>,
   resources: EvalTemplateResource[],
   rules: EvalTemplateRule[],
+  scopedAction: boolean,
 ) {
   const suggestions: EvalCaseDesignSuggestion[] = [];
   const seen = new Set<string>();
   for (const proposal of proposals) {
     for (const suggestion of proposal?.suggestions ?? []) {
-      const identity = `${suggestion.resource_key}:${suggestion.rule_id}`;
+      const identity = suggestionIdentity(suggestion);
       if (seen.has(identity)) continue;
       seen.add(identity);
       suggestions.push(suggestion);
@@ -425,11 +490,20 @@ function mergeExactSuggestions(
   }
   // A model retry can still repeat a valid pair. Complete only with real,
   // allowlisted resource-rule pairs; never invent samples or expected values.
-  if (suggestions.length < requested) {
+  if (
+    !scopedAction &&
+    !suggestions.some((item) => item.scenario) &&
+    suggestions.length < requested
+  ) {
     for (const resource of resources) {
       for (const rule of rules) {
         if (!compatible(resource, rule)) continue;
-        const identity = `${resourceKey(resource)}:${rule.id}`;
+        const identity = transformPrecisionSafeJSONRequest([
+          resourceKey(resource),
+          rule.id,
+          null,
+          null,
+        ]);
         if (seen.has(identity)) continue;
         seen.add(identity);
         suggestions.push({
@@ -443,10 +517,10 @@ function mergeExactSuggestions(
       if (suggestions.length === requested) break;
     }
   }
-  if (suggestions.length !== requested) return undefined;
+  if (!suggestions.length) return undefined;
   return {
     kind: "eval_case_recommendation" as const,
-    summary: assistantText("skeletonSummary", { count: requested }),
+    summary: assistantText("skeletonSummary", { count: suggestions.length }),
     suggestions,
   };
 }
@@ -502,6 +576,10 @@ export async function runEvalAssistant(
   let answer = "";
   let structured: unknown;
   let threadId = params.threadId;
+  const readOnlyContext =
+    params.workspace.repairContext || params.actionInput
+      ? { context: { purpose: "eval_root_cause" as const } }
+      : {};
   const terminal = await startExecution({
     base: params.base,
     tokenProvider: params.tokenProvider,
@@ -509,7 +587,7 @@ export async function runEvalAssistant(
     knId: params.knId,
     // Planning shares the existing evidence-analysis mode, which physically
     // removes all Agent tools/skills. Only the confirmed UI action may write.
-    ...(params.workspace.repairContext ? { context: { purpose: "eval_root_cause" } } : {}),
+    ...readOnlyContext,
     clientRequestId: newClientRequestId(),
     message: assistantPrompt(params),
     threadId: params.threadId,
@@ -558,6 +636,7 @@ export async function runEvalAssistant(
       agentId: EVAL_ASSISTANT_AGENT_ID,
       knId: params.knId,
       clientRequestId: newClientRequestId(),
+      ...readOnlyContext,
       message: assistantPrompt({
         ...params,
         goal: assistantText("prompts.retryCount", {
@@ -576,17 +655,18 @@ export async function runEvalAssistant(
       },
     });
     if (retry?.status === "succeeded") {
-      const retried = optionalProposal(
-        retryStructured,
-        retryAnswer,
-        params.resources,
-        params.rules,
-      );
+      let retried: EvalCaseDesignProposal | undefined;
+      try {
+        retried = optionalProposal(retryStructured, retryAnswer, params.resources, params.rules);
+      } catch {
+        // Keep the valid first response if the retry has no valid scenarios.
+      }
       proposal = mergeExactSuggestions(
         exactCount,
         [proposal, retried],
         params.resources,
         params.rules,
+        !!params.actionInput,
       );
       if (proposal) answer = proposal.summary;
     }

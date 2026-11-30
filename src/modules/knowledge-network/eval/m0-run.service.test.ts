@@ -6,9 +6,14 @@
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import BigNumber from "bignumber.js";
+import { AxiosError } from "axios";
+import type { ModalFuncProps } from "antd";
+import { authorizeInOAuthPopup } from "@/framework/auth/oauth-popup";
 import {
   beginEvalRunPlanAuthorization,
   completeEvalRunPlanAuthorization,
+  createM1Run,
+  runEvalRunPlanNow,
   getEvalOverview,
   getEvalTemplateConfig,
   saveEvalTemplateConfig,
@@ -38,6 +43,7 @@ const putMock = vi.hoisted(() =>
 vi.mock("@/framework/request/http", () => ({
   http: { get: getMock, post: postMock, put: putMock },
 }));
+vi.mock("@/framework/auth/oauth-popup", () => ({ authorizeInOAuthPopup: vi.fn() }));
 beforeEach(() => {
   getMock.mockReset();
   postMock.mockReset();
@@ -327,4 +333,72 @@ it("keeps deferred rule storage compatible while excluding it from generation an
     { id: "relation-query", enabled: true },
   ]);
   expect(config.check_capabilities?.[0].bindings).toEqual(["relation-query"]);
+});
+
+it("continues the same manual run after one background authorization prompt", async () => {
+  const scope = { kind: "cases", case_ids: ["case-1"] } as const;
+  const needsGrant = new AxiosError("authorization required");
+  Object.assign(needsGrant, {
+    response: { data: { error_code: "EVAL_RUN_AUTHORIZATION_REQUIRED" } },
+  });
+  postMock.mockRejectedValueOnce(needsGrant).mockResolvedValueOnce({ data: { id: "run-1" } });
+  vi.mocked(authorizeInOAuthPopup).mockResolvedValueOnce({ state: "bound", code: "one-time" });
+  const confirm = vi.fn<(config: ModalFuncProps) => void>();
+  const run = createM1Run(
+    "kn-1",
+    { ...scope, case_ids: [...scope.case_ids] },
+    "same-request",
+    confirm,
+  );
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  const dialog = confirm.mock.calls[0][0];
+  await dialog.onOk?.(vi.fn());
+  await expect(run).resolves.toEqual({ id: "run-1" });
+  expect(postMock.mock.calls[0][1]).toMatchObject({ idempotency_key: "same-request" });
+  expect(postMock.mock.calls[1][1]).toMatchObject({
+    idempotency_key: "same-request",
+    authorization: { state: "bound", code: "one-time" },
+  });
+});
+
+it("authorizes an immediate plan run and retries the same plan request", async () => {
+  const needsGrant = new AxiosError("authorization required");
+  Object.assign(needsGrant, {
+    response: { data: { error_code: "EVAL_RUN_AUTHORIZATION_REQUIRED" } },
+  });
+  postMock
+    .mockRejectedValueOnce(needsGrant)
+    .mockResolvedValueOnce({
+      data: { state: "plan-state", code_challenge: "challenge", suite_version: 2 },
+    })
+    .mockResolvedValueOnce({ data: { id: "plan-run" } });
+  vi.mocked(authorizeInOAuthPopup).mockImplementationOnce(async (begin) => {
+    const { state } = await begin();
+    return { state, code: "one-time" };
+  });
+  const confirm = vi.fn<(config: ModalFuncProps) => void>();
+  const run = runEvalRunPlanNow("kn-1", "plan-1", confirm);
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  await confirm.mock.calls[0][0].onOk?.(vi.fn());
+  await expect(run).resolves.toEqual({ id: "plan-run" });
+  const [endpoint, initialRequest] = postMock.mock.calls[0];
+  const { idempotency_key } = initialRequest as { idempotency_key: string };
+  const request = { idempotency_key };
+  expect(endpoint).toContain("/run-plans/plan-1/run");
+  expect(idempotency_key).toEqual(expect.any(String));
+  expect(initialRequest).toEqual(request);
+  expect(postMock.mock.calls[1]).toEqual([
+    `${endpoint}/authorization`,
+    expect.objectContaining(request),
+    { skipErrorToast: true },
+  ]);
+  expect(postMock.mock.calls[2]).toEqual([
+    endpoint,
+    {
+      ...request,
+      authorization: { state: "plan-state", code: "one-time" },
+      suite_version: 2,
+    },
+    { skipErrorToast: true },
+  ]);
 });

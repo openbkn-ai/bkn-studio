@@ -11,7 +11,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useAppServices } from "@/framework/context/use-app-services";
 
 import { runEvalAssistant } from "./eval-case-designer.service";
-import { previewRuleApplication } from "./rule-application.service";
+import { previewRuleApplication, type RuleApplicationRow } from "./rule-application.service";
+import { getCaseTargetSchema } from "./case-form.service";
 import { EvalAssistantDrawer } from "./EvalTemplateGenerationDrawer";
 import {
   getEvalOverview,
@@ -30,6 +31,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }));
 vi.mock("@/framework/context/use-app-services", () => ({ useAppServices: vi.fn() }));
 vi.mock("./rule-application.service", () => ({ previewRuleApplication: vi.fn() }));
+vi.mock("./case-form.service", () => ({ getCaseTargetSchema: vi.fn() }));
 vi.mock("./eval-case-designer.service", () => ({ runEvalAssistant: vi.fn() }));
 vi.mock("./EvalRepairPanel", () => ({
   EvalRepairPanel: ({ request }: { request: { target: { name: string } } }) => (
@@ -552,3 +554,167 @@ it("reads subsequent recommendation pages and does not advertise unsupported com
   expect(screen.getByText("已选 101 条")).toBeTruthy();
   expect(screen.queryByText(/未命中的/)).toBeNull();
 });
+
+it.each([
+  { prompt: "帮我为“新建品牌”行动类构建评测用例，品牌名是测试品牌甲", inCatalogue: false },
+  { prompt: "给新建品牌行动生成用例，品牌名用“测试品牌甲”", inCatalogue: true },
+])(
+  "passes distinct action scenarios through preflight ($prompt)",
+  async ({ prompt, inCatalogue }) => {
+    const action = { id: "create-brand", name: "新建品牌", kind: "action" };
+    const schema = {
+      type: "object",
+      required: ["object_input"],
+      properties: {
+        object_input: {
+          type: "object",
+          required: ["brand_name"],
+          properties: { brand_name: { type: "string" } },
+        },
+      },
+    };
+    const rule = {
+      id: "action-availability",
+      kind: "action",
+      enabled: true,
+      title: "行动调用可用",
+    };
+    if (!inCatalogue)
+      vi.mocked(listEvalCaseResourcesPage).mockResolvedValueOnce({ entries: [], total: 0 });
+    vi.mocked(listEvalCaseResourcesPage).mockResolvedValue({
+      entries: [action, { ...action, id: "other", name: "测试品牌甲" }],
+      total: 2,
+    });
+    vi.mocked(getCaseTargetSchema).mockResolvedValue({ available: true, input: schema });
+    vi.mocked(getEvalTemplateConfig).mockResolvedValue({
+      revision: 1,
+      checksum: "action",
+      rules: [rule],
+    } as Awaited<ReturnType<typeof getEvalTemplateConfig>>);
+    vi.mocked(runEvalAssistant).mockResolvedValue({
+      answer: "生成了 4 条可保存用例",
+      proposal: {
+        kind: "eval_case_recommendation",
+        summary: "生成了 4 条可保存用例",
+        discarded: 1,
+        suggestions: [
+          {
+            title: "新建品牌甲",
+            question: "核对正常调用",
+            arguments: { object_input: { brand_name: "测试品牌甲" } },
+          },
+          { title: "核对调用回执", question: "核对回执", arguments: {} },
+          {
+            title: "核对 Trace",
+            question: "核对 Trace",
+            arguments: { object_input: { brand_name: "助手编造" } },
+          },
+        ].map((scenario) => ({
+          resource_key: "action:create-brand",
+          rule_id: rule.id,
+          confidence: "high",
+          reason: "受控调用",
+          scenario,
+        })),
+      },
+    });
+    const base: RuleApplicationRow = {
+      key: "target:default",
+      target_key: "target",
+      resource: { kind: "action", id: action.id },
+      resource_name: action.name,
+      target_id: action.id,
+      target_name: action.name,
+      rule_id: rule.id,
+      rule_title: rule.title,
+      rule_checksum: "rule",
+      resource_checksum: "resource",
+      match: "applicable",
+      configuration: "incomplete",
+      execution: "unsupported",
+      execution_reason: "",
+      missing: ["请填写来源参数"],
+      input_contract: { input: schema, system_arguments: { kn_id: "kn-1" } },
+      sample: {
+        target_key: "target",
+        sample_id: "default",
+        title: "调用",
+        question: "核对",
+        arguments: {},
+        scope: { mode: "invocation" },
+        rule_checksum: "rule",
+        resource_checksum: "resource",
+      },
+    };
+    vi.mocked(previewRuleApplication).mockImplementation((_network, request) => {
+      const entries = request.samples?.map((sample): RuleApplicationRow => {
+        const ready =
+          (sample.arguments.object_input as { brand_name?: string } | undefined)?.brand_name ===
+          "测试品牌甲";
+        return {
+          ...base,
+          sample,
+          key: `${base.target_key}:${sample.sample_id}`,
+          configuration: ready ? "complete" : "incomplete",
+          execution: ready ? "ready" : "unsupported",
+          ready_for_save: ready,
+        };
+      }) ?? [base];
+      return Promise.resolve({
+        entries,
+        total: entries.length,
+        page: 1,
+        limit: 100,
+        scope_revision: 1,
+      });
+    });
+    const onApplyRules = vi.fn();
+    render(
+      <EvalAssistantDrawer
+        networkId="kn-1"
+        open
+        onAdopted={vi.fn()}
+        onClose={vi.fn()}
+        onApplyRules={onApplyRules}
+      />,
+    );
+    await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
+    const input = screen.getByLabelText("向质量评测 AI 助手提问");
+    fireEvent.change(input, { target: { value: prompt } });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    await screen.findByText(/有效场景 3 条，待补充 2 条，可保存 1 条/);
+    expect(getCaseTargetSchema).toHaveBeenCalledWith(action, "kn-1");
+    expect(runEvalAssistant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resources: [action],
+        actionInput: { resourceKey: "action:create-brand", schema },
+      }),
+    );
+    expect(screen.getAllByText("待填写参数 object_input.brand_name")).toHaveLength(2);
+    expect(screen.queryByText("生成了 4 条可保存用例")).not.toBeInTheDocument();
+    const submitted = vi.mocked(previewRuleApplication).mock.calls.at(-1)![1];
+    expect(new Set(submitted.samples?.map((sample) => sample.sample_id)).size).toBe(3);
+    expect(submitted.samples?.map((sample) => sample.arguments)).toEqual([
+      { object_input: { brand_name: "测试品牌甲" }, kn_id: "kn-1" },
+      { kn_id: "kn-1" },
+      { object_input: {}, kn_id: "kn-1" },
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "knowledgeNetwork.eval.ruleApplication.batchApply" }),
+    );
+    expect(onApplyRules).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targets: [
+          {
+            resource_key: "action:create-brand",
+            rule_id: "action-availability",
+            target_id: "create-brand",
+          },
+        ],
+        scenarioRows: expect.arrayContaining(
+          submitted.samples!.map((sample) => expect.objectContaining({ sample }) as unknown),
+        ) as unknown,
+      }),
+    );
+  },
+);

@@ -568,3 +568,57 @@ it.each([
     expect(samples.at(-1)?.evidence_refs).toEqual([]);
   },
 );
+
+it("revalidates the same action scenario after the user fills its missing nested input", async () => {
+  kind = "action";
+  const initialSample = { sample_id: "ai-scenario", title: "受控新增", question: "核对调用回执" };
+  const original = vi.mocked(previewRuleApplication).getMockImplementation()!;
+  vi.mocked(previewRuleApplication).mockImplementation(async (network, request) => {
+    const result = await original(network, request);
+    if (request.samples) result.entries[0].sample = request.samples[0];
+    return result;
+  });
+  const onPrepared = vi.fn();
+  render(
+    <EvalResourceCaseFields
+      networkId="kn"
+      resource={{ kind, id: "resource", name: "新建品牌" }}
+      ruleId="rule"
+      initialSample={initialSample}
+      contract={{
+        available: true,
+        input: {
+          type: "object",
+          required: ["object_input"],
+          properties: {
+            object_input: {
+              type: "object",
+              required: ["brand_name"],
+              properties: { brand_name: { type: "string" } },
+            },
+          },
+        },
+      }}
+      onPrepared={onPrepared}
+    />,
+  );
+  const input = await screen.findByRole("textbox", { name: "brand_name" });
+  await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(1));
+  expect(onPrepared.mock.calls.every(([definition]) => definition === undefined)).toBe(true);
+  fireEvent.change(input, { target: { value: "测试品牌甲" } });
+  await waitFor(() =>
+    expect(onPrepared).toHaveBeenLastCalledWith(expect.objectContaining({ title: "检查" })),
+  );
+  expect(previewRuleApplication).toHaveBeenLastCalledWith(
+    "kn",
+    expect.objectContaining({
+      only_samples: true,
+      samples: [
+        expect.objectContaining({
+          ...initialSample,
+          arguments: { object_input: { brand_name: "测试品牌甲" } },
+        }),
+      ],
+    }),
+  );
+});
