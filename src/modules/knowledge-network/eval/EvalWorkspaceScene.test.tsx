@@ -766,6 +766,7 @@ it("runs only pending resource cases after preview and confirmation", async () =
     "kn-1",
     { kind: "cases", case_ids: ["not_run"] },
     expect.any(String),
+    expect.any(Function),
   );
   confirm.mockRestore();
 }, 15_000);
@@ -967,6 +968,7 @@ it("runs a ready Case from its action menu without opening the launch drawer", a
       "supply_ontology_hand",
       { kind: "cases", case_ids: ["case-1"] },
       expect.any(String),
+      expect.any(Function),
     ),
   );
   expect(confirm).toHaveBeenCalledWith(
@@ -1034,7 +1036,12 @@ it("selects multiple runnable cases and submits one batch run", async () => {
     expect(previewM1RunSelection).toHaveBeenCalledWith("supply_ontology_hand", scope),
   );
   await waitFor(() =>
-    expect(createM1Run).toHaveBeenCalledWith("supply_ontology_hand", scope, expect.any(String)),
+    expect(createM1Run).toHaveBeenCalledWith(
+      "supply_ontology_hand",
+      scope,
+      expect.any(String),
+      expect.any(Function),
+    ),
   );
   expect(confirm).toHaveBeenCalledWith(
     expect.objectContaining({ title: "确定运行这 2 条用例吗？" }),
@@ -1949,6 +1956,7 @@ it("previews the selected failed Case before creating a separate rerun", async (
     "kn-1",
     { kind: "cases", case_ids: ["case-1"] },
     expect.any(String),
+    expect.any(Function),
   );
   expect(await screen.findByText("Multi Run panel · new-run")).toBeTruthy();
   expect(screen.getByTestId("case-outcome-filter")).toHaveTextContent("all");

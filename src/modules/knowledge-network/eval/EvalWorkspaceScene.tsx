@@ -78,6 +78,7 @@ import { EvalRuleApplicationDrawer } from "./EvalRuleApplicationDrawer";
 import type { RuleApplicationSeed } from "./rule-application.service";
 import { EvalSuitePanel } from "./EvalSuitePanel";
 import { EvalTemplatePanel } from "./EvalTemplatePanel";
+import { isLegacyDescriptionRule } from "./eval-template-rules";
 import { EvalAssistantDrawer } from "./EvalTemplateGenerationDrawer";
 import { EvalAssistantResizeHandle } from "./EvalAssistantResizeHandle";
 import { EvalOverviewExecutionSummary } from "./EvalOverviewExecutionSummary";
@@ -759,7 +760,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       onOk: async () => {
         setRunningCaseId(entry.id);
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID());
+          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
           message.success(workspaceUi("runSubmitted"));
           showRun(run);
           void refreshRuns();
@@ -809,7 +810,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       onOk: async () => {
         setBatchRunLoading(true);
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID());
+          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
           message.success(workspaceUi("submittedARunForCases", { value0: entries.length }));
           setSelectedCases({});
           showRun(run);
@@ -856,7 +857,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       cancelText: workspaceUi("knowledgeNetwork.eval.m0.cancel"),
       onOk: async () => {
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID());
+          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
           setRetestComparison({ candidateId: run.id, baselineId });
           showRun(run);
           void refreshRuns();
@@ -1555,6 +1556,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       .filter(
         (rule) =>
           rule.enabled &&
+          !isLegacyDescriptionRule(rule, template?.execution_support?.[rule.id]?.check) &&
           (rule.kind === resource.kind ||
             (resource.kind === "objectType" && rule.kind === "objectProperty")),
       )
@@ -1594,7 +1596,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
           if (overviewNetwork.current !== networkId) return;
           setCoverageRunning(true);
           try {
-            const run = await createM1Run(networkId, scope, crypto.randomUUID());
+            const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
             if (overviewNetwork.current !== networkId) return;
             setOverviewResourceDetail(undefined);
             showRun(run);
@@ -2903,6 +2905,9 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
                     sourceType={editingCaseSourceType}
                     initiallyEnabled={editingCaseEnabled}
                     initialResource={caseInitialResource}
+                    pagedObjectChecks={template?.check_capabilities?.some(
+                      (check) => check.paged_full_scope,
+                    )}
                     onClose={() => setCaseEditorOpen(false)}
                     onChanged={() => setCaseListRevision((revision) => revision + 1)}
                   />
@@ -3393,7 +3398,11 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
           workspace={{
             selectedRunId: selectedRunId ?? undefined,
             caseCount: overview?.cases.total ?? allCaseCount ?? undefined,
-            ruleCount: template?.rules.filter((rule) => rule.enabled).length,
+            ruleCount: template?.rules.filter(
+              (rule) =>
+                rule.enabled &&
+                !isLegacyDescriptionRule(rule, template.execution_support?.[rule.id]?.check),
+            ).length,
             runCount: assistantRuns?.total ?? runList?.total,
             selectedCaseCount: Object.keys(selectedCases).length,
             suiteCount: suiteCount ?? undefined,

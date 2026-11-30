@@ -594,3 +594,42 @@ it("shows the frozen business goal, conditions and execution boundaries for an a
   ])
     expect(screen.getByText(text)).toBeTruthy();
 });
+
+it("shows partial full-scan progress and bounded violation evidence", () => {
+  const detail = fixture();
+  detail.quality_outcome = "inconclusive";
+  detail.observation = {
+    source_verified: true,
+    evidence_status: "partial",
+    failure_class: "PARTIAL_RESULT",
+    normalized_output: { violations: 100 },
+    query_summary: {
+      scope: { mode: "all" },
+      scan_complete: false,
+      scan_pages: 2,
+      scan_stop_reason: "interrupted",
+      checked_rows: 790,
+      violations: 100,
+      violation_counts: { missing_field: 100 },
+      violation_examples_truncated: true,
+      violation_examples_limit: 20,
+      violation_examples: [
+        {
+          resource_id: "object",
+          resource_name: "订单",
+          field: "amount",
+          actual_type: "missing",
+          value: null,
+          primary_key: { id: "A001" },
+          record_index: 601,
+          reason: "missing_field",
+        },
+      ],
+    },
+  };
+  render(<EvalCaseResult detail={detail} onEvidence={vi.fn()} />);
+  expect(screen.getByText("检查未完成，已检查 790 条，发现 100 条违规。")).toBeVisible();
+  expect(screen.getByText("执行中断或超时。")).toBeVisible();
+  expect(screen.getByText("字段缺失 · 100")).toBeVisible();
+  expect(screen.getByText("已发现 100 条违规，保留 1 条示例。")).toBeVisible();
+});

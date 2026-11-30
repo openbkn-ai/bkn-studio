@@ -141,9 +141,13 @@ it("preserves precise range bounds when toggling inclusivity", () => {
   )[0];
   expect(current.value).toBe('{"min":9007199254740993,"max":9007199254740995,"include_min":false}');
 });
-it("keeps the only criterion from being removed", () => {
+it("shows remove actions only while there is more than one criterion", () => {
   render(<Editor />);
-  expect(screen.getByLabelText("removeCriterion 1", { selector: "button" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /^removeCriterion / })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "addCriterion" }));
+  expect(screen.getAllByRole("button", { name: /^removeCriterion / })).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "removeCriterion 2" }));
+  expect(screen.queryByRole("button", { name: /^removeCriterion / })).toBeNull();
 });
 it("disables adding a criterion at the twenty-criterion limit", () => {
   render(

@@ -8,6 +8,28 @@
 export const evalPart = {
   eval: {
     helpLabel: "Help",
+    checkMethods: {
+      declaration: {
+        name: "Model configuration check",
+        help: "Checks fields, references, and cross-resource constraints in resource definitions.",
+      },
+      instance_lookup: {
+        name: "Find selected sample records",
+        help: "Provide primary keys known to exist and keys known to be absent. Verify that the lookup returns the expected records and no results for absent keys.",
+      },
+      mapped_values: {
+        name: "Compare selected sample fields",
+        help: "Supply expected values from a business system or verified samples. Look up records by their full primary keys and compare the selected fields.",
+      },
+      property_filter: {
+        name: "Check filtering with selected samples",
+        help: "Set an attribute filter and check whether the selected records appear in the results as expected.",
+      },
+      resource_result: {
+        name: "Check results for selected samples",
+        help: "Provide test parameters and a verified expected result for each case, then check the actual response against that expectation.",
+      },
+    },
     declaration: {
       findings: "Declaration check findings",
       checked: "Checked",
@@ -21,6 +43,28 @@ export const evalPart = {
       candidate: "Confirmation needed",
 
       graphReadLimit: "Instance edge read limit",
+      template: "Check template",
+      chooseTemplate: "Select a check template",
+      configurationRequired: "Select a check template or complete the advanced configuration.",
+      advanced: "Advanced configuration (JSON)",
+      templates: {
+        nameRequired: {
+          name: "Require a name",
+          description: "Checks that the selected resource or property has a name.",
+        },
+        primaryKeyRequired: {
+          name: "Check whether a primary key is configured",
+          description:
+            "Checks that the selected object type declares at least one primary key field.",
+          message: "The object type has no primary key.",
+        },
+        uniqueObjectName: {
+          name: "Require unique object type names",
+          description:
+            "Compares the selected object type with other visible object types in the network, ignoring case and surrounding spaces.",
+          message: "The object type name is duplicated.",
+        },
+      },
       program: "Declaration check configuration",
       invalidJson: "Enter a valid JSON configuration",
       policyVersion: "Acyclic business policy version",
@@ -189,6 +233,8 @@ export const evalPart = {
             "If the user explicitly requests N scenarios, suggestions must contain exactly N distinct suggestions. Do not merely claim generation in summary, and return neither fewer nor more than N. Each reason must separately state the scenario title, verification goal, involved resources, and the independent inputs, expectations and evidence still needed.",
           generationJson:
             'For case generation return JSON only: {"kind":"eval_case_recommendation","summary":"...","suggestions":[{"resource_key":"...","rule_id":"...","reason":"...","confidence":"high|medium|low"}]}',
+          actionScenario:
+            'Each action suggestion must carry scenario with {"title":"scenario name","question":"verification goal","arguments":{}}. Distinct scenarios may share one action and rule. Include only test values provided by the user, keep missing fields empty, and follow the source input shape. State the goal covered by the rule without claiming execution or inventing business results or evidence. Target action {{resource}}. Source input schema {{schema}}.',
           executionFacts:
             "runDetails contains real execution summaries loaded on demand with pagination: at most 50 cases, concurrency at most 3, and no raw Trace loading. Only the first 5 cases include actual output and findings; missing actual or findings does not mean no output or issues. facts contains unified execution facts. scope distinguishes samples, object pairs, paths, declarations and invocations; scope_details describes the unit, sample limit, check endpoint and selected instances; checked_rows is the actual checked count in that unit. Missing read_rows or total_rows means not obtained: do not replace with zero or infer full coverage. completeness describes data coverage, while evidence_status describes evidence completeness. In querySummary, scope, checked_rows and total_count mean check scope, actual checked count and current visible total respectively. complete only indicates whether this execution summary was fully read, not whether the run finished; executionStatus is the run state and qualityOutcome is the quality result. complete=false means only some cases were read: do not infer other cases' scope or outcomes. evidenceStatus describes completeness of persisted execution evidence; failureClass is the actual execution failure category. Reading a summary completely does not imply complete execution evidence. evidenceReadError means the summary was not successfully read; never fabricate it. Use the current service definition for resource statistics; include only published object metrics.",
           repairContext: "Current repair context: {{value}}",
@@ -607,7 +653,7 @@ export const evalPart = {
 
       capabilityHelp: "Rule capability guidance",
       customHelp:
-        "Matching conditions select applicable resources. Running a check also requires a complete case, independent samples, and support for automatic execution.",
+        "Applicability determines which resources are checked. The check method determines what you need to configure before running.",
       allResources: "All resources of this type",
       unconfigured: "Not configured",
       invocation: "Current input",
@@ -699,20 +745,25 @@ export const evalPart = {
         "Business check validation failed. Check the standard version, evidence, fields and conditions.",
       duplicateCount: "Composite key duplicate rows",
       businessKeyFields: "Business key fields (comma separated)",
+      logicalField: "{{field}} (logical property)",
+      propertyLoadFailed: "Could not load properties. Please retry.",
+      propertyRuleUnavailable: "This check does not apply to the selected property.",
       targetNotReady: "{{target}}: automatic checking is not ready",
       applicability: "Applies when: {{condition}}",
       sampleHelp:
-        "Each independent row must include every primary key and __matches (1 for a match, 0 for no match), with at least one of each. Do not derive samples from this query.",
+        "Include the full primary key and __matches for each row. Use 1 if the row should appear in the filtered results and 0 if it should not. Confirm the expected behavior in advance and provide at least one row of each.",
+      lookupHelp:
+        "Include the full primary key and __matches for each row. Use 1 for a record known to exist and 0 for a key known to be absent. Provide at least one of each.",
       mappingHelp:
-        "Supply independently verified source rows using object field names, with all primary keys and compared fields. Source records or business verification notes are optional.",
-      fields: "Compared fields (comma separated)",
+        "For each row, supply its full primary key and the expected values for all fields to compare, using object field names. Get those values from a business system or verified samples.",
+      fields: "Fields to compare (comma separated)",
       operator: "Filter operator",
       filterValue: "Filter value (JSON)",
-      rows: "Independent samples",
-      refs: "Independent evidence (optional, one per line)",
+      rows: "Selected samples",
+      refs: "Sample evidence (optional, one per line)",
       prepare: "Validate and generate check configuration",
       sampleRequired:
-        "Enter independent samples as a JSON array to validate and generate check configuration.",
+        "Enter the selected samples as a JSON array, then validate to generate the check configuration.",
       standardRequired:
         "Enter a business standard version and evidence, then configure conditions to validate and generate check configuration.",
       sampleInvalid: "Sample validation failed. Check complete keys, fields and expected matches.",
@@ -837,6 +888,13 @@ export const evalPart = {
       less: "Collapse text",
       loadMore: "Show more ({{count}} remaining)",
     },
+    runAuthorization: {
+      invalidSuiteVersion: "Could not pin the test suite version for this run. Try again.",
+      title: "Authorize background execution",
+      description:
+        "This check may outlast your current credential. Authorization lets the check continue in the background with your existing data access.",
+      start: "Authorize and run",
+    },
     resultUi: {
       expandCases: "Expand case list",
       collapseCases: "Collapse case list",
@@ -910,6 +968,37 @@ export const evalPart = {
       unknown: "Unknown status",
       partialData:
         "The returned data is incomplete. Full aggregation or exact reference matching cannot be determined.",
+      scanIncomplete:
+        "Check incomplete. Checked {{checked}} records and found {{violations}} violations.",
+      scanPages: "Pages checked",
+      scanExamples: "Found {{violations}} violations and retained {{shown}} examples.",
+      violationBreakdown: "Violations by reason",
+      scanStop: {
+        authorization_expired:
+          "Run authorization has expired. Authorize again and start a new run.",
+        time_limit: "The configured runtime limit was reached.",
+        interrupted: "Execution was interrupted or timed out.",
+        permission: "The execution identity lacks access to the remaining data.",
+        query: "The remaining data could not be read.",
+        invalid_page: "The response could not be checked.",
+        cursor: "The query returned a repeated cursor.",
+        coverage: "The check could not confirm that all visible records were read.",
+        response_limit: "A page exceeded the size limit for a full check.",
+        page_budget: "The page budget for this check was reached.",
+        unique_budget: "The uniqueness memory budget for this check was reached.",
+      },
+      violationReason: {
+        empty_value: "Empty value",
+        missing_field: "Missing field",
+        type_mismatch: "Type mismatch",
+        duplicate_value: "Duplicate value",
+        not_allowed_value: "Value not allowed",
+        out_of_range: "Out of range",
+        length_mismatch: "Length mismatch",
+        pattern_mismatch: "Format mismatch",
+        invalid_coordinate: "Invalid coordinates",
+        invalid_time: "Invalid time",
+      },
       noData: "No data was available to check. Compliance cannot be determined.",
       maskNotApplicable:
         "The invoking user did not receive this property with masked access. Masking cannot be verified; the check does not switch identities or treat unrestricted access as a pass.",
@@ -1254,6 +1343,8 @@ export const evalPart = {
       },
     },
     ruleApplication: {
+      blockedSelection: "Complete these case configurations before saving",
+      filterConditionRequired: "Choose a filter operator and enter its comparison value.",
       noArguments: "The rule already configures its check arguments; no empty JSON is needed.",
       sampleRows: "Maximum sample rows",
       pending: "Not submitted",

@@ -107,6 +107,13 @@ export const caseUiResources = {
     confirmChange: "确认切换",
     keepCurrentCriteria: "保留当前标准",
     callParameters: "调用参数",
+    sampleOnlyScope: "目前仅支持采样",
+    resetBuiltinCheckScope: "恢复系统默认",
+    builtinRuleEditingHelp: "内置规则的检查方式和判定标准由系统维护。",
+    builtinProgramSetPerCase: "业务约束和查询范围在应用规则时按用例配置。",
+    builtinRuleNeedsCaseDesign: "此规则需要按业务场景配置用例。可调整评测级别和启用状态。",
+    specifiedSamplesScope: "按指定样本检查",
+    singleQueryScope: "执行一次查询，验证能否正常返回",
     parametersFollowTheActualContractTheTestDescription:
       "参数按实际合同传入；测试说明不会自动生成调用参数。",
     checkTheParameters: "请核对参数",
@@ -201,9 +208,10 @@ export const caseUiResources = {
     and: " 且 ",
     theOperationFailedTheRuleMayBeInvalid:
       "操作失败。规则可能无效、配置已变化，或当前账号没有管理权限；请刷新后核对。",
-    provideTheRuleNameTagsCheckContentScope: "请填写规则名称、标签、检查内容、适用范围和所需证据。",
+    provideRuleNameAndTags: "请填写规则名称和标签。",
+    provideRuleExpectedEvidence: "请填写预期依据，最多 512 字符。",
     selectAllResourcesOfThisTypeOrConfigure:
-      "请选择全部同类资源，或配置 1 至 5 条不重复的自动匹配条件。",
+      "请选择全部同类资源，或配置 1 至 5 条不重复的筛选条件。",
     checkTheExecutionConfiguration: "请检查执行配置",
     ruleSaved: "规则已保存",
     ruleCreated: "规则已新建",
@@ -217,13 +225,9 @@ export const caseUiResources = {
     "knowledgeNetwork.eval.templateUi.columns.dimension": "标签",
     "knowledgeNetwork.eval.templateUi.columns.check": "检查内容",
     "knowledgeNetwork.eval.templateUi.columns.condition": "适用范围",
-    describeWhichResourcesThisRuleAppliesToAutomatic:
-      "描述规则适用于哪些资源；自动筛选以下方条件为准",
-    automaticMatchingConditionsAllRequired: "自动匹配条件（全部满足）",
     onlyResourceDeclarationsAreReadExistsMeansThat:
       "只读取资源声明；“存在”表示字段已声明且有值，布尔值 false 也算有值。",
-    matchingConditionsSelectResourcesForTheRuleThe:
-      "匹配条件只决定规则适用哪些资源。检查方式决定如何执行，实际结果须运行后判定。",
+    allScopeConditionsMustMatch: "添加多个条件时，资源必须同时满足所有条件。",
     "knowledgeNetwork.eval.definitionUi.allResources": "全部同类资源",
     applyToAllResourcesOfThisType: "适用全部同类资源",
     selectADeclarationField: "选择声明字段",
@@ -238,14 +242,26 @@ export const caseUiResources = {
     unreadableTargetDeclarations_other: "{{count}}个目标的声明无法解析。",
     matchingExamples: "命中示例：",
     "knowledgeNetwork.eval.templateUi.evidence": "所需证据",
-    forExampleAnObjectDeclarationSnapshotInstanceQuery:
-      "例如：对象类声明快照、实例查询结果或字段样本",
-    describeTheMaterialsNeededToVerifyTheCriteria:
-      "说明判定标准时需要核对的材料；此处不会自动采集或校验。",
+    ruleExpectedEvidence: "预期依据",
+    ruleExpectedEvidenceExample: "例如：业务规范第 3 节，或已核对的样本记录编号",
+    ruleExpectedEvidenceHelp: "填写确认规则预期值的真实出处。应用规则时会用它作为用例的预期依据。",
+    ruleCheckMaterials: "检查材料",
+    ruleDeclarationMaterials: "按配置读取目标资源及相关资源的声明。",
+    ruleRelationMaterials: "关系声明和关联查询结果。",
+    ruleContractMaterials: "来源声明的输入或返回结构，以及实际调用结果。",
+    ruleInvocationMaterials: "实际查询或调用的返回状态。",
+    ruleInstanceMaterials: "对象实例查询结果。",
+    supplyRuleSamplesWhenApplied: "应用规则时填写指定样本及预期。",
+    supplyInvocationExpectationsWhenApplied: "应用规则时填写测试参数、预期和判定标准。",
+    supplyLogicalPropertyArgumentsWhenApplied: "应用规则时选择真实实例并填写调用参数。",
+    supplyLogicalPropertyExpectationsWhenApplied:
+      "应用规则时填写实例、调用参数和独立确认的预期结果。",
+    supplyRelationExpectationsWhenApplied: "应用规则时填写对象对及预期关联结果。",
+    supplyDeclarationParametersWhenApplied: "按配置读取资源声明。应用规则时填写检查标准参数。",
+    supplyBusinessStandardWhenApplied: "应用规则时填写业务标准、依据和检查条件。",
     "knowledgeNetwork.eval.templateUi.presets.required": "必测",
     "knowledgeNetwork.eval.templateUi.presets.standard": "选测",
     enableRule: "启用规则",
-    automaticMatchingConditions: "自动匹配条件",
     notEmpty: "不为空",
     fieldExists: "字段存在",
     notEqual: "不等于",
@@ -286,7 +302,11 @@ export const caseUiResources = {
     fieldNamesMustMatchTheResourceDeclarationAnd: "字段名须与资源声明一致，应用时会核对。",
     propertyRefersToThePropertySelectedWhenApplying: "$property 表示应用时选择的属性。",
     filtersAndRowChecksCoverOnlyThisSample: "筛选和逐行检查仅覆盖本次采样，空集不会判定通过。",
-    locateAndVerifyUsingAnIndependentReferenceSample: "按独立对照样本定位并核对",
+    ruleRecordSource: "记录来源",
+    queryObjectRecords: "直接查询对象数据",
+    lookUpSpecifiedRecords: "按指定样本查找",
+    ruleSamplePrimaryKeys: "主键对应关系",
+    ruleSampleComparedFields: "要比对的字段",
     mapEveryComponentOfTheObjectPrimaryKey:
       "填写对象完整主键的对应关系；每条对照必须精确命中一条记录。",
     objectPrimaryKeyField: "对象主键字段",
@@ -330,7 +350,7 @@ export const caseUiResources = {
     actualFieldsSpecifiedInTheRule: "规则中指定的真实字段",
     validRelationDefinitionAndMappings: "关系定义与映射有效",
     relationQueryAvailable: "关系查询可用",
-    correctRelationResults: "关联结果正确",
+    correctRelationResults: "指定样本关联检查",
     relationCountsMatchTheDeclaration: "关联数量符合声明",
     requiredRelationsPresent: "必需关联不缺失",
     correctForwardAndReverseTraversal: "正反向遍历正确",
@@ -338,9 +358,10 @@ export const caseUiResources = {
     relationCharacteristicsMatchTheDeclaration: "关系特性符合声明",
     relationPropertyValuesSatisfyConstraints: "关系属性值符合约束",
     checkMethod: "检查方式",
-    descriptionOnlyNoAutomaticExecution: "仅说明（不自动执行）",
+    selectExecutableCheckMethod: "请选择可执行的检查方式",
     theCurrentCheckMethodIsUnavailable: "当前检查方式暂不可用",
     defaultCheckScope: "默认检查范围",
+    scanRuntimeMinutes: "最长运行时间（分钟）",
     minimumInclusive: "最小值（含）",
     maximumInclusive: "最大值（含）",
     allowedValueType: "允许值类型",
@@ -524,6 +545,15 @@ export const caseUiResources = {
     confirmChange: "Confirm change",
     keepCurrentCriteria: "Keep current criteria",
     callParameters: "Call parameters",
+    sampleOnlyScope: "Sampling only",
+    resetBuiltinCheckScope: "Restore system default",
+    builtinRuleEditingHelp: "The system maintains the built-in check method and criteria.",
+    builtinProgramSetPerCase:
+      "Configure business constraints and query scope per case when applying this rule.",
+    builtinRuleNeedsCaseDesign:
+      "Configure cases for this rule according to the business scenario. The evaluation level and enabled status are editable.",
+    specifiedSamplesScope: "Checks the specified samples",
+    singleQueryScope: "Runs one query to verify availability",
     parametersFollowTheActualContractTheTestDescription:
       "Parameters follow the actual contract. The test description does not generate call parameters.",
     checkTheParameters: "Check the parameters",
@@ -620,10 +650,10 @@ export const caseUiResources = {
     and: " and ",
     theOperationFailedTheRuleMayBeInvalid:
       "The operation failed. The rule may be invalid, the configuration may have changed, or your account may lack management permission. Refresh and check again.",
-    provideTheRuleNameTagsCheckContentScope:
-      "Provide the rule name, tags, check content, scope and required evidence.",
+    provideRuleNameAndTags: "Provide the rule name and tags.",
+    provideRuleExpectedEvidence: "Enter a reference for the expected result, up to 512 characters.",
     selectAllResourcesOfThisTypeOrConfigure:
-      "Select all resources of this type, or configure one to five distinct automatic matching conditions.",
+      "Select all resources of this type or configure one to five distinct filter conditions.",
     checkTheExecutionConfiguration: "Check the execution configuration",
     ruleSaved: "Rule saved",
     ruleCreated: "Rule created",
@@ -637,13 +667,10 @@ export const caseUiResources = {
     "knowledgeNetwork.eval.templateUi.columns.dimension": "Tag",
     "knowledgeNetwork.eval.templateUi.columns.check": "What to check",
     "knowledgeNetwork.eval.templateUi.columns.condition": "Applicability",
-    describeWhichResourcesThisRuleAppliesToAutomatic:
-      "Describe which resources this rule applies to; automatic filtering uses the conditions below",
-    automaticMatchingConditionsAllRequired: "Automatic matching conditions (all required)",
     onlyResourceDeclarationsAreReadExistsMeansThat:
       "Only resource declarations are read. Exists means that a field is declared and has a value; boolean false also counts as a value.",
-    matchingConditionsSelectResourcesForTheRuleThe:
-      "Matching conditions select resources for the rule. The check method determines execution; actual results are evaluated after a run.",
+    allScopeConditionsMustMatch:
+      "When you add multiple conditions, resources must satisfy all of them.",
     "knowledgeNetwork.eval.definitionUi.allResources": "All resources of this type",
     applyToAllResourcesOfThisType: "Apply to all resources of this type",
     selectADeclarationField: "Select a declaration field",
@@ -659,14 +686,35 @@ export const caseUiResources = {
     unreadableTargetDeclarations_other: "{{count}} target declarations could not be parsed.",
     matchingExamples: "Matching examples: ",
     "knowledgeNetwork.eval.templateUi.evidence": "Required evidence",
-    forExampleAnObjectDeclarationSnapshotInstanceQuery:
-      "For example: an object declaration snapshot, instance query results or field samples",
-    describeTheMaterialsNeededToVerifyTheCriteria:
-      "Describe the materials needed to verify the criteria. They are not automatically collected or validated here.",
+    ruleExpectedEvidence: "Expected result reference",
+    ruleExpectedEvidenceExample:
+      "For example, section 3 of the business specification or a verified sample ID",
+    ruleExpectedEvidenceHelp:
+      "Provide the source used to confirm the rule's expected result. It becomes the case's reference when you apply the rule.",
+    ruleCheckMaterials: "Check materials",
+    ruleDeclarationMaterials: "Declarations for the target and related resources, as configured.",
+    ruleRelationMaterials: "Relationship declarations and query results.",
+    ruleContractMaterials:
+      "The source's declared input or response structure and the actual response.",
+    ruleInvocationMaterials: "The status of the actual query or call.",
+    ruleInstanceMaterials: "Object instance query results.",
+    supplyRuleSamplesWhenApplied:
+      "Provide the selected samples and their expectations when applying the rule.",
+    supplyInvocationExpectationsWhenApplied:
+      "Provide test parameters, expectations, and criteria when applying the rule.",
+    supplyLogicalPropertyArgumentsWhenApplied:
+      "Select a real instance and provide invocation parameters when applying the rule.",
+    supplyLogicalPropertyExpectationsWhenApplied:
+      "Provide an instance, invocation parameters, and independently verified results when applying the rule.",
+    supplyRelationExpectationsWhenApplied:
+      "Provide object pairs and their expected relationships when applying the rule.",
+    supplyDeclarationParametersWhenApplied:
+      "The check reads resource declarations as configured. Provide the check standard parameters when applying the rule.",
+    supplyBusinessStandardWhenApplied:
+      "Provide the business standard, its references, and check conditions when applying the rule.",
     "knowledgeNetwork.eval.templateUi.presets.required": "Required",
     "knowledgeNetwork.eval.templateUi.presets.standard": "Optional",
     enableRule: "Enable rule",
-    automaticMatchingConditions: "Automatic matching conditions",
     notEmpty: "Not empty",
     fieldExists: "Field exists",
     notEqual: "Not equal",
@@ -710,8 +758,11 @@ export const caseUiResources = {
       "$property refers to the property selected when applying the rule.",
     filtersAndRowChecksCoverOnlyThisSample:
       "Filters and row checks cover only this sample. An empty result does not pass.",
-    locateAndVerifyUsingAnIndependentReferenceSample:
-      "Locate and verify using an independent reference sample",
+    ruleRecordSource: "Record source",
+    queryObjectRecords: "Query object data directly",
+    lookUpSpecifiedRecords: "Look up specified samples",
+    ruleSamplePrimaryKeys: "Primary key mapping",
+    ruleSampleComparedFields: "Fields to compare",
     mapEveryComponentOfTheObjectPrimaryKey:
       "Map every component of the object primary key. Each reference must match exactly one record.",
     objectPrimaryKeyField: "Object primary key field",
@@ -757,7 +808,7 @@ export const caseUiResources = {
     actualFieldsSpecifiedInTheRule: "Actual fields specified in the rule",
     validRelationDefinitionAndMappings: "Valid relation definition and mappings",
     relationQueryAvailable: "Relation query available",
-    correctRelationResults: "Correct relation results",
+    correctRelationResults: "Check links for selected samples",
     relationCountsMatchTheDeclaration: "Relation counts match the declaration",
     requiredRelationsPresent: "Required relations present",
     correctForwardAndReverseTraversal: "Correct forward and reverse traversal",
@@ -765,9 +816,10 @@ export const caseUiResources = {
     relationCharacteristicsMatchTheDeclaration: "Relation characteristics match the declaration",
     relationPropertyValuesSatisfyConstraints: "Relation property values satisfy constraints",
     checkMethod: "Check method",
-    descriptionOnlyNoAutomaticExecution: "Description only (no automatic execution)",
+    selectExecutableCheckMethod: "Select an executable check method",
     theCurrentCheckMethodIsUnavailable: "The current check method is unavailable",
     defaultCheckScope: "Default check scope",
+    scanRuntimeMinutes: "Maximum runtime (minutes)",
     minimumInclusive: "Minimum (inclusive)",
     maximumInclusive: "Maximum (inclusive)",
     allowedValueType: "Allowed value type",

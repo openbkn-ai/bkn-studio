@@ -179,10 +179,21 @@ export function EvalCaseCriteria({ value = [], onChange, predicates, schema }: P
         <div key={c.id} className={styles.criterion}>
           <div className={styles.criterionControls}>
             <div>
-              <div className={styles.fieldLabel}>
-                {l("resultField")}
-                {advancedPaths[c.id] &&
-                  help(`${l("resultField")} ${index + 1}`, l("fieldPathHelp"))}
+              <div className={`${styles.fieldLabel} ${styles.criterionFieldLabel}`}>
+                <span>
+                  {l("resultField")}
+                  {advancedPaths[c.id] &&
+                    help(`${l("resultField")} ${index + 1}`, l("fieldPathHelp"))}
+                </span>
+                <Button
+                  className={styles.criterionPathAction}
+                  type="link"
+                  size="small"
+                  disabled={c.type === "json_schema"}
+                  onClick={() => setAdvancedPaths((v) => ({ ...v, [c.id]: !v[c.id] }))}
+                >
+                  {l("advancedPath")}
+                </Button>
               </div>
               {advancedPaths[c.id] || !fields.some((f) => f.value === c.path) ? (
                 <Input
@@ -218,14 +229,6 @@ export function EvalCaseCriteria({ value = [], onChange, predicates, schema }: P
                   }
                 />
               )}
-              <Button
-                type="link"
-                size="small"
-                disabled={c.type === "json_schema"}
-                onClick={() => setAdvancedPaths((v) => ({ ...v, [c.id]: !v[c.id] }))}
-              >
-                {l("advancedPath")}
-              </Button>
             </div>
             <div>
               <div className={styles.fieldLabel}>
@@ -241,39 +244,41 @@ export function EvalCaseCriteria({ value = [], onChange, predicates, schema }: P
                   ),
                 )}
               </div>
-              <Select
-                style={{ width: "100%" }}
-                aria-label={`${l("predicate")} ${index + 1}`}
-                value={c.type}
-                options={allowedPredicates(c.path).map((type) => ({
-                  value: type,
-                  label: l(`predicates.${type}`),
-                }))}
-                onChange={(type) =>
-                  update(index, {
-                    type,
-                    value: "",
-                    valueProvided: false,
-                    valueType: ["numeric_range", "approx", "json_schema"].includes(type)
-                      ? "json"
-                      : type === "equals"
-                        ? (outputType(c.path) ?? "string")
-                        : "string",
-                    path: type === "json_schema" ? "$" : c.path,
-                  })
-                }
-              />
+              <div className={styles.criterionPredicate}>
+                <Select
+                  style={{ width: "100%" }}
+                  aria-label={`${l("predicate")} ${index + 1}`}
+                  value={c.type}
+                  options={allowedPredicates(c.path).map((type) => ({
+                    value: type,
+                    label: l(`predicates.${type}`),
+                  }))}
+                  onChange={(type) =>
+                    update(index, {
+                      type,
+                      value: "",
+                      valueProvided: false,
+                      valueType: ["numeric_range", "approx", "json_schema"].includes(type)
+                        ? "json"
+                        : type === "equals"
+                          ? (outputType(c.path) ?? "string")
+                          : "string",
+                      path: type === "json_schema" ? "$" : c.path,
+                    })
+                  }
+                />
+                {value.length > 1 && (
+                  <Button
+                    aria-label={`${l("removeCriterion")} ${index + 1}`}
+                    type="text"
+                    danger
+                    onClick={() => onChange?.(value.filter((_, i) => i !== index))}
+                  >
+                    {l("remove")}
+                  </Button>
+                )}
+              </div>
             </div>
-            <Button
-              className={styles.criterionRemove}
-              aria-label={`${l("removeCriterion")} ${index + 1}`}
-              type="text"
-              danger
-              disabled={value.length === 1}
-              onClick={() => onChange?.(value.filter((_, i) => i !== index))}
-            >
-              {l("remove")}
-            </Button>
           </div>
           {c.type === "numeric_range" ? (
             <div className={styles.criteriaValues}>
@@ -295,15 +300,9 @@ export function EvalCaseCriteria({ value = [], onChange, predicates, schema }: P
               </div>
             </Space>
           ) : ["exists", "observation_only"].includes(c.type) ? null : (
-            <div
-              className={
-                c.type === "equals" && !outputType(c.path)
-                  ? styles.expectedValueGrid
-                  : styles.expectedValueOnly
-              }
-            >
+            <div className={styles.expectedValueFields}>
               {c.type === "equals" && !outputType(c.path) && (
-                <div>
+                <div className={styles.expectedValueType}>
                   <div className={styles.fieldLabel}>
                     {l("expectedTypeHelp")}
                     {help(`${l("valueType")} ${index + 1}`, l("unknownTypeHelp"))}
@@ -322,7 +321,7 @@ export function EvalCaseCriteria({ value = [], onChange, predicates, schema }: P
                   />
                 </div>
               )}
-              <div>
+              <div className={styles.expectedValueInput}>
                 <div className={`${styles.fieldLabel} ${styles.expectedValueLabel}`}>
                   <span>{l("expectedValue")}</span>
                   {c.type === "equals" && c.valueType === "string" && (

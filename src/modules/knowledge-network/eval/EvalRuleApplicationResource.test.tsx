@@ -124,15 +124,17 @@ it("allows saving after preview closes a retained resource editor", async () => 
     sample: {
       target_key: "target",
       sample_id: "default",
+      rule_checksum: "rule",
+      resource_checksum: "resource",
       title: "回显函数可调用",
       question: "调用",
       arguments: {},
       scope: { mode: "invocation" },
     },
   };
-  vi.mocked(previewRuleApplication).mockImplementation(() =>
+  vi.mocked(previewRuleApplication).mockImplementation((_network, request) =>
     Promise.resolve({
-      entries: [structuredClone(row)],
+      entries: [structuredClone({ ...row, sample: request.samples?.[0] ?? row.sample })],
       total: 1,
       page: 1,
       limit: 10,
@@ -158,5 +160,12 @@ it("allows saving after preview closes a retained resource editor", async () => 
     screen.getByText("重新校验配置", { selector: "button > span" }).closest("button")!,
   );
   await waitFor(() => expect(previewRuleApplication).toHaveBeenCalledTimes(2));
+  const [, validationRequest] = vi.mocked(previewRuleApplication).mock.calls[1];
+  expect(validationRequest.samples).toHaveLength(1);
+  expect(validationRequest.samples?.[0]).toMatchObject({
+    rule_checksum: "rule",
+    resource_checksum: "resource",
+    arguments: { count: 0 },
+  });
   await waitFor(() => expect(footer.getByRole("button", { name: "确定保存" })).toBeEnabled());
 });

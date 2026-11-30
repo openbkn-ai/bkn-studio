@@ -13,6 +13,8 @@ import { compileCriteria, newCriterion } from "./case-form-model";
 import {
   ruleCheckAllowsAll,
   ruleCheckCriteria,
+  ruleCheckScope,
+  ruleCheckScopeKind,
   validateRuleCheck,
   validateRuleProgram,
   type RuleCheckCapability,
@@ -32,6 +34,25 @@ beforeEach(async () => {
     lng: "zh-CN",
     resources: evalLocales,
     interpolation: { escapeValue: false },
+  });
+});
+
+it("keeps fixed check scopes and falls back to sampling when full mode is unsupported", () => {
+  expect(ruleCheckScope(ruleCheckScopeKind({ type: "query_available" }))).toEqual({
+    mode: "sample",
+    limit: 1,
+  });
+  expect(
+    ruleCheckScope(ruleCheckScopeKind({ type: "mapped_values" }), { mode: "sample", limit: 20 }),
+  ).toEqual({
+    mode: "sample",
+    limit: 100,
+  });
+  expect(
+    ruleCheckScope(ruleCheckScopeKind({ type: "unique", binding: "property" }), { mode: "all" }),
+  ).toEqual({
+    mode: "sample",
+    limit: 100,
   });
 });
 
@@ -62,6 +83,9 @@ it("validates actual capability definitions without business rule IDs", () => {
   ).toThrow();
   expect(ruleCheckAllowsAll({ type: "unique", binding: "primary_keys" })).toBe(true);
   expect(ruleCheckAllowsAll({ type: "unique", binding: "property" })).toBe(false);
+  expect(ruleCheckAllowsAll({ type: "unique", binding: "property" }, true)).toBe(true);
+  expect(ruleCheckAllowsAll({ type: "non_empty", binding: "display_key" }, true)).toBe(true);
+  expect(ruleCheckAllowsAll({ type: "masked_value", binding: "property" }, true)).toBe(false);
 });
 it("preserves independent numeric output criteria including zero and rejects incomplete gold", () => {
   const c = {

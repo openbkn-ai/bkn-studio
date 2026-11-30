@@ -385,24 +385,43 @@ it("keeps large identifiers and exact expected amounts when applying sample inpu
   expect(transformPrecisionSafeJSONRequest(sample.expected)).toBe(expectedValue);
 });
 
-it("removes sample limits when changing to a supported full-data check", async () => {
-  await openSelectedPreview([row]);
-  fireEvent.click(document.querySelector("button.ant-table-row-expand-icon")!);
-  fireEvent.mouseDown(screen.getByLabelText(label("scope"), { selector: '[role="combobox"]' }));
-  fireEvent.click(await screen.findByText(label("allData")));
-  fireEvent.click(
-    screen.getByText(label("applyConfiguration"), { selector: "button > span" }).closest("button")!,
-  );
-  fireEvent.click(footerButton("save"));
-  await waitFor(() => expect(saveRuleApplication).toHaveBeenCalledOnce());
-  expect(vi.mocked(saveRuleApplication).mock.calls[0][1].samples![0].scope).toEqual({
-    mode: "all",
-  });
-}, 15_000);
+it.each([
+  ["primary key", row],
+  [
+    "paged property",
+    {
+      ...row,
+      rule_id: "property-type",
+      paged_full_scope: true,
+      check: { type: "type", binding: "property" },
+    },
+  ],
+])(
+  "removes sample limits when changing a %s to a supported full-data check",
+  async (_, selected) => {
+    await openSelectedPreview([selected]);
+    fireEvent.click(document.querySelector("button.ant-table-row-expand-icon")!);
+    fireEvent.mouseDown(screen.getByLabelText(label("scope"), { selector: '[role="combobox"]' }));
+    fireEvent.click(await screen.findByText(label("allData")));
+    fireEvent.click(
+      screen
+        .getByText(label("applyConfiguration"), { selector: "button > span" })
+        .closest("button")!,
+    );
+    fireEvent.click(footerButton("save"));
+    await waitFor(() => expect(saveRuleApplication).toHaveBeenCalledOnce());
+    expect(vi.mocked(saveRuleApplication).mock.calls[0][1].samples![0].scope).toEqual({
+      mode: "all",
+    });
+  },
+  15_000,
+);
 it("does not offer unsupported full-data mode for a property check", async () => {
   await openSelectedPreview([{ ...row, rule_id: "property-type" }]);
   fireEvent.click(document.querySelector("button.ant-table-row-expand-icon")!);
-  fireEvent.mouseDown(screen.getByLabelText(label("scope"), { selector: '[role="combobox"]' }));
+  expect(screen.queryByRole("combobox", { name: label("scope") })).toBeNull();
+  expect(screen.getByText("目前仅支持采样")).toBeVisible();
+  expect(screen.getByRole("spinbutton", { name: label("sampleRows") })).toBeVisible();
   expect(screen.queryByText(label("allData"))).toBeNull();
 });
 
@@ -579,4 +598,206 @@ it("saves a resource sample after server preparation replaces its initial incomp
   expect(sample.arguments).toEqual({ count: 0 });
   expect(sample.assertions?.map((a) => a.id)).toEqual(["value"]);
   expect(sample.source_kind).toBe("business_expert");
+});
+
+it("guides independent property-filter setup and saves only the server-validated sample", async () => {
+  const pending: RuleApplicationRow = {
+    ...row,
+    rule_id: "property-filter",
+    rule_title: "属性筛选正确",
+    target_name: "采购单 / total_amount",
+    check: { type: "property_filter", binding: "property" },
+    execution: "unsupported",
+    configuration: "incomplete",
+    ready_for_save: false,
+    missing: ["请提供独立命中和未命中样本"],
+  };
+  await openSelectedPreview([pending]);
+  expect(footerButton("save")).toBeDisabled();
+  expect(screen.getByText(label("blockedSelection"))).toBeTruthy();
+  fireEvent.click(document.querySelector("button.ant-table-row-expand-icon")!);
+  const objectLabel = (key: string) => `knowledgeNetwork.eval.objectRuleUi.${key}`;
+  const validate = await screen.findByRole("button", { name: objectLabel("prepare") });
+  fireEvent.click(validate);
+  expect(await screen.findByText(label("filterConditionRequired"))).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: objectLabel("operator") }));
+  fireEvent.click(await screen.findByText("≥"));
+  fireEvent.change(screen.getByLabelText(objectLabel("filterValue")), { target: { value: "10" } });
+  const rows = [
+    { id: "A", __matches: 0 },
+    { id: "B", __matches: 1 },
+  ];
+  fireEvent.change(screen.getByLabelText(objectLabel("rows")), {
+    target: { value: JSON.stringify(rows) },
+  });
+  const fullSample = {
+    ...pending.sample,
+    arguments: { operator: "gte", value: 10, rows, evidence_refs: [] },
+  };
+  const definition: EvalCaseDefinition = {
+    title: pending.sample.title,
+    category: "fact",
+    risk_level: "medium",
+    input_spec: { arguments: {} },
+    execution_spec: { runner: "object_data_check" },
+    assertions: [],
+    expected_spec: { violations: 0 },
+    expected_source: { kind: "declared_contract", evidence_refs: [] },
+    diagnostic_spec: {},
+  };
+  vi.mocked(previewRuleApplication).mockResolvedValueOnce({
+    entries: [
+      {
+        ...pending,
+        sample: fullSample,
+        configuration: "complete",
+        execution: "ready",
+        ready_for_save: true,
+        prepared_definition: definition,
+        missing: [],
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 1,
+    scope_revision: 0,
+  });
+  fireEvent.click(validate);
+  await waitFor(() => expect(footerButton("save")).toBeEnabled());
+  fireEvent.click(footerButton("save"));
+  await waitFor(() => expect(saveRuleApplication).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveRuleApplication).mock.calls[0][1].samples).toEqual([fullSample]);
+}, 15_000);
+
+it("keeps an incomplete selection blocked while viewing another preview page", async () => {
+  const pending: RuleApplicationRow = {
+    ...row,
+    key: "filter:default",
+    target_key: "filter",
+    target_id: "filter",
+    target_name: "采购单 / total_amount",
+    rule_id: "property-filter",
+    rule_title: "属性筛选正确",
+    check: { type: "property_filter", binding: "property" },
+    configuration: "incomplete",
+    execution: "unsupported",
+    ready_for_save: false,
+    missing: ["请提供独立命中和未命中样本"],
+    sample: { ...row.sample, target_key: "filter", title: "采购单金额筛选" },
+  };
+  vi.mocked(previewRuleApplication).mockImplementation((_network, request) =>
+    Promise.resolve({
+      entries: request.page === 2 ? [row] : [pending],
+      total: 11,
+      page: request.page ?? 1,
+      limit: 10,
+      scope_revision: 0,
+    }),
+  );
+  render(
+    <EvalRuleApplicationDrawer
+      networkId="kn-1"
+      rules={[rule, { ...rule, id: "property-filter", title: "属性筛选正确" }]}
+      seed={{
+        ruleIds: [rule.id, "property-filter"],
+        resources: [{ kind: "objectType", id: "material" }],
+      }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+      onOpenCase={vi.fn()}
+    />,
+  );
+  fireEvent.click(footerButton("next"));
+  const findSelection = async (key: string) =>
+    waitFor(() =>
+      within(document.querySelector<HTMLElement>(`tr[data-row-key="${key}"]`)!).getByRole(
+        "checkbox",
+      ),
+    );
+  fireEvent.click(await findSelection(pending.key));
+  expect(footerButton("save")).toBeDisabled();
+  fireEvent.click(screen.getByTitle("2"));
+  fireEvent.click(await findSelection(row.key));
+  expect(footerButton("save")).toBeDisabled();
+  expect(
+    screen.getByText("采购单 / total_amount · 属性筛选正确 · 请提供独立命中和未命中样本"),
+  ).toBeTruthy();
+  expect(saveRuleApplication).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByTitle("1"));
+  fireEvent.click(await findSelection(pending.key));
+  expect(footerButton("save")).toBeEnabled();
+  fireEvent.click(footerButton("save"));
+  await waitFor(() =>
+    expect(saveRuleApplication).toHaveBeenCalledWith(
+      "kn-1",
+      expect.objectContaining({ samples: [row.sample] }),
+      expect.any(Function),
+    ),
+  );
+}, 15_000);
+
+it("preserves AI scenario identity and saves the two ready scenarios without the incomplete draft", async () => {
+  const actionRule: EvalTemplateRule = {
+    ...rule,
+    id: "action-availability",
+    kind: "action",
+    title: "行动调用可用",
+    check: { type: "resource_available" },
+  };
+  const action = { kind: "action", id: "create-brand" };
+  const scenarios = [
+    { id: "first", title: "新增品牌甲", name: "测试品牌甲" },
+    { id: "second", title: "新增品牌乙", name: "测试品牌乙" },
+    { id: "pending", title: "待补品牌名" },
+  ].map(({ id, title, name }): RuleApplicationRow => ({
+    ...row,
+    key: `target:${id}`,
+    resource: action,
+    target_id: action.id,
+    target_name: "新建品牌",
+    rule_id: actionRule.id,
+    rule_title: actionRule.title,
+    match: "applicable",
+    configuration: name ? "complete" : "incomplete",
+    execution: name ? "ready" : "unsupported",
+    ready_for_save: Boolean(name),
+    sample: {
+      ...row.sample,
+      sample_id: id,
+      title,
+      question: title,
+      scope: { mode: "invocation" },
+      arguments: name ? { object_input: { brand_name: name } } : {},
+    },
+  }));
+  vi.mocked(saveRuleApplication).mockResolvedValue(
+    scenarios
+      .slice(0, 2)
+      .map((scenario) => ({ key: scenario.key, status: "created", case_id: scenario.key })),
+  );
+  render(
+    <EvalRuleApplicationDrawer
+      networkId="kn-1"
+      rules={[actionRule]}
+      seed={{
+        ruleIds: [actionRule.id],
+        resources: [action],
+        targets: [
+          { resource_key: "action:create-brand", rule_id: actionRule.id, target_id: action.id },
+        ],
+        scenarioRows: scenarios,
+      }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+      onOpenCase={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("待补品牌名")).toBeVisible();
+  expect(previewRuleApplication).not.toHaveBeenCalled();
+  fireEvent.click(footerButton("save"));
+  await waitFor(() => expect(saveRuleApplication).toHaveBeenCalledOnce());
+  const payload = vi.mocked(saveRuleApplication).mock.calls[0][1];
+  expect(payload.samples).toEqual(scenarios.slice(0, 2).map((scenario) => scenario.sample));
+  expect(payload.only_samples).toBe(true);
 });

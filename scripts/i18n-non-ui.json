@@ -18,5 +18,20 @@
     "path": "src/modules/knowledge-network/eval/EvalTemplateGenerationDrawer.tsx",
     "source": "/(?:采样|全量|证据|运行.*(?:详情|明细|结果)|分析.*运行)|\\b(?:sampl(?:e|es|ed|ing)|full(?:[-\\s]+(?:scan|dataset|coverage))?|evidence|run.*(?:details?|results?)|analy[sz](?:e|ing).*\\bruns?\\b)\\b/i.test(",
     "reason": "Bilingual user-intent recognition pattern; both languages must remain accepted regardless of the UI locale."
+  },
+  {
+    "path": "src/modules/knowledge-network/eval/EvalTemplateGenerationDrawer.tsx",
+    "source": "/(?:生成|构建|编写|设计|创建|generate|build|design|create).*(?:用例|场景|cases?|scenarios?)/i.test(",
+    "reason": "Bilingual action-case prompt recognition. Accept both languages independently of the interface locale."
+  },
+  {
+    "path": "src/modules/knowledge-network/eval/EvalTemplateGenerationDrawer.tsx",
+    "source": "return new RegExp(`${escaped}[\"”」]?\\\\s*(?:行动|action\\\\b)`, \"i\").test(prompt);",
+    "reason": "Bilingual action-case prompt recognition. Accept both languages independently of the interface locale."
+  },
+  {
+    "path": "src/modules/knowledge-network/eval/EvalTemplateGenerationDrawer.tsx",
+    "source": "if (!action.length && quoted.length === 1 && /行动|\\baction\\b/i.test(prompt)) {",
+    "reason": "Bilingual action-case prompt recognition. Accept both languages independently of the interface locale."
   }
 ]

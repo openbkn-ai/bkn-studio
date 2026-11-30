@@ -22,7 +22,7 @@ export function EvalFieldLabel({
 }) {
   const { token } = theme.useToken();
   return (
-    <div className={styles.fieldLabel}>
+    <span className={styles.fieldLabel}>
       <span>
         {required && (
           <span
@@ -43,7 +43,7 @@ export function EvalFieldLabel({
       {hint && (
         <EvalHelpTooltip title={hint} label={typeof children === "string" ? children : undefined} />
       )}
-    </div>
+    </span>
   );
 }
 

@@ -291,7 +291,7 @@ export async function getKnowledgeNetworkObjectType(
 export async function getKnowledgeNetworkObjectTypeDetail(
   networkId: string,
   objectTypeId: string,
-  options: { skipErrorToast?: boolean } = {},
+  options: { skipErrorToast?: boolean; includeOperations?: boolean } = {},
 ) {
   if (useMock) {
     const detail = buildMockObjectTypeDetail(networkId, objectTypeId);
@@ -308,6 +308,7 @@ export async function getKnowledgeNetworkObjectTypeDetail(
   );
 
   const record = unwrapSingleEntryResponse(response.data);
+  if (record && options.includeOperations === false) return mapObjectTypeDetail(record);
   return record
     ? ensureKnowledgeNetworkChildOperations(
         networkId,

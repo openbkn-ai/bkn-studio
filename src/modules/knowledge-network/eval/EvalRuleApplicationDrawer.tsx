@@ -9,20 +9,38 @@ import { EvalDeclarationCaseFields } from "./EvalDeclarationCaseFields";
 import { EvalDefinitionOnlyFields } from "./EvalDefinitionOnlyFields";
 import { EvalLogicalPropertyCaseFields } from "./EvalLogicalPropertyCaseFields";
 import { EvalResourceCaseFields } from "./EvalResourceCaseFields";
-import { resourceCaseKinds, resourceCaseChecks } from "./rule-check-model";
+import {
+  resourceCaseKinds,
+  resourceCaseChecks,
+  ruleCheckScope,
+  ruleCheckScopeKind,
+  type EvalRuleCheck,
+} from "./rule-check-model";
+import { caseUiText } from "./case-ui-text";
 import { EvalRelationCaseFields } from "./EvalRelationCaseFields";
 import type { EvalCaseDefinition } from "./m0-run.service";
 import { EvalResourceArguments } from "./EvalResourceArguments";
-import { ruleCheckAllowsAll } from "./rule-check-model";
 
 import {
   formatPrecisionSafeJSON,
+  parsePrecisionPreservingJSON,
   transformPrecisionSafeJSONRequest,
 } from "@/framework/request/precision-safe-json";
 import { validateCaseArguments } from "./case-form-model";
 import { evalReferenceLabel } from "./eval-readable-references";
 import { EvalPaginatedTable as Table } from "./EvalPaginatedTable";
-import { Alert, Button, Drawer, Input, InputNumber, Select, Space, Steps, Tag } from "antd";
+import {
+  Alert,
+  Button,
+  Drawer,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Steps,
+  Tag,
+  Typography,
+} from "antd";
 import axios from "axios";
 import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
@@ -52,6 +70,18 @@ type Props = {
 };
 const resourceKey = (resource: { kind: string; id: string }) => `${resource.kind}:${resource.id}`;
 
+function independentSampleKind(row: RuleApplicationRow, rule?: EvalTemplateRule) {
+  const builtins: Record<string, string> = {
+    "property-filter": "property_filter",
+    "object-lookup-correctness": "instance_lookup",
+    "object-mapped-values": "mapped_values",
+  };
+  const kind = builtins[row.rule_id] ?? rule?.check?.type ?? row.check?.type;
+  if (kind === "property_filter" || kind === "instance_lookup" || kind === "mapped_values")
+    return kind;
+  return undefined;
+}
+
 function SampleEditor({
   rule,
   networkId,
@@ -70,6 +100,11 @@ function SampleEditor({
   const { t } = useEvalTranslation();
   const label = (key: string) => t(`knowledgeNetwork.eval.ruleApplication.${key}`);
   const [sample, setSample] = useState(row.sample);
+  const scopeKind =
+    row.sample.scope.mode === "invocation"
+      ? "invocation"
+      : ruleCheckScopeKind(row.check ?? rule?.check, row.rule_id, row.paged_full_scope);
+  const scope = ruleCheckScope(scopeKind, sample.scope as EvalRuleCheck["scope"]);
   const [recordDefinition, setRecordDefinition] = useState(false);
   const [argumentsText, setArgumentsText] = useState(
     formatPrecisionSafeJSON(
@@ -85,21 +120,134 @@ function SampleEditor({
       : "",
   );
   const [error, setError] = useState("");
+  const objectLabel = (key: string) => t(`knowledgeNetwork.eval.objectRuleUi.${key}`);
+  const sampleType = independentSampleKind(row, rule);
+  const hasObjectSamples = sampleType !== undefined;
+  const [sampleRows, setSampleRows] = useState(() =>
+    sample.arguments.rows === undefined
+      ? ""
+      : formatPrecisionSafeJSON(transformPrecisionSafeJSONRequest(sample.arguments.rows)),
+  );
+  const [sampleOperator, setSampleOperator] = useState(() =>
+    typeof sample.arguments.operator === "string" ? sample.arguments.operator : undefined,
+  );
+  const [sampleValue, setSampleValue] = useState(() =>
+    sample.arguments.value === undefined
+      ? ""
+      : transformPrecisionSafeJSONRequest([sample.arguments.value]).slice(1, -1),
+  );
+  const [sampleFields, setSampleFields] = useState(() =>
+    Array.isArray(sample.arguments.fields) ? sample.arguments.fields.join(", ") : "",
+  );
+  const [sampleRefs, setSampleRefs] = useState(() =>
+    Array.isArray(sample.arguments.evidence_refs) ? sample.arguments.evidence_refs.join("\n") : "",
+  );
+  const [validatingSample, setValidatingSample] = useState(false);
+  const editVersion = useRef(0);
+  const editSample = (set: (value: string) => void, value: string) => {
+    editVersion.current++;
+    set(value);
+    setError("");
+    onDirty(true);
+  };
   const fixedObjectInput =
     row.resource.kind === "objectType" &&
     row.execution === "ready" &&
     row.expected_locked &&
     !Object.keys(row.sample.arguments ?? {}).length;
   const changeSample = (next: RuleApplicationSample) => {
+    editVersion.current++;
     setSample(next);
     onDirty(true);
   };
+  const applyObjectSamples = async () => {
+    const version = editVersion.current;
+    const type = sampleType;
+    setError("");
+    if (type === "property_filter" && (!sampleOperator || !sampleValue.trim())) {
+      setError(label("filterConditionRequired"));
+      return;
+    }
+    if (!sampleRows.trim()) {
+      setError(
+        objectLabel(
+          type === "property_filter"
+            ? "sampleHelp"
+            : type === "mapped_values"
+              ? "mappingHelp"
+              : "lookupHelp",
+        ),
+      );
+      return;
+    }
+    let next: RuleApplicationSample;
+    try {
+      const rows = parsePrecisionPreservingJSON(sampleRows);
+      if (!Array.isArray(rows)) throw new Error("Invalid sample rows");
+      next = {
+        ...sample,
+        scope: scope ?? sample.scope,
+        arguments: {
+          rows,
+          evidence_refs: sampleRefs
+            .split("\n")
+            .map((value) => value.trim())
+            .filter(Boolean),
+          ...(type === "property_filter"
+            ? { operator: sampleOperator, value: parsePrecisionPreservingJSON(sampleValue) }
+            : {}),
+          ...(type === "mapped_values"
+            ? {
+                fields: sampleFields
+                  .split(/[,，]/)
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+        },
+      };
+    } catch {
+      setError(label("jsonError"));
+      return;
+    }
+    setValidatingSample(true);
+    try {
+      const preview = await previewRuleApplication(networkId, {
+        resources: [{ kind: row.resource.kind, id: row.resource.id }],
+        rule_ids: [row.rule_id],
+        samples: [next],
+        only_samples: true,
+        page: 1,
+        limit: 1,
+      });
+      if (version !== editVersion.current) return;
+      const result = preview.entries.find(
+        (entry) => entry.target_key === row.target_key && entry.sample.sample_id === next.sample_id,
+      );
+      if (!result?.ready_for_save || !result.prepared_definition) {
+        setError(result?.missing?.join("；") || result?.save_error || objectLabel("sampleInvalid"));
+        return;
+      }
+      setSample(result.sample);
+      onChange(result.sample, result.prepared_definition);
+      onDirty(false);
+    } catch {
+      if (version === editVersion.current) setError(label("previewError"));
+    } finally {
+      setValidatingSample(false);
+    }
+  };
   const apply = () => {
+    if (hasObjectSamples) {
+      void applyObjectSamples();
+      return;
+    }
     try {
       const args = validateCaseArguments(argumentsText);
       const expected = validateCaseArguments(expectedText);
       onChange({
         ...sample,
+        scope: scope ?? sample.scope,
         arguments: args,
         expected: expected,
       });
@@ -206,8 +354,77 @@ function SampleEditor({
           />
         </div>
         <div className={styles.field}>
-          <label>{label("arguments")}</label>
-          {fixedObjectInput ? (
+          {!hasObjectSamples && <label>{label("arguments")}</label>}
+          {hasObjectSamples ? (
+            <Space direction="vertical" style={{ width: "100%" }}>
+              {sampleType === "property_filter" && (
+                <Space wrap>
+                  <label>
+                    {objectLabel("operator")}
+                    <Select
+                      aria-label={objectLabel("operator")}
+                      value={sampleOperator}
+                      placeholder={objectLabel("operator")}
+                      options={Object.entries({
+                        eq: "=",
+                        ne: "≠",
+                        gt: ">",
+                        gte: "≥",
+                        lt: "<",
+                        lte: "≤",
+                      }).map(([value, label]) => ({ value, label }))}
+                      onChange={(value) => editSample(setSampleOperator, value)}
+                    />
+                  </label>
+                  <label>
+                    {objectLabel("filterValue")}
+                    <Input
+                      aria-label={objectLabel("filterValue")}
+                      value={sampleValue}
+                      onChange={(event) => editSample(setSampleValue, event.target.value)}
+                    />
+                  </label>
+                </Space>
+              )}
+              {sampleType === "mapped_values" && (
+                <label>
+                  {objectLabel("fields")}
+                  <Input
+                    aria-label={objectLabel("fields")}
+                    value={sampleFields}
+                    onChange={(event) => editSample(setSampleFields, event.target.value)}
+                  />
+                </label>
+              )}
+              <label>
+                {objectLabel("rows")}
+                <Input.TextArea
+                  aria-label={objectLabel("rows")}
+                  rows={4}
+                  value={sampleRows}
+                  onChange={(event) => editSample(setSampleRows, event.target.value)}
+                />
+              </label>
+              <span>
+                {objectLabel(
+                  sampleType === "property_filter"
+                    ? "sampleHelp"
+                    : sampleType === "mapped_values"
+                      ? "mappingHelp"
+                      : "lookupHelp",
+                )}
+              </span>
+              <label>
+                {objectLabel("refs")}
+                <Input.TextArea
+                  aria-label={objectLabel("refs")}
+                  rows={2}
+                  value={sampleRefs}
+                  onChange={(event) => editSample(setSampleRefs, event.target.value)}
+                />
+              </label>
+            </Space>
+          ) : fixedObjectInput ? (
             <span>{label("noArguments")}</span>
           ) : row.input_contract ? (
             <EvalResourceArguments
@@ -245,49 +462,66 @@ function SampleEditor({
             }}
           />
         </div>
-        <div className={styles.field}>
-          <label>{label("scope")}</label>
-          <Space>
-            <Select
-              aria-label={label("scope")}
-              value={String(sample.scope.mode)}
-              options={
-                row.sample.scope.mode === "invocation"
-                  ? [{ value: "invocation", label: label("invocation") }]
-                  : [
-                      { value: "sample", label: label("sampling") },
-                      ...((
-                        row.check
-                          ? ruleCheckAllowsAll(row.check)
-                          : ["object-key-completeness", "object-key-uniqueness"].includes(
-                              row.rule_id,
-                            )
-                      )
-                        ? [{ value: "all", label: label("allData") }]
-                        : []),
-                    ]
-              }
-              onChange={(mode) =>
-                changeSample({
-                  ...sample,
-                  scope: mode === "sample" ? { mode, limit: sample.scope.limit ?? 100 } : { mode },
-                })
-              }
-            />
-            {sample.scope.mode === "sample" && (
-              <InputNumber
-                aria-label={label("sampleRows")}
-                precision={0}
-                min={1}
-                max={1000}
-                value={Number(sample.scope.limit)}
-                onChange={(limit) =>
-                  changeSample({ ...sample, scope: { ...sample.scope, limit: limit ?? 100 } })
-                }
-              />
-            )}
-          </Space>
-        </div>
+        {(scopeKind === "sampleOrAll" || scopeKind === "sample") && (
+          <div className={styles.field}>
+            {scopeKind === "sampleOrAll" && <label>{label("scope")}</label>}
+            <Space>
+              {scopeKind === "sampleOrAll" ? (
+                <Select
+                  aria-label={label("scope")}
+                  value={scope?.mode === "all" ? "all" : "sample"}
+                  options={[
+                    { value: "sample", label: label("sampling") },
+                    { value: "all", label: label("allData") },
+                  ]}
+                  onChange={(mode: "sample" | "all") =>
+                    changeSample({
+                      ...sample,
+                      scope: mode === "sample" ? { mode, limit: 100 } : { mode },
+                    })
+                  }
+                />
+              ) : (
+                <span>{caseUiText("sampleOnlyScope")}</span>
+              )}
+              {scope?.mode === "all" && row.paged_full_scope && (
+                <label>
+                  {caseUiText("scanRuntimeMinutes")}
+                  <InputNumber
+                    aria-label={caseUiText("scanRuntimeMinutes")}
+                    min={1}
+                    max={1440}
+                    precision={0}
+                    value={scope.max_runtime_minutes ?? 10}
+                    onChange={(minutes) =>
+                      changeSample({
+                        ...sample,
+                        scope: { mode: "all", max_runtime_minutes: minutes ?? 10 },
+                      })
+                    }
+                  />
+                </label>
+              )}
+              {scope?.mode === "sample" && (
+                <label>
+                  {label("sampleRows")}
+                  <InputNumber
+                    aria-label={label("sampleRows")}
+                    precision={0}
+                    min={1}
+                    max={1000}
+                    value={scope.limit}
+                    onChange={(limit) =>
+                      changeSample({ ...sample, scope: { mode: "sample", limit: limit ?? 100 } })
+                    }
+                  />
+                </label>
+              )}
+            </Space>
+          </div>
+        )}
+        {scopeKind === "specifiedSamples" && <span>{caseUiText("specifiedSamplesScope")}</span>}
+        {scopeKind === "availability" && <span>{caseUiText("singleQueryScope")}</span>}
         <div className={styles.field}>
           <label>{label("source")}</label>
           <Select
@@ -324,8 +558,8 @@ function SampleEditor({
       </div>
       {error && <Alert type="error" showIcon message={error} />}
       <Space className={styles.toolbar}>
-        <Button type="primary" onClick={apply}>
-          {label("applyConfiguration")}
+        <Button type="primary" onClick={apply} loading={validatingSample}>
+          {hasObjectSamples ? objectLabel("prepare") : label("applyConfiguration")}
         </Button>
         <Button onClick={onCopy}>{label("newSample")}</Button>
       </Space>
@@ -435,12 +669,16 @@ function ResourceSampleEditor({
   const label = (key: string) => t(`knowledgeNetwork.eval.ruleApplication.${key}`);
   const [title, setTitle] = useState(row.sample.title);
   const [definition, setDefinition] = useState<EvalCaseDefinition>();
+  const actionScenario = row.resource.kind === "action" && row.sample.sample_id !== "default";
   const dirty = useRef(onDirty);
   dirty.current = onDirty;
-  const prepare = useCallback((value?: EvalCaseDefinition) => {
-    setDefinition(value);
-    dirty.current(true);
-  }, []);
+  const prepare = useCallback(
+    (value?: EvalCaseDefinition) => {
+      setDefinition(value);
+      if (value || !actionScenario) dirty.current(true);
+    },
+    [actionScenario],
+  );
   const initial = useRef<EvalCaseDefinition>(
     row.prepared_definition ?? {
       title: row.sample.title,
@@ -496,12 +734,17 @@ function ResourceSampleEditor({
           onDirty(true);
         }}
       />
+      {row.resource.kind === "action" && row.sample.question && (
+        <Typography.Paragraph>{row.sample.question}</Typography.Paragraph>
+      )}
       <EvalResourceCaseFields
         networkId={networkId}
         resource={{ ...row.resource, name: row.resource_name }}
         contract={row.input_contract!}
         ruleId={row.rule_id}
         initialDefinition={initial.current}
+        initialSample={actionScenario ? row.sample : undefined}
+        onArgumentsChange={actionScenario ? () => dirty.current(true) : undefined}
         onPrepared={prepare}
       />
       <Space className={styles.toolbar}>
@@ -613,7 +856,18 @@ export function EvalRuleApplicationDrawer({
       t(`knowledgeNetwork.eval.ruleApplication.${key}`, options),
     [t],
   );
-  const [step, setStep] = useState(0);
+  const seededRows = seed.scenarioRows ?? [];
+  const useSeededPreview =
+    seededRows.length > 0 &&
+    seed.targets?.every((target) =>
+      seededRows.some(
+        (row) =>
+          resourceKey(row.resource) === target.resource_key &&
+          row.rule_id === target.rule_id &&
+          row.target_id === target.target_id,
+      ),
+    );
+  const [step, setStep] = useState(useSeededPreview ? 1 : 0);
   const [ruleIds, setRuleIds] = useState(seed.ruleIds);
   const [targets, setTargets] = useState(seed.targets);
   const [resources, setResources] = useState<Record<string, EvalCaseResource>>(() =>
@@ -634,10 +888,39 @@ export function EvalRuleApplicationDrawer({
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const [preview, setPreview] = useState<RuleApplicationPreview>();
-  const [configs, setConfigs] = useState<Record<string, RuleApplicationSample>>({});
-  const [selected, setSelected] = useState<Record<string, RuleApplicationSample>>({});
-  const [expanded, setExpanded] = useState<Key[]>([]);
+  const [preview, setPreview] = useState<RuleApplicationPreview | undefined>(() =>
+    useSeededPreview
+      ? {
+          entries: seededRows.slice(0, 10),
+          total: seededRows.length,
+          page: 1,
+          limit: 10,
+          scope_revision: 0,
+        }
+      : undefined,
+  );
+  const [configs, setConfigs] = useState<Record<string, RuleApplicationSample>>(() =>
+    Object.fromEntries(seededRows.map((row) => [row.key, row.sample])),
+  );
+  const [selected, setSelected] = useState<Record<string, RuleApplicationSample>>(() =>
+    Object.fromEntries(
+      (useSeededPreview ? seededRows : [])
+        .filter((row) => row.match === "applicable" && row.ready_for_save)
+        .slice(0, 50)
+        .map((row) => [row.key, row.sample]),
+    ),
+  );
+  const [sampleRowsByKey, setSampleRowsByKey] = useState<Record<string, RuleApplicationRow>>(() =>
+    Object.fromEntries(seededRows.map((row) => [row.key, row])),
+  );
+  const [expanded, setExpanded] = useState<Key[]>(() =>
+    useSeededPreview &&
+    seededRows.length === 1 &&
+    !seededRows[0].ready_for_save &&
+    seededRows[0].match === "applicable"
+      ? [seededRows[0].key]
+      : [],
+  );
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
   // Ant Table can retain collapsed editors. Their asynchronous preparation is
   // not an unsaved user edit and must not block a freshly validated preview.
@@ -645,7 +928,17 @@ export function EvalRuleApplicationDrawer({
   const [saved, setSaved] = useState<RuleApplicationSavedItem[]>([]);
   const [saveAttempted, setSaveAttempted] = useState(false);
   const [saveRows, setSaveRows] = useState<RuleApplicationRow[]>();
-  const targetRefs = useRef<Record<string, { resource_key: string; rule_id: string }>>({});
+  const targetRefs = useRef<Record<string, { resource_key: string; rule_id: string }>>(
+    Object.fromEntries(
+      seededRows.map((row) => [
+        row.target_key,
+        {
+          resource_key: resourceKey(row.resource),
+          rule_id: row.rule_id,
+        },
+      ]),
+    ),
+  );
   const requestSerial = useRef(0);
   const previewRows = useRef<Record<string, RuleApplicationRow>>({});
   const matchingKinds = [
@@ -658,6 +951,7 @@ export function EvalRuleApplicationDrawer({
   const kind = matchingKinds.length === 1 ? matchingKinds[0] : "";
   const resourceLoadError = label("loadError");
   useEffect(() => {
+    if (step !== 0) return;
     let active = true;
     setLoadingResources(true);
     setResourceReadWarnings([]);
@@ -683,7 +977,7 @@ export function EvalRuleApplicationDrawer({
       active = false;
       clearTimeout(timer);
     };
-  }, [networkId, kind, resourceQuery, resourcePage, resourceLoadError]);
+  }, [networkId, kind, resourceQuery, resourcePage, resourceLoadError, step]);
   useEffect(
     () => () => {
       requestSerial.current++;
@@ -750,6 +1044,10 @@ export function EvalRuleApplicationDrawer({
           rule_id: row.rule_id,
         };
       }
+      setSampleRowsByKey((previous) => ({
+        ...previous,
+        ...Object.fromEntries(result.entries.map((row) => [row.key, row])),
+      }));
       setPreview(result);
       setStep(1);
       setPage(targetPage);
@@ -774,36 +1072,38 @@ export function EvalRuleApplicationDrawer({
   ) => {
     setConfigs((old) => ({ ...old, [row.key]: sample }));
     setSelected((old) => ({ ...old, [row.key]: sample }));
+    const updated: RuleApplicationRow = {
+      ...row,
+      sample,
+      configuration: prepared ? "complete" : "incomplete",
+      missing: prepared ? [] : [label("needsValidation")],
+      ...(prepared
+        ? {
+            prepared_definition: prepared,
+            ready_for_save: true,
+            execution: prepared.execution_spec.runner === "unbound" ? "unsupported" : "ready",
+            execution_reason: "",
+          }
+        : {}),
+    };
+    setSampleRowsByKey((old) => ({ ...old, [row.key]: updated }));
     setPreview((old) =>
       old
-        ? {
-            ...old,
-            entries: old.entries.map((r) =>
-              r.key === row.key
-                ? {
-                    ...r,
-                    sample,
-                    configuration: prepared ? "complete" : "incomplete",
-                    missing: prepared ? [] : [label("needsValidation")],
-                    ...(prepared
-                      ? {
-                          prepared_definition: prepared,
-                          ready_for_save: true,
-                          execution:
-                            prepared.execution_spec.runner === "unbound" ? "unsupported" : "ready",
-                          execution_reason: "",
-                        }
-                      : {}),
-                  }
-                : r,
-            ),
-          }
+        ? { ...old, entries: old.entries.map((entry) => (entry.key === row.key ? updated : entry)) }
         : old,
     );
-    message.success(label("configurationApplied"));
+    if (
+      prepared ||
+      !independentSampleKind(
+        row,
+        rules.find((rule) => rule.id === row.rule_id),
+      )
+    ) {
+      message.success(label("configurationApplied"));
+    }
   };
   const save = async () => {
-    if (busy || hasDirty) return;
+    if (busy || hasDirty || unsupportedSelected) return;
     const previousResults = new Map(saved.map((item) => [item.key, item]));
     const samples = Object.entries(selected)
       .filter(([key]) => {
@@ -817,8 +1117,9 @@ export function EvalRuleApplicationDrawer({
     setSaveAttempted(true);
     setSaveRows(
       Object.values(selected).flatMap((sample) => {
-        const row = previewRows.current[sample.target_key];
-        return row ? [{ ...row, key: `${sample.target_key}:${sample.sample_id}`, sample }] : [];
+        const key = `${sample.target_key}:${sample.sample_id}`;
+        const row = sampleRowsByKey[key] ?? previewRows.current[sample.target_key];
+        return row ? [{ ...row, key, sample }] : [];
       }),
     );
     let savedAny = false;
@@ -848,9 +1149,29 @@ export function EvalRuleApplicationDrawer({
     }
   };
   const rows = saveRows ?? preview?.entries ?? [];
-  const unsupportedSelected = rows.some(
-    (row) => selected[row.key] && row.execution !== "ready" && !selected[row.key].definition_only,
-  );
+  const blockedSamples = Object.entries(selected).flatMap(([key, sample]) => {
+    if (sample.definition_only) return [];
+    const row = sampleRowsByKey[key];
+    const changed = Boolean(
+      row &&
+      (row.rule_checksum !== sample.rule_checksum ||
+        row.resource_checksum !== sample.resource_checksum),
+    );
+    if (
+      !changed &&
+      row?.execution === "ready" &&
+      (!seededRows.some((entry) => entry.key === key) || row.ready_for_save === true) &&
+      (!independentSampleKind(
+        row,
+        rules.find((rule) => rule.id === row.rule_id),
+      ) ||
+        (row.configuration === "complete" && row.ready_for_save === true))
+    ) {
+      return [];
+    }
+    return [{ key, sample, row, changed }];
+  });
+  const unsupportedSelected = blockedSamples.length > 0;
   const showingResults = Boolean(saveRows);
   const selectedCount = Object.keys(selected).length;
   const results = new Map(saved.map((item) => [item.key, item]));
@@ -940,7 +1261,30 @@ export function EvalRuleApplicationDrawer({
         <Alert
           type="warning"
           showIcon
-          message={t("knowledgeNetwork.eval.definitionOnly.selectedPending")}
+          message={
+            blockedSamples.some(
+              ({ row }) =>
+                row &&
+                independentSampleKind(
+                  row,
+                  rules.find((rule) => rule.id === row.rule_id),
+                ),
+            )
+              ? label("blockedSelection")
+              : t("knowledgeNetwork.eval.definitionOnly.selectedPending")
+          }
+          description={
+            <ul>
+              {blockedSamples.map(({ key, sample, row, changed }) => (
+                <li key={key}>
+                  {row ? `${row.target_name} · ${row.rule_title}` : sample.title} ·{" "}
+                  {changed
+                    ? label("changed")
+                    : row?.missing?.join("；") || row?.execution_reason || label("needsValidation")}
+                </li>
+              ))}
+            </ul>
+          }
         />
       )}
       {step === 0 && resourceReadWarnings.length > 0 && (
@@ -1143,6 +1487,25 @@ export function EvalRuleApplicationDrawer({
                             sample_id: crypto.randomUUID(),
                             title: `${row.sample.title} · ${label("sample")}`,
                           };
+                          const key = `${sample.target_key}:${sample.sample_id}`;
+                          setSampleRowsByKey((old) => ({
+                            ...old,
+                            [key]: {
+                              ...row,
+                              key,
+                              sample,
+                              ...(independentSampleKind(
+                                row,
+                                rules.find((rule) => rule.id === row.rule_id),
+                              )
+                                ? {
+                                    configuration: "incomplete",
+                                    ready_for_save: false,
+                                    missing: [label("needsValidation")],
+                                  }
+                                : {}),
+                            },
+                          }));
                           setConfigs((old) => ({
                             ...old,
                             [row.key]: old[row.key] ?? row.sample,
@@ -1160,7 +1523,20 @@ export function EvalRuleApplicationDrawer({
                 : undefined
             }
             columns={[
-              { title: label("target"), dataIndex: "target_name", width: 180, ellipsis: true },
+              {
+                title: label("target"),
+                width: 200,
+                ellipsis: true,
+                render: (_, row) =>
+                  seededRows.length ? (
+                    <>
+                      <div>{row.sample.title}</div>
+                      <Typography.Text type="secondary">{row.target_name}</Typography.Text>
+                    </>
+                  ) : (
+                    row.target_name
+                  ),
+              },
               {
                 title: label("rule"),
                 width: 180,

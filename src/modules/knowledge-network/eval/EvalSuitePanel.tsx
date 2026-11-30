@@ -258,7 +258,7 @@ export function EvalSuitePanel({ networkId, canManage, onCountChange, onRunCreat
         okText: workspaceUi("run"),
         cancelText: workspaceUi("knowledgeNetwork.eval.m0.cancel"),
         onOk: async () => {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID());
+          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
           message.success(workspaceUi("testSuiteRunSubmitted"));
           onRunCreated(run);
         },

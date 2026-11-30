@@ -513,7 +513,7 @@ export function EvalRunPlansPanel({
   const runNow = async (plan: EvalRunPlan) => {
     setActionPlanId(plan.id);
     try {
-      const run = await runEvalRunPlanNow(networkId, plan.id);
+      const run = await runEvalRunPlanNow(networkId, plan.id, modal.confirm);
       message.success(workspaceUi("runSubmitted"));
       onRunCreated(run);
       setRevision((value) => value + 1);

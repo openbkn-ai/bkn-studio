@@ -10,7 +10,12 @@ import { declarationRowFromDefinition } from "./declaration-case-model";
 import { caseUiText } from "./case-ui-text";
 import { evalScalarText } from "./eval-scalar-text";
 
-import { ruleCheckAllowsAll, type EvalRuleCheck } from "./rule-check-model";
+import {
+  ruleCheckScope,
+  ruleCheckScopeKind,
+  ruleCheckUsesPagedFullScan,
+  type EvalRuleCheck,
+} from "./rule-check-model";
 
 import { evalReferenceLabel } from "./eval-readable-references";
 import { evalTerm, evalOutcomeLabel } from "./eval-terminology";
@@ -90,6 +95,7 @@ type Props = {
   sourceType?: string;
   initiallyEnabled?: boolean;
   initialResource?: EvalCaseResource;
+  pagedObjectChecks?: boolean;
   onClose: () => void;
   onChanged: () => void;
 };
@@ -98,6 +104,7 @@ type CaseForm = {
   resourceKey?: string;
   checkMode?: "sample" | "all";
   checkLimit?: number;
+  checkRuntimeMinutes?: number;
   title: string;
   question: string;
   scenarioContext?: string;
@@ -248,6 +255,27 @@ const trialErrorClasses = (): Record<string, string> => ({
   EVIDENCE: caseUiText("executionEvidenceIsMissing"),
   ENVIRONMENT: caseUiText("theTargetResourceOrADependentServiceCall"),
 });
+const objectCaseScopeKind = (definition?: EvalCaseDefinition, pagedObjectChecks = false) =>
+  ruleCheckScopeKind(
+    definition?.input_spec.check as EvalRuleCheck | undefined,
+    stringField(definition?.input_spec.template_rule_id),
+    pagedObjectChecks ||
+      (definition?.input_spec.check_scope as EvalRuleCheck["scope"])?.mode === "all",
+  );
+
+const objectCaseUsesPagedFullScan = (
+  definition?: EvalCaseDefinition,
+  pagedObjectChecks = false,
+) => {
+  const savedScope = definition?.input_spec.check_scope as EvalRuleCheck["scope"];
+  if (!pagedObjectChecks && savedScope?.max_runtime_minutes === undefined) return false;
+  const check = (definition?.input_spec.check ?? definition?.execution_spec.check) as
+    EvalRuleCheck | undefined;
+  return check
+    ? ruleCheckUsesPagedFullScan(check)
+    : definition?.input_spec.template_rule_id === "object-key-completeness";
+};
+
 const toForm = (draft: EvalCaseDraft, imported: boolean): CaseForm => ({
   caseType: ["functional", "scenario", "security"].includes(
     stringField(draft.definition.diagnostic_spec.case_type),
@@ -268,6 +296,8 @@ const toForm = (draft: EvalCaseDraft, imported: boolean): CaseForm => ({
         limit?: number;
       }
     )?.limit ?? 100,
+  checkRuntimeMinutes:
+    (draft.definition.input_spec.check_scope as EvalRuleCheck["scope"])?.max_runtime_minutes ?? 10,
   title: draft.definition.title,
   criteria: readCriteria(draft.definition),
   question: stringField(draft.definition.input_spec.question),
@@ -323,6 +353,7 @@ const fromForm = (
   runner?: string,
   preparedObject?: EvalCaseDefinition,
   executionResource?: EvalCaseResource,
+  pagedObjectChecks = false,
 ): EvalCaseDefinition => {
   if (values.caseType === "scenario") return buildScenarioCase(values, networkId);
   const executionMode =
@@ -385,10 +416,18 @@ const fromForm = (
   }
   if (draft?.definition.execution_spec.runner === "object_data_check" || preparedObject) {
     const definition = structuredClone(preparedObject ?? draft!.definition);
-    const scope =
-      values.checkMode === "all"
-        ? { mode: "all" }
-        : { mode: "sample", limit: values.checkLimit ?? 100 };
+    const storedScope = definition.input_spec.check_scope as EvalRuleCheck["scope"];
+    const mode = values.checkMode ?? storedScope?.mode ?? "sample";
+    const scope = ruleCheckScope(objectCaseScopeKind(definition, pagedObjectChecks), {
+      mode,
+      limit: values.checkLimit ?? storedScope?.limit,
+      ...(mode === "all" && objectCaseUsesPagedFullScan(definition, pagedObjectChecks)
+        ? {
+            max_runtime_minutes:
+              values.checkRuntimeMinutes ?? storedScope?.max_runtime_minutes ?? 10,
+          }
+        : {}),
+    });
     definition.title = values.title.trim();
     definition.input_spec = {
       ...definition.input_spec,
@@ -643,6 +682,7 @@ export function EvalCaseEditorDrawer({
   caseId,
   sourceType,
   initialResource,
+  pagedObjectChecks,
   onClose,
   onChanged,
 }: Props) {
@@ -670,6 +710,14 @@ export function EvalCaseEditorDrawer({
   const isObjectDefinition =
     (contextRevision === 0 && draft?.definition.execution_spec.runner === "object_data_check") ||
     preparedObject?.execution_spec.runner === "object_data_check";
+  const objectScopeKind = objectCaseScopeKind(
+    preparedObject ?? definitionDraft?.definition,
+    pagedObjectChecks,
+  );
+  const objectUsesPagedFullScan = objectCaseUsesPagedFullScan(
+    preparedObject ?? definitionDraft?.definition,
+    pagedObjectChecks,
+  );
   const isRelationDefinition = !!(
     preparedObject?.execution_spec.relation_rule ??
     (contextRevision === 0 && draft?.definition.execution_spec.relation_rule)
@@ -778,6 +826,7 @@ export function EvalCaseEditorDrawer({
   const currentArguments = Form.useWatch("argumentsJson", form);
   const currentFunction = Form.useWatch("callableFunction", form);
   const currentCheckLimit = Form.useWatch("checkLimit", form);
+  const currentCheckRuntime = Form.useWatch("checkRuntimeMinutes", form);
   const fieldContext = JSON.stringify([
     networkId,
     caseId,
@@ -789,6 +838,7 @@ export function EvalCaseEditorDrawer({
     currentArguments,
     checkMode,
     currentCheckLimit,
+    currentCheckRuntime,
   ]);
   const outputSchema = useMemo(
     () =>
@@ -837,11 +887,11 @@ export function EvalCaseEditorDrawer({
       if (definition?.diagnostic_spec.definition_only) setEnableOnSave(false);
       setTrialStale(true);
       if (!definition) return;
-      const scope = definition.input_spec.check_scope as
-        { mode?: string; limit?: number } | undefined;
+      const scope = definition.input_spec.check_scope as EvalRuleCheck["scope"];
       form.setFieldsValue({
         checkMode: scope?.mode === "all" ? "all" : "sample",
         checkLimit: scope?.limit ?? 100,
+        checkRuntimeMinutes: scope?.max_runtime_minutes ?? 10,
         answer: transformPrecisionSafeJSONRequest(definition.expected_spec),
       });
       const title = String(form.getFieldValue("title") ?? "").trim();
@@ -1322,6 +1372,7 @@ export function EvalCaseEditorDrawer({
                   resolvedRunner,
                   preparedObject,
                   executionResource,
+                  pagedObjectChecks,
                 ),
               },
               activate,
@@ -1339,6 +1390,7 @@ export function EvalCaseEditorDrawer({
                 resolvedRunner,
                 preparedObject,
                 executionResource,
+                pagedObjectChecks,
               ),
               activate,
             );
@@ -1353,6 +1405,7 @@ export function EvalCaseEditorDrawer({
           resolvedRunner,
           preparedObject,
           executionResource,
+          pagedObjectChecks,
         );
         setDraft({
           ...draft,
@@ -1427,6 +1480,7 @@ export function EvalCaseEditorDrawer({
         resolvedRunner,
         preparedObject,
         executionResource,
+        pagedObjectChecks,
       );
       const result = await trialEvalCase(networkId, definition);
       if (requestContext !== contextGeneration.current) return;
@@ -1483,6 +1537,7 @@ export function EvalCaseEditorDrawer({
         criteria: undefined,
         checkMode: "sample",
         checkLimit: 100,
+        checkRuntimeMinutes: 10,
       });
       setTrialStale(true);
       apply();
@@ -2245,49 +2300,56 @@ export function EvalCaseEditorDrawer({
                       </Form.Item>
                     </div>
                   )}
-                  {isObjectDefinition && (
-                    <Space align="start" style={{ width: "100%" }}>
-                      <Form.Item name="checkMode" label={evalTerm("checkScope")}>
-                        <Select
-                          style={{ width: 160 }}
-                          options={[
-                            {
-                              value: "sample",
-                              label: caseUiText("knowledgeNetwork.eval.resultUi.sampleScope"),
-                            },
-                            ...((
-                              (preparedObject ?? draft?.definition)?.input_spec.check
-                                ? ruleCheckAllowsAll(
-                                    (preparedObject ?? draft?.definition)?.input_spec
-                                      .check as EvalRuleCheck,
-                                  )
-                                : ["object-key-completeness", "object-key-uniqueness"].includes(
-                                    String(
-                                      (preparedObject ?? draft?.definition)?.input_spec
-                                        .template_rule_id,
-                                    ),
-                                  )
-                            )
-                              ? [
-                                  {
-                                    value: "all",
-                                    label: caseUiText("knowledgeNetwork.eval.suiteCaseUi.allRows"),
-                                  },
-                                ]
-                              : []),
-                          ]}
-                        />
-                      </Form.Item>
-                      {checkMode === "sample" && (
-                        <Form.Item
-                          name="checkLimit"
-                          label={caseUiText("knowledgeNetwork.eval.ruleApplication.sampleRows")}
-                          rules={[{ required: true }]}
-                        >
-                          <InputNumber min={1} max={1000} precision={0} />
-                        </Form.Item>
-                      )}
-                    </Space>
+                  {isObjectDefinition &&
+                    (objectScopeKind === "sampleOrAll" || objectScopeKind === "sample") && (
+                      <Space align="start" style={{ width: "100%" }}>
+                        {objectScopeKind === "sampleOrAll" ? (
+                          <Form.Item name="checkMode" label={evalTerm("checkScope")}>
+                            <Select
+                              style={{ width: 160 }}
+                              options={[
+                                {
+                                  value: "sample",
+                                  label: caseUiText("knowledgeNetwork.eval.resultUi.sampleScope"),
+                                },
+                                {
+                                  value: "all",
+                                  label: caseUiText("knowledgeNetwork.eval.suiteCaseUi.allRows"),
+                                },
+                              ]}
+                            />
+                          </Form.Item>
+                        ) : (
+                          <span>{caseUiText("sampleOnlyScope")}</span>
+                        )}
+                        {objectScopeKind === "sampleOrAll" &&
+                          checkMode === "all" &&
+                          objectUsesPagedFullScan && (
+                            <Form.Item
+                              name="checkRuntimeMinutes"
+                              label={caseUiText("scanRuntimeMinutes")}
+                              initialValue={10}
+                              rules={[{ required: true, type: "integer", min: 1, max: 1440 }]}
+                            >
+                              <InputNumber min={1} max={1440} precision={0} />
+                            </Form.Item>
+                          )}
+                        {(objectScopeKind === "sample" || checkMode === "sample") && (
+                          <Form.Item
+                            name="checkLimit"
+                            label={caseUiText("knowledgeNetwork.eval.ruleApplication.sampleRows")}
+                            rules={[{ required: true }]}
+                          >
+                            <InputNumber min={1} max={1000} precision={0} />
+                          </Form.Item>
+                        )}
+                      </Space>
+                    )}
+                  {isObjectDefinition && objectScopeKind === "specifiedSamples" && (
+                    <span>{caseUiText("specifiedSamplesScope")}</span>
+                  )}
+                  {isObjectDefinition && objectScopeKind === "availability" && (
+                    <span>{caseUiText("singleQueryScope")}</span>
                   )}
                   {caseType === "security" &&
                     !definitionOnly &&
@@ -2631,16 +2693,27 @@ export function EvalCaseEditorDrawer({
                         : evalTerm("inconclusive")}
                   </Tag>
                 </Space>
-                {trialResult.error_class && (
+                {trialResult.query_summary?.scan_complete === false ? (
                   <Alert
-                    type="error"
+                    type="warning"
                     showIcon
-                    message={caseUiText("trialExecutionError", {
-                      reason:
-                        trialErrorClasses()[trialResult.error_class] ?? trialResult.error_class,
+                    message={t("knowledgeNetwork.eval.resultUi.scanIncomplete", {
+                      checked: trialResult.query_summary.checked_rows,
+                      violations: trialResult.query_summary.violations,
                     })}
-                    description={trialResult.resource_query_summary?.execution_error}
                   />
+                ) : (
+                  trialResult.error_class && (
+                    <Alert
+                      type="error"
+                      showIcon
+                      message={caseUiText("trialExecutionError", {
+                        reason:
+                          trialErrorClasses()[trialResult.error_class] ?? trialResult.error_class,
+                      })}
+                      description={trialResult.resource_query_summary?.execution_error}
+                    />
+                  )
                 )}
                 <EvalRelationCheckResult summary={trialResult.resource_query_summary} />
                 <Typography.Text strong>{evalTerm("actual")}</Typography.Text>

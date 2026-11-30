@@ -11,6 +11,7 @@ import { evalTerm } from "./eval-terminology";
 import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Space, Tag } from "antd";
 import axios from "axios";
+import { transformPrecisionSafeJSONRequest } from "@/framework/request/precision-safe-json";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppServices } from "@/framework/context/use-app-services";
@@ -48,7 +49,14 @@ import {
   type EvalOverview,
 } from "./m0-run.service";
 import type { EvalTab, EvalTemplateRule } from "./types";
-import { previewRuleApplication, type RuleApplicationSeed } from "./rule-application.service";
+import { isLegacyDescriptionRule } from "./eval-template-rules";
+import {
+  previewRuleApplication,
+  type RuleApplicationRow,
+  type RuleApplicationSample,
+  type RuleApplicationSeed,
+} from "./rule-application.service";
+import { getCaseTargetSchema, type CaseSchema } from "./case-form.service";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { workspaceUi } from "./workspace-ui-text";
 
@@ -65,6 +73,8 @@ type RecommendationItem = {
   configuration: string;
   execution: string;
   reason?: string;
+  recommendation?: string;
+  scenario?: RuleApplicationRow;
 };
 type RecommendationPreview = {
   items: RecommendationItem[];
@@ -73,6 +83,9 @@ type RecommendationPreview = {
   blocked: number;
   confirmed_total: number;
   pending_total: number;
+  discarded: number;
+  scenarioCount: number;
+  actionScenarios: boolean;
 };
 type Props = {
   networkId: string;
@@ -264,7 +277,87 @@ const catalogErrorMessage = (cause: unknown) => {
 };
 
 const planItemKey = (item: RecommendationItem) =>
+  item.scenario?.key ??
   `${item.resource_kind}:${item.resource_id}:${item.target_id ?? ""}:${item.rule_id}`;
+
+function recommendationSeed(items: RecommendationItem[]): RuleApplicationSeed {
+  const resources = new Map<string, { kind: string; id: string }>();
+  const targets = new Map<string, NonNullable<RuleApplicationSeed["targets"]>[number]>();
+  for (const item of items) {
+    const resource_key = `${item.resource_kind}:${item.resource_id}`;
+    resources.set(resource_key, { kind: item.resource_kind, id: item.resource_id });
+    targets.set(JSON.stringify([resource_key, item.rule_id, item.target_id]), {
+      resource_key,
+      rule_id: item.rule_id,
+      ...(item.target_id ? { target_id: item.target_id } : {}),
+    });
+  }
+  return {
+    ruleIds: [...new Set(items.map((item) => item.rule_id))],
+    resources: [...resources.values()],
+    targets: [...targets.values()],
+    ...(items.some((item) => item.scenario)
+      ? { scenarioRows: items.flatMap((item) => (item.scenario ? [item.scenario] : [])) }
+      : {}),
+  };
+}
+
+// Keep suggested arguments only when the user supplied their values. The source
+// contract and editor still validate each field and the final save revalidates it.
+function userSuppliedArgument(value: unknown, messages: string): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => userSuppliedArgument(item, messages));
+    return items.some((item) => item === undefined) ? undefined : items;
+  }
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .flatMap(([key, item]) => {
+          const supplied = userSuppliedArgument(item, messages);
+          return supplied === undefined ? [] : [[key, supplied]];
+        }),
+    );
+  }
+  if (typeof value === "string" && value.trim())
+    return messages.includes(value) ? value : undefined;
+  if (value === undefined) return undefined;
+  const literal =
+    typeof value === "string" ? JSON.stringify(value) : transformPrecisionSafeJSONRequest(value);
+  if (!/^(?:true|false|null|""|-?\d[\d.eE+-]*)$/.test(literal)) return undefined;
+  const tokens: readonly string[] =
+    messages.match(/""|[a-zA-Z_]+|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
+  return tokens.includes(literal) ? value : undefined;
+}
+
+function requiredArgumentPaths(
+  schema: CaseSchema | undefined,
+  args: Record<string, unknown>,
+  prefix = "",
+  depth = 0,
+): string[] {
+  if (!schema || depth > 12) return [];
+  const properties = schema.properties as Record<string, CaseSchema> | undefined;
+  return (Array.isArray(schema.required) ? schema.required : []).flatMap((name: unknown) => {
+    if (typeof name !== "string") return [];
+    const path = prefix + name;
+    const value = Object.hasOwn(args, name) ? args[name] : undefined;
+    const child = properties?.[name];
+    if (
+      child?.type === "object" &&
+      (value === undefined || (value && typeof value === "object" && !Array.isArray(value)))
+    ) {
+      const missing = requiredArgumentPaths(
+        child,
+        (value ?? {}) as Record<string, unknown>,
+        path + ".",
+        depth + 1,
+      );
+      return missing.length || value !== undefined ? missing : [path];
+    }
+    return value === undefined ? [path] : [];
+  });
+}
 
 const newMessage = (
   role: AiConversationMessage["role"],
@@ -311,6 +404,7 @@ export function EvalAssistantDrawer({
   const [selectedPreviewKeys, setSelectedPreviewKeys] = useState<string[]>([]);
   const aiAbortRef = useRef<AbortController | null>(null);
   const threadIdRef = useRef<string | undefined>(undefined);
+  const actionThreads = useRef(new Map<string, string>());
   const repairController = useRef<EvalRepairController | null>(null);
   const [repairView, setRepairView] = useState<EvalRepairConversationView & { id: string }>();
   const onRepairViewChange = useCallback(
@@ -333,16 +427,6 @@ export function EvalAssistantDrawer({
     }),
     [activeSection, enabledRules.length, workspace, scan, catalogError],
   );
-  const recommendationReasons = useMemo(
-    () =>
-      new Map(
-        (proposal?.suggestions ?? []).map((item) => [
-          `${item.resource_key}:${item.rule_id}`,
-          item.reason,
-        ]),
-      ),
-    [proposal],
-  );
   const locked = repairRequest ? Boolean(activeRepairView?.locked) : aiGenerating;
 
   const appendReply = (content: string, tone?: "error") =>
@@ -360,6 +444,7 @@ export function EvalAssistantDrawer({
     aiAbortRef.current?.abort();
     aiAbortRef.current = null;
     threadIdRef.current = undefined;
+    actionThreads.current.clear();
     setAiGenerating(false);
     setConversation([]);
     setPromptRequest(undefined);
@@ -372,6 +457,7 @@ export function EvalAssistantDrawer({
     setCatalogLoading(false);
     aiAbortRef.current?.abort();
     threadIdRef.current = undefined;
+    actionThreads.current.clear();
     setAiGenerating(false);
     setConversation([]);
     setError("");
@@ -401,8 +487,11 @@ export function EvalAssistantDrawer({
       ]);
       if (catalogRequest.current !== request) return;
       setScan(resourceScan);
-      setRules(config.rules);
-      return { resourceScan, config };
+      const rules = config.rules.filter(
+        (rule) => !isLegacyDescriptionRule(rule, config.execution_support?.[rule.id]?.check),
+      );
+      setRules(rules);
+      return { resourceScan, rules };
     } catch (cause) {
       if (catalogRequest.current === request) setCatalogError(catalogErrorMessage(cause));
     } finally {
@@ -425,7 +514,7 @@ export function EvalAssistantDrawer({
       appendReply(
         workspaceUi("refreshedResourcesAndRulesResourcesAndEnabledRulesLoaded", {
           value0: loaded.resourceScan.resources.length,
-          value1: loaded.config.rules.filter((rule) => rule.enabled).length,
+          value1: loaded.rules.filter((rule) => rule.enabled).length,
         }),
       );
     });
@@ -568,6 +657,69 @@ export function EvalAssistantDrawer({
     try {
       const currentWorkspace = await loadAssistantWorkspace(prompt, controller.signal);
       if (controller.signal.aborted) return;
+      let assistantResources = scan?.resources ?? [];
+      let assistantRules = enabledRules;
+      let actionInput: { resourceKey: string; schema?: CaseSchema } | undefined;
+      if (
+        /(?:生成|构建|编写|设计|创建|generate|build|design|create).*(?:用例|场景|cases?|scenarios?)/i.test(
+          prompt,
+        )
+      ) {
+        const quotes = /[“「"]([^”」"]+)[”」"]/g;
+        const quoted = [...prompt.matchAll(quotes)].map((match) => match[1].trim());
+        const unquoted = prompt.replace(quotes, " ");
+        const readableActions = assistantResources.filter(
+          (resource) => resource.kind === "action" && Boolean(resource.name),
+        );
+        const mentionedAsAction = readableActions.filter((resource) => {
+          const escaped = resource.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return new RegExp(`${escaped}["”」]?\\s*(?:行动|action\\b)`, "i").test(prompt);
+        });
+        let action = mentionedAsAction.length
+          ? mentionedAsAction
+          : readableActions.filter((resource) => quoted.includes(resource.name));
+        if (!action.length) {
+          action = readableActions.filter((resource) => unquoted.includes(resource.name));
+        }
+        if (!action.length && quoted.length === 1 && /行动|\baction\b/i.test(prompt)) {
+          const result = await listEvalCaseResourcesPage(
+            networkId,
+            "action",
+            quoted[0],
+            1,
+            100,
+            true,
+          );
+          action = result.entries.filter(
+            (resource) => resource.kind === "action" && resource.name === quoted[0],
+          );
+          if (action.length !== 1 || result.total > 100 || result.read_issues?.length)
+            throw new Error(workspaceUi("actionTargetUnresolved"));
+        }
+        if (
+          action.length > 1 &&
+          (!action.every((resource) => quoted.includes(resource.name)) ||
+            new Set(action.map((resource) => resource.name)).size !== action.length)
+        )
+          throw new Error(workspaceUi("actionTargetUnresolved"));
+        const target = action.length === 1 ? action[0] : undefined;
+        if (target) {
+          assistantResources = [target];
+          assistantRules = enabledRules.filter((rule) => rule.kind === "action");
+          if (!assistantRules.length) throw new Error(workspaceUi("actionRuleRequired"));
+          actionInput = { resourceKey: `action:${target.id}` };
+          try {
+            const form = await getCaseTargetSchema(target, networkId);
+            actionInput.schema = form.available === false ? undefined : form.input;
+          } catch {
+            // Preflight supplies the authoritative contract or the reason it could not be read.
+          }
+        }
+      }
+      if (controller.signal.aborted) return;
+      const threadId = actionInput
+        ? actionThreads.current.get(actionInput.resourceKey)
+        : threadIdRef.current;
       const result = await runEvalAssistant({
         base: typeof window === "undefined" ? "" : window.location.origin,
         tokenProvider: {
@@ -576,24 +728,36 @@ export function EvalAssistantDrawer({
         },
         knId: networkId,
         goal: prompt,
-        resources: scan?.resources ?? [],
-        rules: enabledRules,
+        resources: assistantResources,
+        rules: assistantRules,
+        ...(actionInput ? { actionInput } : {}),
         workspace: currentWorkspace,
-        ...(threadIdRef.current ? { threadId: threadIdRef.current } : {}),
+        ...(threadId ? { threadId } : {}),
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      threadIdRef.current = result.threadId;
+      if (actionInput) {
+        if (result.threadId) actionThreads.current.set(actionInput.resourceKey, result.threadId);
+      } else {
+        threadIdRef.current = result.threadId;
+      }
       if (!result.proposal) {
         setAssistantActions(result.actions ?? []);
         appendReply(result.answer);
         return;
       }
-      if (!scan) {
+      if (!assistantResources.length) {
         appendReply(workspaceUi("noResourcesAvailableForCaseGenerationHaveBeenLoaded"), "error");
         return;
       }
-      const targets = result.proposal.suggestions.map((item) => ({
+      const suggestionsByPair = new Map<string, EvalCaseDesignProposal["suggestions"]>();
+      for (const item of result.proposal.suggestions) {
+        const key = `${item.resource_key}:${item.rule_id}`;
+        const list = suggestionsByPair.get(key) ?? [];
+        list.push(item);
+        suggestionsByPair.set(key, list);
+      }
+      const targets = [...suggestionsByPair.values()].map(([item]) => ({
         resource_key: item.resource_key,
         rule_id: item.rule_id,
       }));
@@ -603,7 +767,7 @@ export function EvalAssistantDrawer({
       }
       const resourceKeys = new Set(targets.map((target) => target.resource_key));
       const request = {
-        resources: scan.resources
+        resources: assistantResources
           .filter((resource) => resourceKeys.has(`${resource.kind}:${resource.id}`))
           .map(({ kind, id }) => ({ kind, id })),
         rule_ids: [...new Set(targets.map((target) => target.rule_id))],
@@ -611,40 +775,126 @@ export function EvalAssistantDrawer({
         page: 1,
         limit: 100,
       };
-      const first = await previewRuleApplication(networkId, request);
-      const rows = [...first.entries];
-      // Bound the visible proposal explicitly, while keeping selection across local pages.
-      for (let page = 2; rows.length < Math.min(first.total, 200); page += 1) {
-        const next = await previewRuleApplication(networkId, { ...request, page });
-        if (controller.signal.aborted) return;
-        if (!next.entries.length) break;
-        rows.push(...next.entries);
+      const readPreview = async (
+        body: typeof request & { samples?: RuleApplicationSample[]; only_samples?: boolean },
+      ) => {
+        const first = await previewRuleApplication(networkId, body);
+        const rows = [...first.entries];
+        for (
+          let page = 2;
+          !controller.signal.aborted && rows.length < Math.min(first.total, 200);
+          page++
+        ) {
+          const next = await previewRuleApplication(networkId, { ...body, page });
+          if (!next.entries.length) break;
+          rows.push(...next.entries);
+        }
+        return { rows, total: first.total };
+      };
+      const base = await readPreview(request);
+      if (controller.signal.aborted) return;
+      const replaced = new Set<string>();
+      const reasons = new Map<string, string>();
+      const preparedSamples: RuleApplicationSample[] = [];
+      const scenarioInputs = new Set<string>();
+      const userMessages = [
+        ...conversation.flatMap((entry) =>
+          entry.role === "user" && typeof entry.content === "string" ? [entry.content] : [],
+        ),
+        prompt,
+      ].join("\n");
+      for (const row of base.rows) {
+        const suggestions =
+          suggestionsByPair.get(`${row.resource.kind}:${row.resource.id}:${row.rule_id}`) ?? [];
+        reasons.set(row.key, suggestions[0]?.reason ?? "");
+        if (row.resource.kind !== "action" || row.match !== "applicable") continue;
+        for (const suggestion of suggestions) {
+          if (
+            (!suggestion.scenario && (suggestions.some((item) => item.scenario) || !actionInput)) ||
+            preparedSamples.length >= 200
+          )
+            continue;
+          const sample_id = crypto.randomUUID();
+          const { question, title, arguments: args } = suggestion.scenario ?? row.sample;
+          const supplied = userSuppliedArgument(args, userMessages) as Record<string, unknown>;
+          const argumentsValue = { ...supplied, ...row.input_contract?.system_arguments };
+          const identity = transformPrecisionSafeJSONRequest([
+            row.target_key,
+            question.replace(/\s+/g, " ").trim(),
+            argumentsValue,
+          ]);
+          if (scenarioInputs.has(identity)) continue;
+          scenarioInputs.add(identity);
+          preparedSamples.push({
+            ...row.sample,
+            sample_id,
+            title,
+            question,
+            arguments: argumentsValue,
+          });
+          reasons.set(`${row.target_key}:${sample_id}`, suggestion.reason);
+          replaced.add(row.key);
+        }
       }
-      const items: RecommendationItem[] = rows.map((row) => ({
-        resource_id: row.resource.id,
-        resource_name: row.resource_name,
-        resource_kind: row.resource.kind,
-        target_id: row.target_id,
-        target_name: row.target_name,
-        rule_id: row.rule_id,
-        rule_title: row.rule_title,
-        pending_count: row.existing_case_id ? 1 : 0,
-        configuration: row.configuration,
-        execution: row.execution,
-        status:
-          row.match !== "applicable" ? "unverified" : row.ready_for_save ? "ready" : "blocked",
-        reason:
-          row.match !== "applicable"
-            ? row.match_reason
-            : row.save_error || row.missing.join("；") || row.execution_reason,
-      }));
+      const scenarioPreview = preparedSamples.length
+        ? await readPreview({
+            ...request,
+            samples: preparedSamples,
+            only_samples: true,
+          })
+        : { rows: [], total: 0 };
+      if (controller.signal.aborted) return;
+      const scenarioKeys = new Set(scenarioPreview.rows.map((row) => row.key));
+      const rows = [...scenarioPreview.rows, ...base.rows.filter((row) => !replaced.has(row.key))];
+      const items: RecommendationItem[] = rows.slice(0, 200).map((row) => {
+        const scenario = scenarioKeys.has(row.key) ? row : undefined;
+        const missing =
+          scenario && !row.ready_for_save
+            ? requiredArgumentPaths(row.input_contract?.input, row.sample.arguments)
+            : [];
+        return {
+          resource_id: row.resource.id,
+          resource_name: row.resource_name,
+          resource_kind: row.resource.kind,
+          target_id: row.target_id,
+          target_name: row.target_name,
+          rule_id: row.rule_id,
+          rule_title: row.rule_title,
+          pending_count: row.existing_case_id ? 1 : 0,
+          configuration: row.configuration,
+          execution: row.execution,
+          status:
+            row.match !== "applicable" ? "unverified" : row.ready_for_save ? "ready" : "blocked",
+          reason:
+            row.match !== "applicable"
+              ? row.match_reason
+              : missing.length
+                ? workspaceUi("missingScenarioArguments", { fields: missing.join("、") })
+                : row.save_error || row.missing.join("；") || row.execution_reason,
+          recommendation: reasons.get(row.key),
+          scenario,
+        };
+      });
+      const scenarioCount = scenarioPreview.total;
+      const proposedScenarios = result.proposal.suggestions.filter((item) => item.scenario).length;
+      const actionScenarios = !!actionInput || proposedScenarios > 0;
       const nextPreview: RecommendationPreview = {
         items,
-        total: first.total,
+        total: base.total - replaced.size + scenarioCount,
         ready: items.filter((item) => item.status === "ready").length,
         blocked: items.filter((item) => item.status === "blocked").length,
         confirmed_total: 0,
         pending_total: items.filter((item) => item.pending_count > 0).length,
+        scenarioCount,
+        actionScenarios,
+        discarded:
+          (result.proposal.discarded ?? 0) +
+          Math.max(
+            0,
+            (actionInput && !proposedScenarios
+              ? result.proposal.suggestions.length
+              : proposedScenarios) - scenarioCount,
+          ),
       };
       setProposal(result.proposal);
       setPreview(nextPreview);
@@ -652,15 +902,24 @@ export function EvalAssistantDrawer({
         nextPreview.items.filter((item) => item.status !== "unverified").map(planItemKey),
       );
       appendReply(
-        workspaceUi("recommendationPreflightSummary", {
-          value0: result.proposal.summary || result.answer,
-          value1: first.total,
-          value2: items.length,
-          value3:
-            items.length < first.total
-              ? workspaceUi("narrowRecommendationScope")
-              : workspaceUi("configurableRecommendationsHint"),
-        }),
+        actionScenarios
+          ? workspaceUi("scenarioPreflightSummary", {
+              count: nextPreview.scenarioCount,
+              blocked: items.filter((item) => item.scenario && item.status === "blocked").length,
+              ready: items.filter((item) => item.scenario && item.status === "ready").length,
+              unavailable: items.filter((item) => item.scenario && item.status === "unverified")
+                .length,
+              discarded: nextPreview.discarded,
+            })
+          : workspaceUi("recommendationPreflightSummary", {
+              value0: result.proposal.summary || result.answer,
+              value1: nextPreview.total,
+              value2: items.length,
+              value3:
+                items.length < nextPreview.total
+                  ? workspaceUi("narrowRecommendationScope")
+                  : workspaceUi("configurableRecommendationsHint"),
+            }),
       );
     } catch (cause) {
       if (controller.signal.aborted) {
@@ -883,8 +1142,13 @@ export function EvalAssistantDrawer({
             <Space wrap size={6}>
               {proposal ? (
                 <Tag>
-                  {workspaceUi("aIRecommendations")} {proposal.suggestions.length}{" "}
-                  {workspaceUi("cases", { count: proposal.suggestions.length })}
+                  {workspaceUi(preview.actionScenarios ? "validScenarios" : "aIRecommendations")}{" "}
+                  {preview.actionScenarios ? preview.scenarioCount : proposal.suggestions.length}{" "}
+                  {workspaceUi("cases", {
+                    count: preview.actionScenarios
+                      ? preview.scenarioCount
+                      : proposal.suggestions.length,
+                  })}
                 </Tag>
               ) : null}
               <Tag color="success">
@@ -914,7 +1178,8 @@ export function EvalAssistantDrawer({
                 title: evalTerm("checkTarget"),
                 width: 220,
                 ellipsis: true,
-                render: (_, item) => item.target_name || item.resource_name,
+                render: (_, item) =>
+                  item.scenario?.sample.title ?? (item.target_name || item.resource_name),
               },
               {
                 title: evalTerm("relatedRule"),
@@ -926,11 +1191,7 @@ export function EvalAssistantDrawer({
                 title: workspaceUi("recommendationReason"),
                 ellipsis: true,
                 render: (_, item) =>
-                  recommendationReasons.get(
-                    `${item.resource_kind}:${item.resource_id}:${item.rule_id}`,
-                  ) ||
-                  item.reason ||
-                  workspaceUi("ruleApplicabilityMatched"),
+                  item.recommendation || item.reason || workspaceUi("ruleApplicabilityMatched"),
               },
               {
                 title: workspaceUi("knowledgeNetwork.eval.templateUi.columns.enabled"),
@@ -960,19 +1221,7 @@ export function EvalAssistantDrawer({
                 render: (_, item) =>
                   item.status === "blocked" ? (
                     <Button
-                      onClick={() =>
-                        onApplyRules?.({
-                          ruleIds: [item.rule_id],
-                          resources: [{ kind: item.resource_kind, id: item.resource_id }],
-                          targets: [
-                            {
-                              resource_key: `${item.resource_kind}:${item.resource_id}`,
-                              rule_id: item.rule_id,
-                              ...(item.target_id ? { target_id: item.target_id } : {}),
-                            },
-                          ],
-                        })
-                      }
+                      onClick={() => onApplyRules?.(recommendationSeed([item]))}
                       size="small"
                       type="link"
                     >
@@ -1006,21 +1255,7 @@ export function EvalAssistantDrawer({
                   const items = preview.items.filter((item) =>
                     selectedPreviewKeys.includes(planItemKey(item)),
                   );
-                  const resources = new Map(
-                    items.map((item) => [
-                      `${item.resource_kind}:${item.resource_id}`,
-                      { kind: item.resource_kind, id: item.resource_id },
-                    ]),
-                  );
-                  onApplyRules({
-                    ruleIds: [...new Set(items.map((item) => item.rule_id))],
-                    resources: [...resources.values()],
-                    targets: items.map((item) => ({
-                      resource_key: `${item.resource_kind}:${item.resource_id}`,
-                      rule_id: item.rule_id,
-                      ...(item.target_id ? { target_id: item.target_id } : {}),
-                    })),
-                  });
+                  onApplyRules(recommendationSeed(items));
                 }}
               >
                 {t("knowledgeNetwork.eval.ruleApplication.batchApply")}

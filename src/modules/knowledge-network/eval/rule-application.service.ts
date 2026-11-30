@@ -23,6 +23,7 @@ export type RuleApplicationSeed = {
   targets?: RuleApplicationTarget[];
   ruleIds: string[];
   resources?: RuleApplicationResource[];
+  scenarioRows?: RuleApplicationRow[];
 };
 export type RuleApplicationSample = {
   definition_only?: boolean;
@@ -40,6 +41,7 @@ export type RuleApplicationSample = {
   evidence_refs?: string[];
 };
 export type RuleApplicationRow = {
+  paged_full_scope?: boolean;
   check?: EvalRuleCheck;
   input_contract?: CaseTargetSchema;
   prepared_definition?: EvalCaseDefinition;

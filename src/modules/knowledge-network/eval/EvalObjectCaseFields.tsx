@@ -6,8 +6,17 @@
  */
 
 import { EvalDeclarationCaseFields } from "./EvalDeclarationCaseFields";
+import { isLegacyDescriptionRule, templateRuleScopeText } from "./eval-template-rules";
 import { EvalRuleProgramFields } from "./EvalRuleProgramFields";
-import { newRuleProgram, validateRuleProgram, type EvalRuleProgram } from "./rule-check-model";
+import {
+  newRuleProgram,
+  ruleCheckCapabilityText,
+  ruleCheckScope,
+  ruleCheckScopeKind,
+  validateRuleProgram,
+  type EvalRuleCheck,
+  type EvalRuleProgram,
+} from "./rule-check-model";
 import { caseUiText } from "./case-ui-text";
 import { evalScalarText } from "./eval-scalar-text";
 
@@ -28,6 +37,23 @@ import { EvalDefinitionOnlyFields } from "./EvalDefinitionOnlyFields";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { getKnowledgeNetworkObjectTypeDetail } from "../services/object-type.service";
 import type { ObjectTypeDetail } from "../types/object-type";
+
+function propertyRuleMatchesType(
+  rule: EvalTemplateConfig["rules"][number],
+  type: "dataProperty" | "logicProperty",
+) {
+  const target = rule.check?.declaration?.target;
+  if (target === "property") return true;
+  if (target === "dataProperty") return type === "dataProperty";
+  if (
+    target === "logicProperty" ||
+    rule.id === "object-logic-property" ||
+    rule.id.startsWith("logic-property-")
+  ) {
+    return type === "logicProperty";
+  }
+  return type === "dataProperty";
+}
 
 function propertyFieldName(row: RuleApplicationRow) {
   const prefix = `${row.resource_name} / `;
@@ -68,17 +94,18 @@ export function EvalObjectCaseFields({
   );
   const [rows, setRows] = useState<RuleApplicationRow[]>([]);
   const [target, setTarget] = useState<string>();
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [propertyKey, setPropertyKey] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [configRetry, setConfigRetry] = useState(0);
+  const [propertyRetry, setPropertyRetry] = useState(0);
   const [propertyDetails, setPropertyDetails] = useState<{
     networkId: string;
     resourceId: string;
     detail: ObjectTypeDetail;
   }>();
+  const [propertyError, setPropertyError] = useState(false);
   const [sampleRows, setSampleRows] = useState("");
   const [businessProgram, setBusinessProgram] = useState<EvalRuleProgram>(() =>
     newRuleProgram("objectType"),
@@ -92,13 +119,14 @@ export function EvalObjectCaseFields({
   const [filterOperator, setFilterOperator] = useState("eq");
   const [filterValue, setFilterValue] = useState("");
   const generation = useRef(0);
+  const recheckSelection = useRef(false);
   const invalidate = useCallback(() => {
     generation.current++;
   }, []);
   useEffect(() => {
     invalidate();
     return invalidate;
-  }, [networkId, resource.kind, resource.id, ruleId, target, invalidate]);
+  }, [networkId, resource.kind, resource.id, ruleId, target, propertyKey, invalidate]);
   useEffect(() => {
     setSampleRows("");
     setBusinessProgram(newRuleProgram("objectType"));
@@ -106,7 +134,7 @@ export function EvalObjectCaseFields({
     setSampleRefs("");
     setSampleFields("");
     setFilterValue("");
-  }, [networkId, resource.kind, resource.id, ruleId]);
+  }, [networkId, resource.kind, resource.id, ruleId, propertyKey]);
   useEffect(() => {
     let active = true;
     setError("");
@@ -120,132 +148,183 @@ export function EvalObjectCaseFields({
     return () => {
       active = false;
     };
-  }, [networkId, retry]);
+  }, [networkId, configRetry]);
   const rules = useMemo(
-    () => config?.rules.filter((r) => r.kind === kind && r.enabled) ?? [],
+    () =>
+      config?.rules.filter(
+        (rule) =>
+          rule.kind === kind &&
+          rule.enabled &&
+          !isLegacyDescriptionRule(rule, config.execution_support?.[rule.id]?.check),
+      ) ?? [],
     [config, kind],
   );
   useEffect(() => {
     setPropertyDetails(undefined);
+    setPropertyError(false);
     if (kind !== "objectProperty") return;
     let active = true;
-    void getKnowledgeNetworkObjectTypeDetail(networkId, resource.id, { skipErrorToast: true })
+    void getKnowledgeNetworkObjectTypeDetail(networkId, resource.id, {
+      skipErrorToast: true,
+      includeOperations: false,
+    })
       .then((detail) => {
-        if (active && detail) setPropertyDetails({ networkId, resourceId: resource.id, detail });
+        if (!active) return;
+        if (detail) setPropertyDetails({ networkId, resourceId: resource.id, detail });
+        else setPropertyError(true);
       })
-      // A display-name lookup must not block an otherwise valid check. Fall
-      // back to the field names already supplied by the authorized preview.
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setPropertyError(true);
+      });
     return () => {
       active = false;
     };
-  }, [kind, networkId, resource.id, retry]);
-  const propertyNames = useMemo(() => {
-    if (propertyDetails?.networkId !== networkId || propertyDetails.resourceId !== resource.id)
-      return new Map<string, string>();
-    const logical = ruleId === "object-logic-property" || ruleId?.startsWith("logic-property-");
-    const properties = logical
-      ? propertyDetails.detail.logicProperties
-      : propertyDetails.detail.dataProperties;
-    return new Map(properties.map((p) => [p.name, p.displayName.trim() || p.name]));
-  }, [propertyDetails, networkId, resource.id, ruleId]);
-  const propertySearch = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    if (kind !== "objectProperty" || !needle) return undefined;
-    const matches = [...propertyNames].filter(([name, label]) =>
-      `${name}\n${label}`.toLocaleLowerCase().includes(needle),
-    );
-    // Keep ordinary field-name searches server-paginated. Only translate when
-    // a business name matches that the server's technical-name filter misses.
-    if (!matches.some(([name]) => !name.toLocaleLowerCase().includes(needle))) return undefined;
-    return new Set(matches.map(([name]) => name));
-  }, [query, kind, propertyNames]);
+  }, [kind, networkId, resource.id, propertyRetry]);
+
+  const detail =
+    propertyDetails?.networkId === networkId && propertyDetails.resourceId === resource.id
+      ? propertyDetails.detail
+      : undefined;
+  const properties = useMemo(() => {
+    const options = (
+      entries: ObjectTypeDetail["dataProperties"] | ObjectTypeDetail["logicProperties"],
+      type: "dataProperty" | "logicProperty",
+    ) =>
+      entries.map(({ name, displayName }) => ({
+        key: `${type}:${name}`,
+        name,
+        label: displayName.trim() || name,
+        type,
+      }));
+    return detail
+      ? [
+          ...options(detail.dataProperties, "dataProperty"),
+          ...options(detail.logicProperties, "logicProperty"),
+        ]
+      : [];
+  }, [detail]);
+  const initialTargetName = evalScalarText(initialDefinition?.diagnostic_spec.target_name ?? "");
+  const prefix = `${resource.name} / `;
+  const initialName = initialTargetName.startsWith(prefix)
+    ? initialTargetName.slice(prefix.length)
+    : initialTargetName;
+  const initialRule = rules.find(
+    (rule) => rule.id === initialDefinition?.diagnostic_spec.template_rule_id,
+  );
+  const initialProperty = properties.find(
+    (entry) =>
+      entry.name === initialName &&
+      (!initialRule || propertyRuleMatchesType(initialRule, entry.type)),
+  );
+  const property =
+    properties.find((entry) => entry.key === propertyKey) ??
+    (propertyKey === undefined ? initialProperty : undefined);
+  const propertyRules = useMemo(
+    () => (property ? rules.filter((rule) => propertyRuleMatchesType(rule, property.type)) : []),
+    [rules, property],
+  );
+  const instanceRuleId = kind === "objectType" ? ruleId : undefined;
+  const previewRuleIds = useMemo(
+    () =>
+      kind === "objectProperty"
+        ? propertyRules.map((rule) => rule.id)
+        : instanceRuleId
+          ? [instanceRuleId]
+          : [],
+    [kind, propertyRules, instanceRuleId],
+  );
+  const hasConfig = !!config;
+  const initialTargetId = evalScalarText(initialDefinition?.diagnostic_spec.target_id ?? "");
+  const initialRuleId = evalScalarText(initialDefinition?.diagnostic_spec.template_rule_id ?? "");
   useEffect(() => {
     onPrepared(undefined);
     setBusy(false);
     setRows([]);
     setTarget(undefined);
-    setTotal(0);
-    if (!ruleId) return;
+    if (!previewRuleIds.length) {
+      if (recheckSelection.current && hasConfig) {
+        recheckSelection.current = false;
+        setRuleId(undefined);
+      }
+      return;
+    }
     let active = true;
     setBusy(true);
     setError("");
-    const timer = window.setTimeout(
-      () => {
-        const request = {
-          resources: [{ kind: resource.kind, id: resource.id }],
-          rule_ids: [ruleId],
-          page: propertySearch ? 1 : page,
-          limit: 100,
-          ...(propertySearch
-            ? propertySearch.size === 1
-              ? { q: [...propertySearch][0] }
-              : {}
-            : query
-              ? { q: query }
-              : {}),
-        };
-        void previewRuleApplication(networkId, request)
-          .then(async (value) => {
-            if (!active || !propertySearch) return value;
-            const matches = value.entries.filter((r) => propertySearch.has(propertyFieldName(r)));
-            // Business-name matches can span server pages (including several
-            // fields sharing a display name). Keep only actual preview targets.
-            for (let next = 2; (next - 1) * value.limit < value.total; next++) {
-              if (!active) return value;
-              const more = await previewRuleApplication(networkId, { ...request, page: next });
-              matches.push(...more.entries.filter((r) => propertySearch.has(propertyFieldName(r))));
-            }
-            return {
-              ...value,
-              page,
-              total: matches.length,
-              entries: matches.slice((page - 1) * value.limit, page * value.limit),
-            };
-          })
-          .then((value) => {
-            if (!active) return;
-            setRows(value.entries);
-            setTotal(value.total);
-            const previousTarget = value.entries.find(
-              (row) => row.target_id === initialDefinition?.diagnostic_spec.target_id,
-            );
-            if (previousTarget) setTarget(previousTarget.target_key);
-            if (kind === "objectType" && value.entries.length === 1) {
-              const row = value.entries[0];
-              setTarget(row.target_key);
-              if (row.match === "applicable" && row.prepared_definition && row.ready_for_save) {
-                onPrepared(row.prepared_definition);
-              }
-            }
-          })
-          .catch(() => {
-            if (active) setError(caseUiText("failedToLoadTheCheckConfigurationTryAgain"));
-          })
-          .finally(() => {
-            if (active) setBusy(false);
+    const request = {
+      resources: [{ kind: resource.kind, id: resource.id }],
+      rule_ids: previewRuleIds,
+      page: 1,
+      limit: 100,
+      ...(property ? { q: property.name } : {}),
+    };
+    const load = async () => {
+      const first = await previewRuleApplication(networkId, request);
+      if (!property) return first.entries;
+      const matches = first.entries.filter((row) => propertyFieldName(row) === property.name);
+      for (let page = 2; active && (page - 1) * first.limit < first.total; page++) {
+        const next = await previewRuleApplication(networkId, { ...request, page });
+        matches.push(...next.entries.filter((row) => propertyFieldName(row) === property.name));
+      }
+      return matches;
+    };
+    void load()
+      .then((entries) => {
+        if (!active) return;
+        setRows(entries);
+        if (kind === "objectProperty" && recheckSelection.current) {
+          recheckSelection.current = false;
+          setRuleId((selected) => {
+            const matches = entries.filter((entry) => entry.rule_id === selected);
+            return matches.length === 1 && matches[0].match === "applicable" ? selected : undefined;
           });
-      },
-      query ? 250 : 0,
-    );
+        }
+        if (kind === "objectType" && entries.length === 1) {
+          const row = entries[0];
+          setTarget(row.target_key);
+          if (row.match === "applicable" && row.ready_for_save) onPrepared(row.prepared_definition);
+        }
+      })
+      .catch(() => {
+        if (active) setError(caseUiText("failedToLoadTheCheckConfigurationTryAgain"));
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
     return () => {
       active = false;
-      window.clearTimeout(timer);
     };
   }, [
     networkId,
     resource.kind,
     resource.id,
-    ruleId,
+    previewRuleIds,
     kind,
-    query,
-    propertySearch,
-    page,
+    property,
     retry,
     onPrepared,
-    initialDefinition?.diagnostic_spec.target_id,
+    hasConfig,
   ]);
+  const propertyRows = useMemo(() => {
+    const grouped = new Map<string, RuleApplicationRow[]>();
+    for (const row of rows) {
+      const matches = grouped.get(row.rule_id);
+      if (matches) matches.push(row);
+      else grouped.set(row.rule_id, [row]);
+    }
+    return new Map(
+      [...grouped].map(([id, matches]) => [
+        id,
+        matches.length === 1
+          ? matches[0]
+          : id === initialRuleId
+            ? matches.find((row) => row.target_id === initialTargetId)
+            : undefined,
+      ]),
+    );
+  }, [rows, initialRuleId, initialTargetId]);
   const selectedRule = rules.find((r) => r.id === ruleId);
+  const scopeText = selectedRule && templateRuleScopeText(selectedRule);
   const checkType =
     selectedRule?.check?.type ?? config?.execution_support?.[ruleId ?? ""]?.check?.type;
   const definitionOnly =
@@ -257,7 +336,24 @@ export function EvalObjectCaseFields({
     modeCallback.current?.(definitionOnly);
     return () => modeCallback.current?.(false);
   }, [definitionOnly]);
-  const selectedRow = rows.find((r) => r.target_key === target);
+  const selectedRow =
+    kind === "objectProperty" && ruleId
+      ? propertyRows.get(ruleId)
+      : rows.find((row) => row.target_key === target);
+  useEffect(() => {
+    if (
+      kind === "objectProperty" &&
+      !definitionOnly &&
+      checkType !== "declaration" &&
+      checkType !== "logical_property"
+    ) {
+      onPrepared(
+        selectedRow?.match === "applicable" && selectedRow.ready_for_save
+          ? selectedRow.prepared_definition
+          : undefined,
+      );
+    }
+  }, [kind, selectedRow, definitionOnly, checkType, onPrepared]);
   const selectedTarget = useMemo(
     () => (selectedRow ? { id: selectedRow.target_id, name: selectedRow.target_name } : undefined),
     [selectedRow],
@@ -271,6 +367,9 @@ export function EvalObjectCaseFields({
   const needsSamples =
     needsProgram ||
     ["instance_lookup", "mapped_values", "property_filter"].includes(checkType ?? "");
+  const checkCapability = config?.check_capabilities?.find(
+    (capability) => capability.type === checkType,
+  );
   const editSample = (set: (value: string) => void, value: string) => {
     generation.current++;
     setBusy(false);
@@ -279,7 +378,7 @@ export function EvalObjectCaseFields({
     onPrepared(undefined);
   };
   const prepareSample = async () => {
-    const row = rows.find((item) => item.target_key === target);
+    const row = selectedRow;
     if (!row || !ruleId) return;
     const current = ++generation.current;
     onPrepared(undefined);
@@ -314,16 +413,27 @@ export function EvalObjectCaseFields({
         args.operator = filterOperator;
         args.value = parsePrecisionPreservingJSON(filterValue);
       }
+      const scopeKind = needsProgram
+        ? ruleCheckScopeKind({ type: "program", program: businessProgram })
+        : "specifiedSamples";
       const preview = await previewRuleApplication(networkId, {
         resources: [{ kind: resource.kind, id: resource.id }],
         rule_ids: [ruleId],
-        samples: [{ ...row.sample, arguments: args }],
+        samples: [
+          {
+            ...row.sample,
+            arguments: args,
+            scope:
+              ruleCheckScope(scopeKind, row.sample.scope as EvalRuleCheck["scope"]) ??
+              row.sample.scope,
+          },
+        ],
         only_samples: true,
         page: 1,
         limit: 100,
       });
       if (current !== generation.current) return;
-      const prepared = preview.entries.find((item) => item.target_key === target);
+      const prepared = preview.entries.find((item) => item.target_key === row.target_key);
       if (!prepared?.ready_for_save || !prepared.prepared_definition) {
         setError(
           prepared?.missing.join("；") ||
@@ -333,7 +443,7 @@ export function EvalObjectCaseFields({
         return;
       }
       setRows((currentRows) =>
-        currentRows.map((item) => (item.target_key === target ? prepared : item)),
+        currentRows.map((item) => (item.target_key === row.target_key ? prepared : item)),
       );
       onPrepared(prepared.prepared_definition);
     } catch {
@@ -361,22 +471,55 @@ export function EvalObjectCaseFields({
             ]}
             onChange={(value) => {
               setKind(value);
+              recheckSelection.current = false;
               setRecordDefinition(false);
               setRuleId(undefined);
-              setQuery("");
-              setPage(1);
+              setPropertyKey("");
+              setError("");
               onPrepared(undefined);
             }}
           />
         </div>
-        <div>
+        {kind === "objectProperty" && (
+          <div>
+            <EvalFieldLabel required>{caseUiText("propertyToCheckRequired")}</EvalFieldLabel>
+            <Select
+              aria-label={caseUiText("knowledgeNetwork.eval.relationChecks.property")}
+              style={{ width: "100%" }}
+              placeholder={caseUiText("selectAnActualPropertyToCheckSearchBy")}
+              showSearch
+              optionFilterProp="searchText"
+              loading={!detail && !propertyError}
+              value={property?.key}
+              disabled={!!initialDefinition?.diagnostic_spec.definition_only}
+              options={properties.map((entry) => ({
+                value: entry.key,
+                label:
+                  entry.type === "logicProperty"
+                    ? t("knowledgeNetwork.eval.objectRuleUi.logicalField", { field: entry.label })
+                    : entry.label,
+                searchText: `${entry.name} ${entry.label}`,
+              }))}
+              onChange={(value) => {
+                setPropertyKey(value);
+                setRows([]);
+                setBusy(true);
+                recheckSelection.current = true;
+                setError("");
+                setRecordDefinition(false);
+                onPrepared(undefined);
+              }}
+            />
+          </div>
+        )}
+        <div style={kind === "objectProperty" ? { gridColumn: "1 / -1" } : undefined}>
           <EvalFieldLabel
             required
             hint={
               selectedRule &&
-              (config?.check_capabilities?.find((capability) => capability.type === checkType)
-                ?.help ??
-                selectedRule.description)
+              (checkCapability
+                ? ruleCheckCapabilityText(checkCapability, "help")
+                : selectedRule.description)
             }
           >
             {caseUiText("checkRequired")}
@@ -388,87 +531,44 @@ export function EvalObjectCaseFields({
             style={{ width: "100%" }}
             placeholder={definitionText("chooseCheck")}
             value={ruleId}
-            disabled={!!initialDefinition?.diagnostic_spec.definition_only}
-            loading={!config && !error}
-            options={rules.map((r) => ({
-              value: r.id,
-              label: r.title,
-
-              title: config?.execution_support?.[r.id]?.reason,
-            }))}
+            disabled={
+              !!initialDefinition?.diagnostic_spec.definition_only ||
+              (kind === "objectProperty" && (!property || busy || !!error))
+            }
+            loading={(!config && !error) || (kind === "objectProperty" && busy)}
+            options={(kind === "objectProperty" ? propertyRules : rules).map((rule) => {
+              const entry = propertyRows.get(rule.id);
+              const unavailable = kind === "objectProperty" && entry?.match !== "applicable";
+              const reason = unavailable
+                ? (entry?.match === "not_applicable"
+                    ? templateRuleScopeText(rule)
+                    : entry?.match_reason) ||
+                  entry?.match_reason ||
+                  text("propertyRuleUnavailable")
+                : config?.execution_support?.[rule.id]?.reason;
+              return {
+                value: rule.id,
+                label: rule.title,
+                disabled: unavailable,
+                title: reason,
+                reason: unavailable ? reason : undefined,
+              };
+            })}
+            optionRender={({ data }) => (
+              <>
+                <div>{data.label}</div>
+                {data.reason && <Typography.Text type="secondary">{data.reason}</Typography.Text>}
+              </>
+            )}
             onChange={(value) => {
               setRuleId(value);
               setRecordDefinition(false);
-              setQuery("");
-              setPage(1);
               onPrepared(undefined);
             }}
           />
         </div>
       </div>
       {busy && <Spin size="small" />}
-      {kind === "objectProperty" && ruleId && (
-        <>
-          <div>
-            <EvalFieldLabel required>{caseUiText("propertyToCheckRequired")}</EvalFieldLabel>
-            <Select
-              aria-label={caseUiText("knowledgeNetwork.eval.relationChecks.property")}
-              style={{ width: "100%" }}
-              placeholder={caseUiText("selectAnActualPropertyToCheckSearchBy")}
-              showSearch
-              filterOption={false}
-              loading={busy}
-              value={target}
-              onSearch={(value) => {
-                setQuery(value);
-                setPage(1);
-              }}
-              options={rows.map((r) => ({
-                value: r.target_key,
-                label: propertyNames.get(propertyFieldName(r)) || propertyFieldName(r),
-                // Users must be able to select a visible target to inspect why
-                // it is not executable. Selection never grants execution.
-                disabled: r.match === "excluded" || r.match === "disabled",
-                title: r.match_reason || r.execution_reason,
-              }))}
-              onChange={(key) => {
-                const row = rows.find((r) => r.target_key === key);
-                setTarget(key);
-                onPrepared(
-                  !definitionOnly && row?.match === "applicable" && row.ready_for_save
-                    ? row.prepared_definition
-                    : undefined,
-                );
-              }}
-            />
-          </div>
-          {total > 100 && (
-            <Space>
-              <Button
-                size="small"
-                disabled={page === 1 || busy}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                {caseUiText("previous")}
-              </Button>
-              <Typography.Text type="secondary">
-                {caseUiText("page")}
-                {page}
-                {caseUiText("of")}
-                {total}
-                {caseUiText("matches")}
-              </Typography.Text>
-              <Button
-                size="small"
-                disabled={page * 100 >= total || busy}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                {caseUiText("next")}
-              </Button>
-            </Space>
-          )}
-        </>
-      )}
       {!definitionOnly && checkType === "declaration" && selectedRow?.match === "applicable" && (
         <EvalDeclarationCaseFields
           key={selectedRow.target_key}
@@ -535,32 +635,33 @@ export function EvalObjectCaseFields({
             message={t("knowledgeNetwork.eval.objectRuleUi.targetNotReady", {
               target:
                 kind === "objectProperty"
-                  ? propertyNames.get(propertyFieldName(selectedRow)) ||
-                    propertyFieldName(selectedRow)
+                  ? property?.label || propertyFieldName(selectedRow)
                   : resource.name,
             })}
             description={
               <>
                 <div>{selectedReason}</div>
-                {selectedRow.match === "not_applicable" && selectedRule.appliesWhen && (
+                {selectedRow.match === "not_applicable" && scopeText && (
                   <div>
                     {t("knowledgeNetwork.eval.objectRuleUi.applicability", {
-                      condition: selectedRule.appliesWhen,
+                      condition: scopeText,
                     })}
                   </div>
                 )}
               </>
             }
             action={
-              <Button
-                size="small"
-                onClick={() => {
-                  onPrepared(undefined);
-                  setRecordDefinition(true);
-                }}
-              >
-                {definitionText("configure")}
-              </Button>
+              selectedRow.match === "applicable" && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    onPrepared(undefined);
+                    setRecordDefinition(true);
+                  }}
+                >
+                  {definitionText("configure")}
+                </Button>
+              )
             }
           />
         )}
@@ -614,6 +715,7 @@ export function EvalObjectCaseFields({
                 />
               </label>
               <EvalRuleProgramFields
+                key={JSON.stringify([networkId, resource.id, ruleId])}
                 kind="objectType"
                 value={businessProgram}
                 onChange={(value) => {
@@ -628,7 +730,13 @@ export function EvalObjectCaseFields({
           ) : (
             <label style={{ display: "block", width: "100%" }}>
               <EvalFieldLabel
-                hint={text(checkType === "mapped_values" ? "mappingHelp" : "sampleHelp")}
+                hint={text(
+                  checkType === "mapped_values"
+                    ? "mappingHelp"
+                    : checkType === "instance_lookup"
+                      ? "lookupHelp"
+                      : "sampleHelp",
+                )}
               >
                 {text("rows")}
               </EvalFieldLabel>
@@ -655,7 +763,7 @@ export function EvalObjectCaseFields({
           <Button
             loading={busy}
             disabled={
-              !target ||
+              !selectedRow ||
               (needsProgram ? !standardVersion.trim() || !sampleRefs.trim() : !sampleRows.trim())
             }
             onClick={() => void prepareSample()}
@@ -669,13 +777,20 @@ export function EvalObjectCaseFields({
           {caseUiText("noMatchingCheckTargetsAreAvailableForThis")}
         </Typography.Text>
       )}
-      {error && (
+      {(error || propertyError) && (
         <Alert
           type="error"
           showIcon
-          message={error}
+          message={propertyError ? text("propertyLoadFailed") : error}
           action={
-            <Button size="small" onClick={() => setRetry((v) => v + 1)}>
+            <Button
+              size="small"
+              onClick={() => {
+                if (propertyError) setPropertyRetry((v) => v + 1);
+                else if (!config) setConfigRetry((v) => v + 1);
+                else setRetry((v) => v + 1);
+              }}
+            >
               {caseUiText("knowledgeNetwork.eval.suiteCaseUi.retry")}
             </Button>
           }
