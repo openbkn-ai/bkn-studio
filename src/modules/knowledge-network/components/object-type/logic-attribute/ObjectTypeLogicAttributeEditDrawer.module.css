@@ -63,3 +63,60 @@
 .trialResult code {
   margin-left: 8px;
 }
+
+.sectionHead {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.sectionHead .settingTitle {
+  margin-bottom: 0;
+}
+
+.ai {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.aiIcon {
+  color: var(--color-text-secondary);
+}
+
+.aiStatus {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  margin: -8px 0 12px;
+}
+
+.aiError {
+  margin: -8px 0 12px;
+}
+
+.preview {
+  margin-top: 12px;
+}
+
+.previewTitle {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  margin-bottom: 4px;
+}
+
+.preview pre {
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 20px;
+  margin: 0;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
