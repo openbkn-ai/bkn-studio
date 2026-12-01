@@ -39,6 +39,13 @@ function snapshot(overrides: Partial<EntitlementView> = {}): EntitlementView {
 }
 
 describe("filterNavByCapability", () => {
+  it("marks the SSO navigation entry as Enterprise", () => {
+    const system = consoleNavigation.find((item) => item.key === "system-management");
+    const sso = system?.children?.find((item) => item.key === "sso-management");
+    expect(sso?.paidCapability).toBe(CAPABILITIES.SSO);
+    expect(sso?.paidEdition).toBe("enterprise");
+  });
+
   it("能用的入口原样通过,不打 locked", () => {
     const result = filterNavByCapability(
       items,
