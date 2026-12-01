@@ -54,7 +54,7 @@ export const systemAdminModuleManifest = {
       id: "system-admin.sso",
       exportName: "SSOManagementScene",
       description:
-        "Manage external OIDC identity providers, browser sign-in and token exchange. Professional and higher editions.",
+        "Manage external OIDC identity providers, browser sign-in and token exchange. Enterprise and higher editions.",
       inputs: [],
     },
     {
