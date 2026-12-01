@@ -134,6 +134,73 @@ describe("runCypherQuery", () => {
   });
 });
 
+describe("cypherErrorFrom nested envelopes", () => {
+  const inner = {
+    error_code: "BknBackend.Cypher.QueryFailed",
+    description: "The compiled query failed.",
+    error_details: "",
+  };
+  const outer = {
+    error_code: "agentRetrieval.InternalServerError.CommonExternalServerError",
+    description: "Dependency failed",
+  };
+
+  it("reads a direct bkn-backend envelope", () => {
+    expect(cypherErrorFrom(inner, 500, "")).toEqual({
+      code: "BknBackend.Cypher.QueryFailed",
+      message: "The compiled query failed.",
+    });
+  });
+
+  it("unwraps an inner envelope held as an object", () => {
+    expect(cypherErrorFrom({ ...outer, error_details: inner }, 500, "")).toEqual({
+      code: "BknBackend.Cypher.QueryFailed",
+      message: "The compiled query failed.",
+    });
+  });
+
+  it("unwraps an inner envelope held as JSON text", () => {
+    expect(
+      cypherErrorFrom(
+        { ...outer, error_details: JSON.stringify({ ...inner, error_details: "line 1" }) },
+        500,
+        "",
+      ),
+    ).toEqual({
+      code: "BknBackend.Cypher.QueryFailed",
+      message: "The compiled query failed.: line 1",
+    });
+  });
+
+  it("keeps the outer envelope when its details are plain text or not an envelope", () => {
+    expect(cypherErrorFrom({ ...outer, error_details: "not json {" }, 500, "")).toEqual({
+      code: outer.error_code,
+      message: "Dependency failed: not json {",
+    });
+    expect(cypherErrorFrom({ ...outer, error_details: { message: "x" } }, 500, "")).toEqual({
+      code: outer.error_code,
+      message: "Dependency failed: x",
+    });
+  });
+
+  it("collects stale mappings from the inner envelope, or from the top level", () => {
+    const stale = { stale_mappings: [{ object_type_id: "ot1", property: "p" }, { bad: 1 }] };
+    const expected = [{ objectTypeId: "ot1", property: "p" }];
+    const innerStale = { ...inner, error_details: "ot1.p is gone", metadata: stale };
+    expect(
+      cypherErrorFrom({ ...outer, error_details: JSON.stringify(innerStale) }, 400, ""),
+    ).toMatchObject({ code: inner.error_code, staleMappings: expected });
+    expect(cypherErrorFrom(innerStale, 400, "")).toMatchObject({ staleMappings: expected });
+    expect(
+      cypherErrorFrom({ ...outer, error_details: inner, metadata: stale }, 400, ""),
+    ).toMatchObject({
+      code: inner.error_code,
+      staleMappings: expected,
+    });
+    expect(cypherErrorFrom(inner, 400, "")).not.toHaveProperty("staleMappings");
+  });
+});
+
 describe("cypherErrorFrom", () => {
   it.each(["error_details", "details", "detail"])(
     "reads a message-only %s object as prose",

@@ -623,6 +623,37 @@ describe("CypherQueryScene", () => {
     expect(screen.getByText(/has no mapped column/)).toBeTruthy();
   });
 
+  it("lists stale mappings by object type name, each with a link to edit that object type", async () => {
+    mocks.runCypherQuery.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        message: "Query invalid: teams.team_name",
+        code: "BknBackend.Cypher.InvalidQuery",
+        staleMappings: [
+          { objectTypeId: "teams", property: "team_name" },
+          { objectTypeId: "teams", property: "team_code" },
+          { objectTypeId: "ot-unknown", property: "x" },
+        ],
+      },
+      exchange: { ...exchange, status: 400 },
+    });
+    const onEditObjectType = vi.fn();
+    render(
+      <CypherQueryScene knId="worldcup" networkId="kn-1" onEditObjectType={onEditObjectType} />,
+    );
+
+    fireEvent.change(editor(), { target: { value: "MATCH (t:teams) RETURN t.team_name" } });
+    fireEvent.keyDown(editor(), { key: "Enter", metaKey: true });
+
+    const list = await screen.findByTestId("stale-mappings");
+    expect(list.textContent).toContain("球队: team_name, team_code");
+    expect(list.textContent).toContain("ot-unknown: x");
+    const links = screen.getAllByText("knowledgeNetwork.cypherQuery.frames.fixMapping");
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[1]);
+    expect(onEditObjectType).toHaveBeenCalledWith("ot-unknown");
+  });
+
   it("plans the editor's query with the Plan button or an EXPLAIN prefix, reading nothing", async () => {
     mocks.runCypherQuery.mockResolvedValue({
       ok: true,

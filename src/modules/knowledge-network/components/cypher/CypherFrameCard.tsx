@@ -120,6 +120,7 @@ export function CypherFrameCard({
   names,
   highlighted,
   onClose,
+  onEditObjectType,
   onFix,
   onFollowUp,
   onLoad,
@@ -134,6 +135,7 @@ export function CypherFrameCard({
   /** Just added: flash it so the eye finds it. */
   highlighted?: boolean;
   onClose: () => void;
+  onEditObjectType?: (objectTypeId: string) => void;
   onFix: () => void;
   onFollowUp: () => void;
   onLoad: () => void;
@@ -349,6 +351,18 @@ export function CypherFrameCard({
           ? t("knowledgeNetwork.cypherQuery.status.code", { code: frame.error.code })
           : "",
       ].filter(Boolean);
+      const staleGroups = [
+        ...(frame.error.staleMappings ?? [])
+          .reduce((groups, item) => {
+            const group = groups.get(item.objectTypeId) ?? {
+              objectTypeId: item.objectTypeId,
+              properties: [] as string[],
+            };
+            group.properties.push(item.property);
+            return groups.set(item.objectTypeId, group);
+          }, new Map<string, { objectTypeId: string; properties: string[] }>())
+          .values(),
+      ];
       return (
         <>
           <Alert
@@ -364,6 +378,29 @@ export function CypherFrameCard({
                 {errorText.map((line) => (
                   <div key={line}>{line}</div>
                 ))}
+                {staleGroups.length > 0 ? (
+                  <div data-testid="stale-mappings">
+                    <div>{t("knowledgeNetwork.cypherQuery.frames.staleMappings")}</div>
+                    {staleGroups.map((group) => (
+                      <div key={group.objectTypeId}>
+                        <span>
+                          {names.objectTypes[group.objectTypeId] ?? group.objectTypeId}
+                          {": "}
+                          {group.properties.join(", ")}
+                        </span>
+                        {onEditObjectType ? (
+                          <Button
+                            onClick={() => onEditObjectType(group.objectTypeId)}
+                            size="small"
+                            type="link"
+                          >
+                            {t("knowledgeNetwork.cypherQuery.frames.fixMapping")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             }
             message={t("knowledgeNetwork.cypherQuery.status.error")}
