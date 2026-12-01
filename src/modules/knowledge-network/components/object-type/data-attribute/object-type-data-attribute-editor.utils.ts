@@ -74,7 +74,7 @@ export function buildMappingAlignedLayout(
   }> = [];
 
   properties.forEach((property) => {
-    if (!property.mappedField) {
+    if (!property.mappedField || property.mappedFieldMissing) {
       return;
     }
 
@@ -188,6 +188,16 @@ export function filterPropertyRows(
     }
     return partnerMatches;
   });
+}
+
+/**
+ * Whether the property records a mapped field that its resource no longer has. Only the backend
+ * judges this (`mapped_field_missing`), against the resource's own field names and only where a
+ * SQL statement binds to exactly those: the canvas lists fields renamed ("." to "_") and filtered,
+ * so comparing against it would call a dataset's or an index's nested field broken.
+ */
+export function isMappingBroken(property: ObjectTypeDataProperty): boolean {
+  return Boolean(property.mappedField?.name.trim() && property.mappedFieldMissing);
 }
 
 export function countMappedProperties(properties: ObjectTypeDataProperty[]) {

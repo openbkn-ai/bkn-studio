@@ -142,6 +142,8 @@ export type ObjectTypeDataProperty = {
   indexFeatures?: ObjectTypeIndexFeature[];
   maskRule?: ObjectTypeMaskRule;
   mappedField?: ObjectTypeMappedField;
+  /** The backend found `mappedField` missing from the bound resource's fields; response-only. */
+  mappedFieldMissing?: boolean;
   name: string;
   primaryKey: boolean;
   type: string;

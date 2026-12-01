@@ -282,3 +282,93 @@ describe("ObjectTypeDataAttributeEditor when another resource's fields cannot be
     expect(screen.queryByText("knowledgeNetwork.objectTypeResourceFieldsFailed")).toBeNull();
   });
 });
+
+describe("ObjectTypeDataAttributeEditor broken mappings", () => {
+  const property = (name: string, mappedName?: string, extra: Record<string, unknown> = {}) => ({
+    displayKey: false,
+    displayName: name,
+    incrementalKey: false,
+    ...(mappedName
+      ? { mappedField: { displayName: mappedName, name: mappedName, type: "string" } }
+      : {}),
+    name,
+    primaryKey: false,
+    type: "string",
+    ...extra,
+  });
+
+  const renderEditor = (
+    dataProperties: ReturnType<typeof property>[],
+    onChange: (value: unknown) => void = vi.fn(),
+  ) =>
+    renderWithoutAntdStyles(
+      <ObjectTypeDataAttributeEditor
+        basicValue={{ color: "#1677ff", name: "Customers" }}
+        dataProperties={dataProperties}
+        dataSource={{ id: "res-customers", name: "customers" }}
+        networkId="network-1"
+        onChange={onChange}
+        readResourceFields={vi
+          .fn()
+          .mockResolvedValue([{ displayName: "Customer", name: "customer_id", type: "string" }])}
+        resourceFixed
+      />,
+    );
+
+  it("tells a mapping the backend found broken from an unmapped property, with the old field name", async () => {
+    // The customer's case: the resource's field is "customer_id", the mapping says "Customer_ID".
+    renderEditor([
+      property("p", "Customer_ID", { mappedFieldMissing: true }),
+      property("q"),
+      property("ok", "customer_id"),
+    ]);
+
+    expect(await screen.findByTestId("broken-mapping-field")).toHaveTextContent("Customer_ID");
+    expect(screen.getAllByTestId("broken-mapping-field")).toHaveLength(1);
+    expect(screen.getByText(/objectTypeMappingBroken:/)).toBeInTheDocument();
+    // The count is shown, and the broken one is not counted as mapped.
+    expect(screen.getByText(/knowledgeNetwork\.objectTypeMappingBrokenCount/)).toBeInTheDocument();
+
+    // The unmapped filter finds it.
+    fireEvent.click(screen.getByText("knowledgeNetwork.objectTypeMappingFilterUnmapped"));
+    expect(screen.getByTestId("broken-mapping-field")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("knowledgeNetwork.objectTypeMappingFilterMapped"));
+    expect(screen.queryByTestId("broken-mapping-field")).toBeNull();
+  });
+
+  it("takes the backend's flag, even when the field list has the name", async () => {
+    renderEditor([property("p", "customer_id", { mappedFieldMissing: true })]);
+
+    expect(await screen.findByTestId("broken-mapping-field")).toHaveTextContent("customer_id");
+    // The field side agrees: the field is free to connect, not one end of a broken mapping.
+    fireEvent.click(screen.getByText("Customer"));
+    expect(screen.getByText("knowledgeNetwork.objectTypeClickToConnect")).toBeInTheDocument();
+  });
+
+  it("leaves the judgement to the backend when it did not flag the mapping", async () => {
+    // A dataset's nested "customer.id" is listed as "customer_id" on the canvas: no name match is
+    // not a broken mapping, and only the backend can tell.
+    renderEditor([property("p", "customer.id"), property("ok", "customer_id")]);
+
+    await screen.findByText("knowledgeNetwork.objectTypeMappingSummary");
+    expect(screen.queryByTestId("broken-mapping-field")).toBeNull();
+    expect(screen.queryByText(/objectTypeMappingBrokenCount/)).toBeNull();
+  });
+
+  it("drops the flag with the mapping when the property is disconnected", async () => {
+    const onChange = vi.fn();
+    renderEditor([property("p", "Customer_ID", { mappedFieldMissing: true })], onChange);
+
+    await screen.findByTestId("broken-mapping-field");
+    fireEvent.click(screen.getByRole("img", { name: "disconnect" }));
+
+    expect(onChange).toHaveBeenCalled();
+    const { dataProperties } = onChange.mock.calls.at(-1)?.[0] as {
+      dataProperties: Array<{ mappedField?: unknown; mappedFieldMissing?: boolean; name: string }>;
+    };
+    expect(dataProperties.find((item) => item.name === "p")).not.toHaveProperty(
+      "mappedFieldMissing",
+    );
+    expect(dataProperties.find((item) => item.name === "p")?.mappedField).toBeUndefined();
+  });
+});
