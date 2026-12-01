@@ -13,6 +13,7 @@ import { useNavigate } from "react-router-dom";
 import type { EditionUpgradeCopy } from "@/framework/entitlement/RequireEdition";
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import type { Edition } from "@/framework/entitlement/edition";
+import { UpgradeHigherTier } from "@/framework/entitlement/UpgradeHigherTier";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { upgradeReason } from "@/framework/entitlement/upgrade-reason";
@@ -148,6 +149,7 @@ export function CapabilityUpgradeDialog({
           ))}
         </ul>
       ) : null}
+      {upgradeCopy ? null : <UpgradeHigherTier capability={capability} />}
     </Modal>
   );
 }

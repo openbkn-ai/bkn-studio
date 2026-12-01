@@ -1082,6 +1082,39 @@ blockquote {
   color: var(--color-success-text);
 }
 
+/* 同一入口里更高一档的部分。不打勾、字色压低:升到本档还没有它,只是说明它归哪一档。 */
+.console-upgrade-higher {
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.console-upgrade-higher-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.console-upgrade-higher-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.console-upgrade-higher-desc {
+  margin: 6px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 .console-upgrade-current {
   margin: 16px 0 0;
   padding-top: 14px;

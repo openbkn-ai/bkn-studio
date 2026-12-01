@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
@@ -144,6 +144,21 @@ describe("RequireEdition · 核实不了镜像的能力以证书为准", () => {
 
     expect(screen.getByText("common.entitlement.unlockTitle")).toBeTruthy();
     expect(screen.queryByText("protected live content")).toBeNull();
+  });
+
+  // 直接打开版本管理页时,锁定页与侧栏弹窗一样说清:草稿与运行版本是专业版,完整历史等是企业版。
+  it("同一入口里更高一档的部分连同档位一起列出", () => {
+    contextState.snapshot = entitlement({});
+
+    renderGuard(CAPABILITIES.KN_DRAFT_VERSIONS, "professional");
+
+    expect(screen.getByText("subscription.capabilities.version_mgmt.name")).toHaveTextContent(
+      "common.entitlement.editionsShort.enterprise",
+    );
+
+    cleanup();
+    renderGuard(CAPABILITIES.BUSINESS_PROVENANCE, "enterprise");
+    expect(screen.queryByText("subscription.capabilities.version_mgmt.name")).toBeNull();
   });
 
   it("锁定的独立页带回到来源页的返回", () => {

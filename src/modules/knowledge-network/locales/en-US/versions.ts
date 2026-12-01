@@ -68,7 +68,7 @@ export const versionsPart = {
     capabilityNote:
       "Functions and Skills are bound by ID, not by version. After a switch they run with their current code and content.",
     communityNote:
-      "The Community and Professional editions keep only the running and the previous version. Deprecate, restore and purge need the Enterprise edition.",
+      "The Professional edition keeps only the running and the previous version. Full version history, deprecate, restore and purge need the Enterprise edition.",
     metricSaveAndValidate: "Save and validate",
     metricValidated:
       "The metric is saved and validated. It goes live when the knowledge network is published.",

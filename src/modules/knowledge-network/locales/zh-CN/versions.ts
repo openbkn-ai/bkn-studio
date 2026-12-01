@@ -63,7 +63,7 @@ export const versionsPart = {
     conflict: "该内容已被他人修改。请重新加载查看最新内容，再重试。",
     capabilityNote:
       "函数与 Skill 按 ID 绑定，不随版本保存。切换之后它们执行的仍是当前的代码与内容。",
-    communityNote: "社区版与专业版只保留运行版本与上一版。废止、恢复与清理需要企业版。",
+    communityNote: "专业版只保留运行版本与上一版。完整版本历史，以及废止、恢复与清理需要企业版。",
     metricSaveAndValidate: "保存并校验",
     metricValidated: "指标已保存并校验，随知识网络发布后生效。",
     status: {
