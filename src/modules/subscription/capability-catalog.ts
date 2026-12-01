@@ -75,6 +75,11 @@ export type CapabilityCatalogEntry = {
    * (`RequireCapability`,三态与许可提示页照旧)。门控跟上售卖档位时删掉这一项。
    */
   gateEdition?: Edition | null;
+  /**
+   * 同一个入口里还有更高一档才有的部分(登记表 key)。升级弹窗与整页锁在本档卖点下面把它
+   * 连同档位一起列出来:入口只有一个,不说清哪部分是哪一档,客户会以为升一档就全有了。
+   */
+  higherTier?: string;
 };
 
 /** 分组展示顺序。与登记表的 `sort_order` 同序:先专业档,后企业档。 */
@@ -246,6 +251,8 @@ export const CAPABILITY_CATALOG: CapabilityCatalogEntry[] = [
     key: CAPABILITIES.KN_DRAFT_VERSIONS,
     reportedByEndpoint: false,
     minEdition: "professional",
+    // 侧栏「版本管理」一个入口:草稿与运行版本是专业档,完整历史、比较与回退是企业档。
+    higherTier: CAPABILITIES.VERSION_MGMT,
   },
   {
     // 知识网络版本管理(完整版本历史、比较、回退)。上游登记表里是 planned 的 version_mgmt。
@@ -328,6 +335,14 @@ export function capabilityMinEdition(key: string): Edition | null {
   }
 
   return entry.gateEdition === undefined ? entry.minEdition : entry.gateEdition;
+}
+
+/** 同一入口里更高一档的那部分能力及其档位(见 `higherTier`);没有就是 null。 */
+export function capabilityHigherTier(key: string): { capability: string; edition: Edition } | null {
+  const higher = CAPABILITY_CATALOG.find((entry) => entry.key === key)?.higherTier;
+  const entry = higher ? CAPABILITY_CATALOG.find((item) => item.key === higher) : undefined;
+
+  return entry ? { capability: entry.key, edition: entry.minEdition } : null;
 }
 
 /**

@@ -11,6 +11,7 @@ import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import {
   CAPABILITY_CATALOG,
   capabilitiesIntroducedBy,
+  capabilityHigherTier,
   capabilityMinEdition,
 } from "@/modules/subscription/capability-catalog";
 import { resolveQuota } from "@/modules/subscription/subscription-plans";
@@ -135,6 +136,16 @@ describe("capability catalog", () => {
     expect(capabilityMinEdition("analysis_canvas")).toBeNull();
     expect(capabilityMinEdition(CAPABILITIES.GRAPH_EXPLORER)).toBe("professional");
     expect(capabilityMinEdition("risk_control")).toBe("enterprise");
+  });
+
+  // 侧栏「版本管理」一个入口跨两档:草稿与运行版本是专业档,完整历史、比较与回退是企业档。
+  it("草稿与运行版本指向企业档的版本管理", () => {
+    expect(capabilityHigherTier(CAPABILITIES.KN_DRAFT_VERSIONS)).toEqual({
+      capability: CAPABILITIES.VERSION_MGMT,
+      edition: "enterprise",
+    });
+    expect(capabilityHigherTier(CAPABILITIES.VERSION_MGMT)).toBeNull();
+    expect(capabilityHigherTier("unknown")).toBeNull();
   });
 
   it("将 Vega 逻辑视图列为专业版能力，并通过档位判断可用性", () => {
