@@ -39,6 +39,11 @@ export type LogicHop = {
 
 /** A condition on the related objects; the value is kept as typed. */
 export type LogicFilter = {
+  /**
+   * How a value read back from a statement was written there, when not as a string. It decides
+   * how the value is written again while the property's type is not known.
+   */
+  literal?: "boolean" | "number";
   operator: LogicFilterOperator;
   property?: string;
   value?: string;
@@ -204,17 +209,23 @@ const NUMBER_TEXT = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /**
  * A filter value as a literal: a number or boolean for a property of that type when it reads as
- * one, a string otherwise. Numbers keep their text so a long integer loses no digits.
+ * one, a string otherwise. While the type is not known (its object type not read yet, or not
+ * readable), a value read back from a statement is written as it was there. Numbers keep their
+ * text so a long integer loses no digits.
  */
 function filterLiteral(filter: LogicFilter, propertyType?: string): string | null {
   const text = filter.value ?? "";
   if (text.trim() === "") return null;
   if (filter.operator !== "contains" && filter.operator !== "startsWith") {
     const trimmed = text.trim();
-    if (isNumericPropertyType(propertyType) && NUMBER_TEXT.test(trimmed)) return trimmed;
-    if (propertyType?.toLowerCase() === "boolean" && (trimmed === "true" || trimmed === "false")) {
-      return trimmed;
-    }
+    const numeric = propertyType
+      ? isNumericPropertyType(propertyType)
+      : filter.literal === "number";
+    if (numeric && NUMBER_TEXT.test(trimmed)) return trimmed;
+    const boolean = propertyType
+      ? propertyType.toLowerCase() === "boolean"
+      : filter.literal === "boolean";
+    if (boolean && (trimmed === "true" || trimmed === "false")) return trimmed;
   }
   return cypherLiteral(text);
 }
@@ -623,6 +634,8 @@ const COMPARISONS: Record<string, LogicFilterOperator> = {
 
 /** A condition on one variable's property, against a parameter, a literal, another's property, or null. */
 type Condition = {
+  /** How a literal value was written, when not as a string. */
+  literal?: "boolean" | "number";
   operator: LogicFilterOperator;
   /** The property of another variable it compares with, as in `m.g = n.g`. */
   other?: { property: string; variable: string };
@@ -660,8 +673,26 @@ function parseCondition(cursor: Cursor): Condition | null {
   if (parameter !== null) return { operator, parameter, property, variable };
   const other = cursor.access();
   if (other) return { operator, other, property, variable };
+  const literal = literalKind(cursor.peek());
   const value = cursor.literal();
-  return value === null ? null : { operator, property, value, variable };
+  if (value === null) return null;
+  return { ...(literal ? { literal } : {}), operator, property, value, variable };
+}
+
+/** How the literal starting at `token` is written, when not as a string. */
+function literalKind(token?: Token): LogicFilter["literal"] {
+  if (!token || token.kind === "string") return undefined;
+  return token.kind === "name" ? "boolean" : "number";
+}
+
+/** A condition with a literal value as the form keeps it. */
+function filterOf(condition: Condition): LogicFilter {
+  return {
+    ...(condition.literal ? { literal: condition.literal } : {}),
+    operator: condition.operator,
+    property: condition.property,
+    ...(condition.value === undefined ? {} : { value: condition.value }),
+  };
 }
 
 type NodePattern = { conditions: Condition[]; label: string; variable: string };
@@ -679,13 +710,16 @@ function parseNode(cursor: Cursor): NodePattern | null {
       const property = cursor.name();
       if (!property || !cursor.symbol(":")) return null;
       const parameter = cursor.param();
+      const literal = literalKind(cursor.peek());
       const value = parameter === null ? cursor.literal() : null;
       if (parameter === null && value === null) return null;
       conditions.push({
         operator: "eq",
         property,
         variable,
-        ...(parameter === null ? { value: value ?? "" } : { parameter }),
+        ...(parameter === null
+          ? { value: value ?? "", ...(literal ? { literal } : {}) }
+          : { parameter }),
       });
     } while (cursor.symbol(","));
     if (!cursor.symbol("}")) return null;
@@ -853,11 +887,7 @@ function readCondition(cursor: Cursor): LogicCondition | null {
   return {
     otherwise: otherwise?.text ?? "",
     then: then.text,
-    when: {
-      operator: condition.operator,
-      property: condition.property,
-      ...(condition.value === undefined ? {} : { value: condition.value }),
-    },
+    when: filterOf(condition),
   };
 }
 
@@ -991,7 +1021,9 @@ export function parseLogicStatement(
       relationTypeId: relation.relationTypeId,
     };
   } else if (second) {
-    if (second.label !== label || anchored(first) === anchored(second)) return null;
+    // Without a relation both nodes are instances of this object type, one of them the current.
+    if (first.label !== label || second.label !== label) return null;
+    if (anchored(first) === anchored(second)) return null;
     current = anchored(first) ? first : second;
     related = anchored(first) ? second : first;
   }
@@ -1030,11 +1062,7 @@ export function parseLogicStatement(
       anchors.set(condition.property, condition.parameter);
     } else if (related && condition.variable === related.variable) {
       if (condition.parameter !== undefined) return null;
-      filters.push({
-        operator: condition.operator,
-        property: condition.property,
-        ...(condition.value === undefined ? {} : { value: condition.value }),
-      });
+      filters.push(filterOf(condition));
     } else {
       return null;
     }

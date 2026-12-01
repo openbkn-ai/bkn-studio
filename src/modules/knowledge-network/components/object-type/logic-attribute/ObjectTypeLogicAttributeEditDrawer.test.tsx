@@ -740,13 +740,36 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
   it("goes back to the form without asking when the Cypher still has a form's shape", async () => {
     render(drawerFor({} as ObjectTypeLogicProperty));
 
-    await editAsCypher();
+    fireEvent.change(await editAsCypher(), {
+      target: { value: "MATCH (n:person) WHERE n.pid = $id RETURN coalesce(n.age, 0) AS value" },
+    });
     fireEvent.click(screen.getByText(builderKey("modeBuilder")));
 
     expect(confirm).not.toHaveBeenCalled();
     expect(screen.getByRole("radio", { name: builderKey("kinds.expression") })).toBeChecked();
     expect(screen.getByLabelText<HTMLTextAreaElement>(builderKey("expressionText")).value).toBe(
-      "n.pid",
+      "coalesce(n.age, 0)",
+    );
+  });
+
+  it("keeps an unfinished form when the Cypher it started with comes back untouched", async () => {
+    ordersOfPerson();
+    render(drawerFor({} as ObjectTypeLogicProperty));
+
+    await waitFor(() => expect(relationPage).toHaveBeenCalled());
+    await choose(builderKey("hop"), builderKey("hopIn"));
+    await choose(builderKey("aggregate"), builderKey("aggregates.sum"));
+    // With nothing to sum yet, the Cypher tab starts from a statement of its own.
+    expect((await editAsCypher()).value).toContain("RETURN n.");
+    fireEvent.click(screen.getByText(builderKey("modeBuilder")));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: builderKey("kinds.aggregate") })).toBeChecked();
+    expect(screen.queryByTestId("logic-statement-preview")).toBeNull();
+    // The relation and the statistic are still chosen: picking the property completes it.
+    await choose(builderKey("property"), "Amount (amount)");
+    expect(screen.getByTestId("logic-statement-preview").textContent).toBe(
+      "MATCH (n:person)<-[:buys]-(m:order)\nWHERE n.pid = $id\nRETURN sum(m.amount) AS value",
     );
   });
 

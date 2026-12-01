@@ -236,7 +236,10 @@ export function LogicPropertyBuilder({
                 aria-label={t(key("filterProperty"))}
                 className={styles.filterProperty}
                 filterOption={matchesOption}
-                onChange={(property: string) => updateFilter(index, { property })}
+                onChange={(property: string) =>
+                  // How the old value was written says nothing of the new property.
+                  updateFilter(index, { literal: undefined, property })
+                }
                 options={options}
                 placeholder={t(key("propertyPlaceholder"))}
                 showSearch
@@ -590,7 +593,7 @@ export function LogicPropertyBuilder({
                     aria-label={t(key("conditionProperty"))}
                     className={styles.filterProperty}
                     filterOption={matchesOption}
-                    onChange={(property: string) => updateWhen({ property })}
+                    onChange={(property: string) => updateWhen({ literal: undefined, property })}
                     options={currentOptions}
                     placeholder={t(key("propertyPlaceholder"))}
                     showSearch

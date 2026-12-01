@@ -162,6 +162,8 @@ export function ObjectTypeLogicAttributeEditDrawer({
   const trialSeq = useRef(0);
   // The generation in flight, if any; a newer one or closing the drawer replaces it.
   const aiRun = useRef<{ controller: AbortController; runId?: string } | null>(null);
+  // The starter statement the Cypher tab put in for a form not yet complete, if any.
+  const starterStatement = useRef<string | null>(null);
   const invalidateTrial = () => {
     trialSeq.current += 1;
     setTrial({ status: "idle" });
@@ -326,6 +328,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
     setTrial({ status: "idle" });
     setErrorMark(null);
     setViewing(null);
+    starterStatement.current = null;
     if (!open) {
       form.resetFields();
       setSettingList([]);
@@ -456,10 +459,22 @@ export function ObjectTypeLogicAttributeEditDrawer({
     if (next === "cypher") {
       setMode("cypher");
       if (!statement.trim()) {
-        applyStatement(
-          buildDefaultLogicStatement({ objectTypeId, primaryKeys, property: defaultProperty }),
-        );
+        const starter = buildDefaultLogicStatement({
+          objectTypeId,
+          primaryKeys,
+          property: defaultProperty,
+        });
+        starterStatement.current = starter;
+        applyStatement(starter);
       }
+      return;
+    }
+    const starter = starterStatement.current;
+    starterStatement.current = null;
+    if (starter !== null && statement === starter) {
+      // The starter left as it was: back to the form as it was, not to a form read from it.
+      setMode("builder");
+      handleSpecChange(spec);
       return;
     }
     const parsed = parseLogicStatement(statement, { ...statementContext, parameters: settingList });

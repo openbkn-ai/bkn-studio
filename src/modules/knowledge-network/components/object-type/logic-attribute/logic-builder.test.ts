@@ -182,7 +182,7 @@ describe("parseLogicStatement", () => {
         aggregate: "countDistinct",
         filters: [
           { operator: "ne", property: "status", value: "a \\ b 'c'" },
-          { operator: "lt", property: "qty", value: "-5.5" },
+          { literal: "number", operator: "lt", property: "qty", value: "-5.5" },
           { operator: "startsWith", property: "status", value: "01" },
           { operator: "isNull", property: "biztime" },
         ],
@@ -229,7 +229,7 @@ describe("parseLogicStatement", () => {
         condition: {
           otherwise: "",
           then: "yes",
-          when: { operator: "gt", property: "qty", value: "0" },
+          when: { literal: "number", operator: "gt", property: "qty", value: "0" },
         },
         expression: "CASE WHEN n.qty > 0 THEN 'yes' END",
         expressionMode: "condition",
@@ -250,7 +250,40 @@ describe("parseLogicStatement", () => {
         supplier,
       ),
     ).toEqual(
-      spec({ filters: [{ operator: "gt", property: "qty", value: "100" }], hop: toOrders }),
+      spec({
+        filters: [{ literal: "number", operator: "gt", property: "qty", value: "100" }],
+        hop: toOrders,
+      }),
+    );
+  });
+
+  it("writes a value back as it was written while the property's type is not known", () => {
+    const written = [
+      "MATCH (n:supplier)<-[:po2sup]-(m:po)",
+      "WHERE n.supplier_code = $id",
+      "  AND m.qty > 10",
+      "  AND m.code = '10'",
+      "  AND m.closed = false",
+      "RETURN count(m) AS value",
+    ].join("\n");
+    const parsed = parseLogicStatement(written, supplier);
+    expect(parsed?.filters).toEqual([
+      { literal: "number", operator: "gt", property: "qty", value: "10" },
+      { operator: "eq", property: "code", value: "10" },
+      { literal: "boolean", operator: "eq", property: "closed", value: "false" },
+    ]);
+    const read = parsed as LogicBuilderSpec;
+    // The related object type not read yet, or not readable.
+    expect(compileLogicSpec(read, supplier)).toBe(written);
+    expect(compileLogicSpec(read, { ...supplier, propertyTypes: {} })).toBe(written);
+    // Once it is read, the property types decide.
+    expect(
+      compileLogicSpec(read, {
+        ...supplier,
+        propertyTypes: { closed: "string", code: "integer", qty: "string" },
+      }),
+    ).toBe(
+      written.replace("> 10", "> '10'").replace("= '10'", "= 10").replace("= false", "= 'false'"),
     );
   });
 
@@ -522,6 +555,10 @@ describe("peers: a statistic over the current object type's own instances", () =
       "MATCH (n:po) WHERE n.entry_id = $id MATCH (m:po) WHERE m.entry_id = $id RETURN count(m)",
       "MATCH (n:po) MATCH (m:po) WHERE m.supplier = n.supplier RETURN count(m)",
       "MATCH (n:po) WHERE n.entry_id = $id MATCH (m:mat) RETURN count(m)",
+      // another object type written first, by itself or beside this one
+      "MATCH (o:mat) MATCH (n:po) WHERE n.entry_id = $id RETURN count(o)",
+      "MATCH (o:mat), (n:po) WHERE n.entry_id = $id RETURN count(o)",
+      "MATCH (o:mat) MATCH (n:po {entry_id: $id}) RETURN sum(o.qty)",
       // one of the group taken instead of a statistic, a value of the current one compared
       "MATCH (n:po) WHERE n.entry_id = $id MATCH (m:po) WHERE m.supplier = n.supplier RETURN m.qty LIMIT 1",
       "MATCH (n:po) WHERE n.entry_id = $id MATCH (m:po) WHERE n.status = 'a' RETURN count(m)",
