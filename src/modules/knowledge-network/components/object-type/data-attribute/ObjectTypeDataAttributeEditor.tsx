@@ -83,6 +83,7 @@ import {
   buildDescriptionFillCandidates,
   buildMappingAlignedLayout,
   countMappedProperties,
+  isMappingBroken,
   filterPropertyRows,
   filterViewFieldRows,
   isMappedPropertyConnectionVisible,
@@ -537,9 +538,15 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
     [filteredProperties],
   );
 
-  const mappedPropertyCount = useMemo(
-    () => countMappedProperties(validProperties),
+  // Properties whose recorded field is gone from the resource: shown apart from unmapped ones.
+  const brokenPropertyNames = useMemo(
+    () => new Set(validProperties.filter(isMappingBroken).map((item) => item.name)),
     [validProperties],
+  );
+
+  const mappedPropertyCount = useMemo(
+    () => countMappedProperties(validProperties) - brokenPropertyNames.size,
+    [brokenPropertyNames, validProperties],
   );
 
   const mappingFilterOptions = useMemo(
@@ -561,13 +568,23 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
 
   const updateProperties = useCallback(
     (nextProperties: ObjectTypeDataProperty[], nextDataSource?: ObjectTypeDataSource) => {
+      const resolvedDataSource = nextDataSource ?? dataSource;
+      const resourceReplaced = resolvedDataSource?.id !== dataSource?.id;
       const normalized = keepLocked(
         dataProperties,
         nextProperties,
         lockedNames,
         primaryKeyLocked,
-      ).map((item) => ({ ...item, incrementalKey: false }));
-      const resolvedDataSource = nextDataSource ?? dataSource;
+      ).map((item) => {
+        // The backend's flag describes the mapping it read against the resource it read: a new
+        // mapping, or any mapping once the resource is replaced, is not that one.
+        const previous = dataProperties.find((candidate) => candidate.name === item.name);
+        const { mappedFieldMissing, ...rest } = item;
+        const stale =
+          mappedFieldMissing &&
+          (resourceReplaced || previous?.mappedField?.name !== item.mappedField?.name);
+        return { ...(stale ? rest : item), incrementalKey: false };
+      });
 
       if (
         areDataPropertiesEqual(dataProperties, normalized) &&
@@ -646,6 +663,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
     validProperties.forEach((property) => {
       if (
         !property.mappedField ||
+        property.mappedFieldMissing ||
         !isMappedPropertyConnectionVisible(property, visibleViewFieldNames, visiblePropertyNames)
       ) {
         return;
@@ -845,7 +863,9 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
 
   const handleViewFieldClick = (field: ObjectTypeResourceField, isMapped: boolean) => {
     if (isMapped) {
-      const mappedProperty = validProperties.find((item) => item.mappedField?.name === field.name);
+      const mappedProperty = validProperties.find(
+        (item) => item.mappedField?.name === field.name && !item.mappedFieldMissing,
+      );
       if (mappedProperty?.mappedField) {
         selectConnection(field.name, mappedProperty.name);
       }
@@ -1459,6 +1479,11 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
               mapped: mappedPropertyCount,
               total: validProperties.length,
             })}
+            {brokenPropertyNames.size > 0
+              ? ` · ${t("knowledgeNetwork.objectTypeMappingBrokenCount", {
+                  broken: brokenPropertyNames.size,
+                })}`
+              : ""}
           </span>
         )}
       </div>
@@ -1596,8 +1621,10 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                     filteredViewFields.map((row, index) => {
                       const field = row.item;
                       const isActive = pendingViewField?.name === field.name;
+                      // A mapping the backend found broken leaves its field free, as
+                      // the property side shows it.
                       const mappedProperty = validProperties.find(
-                        (item) => item.mappedField?.name === field.name,
+                        (item) => item.mappedField?.name === field.name && !item.mappedFieldMissing,
                       );
                       const isMapped = Boolean(mappedProperty);
                       const connectionId =
@@ -1723,7 +1750,8 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                   {filteredProperties.length > 0 ? (
                     filteredProperties.map((row, index) => {
                       const property = row.item;
-                      const isMapped = Boolean(property.mappedField);
+                      const isBroken = brokenPropertyNames.has(property.name);
+                      const isMapped = Boolean(property.mappedField) && !isBroken;
                       const connectionId =
                         property.mappedField && isMapped
                           ? buildConnectionId(property.mappedField.name, property.name)
@@ -1775,6 +1803,21 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                                     className={styles.itemTechNameText}
                                     text={property.name || "-"}
                                   />
+                                  {isBroken && property.mappedField ? (
+                                    <Tooltip
+                                      title={t("knowledgeNetwork.objectTypeMappingBrokenHint", {
+                                        field: property.mappedField.name,
+                                      })}
+                                    >
+                                      <span className={styles.brokenMapping}>
+                                        {t("knowledgeNetwork.objectTypeMappingBroken")}
+                                        {": "}
+                                        <span data-testid="broken-mapping-field">
+                                          {property.mappedField.name}
+                                        </span>
+                                      </span>
+                                    </Tooltip>
+                                  ) : null}
                                   {hasInvalidName ? (
                                     <Tooltip
                                       title={t(

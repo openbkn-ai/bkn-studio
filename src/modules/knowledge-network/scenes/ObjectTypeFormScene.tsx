@@ -72,6 +72,7 @@ import {
   fromDefinitionDeclarationForm,
   toDefinitionDeclarationForm,
 } from "@/modules/knowledge-network/utils/definition-declarations";
+import { objectTypeSaveErrorMessage } from "@/modules/knowledge-network/utils/object-type-save-error";
 import type {
   ConceptGroupRecord,
   DataPropertyDeclarationBaseline,
@@ -516,7 +517,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
         setCurrentStep(1);
         return;
       }
-      const errorMessage = extractRequestErrorMessage(error);
+      const errorMessage = objectTypeSaveErrorMessage(error);
       const logicPropertyName = extractLogicPropertyNameFromError(errorMessage);
       if (logicPropertyName) {
         setLogicValidationError({

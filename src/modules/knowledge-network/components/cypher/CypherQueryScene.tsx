@@ -150,9 +150,12 @@ function isAbort(error: unknown): boolean {
 export function CypherQueryScene({
   networkId,
   knId,
+  onEditObjectType,
 }: {
   /** bkn-backend id of the network, for its object type definitions. */
   networkId: string;
+  /** Opens an object type's edit page; without it a refusal for stale mappings offers no link. */
+  onEditObjectType?: (objectTypeId: string) => void;
   /** Context Loader kn_id. */
   knId: string;
 }) {
@@ -1210,6 +1213,7 @@ export function CypherQueryScene({
                 key={frame.id}
                 names={names}
                 onClose={() => closeFrame(frame)}
+                onEditObjectType={onEditObjectType}
                 onFix={() => fixFrame(frame)}
                 onFollowUp={() => {
                   if (!frame.ai?.threadId) return;

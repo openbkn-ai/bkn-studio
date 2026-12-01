@@ -461,6 +461,15 @@
   white-space: nowrap;
 }
 
+.brokenMapping {
+  color: var(--color-error-text);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .itemTechNameText {
   display: block;
   flex: 1 1 auto;

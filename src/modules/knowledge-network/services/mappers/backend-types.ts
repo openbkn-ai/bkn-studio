@@ -58,6 +58,8 @@ export type BackendDataProperty = {
     name: string;
     type?: string;
   };
+  /** Response-only: `mapped_field` is not in the bound resource's field list. */
+  mapped_field_missing?: boolean;
   name: string;
   index_features?: Array<{
     available?: boolean | null;

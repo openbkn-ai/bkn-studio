@@ -44,7 +44,12 @@ export type CypherRun =
   | { ok: false; error: CypherRunError; exchange: CypherExchange };
 
 /** The backend's refusal: code, description, and diagnostic details. */
-export type CypherRunError = { message: string; code?: string };
+export type CypherRunError = {
+  message: string;
+  code?: string;
+  /** Properties whose mapped field is gone from the resource (`metadata.stale_mappings`). */
+  staleMappings?: StaleMapping[];
+};
 
 /** Reads run_cypher's body into a result. */
 export function cypherResultFrom(payload: unknown): CypherResult | null {
@@ -84,21 +89,60 @@ export function cypherResultFrom(payload: unknown): CypherResult | null {
   };
 }
 
-/** The backend's error envelope, whichever field names it uses. */
+/** A property the backend says maps to a field the bound resource no longer has. */
+export type StaleMapping = { objectTypeId: string; property: string };
+
+function staleMappingsOf(envelope: Rec): StaleMapping[] {
+  const list = isRec(envelope.metadata) ? envelope.metadata.stale_mappings : undefined;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(isRec)
+    .flatMap((item) =>
+      typeof item.object_type_id === "string" &&
+      item.object_type_id &&
+      typeof item.property === "string" &&
+      item.property
+        ? [{ objectTypeId: item.object_type_id, property: item.property }]
+        : [],
+    );
+}
+
+/** The `error_details` of an envelope when it is itself an error envelope (object or JSON text). */
+function innerEnvelopeOf(envelope: Rec): Rec | null {
+  let inner: unknown = envelope.error_details;
+  if (typeof inner === "string") {
+    try {
+      inner = JSON.parse(inner);
+    } catch {
+      return null;
+    }
+  }
+  return isRec(inner) && typeof inner.error_code === "string" && inner.error_code.trim()
+    ? inner
+    : null;
+}
+
+/**
+ * The backend's error envelope, whichever field names it uses. A Context Loader that predates
+ * passing bkn-backend's errors through wraps its envelope in `error_details` (as an object or as
+ * JSON text): that inner envelope gives the message, details, code and stale mappings.
+ */
 export function cypherErrorFrom(payload: unknown, status: number, text: string): CypherRunError {
   if (isRec(payload)) {
+    const envelope = innerEnvelopeOf(payload) ?? payload;
+    const staleMappings = staleMappingsOf(envelope);
     const pick = (...names: string[]) => {
       for (const name of names) {
-        const value = payload[name];
+        const value = envelope[name];
         if (typeof value === "string" && value.trim()) return value.trim();
       }
       return undefined;
     };
     const code = pick("error_code", "code");
-    const message = payload.error_code
+    const message = envelope.error_code
       ? pick("description") || code
       : pick("description", "message", "error") || code;
-    const rawDetails = payload.error_details ?? payload.details ?? payload.detail;
+    const rawDetails = envelope.error_details ?? envelope.details ?? envelope.detail;
     const detailText =
       isRec(rawDetails) &&
       Object.keys(rawDetails).length === 1 &&
@@ -109,6 +153,7 @@ export function cypherErrorFrom(payload: unknown, status: number, text: string):
     return {
       message: [message, detailText].filter(Boolean).join(": ") || text || `HTTP ${status}`,
       ...(code ? { code } : {}),
+      ...(staleMappings.length > 0 ? { staleMappings } : {}),
     };
   }
   return { message: text || `HTTP ${status}` };

@@ -74,6 +74,9 @@ export const cypherQueryPart = {
         "Running this query failed. Fix it according to the error and give the query again.\nQuery:\n{{query}}\nError: {{error}}",
       answer: "Agent answer",
       noQuery: "The agent's answer holds no query to run.",
+      staleMappings:
+        "These properties are mapped to fields that are no longer in the data resource:",
+      fixMapping: "Fix mapping",
       unmappedProperty:
         "Property {{property}} of object type {{objectType}} is not mapped to a data field, so it cannot be queried. Map the field in the object type's data properties, then run the query again.",
       resultDropped:
