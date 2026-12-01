@@ -669,6 +669,47 @@ it("guides independent property-filter setup and saves only the server-validated
   expect(vi.mocked(saveRuleApplication).mock.calls[0][1].samples).toEqual([fullSample]);
 }, 15_000);
 
+it("requires evidence for a property reference and sends only the selected property's rows", async () => {
+  const pending: RuleApplicationRow = {
+    ...row,
+    rule_id: "property-source-values",
+    check: { type: "mapped_values", binding: "property" },
+    execution: "unsupported",
+    configuration: "incomplete",
+    ready_for_save: false,
+    sample: { ...row.sample, arguments: { fields: ["stale_field"] } },
+  };
+  await openSelectedPreview([pending]);
+  fireEvent.click(document.querySelector("button.ant-table-row-expand-icon")!);
+  const objectLabel = (key: string) => `knowledgeNetwork.eval.objectRuleUi.${key}`;
+  const validate = await screen.findByRole("button", { name: objectLabel("prepare") });
+  const rows = [{ id: "A", total_amount: 42 }];
+  fireEvent.change(screen.getByLabelText(objectLabel("rows")), {
+    target: { value: JSON.stringify(rows) },
+  });
+  expect(validate).toBeDisabled();
+  expect(screen.queryByLabelText(objectLabel("fields"))).toBeNull();
+
+  fireEvent.change(screen.getByLabelText(objectLabel("refs")), {
+    target: { value: "Source export December 1" },
+  });
+  expect(validate).toBeEnabled();
+  fireEvent.click(validate);
+  await waitFor(() =>
+    expect(previewRuleApplication).toHaveBeenLastCalledWith(
+      "kn-1",
+      expect.objectContaining({
+        only_samples: true,
+        samples: [
+          expect.objectContaining({
+            arguments: { rows, evidence_refs: ["Source export December 1"] },
+          }),
+        ],
+      }),
+    ),
+  );
+}, 15_000);
+
 it("keeps an incomplete selection blocked while viewing another preview page", async () => {
   const pending: RuleApplicationRow = {
     ...row,

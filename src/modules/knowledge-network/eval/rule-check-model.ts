@@ -210,6 +210,8 @@ export function ruleCheckScopeKind(
     "readable",
     "numeric_range",
     "enum",
+    "fill_rate",
+    "freshness",
     "program",
     "declared_constraints",
     "semantic_value",

@@ -221,7 +221,7 @@ function SampleEditor({
                 ...(type === "property_filter"
                   ? { operator: sampleOperator, value: parsePrecisionPreservingJSON(sampleValue) }
                   : {}),
-                ...(type === "mapped_values"
+                ...(type === "mapped_values" && !propertyReference
                   ? {
                       fields: sampleFields
                         .split(/[,，]/)
@@ -448,16 +448,20 @@ function SampleEditor({
                     {objectLabel(
                       sampleType === "enum"
                         ? "allowedValuesHelp"
-                        : sampleType === "property_filter"
-                          ? "sampleHelp"
-                          : sampleType === "mapped_values"
-                            ? "mappingHelp"
-                            : "lookupHelp",
+                        : propertyReference
+                          ? "propertyReferenceHelp"
+                          : sampleType === "property_filter"
+                            ? "sampleHelp"
+                            : sampleType === "mapped_values"
+                              ? "mappingHelp"
+                              : "lookupHelp",
                     )}
                   </span>
                   {sampleType !== "enum" && (
                     <label>
-                      {objectLabel("refs")}
+                      <EvalFieldLabel required={propertyReference}>
+                        {objectLabel("refs")}
+                      </EvalFieldLabel>
                       <Input.TextArea
                         aria-label={objectLabel("refs")}
                         rows={2}
@@ -603,7 +607,12 @@ function SampleEditor({
       </div>
       {error && <Alert type="error" showIcon message={error} />}
       <Space className={styles.toolbar}>
-        <Button type="primary" onClick={apply} loading={validatingSample}>
+        <Button
+          type="primary"
+          disabled={propertyReference && !sampleRefs.trim()}
+          onClick={apply}
+          loading={validatingSample}
+        >
           {hasObjectSamples ? objectLabel("prepare") : label("applyConfiguration")}
         </Button>
         <Button onClick={onCopy}>{label("newSample")}</Button>
