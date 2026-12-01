@@ -58,7 +58,7 @@
     "react-dom": "^19.2.7",
     "react-i18next": "^16.2.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.7",
     "remark-gfm": "^4.0.1",
     "sigma": "3.0.3",
     "three": "0.180.0",
