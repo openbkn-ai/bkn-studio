@@ -183,7 +183,14 @@ describe("cypherErrorFrom nested envelopes", () => {
     });
   });
 
-  it("collects stale mappings from the inner envelope, or from the top level", () => {
+  it("unwraps one level only", () => {
+    const innermost = { error_code: "Deepest.Code", description: "Deepest" };
+    expect(
+      cypherErrorFrom({ ...outer, error_details: { ...inner, error_details: innermost } }, 500, ""),
+    ).toMatchObject({ code: inner.error_code });
+  });
+
+  it("reads stale mappings from the envelope it reads, wrapped or direct", () => {
     const stale = { stale_mappings: [{ object_type_id: "ot1", property: "p" }, { bad: 1 }] };
     const expected = [{ objectTypeId: "ot1", property: "p" }];
     const innerStale = { ...inner, error_details: "ot1.p is gone", metadata: stale };
@@ -191,12 +198,6 @@ describe("cypherErrorFrom nested envelopes", () => {
       cypherErrorFrom({ ...outer, error_details: JSON.stringify(innerStale) }, 400, ""),
     ).toMatchObject({ code: inner.error_code, staleMappings: expected });
     expect(cypherErrorFrom(innerStale, 400, "")).toMatchObject({ staleMappings: expected });
-    expect(
-      cypherErrorFrom({ ...outer, error_details: inner, metadata: stale }, 400, ""),
-    ).toMatchObject({
-      code: inner.error_code,
-      staleMappings: expected,
-    });
     expect(cypherErrorFrom(inner, 400, "")).not.toHaveProperty("staleMappings");
   });
 });

@@ -123,27 +123,14 @@ function innerEnvelopeOf(envelope: Rec): Rec | null {
 }
 
 /**
- * The backend's error envelope, whichever field names it uses. A gateway in front of bkn-backend
- * wraps its envelope in `error_details` (as an object or as JSON text): the innermost envelope
- * with an `error_code` gives the message, details and code.
+ * The backend's error envelope, whichever field names it uses. A Context Loader that predates
+ * passing bkn-backend's errors through wraps its envelope in `error_details` (as an object or as
+ * JSON text): that inner envelope gives the message, details, code and stale mappings.
  */
 export function cypherErrorFrom(payload: unknown, status: number, text: string): CypherRunError {
   if (isRec(payload)) {
-    const chain: Rec[] = [payload];
-    for (let inner = innerEnvelopeOf(payload); inner && chain.length < 5;) {
-      chain.push(inner);
-      inner = innerEnvelopeOf(inner);
-    }
-    const envelope = chain[chain.length - 1];
-    // The innermost metadata wins; an outer layer may have kept it.
-    const staleMappings = [
-      ...new Map(
-        [...chain]
-          .reverse()
-          .flatMap(staleMappingsOf)
-          .map((item) => [`${item.objectTypeId}\u0000${item.property}`, item] as const),
-      ).values(),
-    ];
+    const envelope = innerEnvelopeOf(payload) ?? payload;
+    const staleMappings = staleMappingsOf(envelope);
     const pick = (...names: string[]) => {
       for (const name of names) {
         const value = envelope[name];
