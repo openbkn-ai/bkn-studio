@@ -863,7 +863,9 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
 
   const handleViewFieldClick = (field: ObjectTypeResourceField, isMapped: boolean) => {
     if (isMapped) {
-      const mappedProperty = validProperties.find((item) => item.mappedField?.name === field.name);
+      const mappedProperty = validProperties.find(
+        (item) => item.mappedField?.name === field.name && !item.mappedFieldMissing,
+      );
       if (mappedProperty?.mappedField) {
         selectConnection(field.name, mappedProperty.name);
       }
@@ -1619,8 +1621,10 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                     filteredViewFields.map((row, index) => {
                       const field = row.item;
                       const isActive = pendingViewField?.name === field.name;
+                      // A mapping the backend found broken leaves its field free, as
+                      // the property side shows it.
                       const mappedProperty = validProperties.find(
-                        (item) => item.mappedField?.name === field.name,
+                        (item) => item.mappedField?.name === field.name && !item.mappedFieldMissing,
                       );
                       const isMapped = Boolean(mappedProperty);
                       const connectionId =

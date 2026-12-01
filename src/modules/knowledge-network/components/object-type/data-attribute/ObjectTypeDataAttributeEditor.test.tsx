@@ -340,6 +340,9 @@ describe("ObjectTypeDataAttributeEditor broken mappings", () => {
     renderEditor([property("p", "customer_id", { mappedFieldMissing: true })]);
 
     expect(await screen.findByTestId("broken-mapping-field")).toHaveTextContent("customer_id");
+    // The field side agrees: the field is free to connect, not one end of a broken mapping.
+    fireEvent.click(screen.getByText("Customer"));
+    expect(screen.getByText("knowledgeNetwork.objectTypeClickToConnect")).toBeInTheDocument();
   });
 
   it("leaves the judgement to the backend when it did not flag the mapping", async () => {
