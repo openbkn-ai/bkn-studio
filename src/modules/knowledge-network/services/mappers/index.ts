@@ -161,6 +161,7 @@ export function mapDataProperty(
           type: item.mapped_field.type ?? "string",
         }
       : undefined,
+    ...(item.mapped_field_missing === true ? { mappedFieldMissing: true } : {}),
     name,
     primaryKey: meta.primaryKeys.includes(name),
     type: item.type ?? "string",
