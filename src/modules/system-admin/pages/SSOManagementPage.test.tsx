@@ -113,23 +113,32 @@ describe("SSO management edition and credentials", () => {
     expect(api.list).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "systemAdmin.sso.add" })).toBeNull();
   });
-  it.each(["professional", "enterprise", "industry"] as const)(
-    "opens management for %s",
-    async (edition) => {
-      state.snapshot = {
-        ...state.snapshot!,
-        licensed: true,
-        edition,
-        extensions: ["sso"],
-        capabilities: ["sso"],
-      };
-      renderPage();
-      await screen.findByText("Company sign-in");
-      expect(api.list).toHaveBeenCalledWith(undefined);
-    },
-  );
+  it("keeps Professional locked even if an older backend reports SSO as usable", () => {
+    state.snapshot = {
+      ...state.snapshot!,
+      licensed: true,
+      edition: "professional",
+      extensions: ["sso"],
+      capabilities: ["sso"],
+    };
+    renderPage();
+    expect(api.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "systemAdmin.sso.add" })).toBeNull();
+  });
+  it.each(["enterprise", "industry"] as const)("opens management for %s", async (edition) => {
+    state.snapshot = {
+      ...state.snapshot!,
+      licensed: true,
+      edition,
+      extensions: ["sso"],
+      capabilities: ["sso"],
+    };
+    renderPage();
+    await screen.findByText("Company sign-in");
+    expect(api.list).toHaveBeenCalledWith(undefined);
+  });
   it("does not mount management with a community backend", () => {
-    state.snapshot = { ...state.snapshot!, licensed: true, edition: "professional" };
+    state.snapshot = { ...state.snapshot!, licensed: true, edition: "enterprise" };
     renderPage();
     expect(api.list).not.toHaveBeenCalled();
     expect(screen.getByText("common.entitlement.imageMissingTitle")).toBeTruthy();
@@ -138,7 +147,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -174,7 +183,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -198,7 +207,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -214,7 +223,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -235,7 +244,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -262,7 +271,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -293,7 +302,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -315,7 +324,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -344,7 +353,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -383,7 +392,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -398,7 +407,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -424,7 +433,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -447,7 +456,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -479,7 +488,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };
@@ -509,7 +518,7 @@ describe("SSO management edition and credentials", () => {
     state.snapshot = {
       ...state.snapshot!,
       licensed: true,
-      edition: "professional",
+      edition: "enterprise",
       extensions: ["sso"],
       capabilities: ["sso"],
     };

@@ -23,7 +23,7 @@ export const CAPABILITIES = {
   /** Action execution governance; Enterprise and higher, implemented by governance. */
   ACTION_GOVERNANCE: "action_governance",
   PERMISSION_MATRIX: "permission_matrix",
-  /** SSO configuration management; Professional and higher. */
+  /** Third-party SSO; Enterprise and higher. */
   SSO: "sso",
   /** 自定义角色/部门/权限的写入面。专业档起。 */
   RBAC_BASIC: "rbac_basic",
