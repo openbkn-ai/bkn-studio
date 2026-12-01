@@ -11,18 +11,19 @@ import type { ConsoleNavContribution } from "@/app/shell/navigation/types";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 
 /**
- * Workshop builds business apps on knowledge networks. Its pages are in the enterprise image
- * (openbkn-ee studio/ registers /workshop), so extensionPage keeps the entry out of a community
- * build whatever the entitlement snapshot says. Its capability is the one the enterprise build
- * registers those pages under; a licence without it keeps the entry locked as enterprise.
+ * Workshop builds business apps on knowledge networks. It is Enterprise, and its pages are in the
+ * enterprise image (openbkn-ee studio/ registers /workshop). The community build keeps the entry
+ * with its edition label so people can see it is there to unlock; the page behind it is the
+ * upgrade page (see paid-page-license-routes). The label goes once the licence and the enterprise
+ * services report workshop.
  *
  * It sits right below project management, by its place in console-navigation's list.
  */
 export const workshopNavigation: ConsoleNavContribution = {
   items: [
     {
-      capability: CAPABILITIES.WORKSHOP,
-      extensionPage: true,
+      paidCapability: CAPABILITIES.WORKSHOP,
+      paidEdition: "enterprise",
       key: "workshop",
       labelKey: "shell.items.workshop",
       icon: <BuildOutlined />,
