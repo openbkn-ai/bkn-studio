@@ -143,9 +143,17 @@ export function ruleCheckUsesPagedFullScan(check?: EvalRuleCheck): boolean {
     ((check.type === "non_empty" &&
       ["display_key", "primary_keys"].includes(check.binding ?? "")) ||
       (check.binding === "property" &&
-        ["readable", "type", "unique", "declared_constraints", "semantic_value"].includes(
-          check.type,
-        )))
+        [
+          "non_empty",
+          "enum",
+          "fill_rate",
+          "freshness",
+          "readable",
+          "type",
+          "unique",
+          "declared_constraints",
+          "semantic_value",
+        ].includes(check.type)))
   );
 }
 
@@ -155,9 +163,17 @@ export const ruleCheckAllowsAll = (check?: EvalRuleCheck, pagedFullScope = false
     (pagedFullScope &&
       ((check.binding === "display_key" && check.type === "non_empty") ||
         (check.binding === "property" &&
-          ["readable", "type", "unique", "declared_constraints", "semantic_value"].includes(
-            check.type,
-          )))) ||
+          [
+            "non_empty",
+            "enum",
+            "fill_rate",
+            "freshness",
+            "readable",
+            "type",
+            "unique",
+            "declared_constraints",
+            "semantic_value",
+          ].includes(check.type)))) ||
     (check.type === "program" &&
       !!check.program?.aggregates?.length &&
       !check.program.expect &&
@@ -269,8 +285,23 @@ export function validateRuleCheck(
     if (check.minimum && check.maximum && new BigNumber(check.minimum).gt(check.maximum))
       throw Error(ruleText("rangeReversed"));
   }
-  if (check.type === "enum" && (!check.values?.length || check.values.length > 100))
+  if (
+    check.type === "enum" &&
+    !check.program_input &&
+    (!check.values?.length || check.values.length > 100)
+  )
     throw Error(ruleText("allowedValues"));
+  if ((check.type === "fill_rate" || check.type === "freshness") && !check.program_input) {
+    const raw = check.type === "fill_rate" ? check.minimum : check.maximum;
+    const threshold = Number(raw);
+    if (
+      !raw ||
+      !/^\d+$/.test(raw) ||
+      threshold < 1 ||
+      threshold > (check.type === "fill_rate" ? 100 : 525600)
+    )
+      throw Error(i18n.t("knowledgeNetwork.eval.objectRuleUi.invalidQualityThreshold"));
+  }
   if (check.type === "result_compare") compileCriteria(ruleCheckCriteria(check));
 }
 

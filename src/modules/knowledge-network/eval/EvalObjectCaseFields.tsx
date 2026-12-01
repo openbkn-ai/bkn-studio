@@ -20,7 +20,7 @@ import {
 import { caseUiText } from "./case-ui-text";
 import { evalScalarText } from "./eval-scalar-text";
 
-import { Alert, Button, Input, Select, Space, Spin, Typography } from "antd";
+import { Alert, Button, Input, InputNumber, Select, Space, Spin, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getEvalTemplateConfig,
@@ -31,7 +31,10 @@ import {
 import { previewRuleApplication, type RuleApplicationRow } from "./rule-application.service";
 import styles from "./EvalCaseEditorDrawer.module.css";
 import { EvalFieldLabel } from "./EvalFieldLabel";
-import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
+import {
+  parsePrecisionPreservingJSON,
+  transformPrecisionSafeJSONRequest,
+} from "@/framework/request/precision-safe-json";
 import { EvalLogicalPropertyCaseFields } from "./EvalLogicalPropertyCaseFields";
 import { EvalDefinitionOnlyFields } from "./EvalDefinitionOnlyFields";
 import { useEvalTranslation } from "./useEvalTranslation";
@@ -60,6 +63,32 @@ function propertyFieldName(row: RuleApplicationRow) {
   return row.target_name.startsWith(prefix)
     ? row.target_name.slice(prefix.length)
     : row.target_name;
+}
+
+function qualityProgram(ruleId?: string): EvalRuleProgram {
+  const empty = { field: "", operator: "non_empty" };
+  switch (ruleId) {
+    case "quality-conditional-required":
+      return {
+        version: 1,
+        where: { mode: "all", conditions: [{ field: "", operator: "eq" }] },
+        expect: { mode: "all", conditions: [empty] },
+      };
+    case "quality-field-consistency":
+      return {
+        version: 1,
+        expect: { mode: "all", conditions: [{ field: "", operator: "eq", other_field: "" }] },
+      };
+    case "quality-business-key-unique":
+      return {
+        version: 1,
+        expect: { mode: "all", conditions: [empty, { ...empty }] },
+        aggregates: [{ function: "duplicate_count", fields: ["", ""], operator: "eq", value: 0 }],
+        aggregate_scope: "sample",
+      };
+    default:
+      return newRuleProgram("objectType");
+  }
 }
 
 type Props = {
@@ -107,9 +136,9 @@ export function EvalObjectCaseFields({
   }>();
   const [propertyError, setPropertyError] = useState(false);
   const [sampleRows, setSampleRows] = useState("");
-  const [businessProgram, setBusinessProgram] = useState<EvalRuleProgram>(() =>
-    newRuleProgram("objectType"),
-  );
+  const [businessProgram, setBusinessProgram] = useState<EvalRuleProgram>(() => qualityProgram());
+  const [allowedValues, setAllowedValues] = useState("");
+  const [threshold, setThreshold] = useState<number>();
   const [standardVersion, setStandardVersion] = useState("");
   const [recordDefinition, setRecordDefinition] = useState(
     !!initialDefinition?.diagnostic_spec.definition_only,
@@ -123,18 +152,44 @@ export function EvalObjectCaseFields({
   const invalidate = useCallback(() => {
     generation.current++;
   }, []);
+  const initialTargetName = evalScalarText(initialDefinition?.diagnostic_spec.target_name ?? "");
+  const prefix = `${resource.name} / `;
+  const initialName = initialTargetName.startsWith(prefix)
+    ? initialTargetName.slice(prefix.length)
+    : initialTargetName;
   useEffect(() => {
     invalidate();
     return invalidate;
   }, [networkId, resource.kind, resource.id, ruleId, target, propertyKey, invalidate]);
   useEffect(() => {
     setSampleRows("");
-    setBusinessProgram(newRuleProgram("objectType"));
-    setStandardVersion("");
-    setSampleRefs("");
+    const initialRule = evalScalarText(initialDefinition?.diagnostic_spec.template_rule_id ?? "");
+    const initialTarget = initialDefinition?.execution_spec.target as
+      { resource_id?: string } | undefined;
+    const savedCheck =
+      initialRule === ruleId &&
+      initialTarget?.resource_id === resource.id &&
+      (propertyKey === undefined || propertyKey === `dataProperty:${initialName}`)
+        ? (initialDefinition?.execution_spec.check as EvalRuleCheck | undefined)
+        : undefined;
+    setBusinessProgram(savedCheck?.program ?? qualityProgram(ruleId));
+    setAllowedValues(
+      savedCheck?.type === "enum" && savedCheck.values?.length
+        ? transformPrecisionSafeJSONRequest(savedCheck.values)
+        : "",
+    );
+    setThreshold(
+      savedCheck?.type === "fill_rate" && savedCheck.minimum
+        ? Number(savedCheck.minimum)
+        : savedCheck?.type === "freshness" && savedCheck.maximum
+          ? Number(savedCheck.maximum)
+          : undefined,
+    );
+    setStandardVersion(savedCheck?.program?.standard?.version ?? "");
+    setSampleRefs(savedCheck?.program?.standard?.evidence_refs.join("\n") ?? "");
     setSampleFields("");
     setFilterValue("");
-  }, [networkId, resource.kind, resource.id, ruleId, propertyKey]);
+  }, [networkId, resource.kind, resource.id, ruleId, propertyKey, initialDefinition, initialName]);
   useEffect(() => {
     let active = true;
     setError("");
@@ -149,16 +204,16 @@ export function EvalObjectCaseFields({
       active = false;
     };
   }, [networkId, configRetry]);
-  const rules = useMemo(
+  const catalogRules = useMemo(
     () =>
       config?.rules.filter(
         (rule) =>
           rule.kind === kind &&
-          rule.enabled &&
           !isLegacyDescriptionRule(rule, config.execution_support?.[rule.id]?.check),
       ) ?? [],
     [config, kind],
   );
+  const rules = useMemo(() => catalogRules.filter((rule) => rule.enabled), [catalogRules]);
   useEffect(() => {
     setPropertyDetails(undefined);
     setPropertyError(false);
@@ -203,11 +258,6 @@ export function EvalObjectCaseFields({
         ]
       : [];
   }, [detail]);
-  const initialTargetName = evalScalarText(initialDefinition?.diagnostic_spec.target_name ?? "");
-  const prefix = `${resource.name} / `;
-  const initialName = initialTargetName.startsWith(prefix)
-    ? initialTargetName.slice(prefix.length)
-    : initialTargetName;
   const initialRule = rules.find(
     (rule) => rule.id === initialDefinition?.diagnostic_spec.template_rule_id,
   );
@@ -363,9 +413,17 @@ export function EvalObjectCaseFields({
     selectedRow?.missing.join("；") ||
     selectedRow?.execution_reason ||
     definitionText("runtimeMissing");
-  const needsProgram = !!selectedRule?.check?.program_input;
+  const needsProgram = checkType === "program" && !!selectedRule?.check?.program_input;
+  const propertyReference = kind === "objectProperty" && checkType === "mapped_values";
+  const needsAllowedValues = checkType === "enum" && !!selectedRule?.check?.program_input;
+  const needsThreshold =
+    !!selectedRule?.check?.program_input &&
+    (checkType === "fill_rate" || checkType === "freshness");
+  const thresholdLabel = text(checkType === "fill_rate" ? "minimumFillRate" : "maximumAge");
   const needsSamples =
     needsProgram ||
+    needsAllowedValues ||
+    needsThreshold ||
     ["instance_lookup", "mapped_values", "property_filter"].includes(checkType ?? "");
   const checkCapability = config?.check_capabilities?.find(
     (capability) => capability.type === checkType,
@@ -397,14 +455,18 @@ export function EvalObjectCaseFields({
               standard: { version: standardVersion.trim(), evidence_refs: evidenceRefs },
             },
           }
-        : {
-            rows: parsePrecisionPreservingJSON(sampleRows),
-            evidence_refs: sampleRefs
-              .split("\n")
-              .map((value) => value.trim())
-              .filter(Boolean),
-          };
-      if (checkType === "mapped_values")
+        : needsAllowedValues
+          ? { values: parsePrecisionPreservingJSON(allowedValues) }
+          : needsThreshold
+            ? { threshold }
+            : {
+                rows: parsePrecisionPreservingJSON(sampleRows),
+                evidence_refs: sampleRefs
+                  .split("\n")
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+              };
+      if (checkType === "mapped_values" && !propertyReference)
         args.fields = sampleFields
           .split(/[,，]/)
           .map((value) => value.trim())
@@ -415,7 +477,9 @@ export function EvalObjectCaseFields({
       }
       const scopeKind = needsProgram
         ? ruleCheckScopeKind({ type: "program", program: businessProgram })
-        : "specifiedSamples";
+        : needsAllowedValues || needsThreshold
+          ? ruleCheckScopeKind(selectedRule?.check, ruleId, row.paged_full_scope)
+          : "specifiedSamples";
       const preview = await previewRuleApplication(networkId, {
         resources: [{ kind: resource.kind, id: resource.id }],
         rule_ids: [ruleId],
@@ -438,7 +502,15 @@ export function EvalObjectCaseFields({
         setError(
           prepared?.missing.join("；") ||
             prepared?.save_error ||
-            text(needsProgram ? "businessInvalid" : "sampleInvalid"),
+            text(
+              needsProgram
+                ? "businessInvalid"
+                : needsThreshold
+                  ? "invalidQualityThreshold"
+                  : needsAllowedValues
+                    ? "allowedValuesInvalid"
+                    : "sampleInvalid",
+            ),
         );
         return;
       }
@@ -448,7 +520,17 @@ export function EvalObjectCaseFields({
       onPrepared(prepared.prepared_definition);
     } catch {
       if (current === generation.current)
-        setError(text(needsProgram ? "businessInvalid" : "sampleInvalid"));
+        setError(
+          text(
+            needsProgram
+              ? "businessInvalid"
+              : needsThreshold
+                ? "invalidQualityThreshold"
+                : needsAllowedValues
+                  ? "allowedValuesInvalid"
+                  : "sampleInvalid",
+          ),
+        );
     } finally {
       if (current === generation.current) setBusy(false);
     }
@@ -536,24 +618,36 @@ export function EvalObjectCaseFields({
               (kind === "objectProperty" && (!property || busy || !!error))
             }
             loading={(!config && !error) || (kind === "objectProperty" && busy)}
-            options={(kind === "objectProperty" ? propertyRules : rules).map((rule) => {
-              const entry = propertyRows.get(rule.id);
-              const unavailable = kind === "objectProperty" && entry?.match !== "applicable";
-              const reason = unavailable
-                ? (entry?.match === "not_applicable"
-                    ? templateRuleScopeText(rule)
-                    : entry?.match_reason) ||
-                  entry?.match_reason ||
-                  text("propertyRuleUnavailable")
-                : config?.execution_support?.[rule.id]?.reason;
-              return {
-                value: rule.id,
-                label: rule.title,
-                disabled: unavailable,
-                title: reason,
-                reason: unavailable ? reason : undefined,
-              };
-            })}
+            options={catalogRules
+              .map((rule) => {
+                const entry = propertyRows.get(rule.id);
+                const otherPropertyType = property && !propertyRuleMatchesType(rule, property.type);
+                const unmatched = kind === "objectProperty" && entry?.match !== "applicable";
+                const unavailable = !rule.enabled || !!otherPropertyType || unmatched;
+                const reason = !rule.enabled
+                  ? text("ruleDisabledInLibrary")
+                  : otherPropertyType
+                    ? text(
+                        property?.type === "dataProperty"
+                          ? "ruleForLogicalProperty"
+                          : "ruleForDataProperty",
+                      )
+                    : unmatched
+                      ? (entry?.match === "not_applicable"
+                          ? templateRuleScopeText(rule)
+                          : entry?.match_reason) ||
+                        entry?.match_reason ||
+                        text("propertyRuleUnavailable")
+                      : config?.execution_support?.[rule.id]?.reason;
+                return {
+                  value: rule.id,
+                  label: rule.title,
+                  disabled: unavailable,
+                  title: reason,
+                  reason: unavailable ? reason : undefined,
+                };
+              })
+              .sort((left, right) => Number(left.disabled) - Number(right.disabled))}
             optionRender={({ data }) => (
               <>
                 <div>{data.label}</div>
@@ -562,6 +656,7 @@ export function EvalObjectCaseFields({
             )}
             onChange={(value) => {
               setRuleId(value);
+              setError("");
               setRecordDefinition(false);
               onPrepared(undefined);
             }}
@@ -667,7 +762,7 @@ export function EvalObjectCaseFields({
         )}
       {!definitionOnly && needsSamples && ruleId && selectedRow?.match === "applicable" && (
         <Space direction="vertical" style={{ width: "100%" }}>
-          {checkType === "mapped_values" && (
+          {checkType === "mapped_values" && !propertyReference && (
             <label style={{ display: "block", width: "100%" }}>
               {text("fields")}
               <Input
@@ -702,7 +797,37 @@ export function EvalObjectCaseFields({
               </label>
             </div>
           )}
-          {needsProgram ? (
+          {needsAllowedValues ? (
+            <label style={{ display: "block", width: "100%" }}>
+              <EvalFieldLabel required hint={text("allowedValuesHelp")}>
+                {text("allowedValues")}
+              </EvalFieldLabel>
+              <Input.TextArea
+                aria-label={text("allowedValues")}
+                rows={3}
+                value={allowedValues}
+                onChange={(e) => editSample(setAllowedValues, e.target.value)}
+              />
+            </label>
+          ) : needsThreshold ? (
+            <div>
+              <EvalFieldLabel required>{thresholdLabel}</EvalFieldLabel>
+              <InputNumber
+                aria-label={thresholdLabel}
+                min={1}
+                max={checkType === "fill_rate" ? 100 : 525600}
+                precision={0}
+                value={threshold}
+                onChange={(value) => {
+                  generation.current++;
+                  setBusy(false);
+                  setThreshold(value ?? undefined);
+                  setError("");
+                  onPrepared(undefined);
+                }}
+              />
+            </div>
+          ) : needsProgram ? (
             <>
               <label style={{ display: "block", width: "100%" }}>
                 <EvalFieldLabel hint={text("businessHelp")}>
@@ -731,11 +856,13 @@ export function EvalObjectCaseFields({
             <label style={{ display: "block", width: "100%" }}>
               <EvalFieldLabel
                 hint={text(
-                  checkType === "mapped_values"
-                    ? "mappingHelp"
-                    : checkType === "instance_lookup"
-                      ? "lookupHelp"
-                      : "sampleHelp",
+                  propertyReference
+                    ? "propertyReferenceHelp"
+                    : checkType === "mapped_values"
+                      ? "mappingHelp"
+                      : checkType === "instance_lookup"
+                        ? "lookupHelp"
+                        : "sampleHelp",
                 )}
               >
                 {text("rows")}
@@ -748,23 +875,35 @@ export function EvalObjectCaseFields({
               />
             </label>
           )}
-          <label style={{ display: "block", width: "100%" }}>
-            {text(needsProgram ? "standardRefs" : "refs")}
-            <Input.TextArea
-              aria-label={text(needsProgram ? "standardRefs" : "refs")}
-              rows={2}
-              value={sampleRefs}
-              onChange={(e) => editSample(setSampleRefs, e.target.value)}
-            />
-          </label>
-          <Typography.Text type="secondary">
-            {text(needsProgram ? "standardRequired" : "sampleRequired")}
-          </Typography.Text>
+          {!needsAllowedValues && !needsThreshold && (
+            <>
+              <label style={{ display: "block", width: "100%" }}>
+                <EvalFieldLabel required={needsProgram || propertyReference}>
+                  {text(needsProgram ? "standardRefs" : "refs")}
+                </EvalFieldLabel>
+                <Input.TextArea
+                  aria-label={text(needsProgram ? "standardRefs" : "refs")}
+                  rows={2}
+                  value={sampleRefs}
+                  onChange={(e) => editSample(setSampleRefs, e.target.value)}
+                />
+              </label>
+              <Typography.Text type="secondary">
+                {text(needsProgram ? "standardRequired" : "sampleRequired")}
+              </Typography.Text>
+            </>
+          )}
           <Button
             loading={busy}
             disabled={
               !selectedRow ||
-              (needsProgram ? !standardVersion.trim() || !sampleRefs.trim() : !sampleRows.trim())
+              (needsProgram
+                ? !standardVersion.trim() || !sampleRefs.trim()
+                : needsAllowedValues
+                  ? !allowedValues.trim()
+                  : needsThreshold
+                    ? threshold === undefined
+                    : !sampleRows.trim() || (propertyReference && !sampleRefs.trim()))
             }
             onClick={() => void prepareSample()}
           >

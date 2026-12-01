@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import i18n from "i18next";
 import { EvalFieldLabel } from "./EvalFieldLabel";
 import { JsonTextBlock } from "@/framework/json/JsonTextBlock";
 import { caseUiText } from "./case-ui-text";
@@ -305,7 +306,32 @@ export function EvalRuleCheckFields({ kind, value, capabilities, disabled, onCha
           </Space>
         </Space>
       )}
-      {value?.type === "enum" && (
+      {(value?.type === "fill_rate" || value?.type === "freshness") && !value.program_input && (
+        <Space direction="vertical">
+          <EvalFieldLabel required={!disabled}>
+            {i18n.t(
+              value.type === "fill_rate"
+                ? "knowledgeNetwork.eval.objectRuleUi.minimumFillRate"
+                : "knowledgeNetwork.eval.objectRuleUi.maximumAge",
+            )}
+          </EvalFieldLabel>
+          <InputNumber
+            disabled={disabled}
+            min={1}
+            max={value.type === "fill_rate" ? 100 : 525600}
+            precision={0}
+            value={Number(value.type === "fill_rate" ? value.minimum : value.maximum) || null}
+            onChange={(threshold) =>
+              update(
+                value.type === "fill_rate"
+                  ? { minimum: threshold?.toString() }
+                  : { maximum: threshold?.toString() },
+              )
+            }
+          />
+        </Space>
+      )}
+      {value?.type === "enum" && !value.program_input && (
         <>
           <Select
             aria-label={caseUiText("allowedValueType")}
