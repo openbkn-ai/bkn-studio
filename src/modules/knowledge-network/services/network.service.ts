@@ -48,7 +48,10 @@ import {
   mockRelationTypes,
   replaceMockKnowledgeNetworks,
 } from "@/modules/knowledge-network/services/mock/state";
-import { knVersionQuery } from "@/modules/knowledge-network/services/shared/kn-version-context";
+import {
+  forgetKnVersionContext,
+  knVersionQuery,
+} from "@/modules/knowledge-network/services/shared/kn-version-context";
 import {
   downloadJsonFile,
   emptyStatistics,
@@ -312,7 +315,13 @@ export async function deleteKnowledgeNetwork(networkId: string) {
     return;
   }
 
-  await http.delete(`/bkn-backend/v1/knowledge-networks/${networkId}`);
+  // The lifecycle endpoint deletes the whole network from main.
+  await http.delete(`/bkn-backend/v1/knowledge-networks/${networkId}`, {
+    _knSkip: true,
+    params: { branch: "main" },
+    skipErrorToast: true,
+  });
+  forgetKnVersionContext(networkId);
 }
 
 export async function listKnowledgeNetworkRecentObjects(networkId: string) {
