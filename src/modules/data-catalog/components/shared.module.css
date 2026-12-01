@@ -472,7 +472,7 @@
 .frtCell {
   padding: 0;
   text-align: center;
-  background: rgba(248, 250, 252, 0.56);
+  background: color-mix(in srgb, var(--color-bg-hover) 56%, transparent);
 }
 
 .frtActionCol {
@@ -502,7 +502,7 @@
 .frtConfigCell {
   padding: 6px 8px;
   min-width: 188px;
-  background: rgba(248, 250, 252, 0.56);
+  background: color-mix(in srgb, var(--color-bg-hover) 56%, transparent);
 }
 
 .frtGroupEnd {
