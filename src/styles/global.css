@@ -993,7 +993,12 @@ blockquote {
   align-items: flex-start;
   justify-content: center;
   padding: 72px 16px 16px;
-  background: linear-gradient(180deg, rgba(246, 248, 251, 0.55) 0%, rgba(246, 248, 251, 0.9) 100%);
+  /* The page colour of the current theme, thinned: a fixed light value read as a white block in dark. */
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-bg-page) 55%, transparent) 0%,
+    color-mix(in srgb, var(--color-bg-page) 90%, transparent) 100%
+  );
 }
 
 .console-upgrade-card {
