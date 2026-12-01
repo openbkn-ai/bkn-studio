@@ -14,6 +14,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import type { Edition } from "@/framework/entitlement/edition";
 import { capabilitySatisfied, upgradeReason } from "@/framework/entitlement/upgrade-reason";
+import { UpgradeHigherTier } from "@/framework/entitlement/UpgradeHigherTier";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { readReturnTo } from "@/framework/navigation/back-navigation";
@@ -166,6 +167,7 @@ export function RequireEdition({
               {t("common.entitlement.compareEditions")}
             </AppButton>
           </div>
+          {upgradeCopy ? null : <UpgradeHigherTier capability={capability} />}
           {/*
             这里取不到 image-likely:那条 reason 的唯一来路是「端点报不出 + 档位够」,
             而那种情况上面已经放行了。整页守卫只会拦下档位不够(buy)与端点说没装(image)
