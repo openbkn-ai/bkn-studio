@@ -7,13 +7,15 @@
 
 import { render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/app/locales/i18n";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import type { Entitlement } from "@/framework/entitlement/types";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 import { WORKSPACE_MOUNT_SECTIONS } from "@/modules/knowledge-network/constants/workspace-mount-sections";
 
-import { dynamicModelLicenseRoutes } from "./paid-page-license-routes";
+import { dynamicModelLicenseRoutes, workshopLicenseRoutes } from "./paid-page-license-routes";
 
 const community: Entitlement = {
   capabilities: [],
@@ -25,8 +27,10 @@ const community: Entitlement = {
   state: "unlicensed",
 };
 
+let current: Entitlement = community;
+
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
-  useEntitlementContext: () => ({ loading: false, snapshot: community }),
+  useEntitlementContext: () => ({ loading: false, snapshot: current }),
 }));
 
 const SECTIONS = Object.keys(WORKSPACE_MOUNT_SECTIONS) as (keyof typeof WORKSPACE_MOUNT_SECTIONS)[];
@@ -64,4 +68,63 @@ describe("mount section upgrade pages without the Professional studio", () => {
       }
     },
   );
+});
+
+describe("Workshop without the enterprise studio", () => {
+  const initial = i18n.language;
+  afterEach(() => {
+    current = community;
+    resetExtensionsForTesting();
+  });
+  afterAll(async () => {
+    await i18n.changeLanguage(initial);
+  });
+
+  function open(path: string) {
+    const router = createMemoryRouter([{ path: "/", children: workshopLicenseRoutes() }], {
+      initialEntries: [path],
+    });
+    return render(<RouterProvider router={router} />);
+  }
+
+  it("answers every Workshop path with the Enterprise upgrade page in the community edition", async () => {
+    await i18n.changeLanguage("zh-CN");
+    const enterprise = i18n.t("common.entitlement.editions.enterprise");
+    for (const path of ["/workshop", "/workshop/apps/a1/preview"]) {
+      const { unmount } = open(path);
+      expect(
+        await screen.findByText(i18n.t("subscription.capabilities.workshop.name")),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(i18n.t("common.entitlement.unlockTitle", { edition: enterprise })),
+      ).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("says the images are missing when an Enterprise licence is there but this build lacks Workshop", async () => {
+    await i18n.changeLanguage("zh-CN");
+    current = {
+      ...community,
+      capabilities: [CAPABILITIES.WORKSHOP],
+      edition: "enterprise",
+      extensions: [CAPABILITIES.WORKSHOP],
+      licensed: true,
+      state: "valid",
+    };
+    open("/workshop");
+    const edition = i18n.t("common.entitlement.editions.enterprise");
+    expect(
+      await screen.findByText(i18n.t("common.entitlement.imageMissingTitle", { edition })),
+    ).toBeTruthy();
+  });
+
+  it("leaves the paths to the enterprise pages once they are installed", () => {
+    registerExtension({
+      id: "workshop",
+      capability: CAPABILITIES.WORKSHOP,
+      routes: [{ path: "workshop", element: <p>workshop</p> }],
+    });
+    expect(workshopLicenseRoutes()).toEqual([]);
+  });
 });

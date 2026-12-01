@@ -21,6 +21,7 @@ import { bknProjectLicenseRoutes } from "@/app/router/bkn-project-license-routes
 import {
   dynamicModelLicenseRoutes,
   executionFactoryLicenseRoutes,
+  workshopLicenseRoutes,
 } from "@/app/router/paid-page-license-routes";
 import { knowledgeBaseLicenseRoutes } from "@/modules/data-catalog/routes";
 import {
@@ -64,6 +65,7 @@ export function createAppRouter(basename?: string) {
           ...knowledgeBaseLicenseRoutes(),
           ...bknProjectLicenseRoutes(),
           ...executionFactoryLicenseRoutes(),
+          ...workshopLicenseRoutes(),
           ...extensionRoutes(),
           {
             path: "*",
