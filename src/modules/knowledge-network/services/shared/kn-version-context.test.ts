@@ -12,7 +12,7 @@ import i18n from "@/app/locales/i18n";
 import { setRequestEntitlementSnapshot } from "@/framework/entitlement/entitlement-context";
 import type { Entitlement } from "@/framework/entitlement/types";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
-import { http } from "@/framework/request/http";
+import { http, setRequestErrorHandler } from "@/framework/request/http";
 import { createRuntimeConfig, setRuntimeConfig } from "@/framework/runtime/config";
 import {
   KnVersionReadOnlyError,
@@ -24,6 +24,11 @@ import {
   resolveKnReadParams,
   setKnVersionView,
 } from "@/modules/knowledge-network/services/shared/kn-version-context";
+
+vi.mock("@/modules/knowledge-network/services/shared/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/knowledge-network/services/shared/runtime")>()),
+  useMock: false,
+}));
 
 type Reply = {
   data?: unknown;
@@ -87,6 +92,7 @@ describe("kn version context", () => {
   });
 
   afterEach(() => {
+    setRequestErrorHandler(null);
     setRequestEntitlementSnapshot(null);
     http.defaults.adapter = originalAdapter;
     vi.restoreAllMocks();
@@ -94,6 +100,41 @@ describe("kn version context", () => {
 
   const request = (method: string, url: string) =>
     seen.filter((config) => config.method === method && config.url === url);
+
+  it.each(["draft", "running", 2] as const)(
+    "deletes the whole network from main while viewing %s",
+    async (view) => {
+      routes[`GET ${NETWORK}`] = { data: versionedNetwork(["modify", "delete"]) };
+      await http.get(`${NETWORK}/object-types`);
+      setKnVersionView("kn-1", view);
+
+      const { deleteKnowledgeNetwork } =
+        await import("@/modules/knowledge-network/services/network.service");
+      await deleteKnowledgeNetwork("kn-1");
+
+      const deletion = request("delete", NETWORK);
+      expect(deletion).toHaveLength(1);
+      expect(deletion[0].params).toEqual({ branch: "main" });
+      expect(deletion[0].headers.has("If-Match")).toBe(false);
+      expect(isKnVersioned("kn-1")).toBe(false);
+    },
+  );
+
+  it("returns a failed network deletion to the page without a global toast", async () => {
+    const notify = vi.fn();
+    setRequestErrorHandler(notify);
+    routes[`GET ${NETWORK}`] = { data: versionedNetwork(["modify", "delete"]) };
+    routes[`DELETE ${NETWORK}`] = { status: 403, data: { error_code: "Public.Forbidden" } };
+    await http.get(`${NETWORK}/object-types`);
+
+    const { deleteKnowledgeNetwork } =
+      await import("@/modules/knowledge-network/services/network.service");
+    await expect(deleteKnowledgeNetwork("kn-1")).rejects.toMatchObject({
+      response: { status: 403 },
+    });
+    expect(notify).not.toHaveBeenCalled();
+    expect(isKnVersioned("kn-1")).toBe(true);
+  });
 
   it("leaves a network without versioning alone", async () => {
     routes[`GET ${NETWORK}`] = { data: { id: "kn-1", operations: ["modify"] } };
