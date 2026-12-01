@@ -340,6 +340,121 @@ it("clears the previous execution when switching properties and ignores stale ch
   expect(onPrepared).not.toHaveBeenCalledWith(prepared);
 });
 
+it("shows inactive and other property-type rules with reasons while compiling the selected allowed values", async () => {
+  mockPropertyChecks();
+  const enumCheck = { type: "enum", binding: "property", program_input: true };
+  vi.mocked(getEvalTemplateConfig).mockResolvedValue({
+    rules: [
+      {
+        id: "quality-property-allowed-values",
+        kind: "objectProperty",
+        title: "属性值在允许列表内",
+        enabled: true,
+        check: enumCheck,
+      },
+      { ...uniqueRule, enabled: false },
+      { id: "logic-property-call", kind: "objectProperty", title: "逻辑属性调用", enabled: true },
+    ],
+    execution_support: { "quality-property-allowed-values": { status: "supported" } },
+  } as unknown as EvalTemplateConfig);
+  const pending = propertyRow("warehouse_status", "quality-property-allowed-values", {
+    configuration: "incomplete",
+    ready_for_save: false,
+    prepared_definition: undefined,
+    paged_full_scope: true,
+  });
+  vi.mocked(previewRuleApplication)
+    .mockResolvedValueOnce(preview([pending]))
+    .mockResolvedValueOnce(
+      preview([{ ...pending, ready_for_save: true, prepared_definition: prepared }]),
+    );
+  const onPrepared = vi.fn();
+  render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
+  await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
+  choose("检查内容", "对象属性");
+  await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalled());
+  choose("检查属性", "仓库状态");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).toBeEnabled());
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "检查项" }));
+  expect(screen.getByText("该规则已停用，可在模板管理中启用。")).toBeVisible();
+  expect(screen.getByText("此规则仅适用于逻辑属性。")).toBeVisible();
+  fireEvent.click(
+    screen.getByText("属性值在允许列表内", { selector: ".ant-select-item-option-content div" }),
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "允许值列表" }), {
+    target: { value: '[1,"1",false]' },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /校验并生成|生成可运行/ }));
+  await waitFor(() => expect(onPrepared).toHaveBeenCalledWith(prepared));
+  const [, configuration] = vi.mocked(previewRuleApplication).mock.calls[1];
+  expect(configuration.samples?.[0]?.arguments).toEqual({ values: [1, "1", false] });
+  const [, initial] = vi.mocked(previewRuleApplication).mock.calls[0];
+  expect(initial.rule_ids).toEqual(["quality-property-allowed-values"]);
+});
+
+it.each([
+  {
+    id: "quality-property-fill-rate",
+    type: "fill_rate",
+    title: "属性填充率达标",
+    label: "最低填充率（%）",
+    threshold: 95,
+  },
+  {
+    id: "quality-property-freshness",
+    type: "freshness",
+    title: "属性更新时间未超时",
+    label: "最长更新间隔（分钟）",
+    threshold: 60,
+  },
+])(
+  "prepares $title with a numeric per-case threshold",
+  async ({ id, type, title, label, threshold }) => {
+    mockPropertyChecks();
+    vi.mocked(getEvalTemplateConfig).mockResolvedValue({
+      rules: [
+        {
+          id,
+          kind: "objectProperty",
+          title,
+          enabled: true,
+          check: { type, binding: "property", program_input: true },
+        },
+      ],
+      execution_support: { [id]: { status: "supported" } },
+    } as unknown as EvalTemplateConfig);
+    const pending = propertyRow("warehouse_status", id, {
+      configuration: "incomplete",
+      ready_for_save: false,
+      prepared_definition: undefined,
+      paged_full_scope: true,
+    });
+    vi.mocked(previewRuleApplication)
+      .mockResolvedValueOnce(preview([pending]))
+      .mockResolvedValueOnce(
+        preview([{ ...pending, ready_for_save: true, prepared_definition: prepared }]),
+      );
+    const onPrepared = vi.fn();
+    render(<EvalObjectCaseFields networkId="kn" resource={resource} onPrepared={onPrepared} />);
+    await waitFor(() => expect(getEvalTemplateConfig).toHaveBeenCalled());
+    choose("检查内容", "对象属性");
+    await waitFor(() => expect(getKnowledgeNetworkObjectTypeDetail).toHaveBeenCalled());
+    choose("检查属性", "仓库状态");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "检查项" })).toBeEnabled());
+    choose("检查项", title);
+    const prepare = screen.getByRole("button", { name: "校验并生成检查配置" });
+    expect(prepare).toBeDisabled();
+    fireEvent.change(screen.getByRole("spinbutton", { name: label }), {
+      target: { value: String(threshold) },
+    });
+    expect(prepare).toBeEnabled();
+    fireEvent.click(prepare);
+    await waitFor(() => expect(onPrepared).toHaveBeenCalledWith(prepared));
+    const [, configuration] = vi.mocked(previewRuleApplication).mock.calls[1];
+    expect(configuration.samples?.[0]?.arguments).toEqual({ threshold });
+  },
+);
+
 it("keeps a declaration lookup error distinct from a check preview error", async () => {
   mockPropertyChecks();
   vi.mocked(getKnowledgeNetworkObjectTypeDetail)

@@ -57,6 +57,7 @@ import {
   type RuleApplicationSavedItem,
   type RuleApplicationSeed,
 } from "./rule-application.service";
+import { EvalFieldLabel } from "./EvalFieldLabel";
 import styles from "./EvalRuleApplicationDrawer.module.css";
 
 type Props = {
@@ -76,6 +77,12 @@ function independentSampleKind(row: RuleApplicationRow, rule?: EvalTemplateRule)
     "object-lookup-correctness": "instance_lookup",
     "object-mapped-values": "mapped_values",
   };
+  const check = rule?.check ?? row.check;
+  if (
+    check?.program_input &&
+    (check.type === "enum" || check.type === "fill_rate" || check.type === "freshness")
+  )
+    return check.type;
   const kind = builtins[row.rule_id] ?? rule?.check?.type ?? row.check?.type;
   if (kind === "property_filter" || kind === "instance_lookup" || kind === "mapped_values")
     return kind;
@@ -123,11 +130,20 @@ function SampleEditor({
   const objectLabel = (key: string) => t(`knowledgeNetwork.eval.objectRuleUi.${key}`);
   const sampleType = independentSampleKind(row, rule);
   const hasObjectSamples = sampleType !== undefined;
-  const [sampleRows, setSampleRows] = useState(() =>
-    sample.arguments.rows === undefined
+  const thresholdCheck = sampleType === "fill_rate" || sampleType === "freshness";
+  const propertyReference =
+    sampleType === "mapped_values" && (rule?.check ?? row.check)?.binding === "property";
+  const thresholdLabel = objectLabel(sampleType === "fill_rate" ? "minimumFillRate" : "maximumAge");
+  const [sampleRows, setSampleRows] = useState(() => {
+    const values = thresholdCheck
+      ? sample.arguments.threshold
+      : sampleType === "enum"
+        ? sample.arguments.values
+        : sample.arguments.rows;
+    return values === undefined
       ? ""
-      : formatPrecisionSafeJSON(transformPrecisionSafeJSONRequest(sample.arguments.rows)),
-  );
+      : formatPrecisionSafeJSON(transformPrecisionSafeJSONRequest(values));
+  });
   const [sampleOperator, setSampleOperator] = useState(() =>
     typeof sample.arguments.operator === "string" ? sample.arguments.operator : undefined,
   );
@@ -171,11 +187,15 @@ function SampleEditor({
     if (!sampleRows.trim()) {
       setError(
         objectLabel(
-          type === "property_filter"
-            ? "sampleHelp"
-            : type === "mapped_values"
-              ? "mappingHelp"
-              : "lookupHelp",
+          thresholdCheck
+            ? "invalidQualityThreshold"
+            : type === "enum"
+              ? "allowedValuesInvalid"
+              : type === "property_filter"
+                ? "sampleHelp"
+                : type === "mapped_values"
+                  ? "mappingHelp"
+                  : "lookupHelp",
         ),
       );
       return;
@@ -183,28 +203,33 @@ function SampleEditor({
     let next: RuleApplicationSample;
     try {
       const rows = parsePrecisionPreservingJSON(sampleRows);
-      if (!Array.isArray(rows)) throw new Error("Invalid sample rows");
+      if (thresholdCheck ? !Number.isInteger(rows) : !Array.isArray(rows))
+        throw new Error("Invalid check configuration");
       next = {
         ...sample,
         scope: scope ?? sample.scope,
-        arguments: {
-          rows,
-          evidence_refs: sampleRefs
-            .split("\n")
-            .map((value) => value.trim())
-            .filter(Boolean),
-          ...(type === "property_filter"
-            ? { operator: sampleOperator, value: parsePrecisionPreservingJSON(sampleValue) }
-            : {}),
-          ...(type === "mapped_values"
-            ? {
-                fields: sampleFields
-                  .split(/[,，]/)
+        arguments: thresholdCheck
+          ? { threshold: rows }
+          : type === "enum"
+            ? { values: rows }
+            : {
+                rows,
+                evidence_refs: sampleRefs
+                  .split("\n")
                   .map((value) => value.trim())
                   .filter(Boolean),
-              }
-            : {}),
-        },
+                ...(type === "property_filter"
+                  ? { operator: sampleOperator, value: parsePrecisionPreservingJSON(sampleValue) }
+                  : {}),
+                ...(type === "mapped_values" && !propertyReference
+                  ? {
+                      fields: sampleFields
+                        .split(/[,，]/)
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    }
+                  : {}),
+              },
       };
     } catch {
       setError(label("jsonError"));
@@ -386,7 +411,7 @@ function SampleEditor({
                   </label>
                 </Space>
               )}
-              {sampleType === "mapped_values" && (
+              {sampleType === "mapped_values" && !propertyReference && (
                 <label>
                   {objectLabel("fields")}
                   <Input
@@ -396,33 +421,57 @@ function SampleEditor({
                   />
                 </label>
               )}
-              <label>
-                {objectLabel("rows")}
-                <Input.TextArea
-                  aria-label={objectLabel("rows")}
-                  rows={4}
-                  value={sampleRows}
-                  onChange={(event) => editSample(setSampleRows, event.target.value)}
-                />
-              </label>
-              <span>
-                {objectLabel(
-                  sampleType === "property_filter"
-                    ? "sampleHelp"
-                    : sampleType === "mapped_values"
-                      ? "mappingHelp"
-                      : "lookupHelp",
-                )}
-              </span>
-              <label>
-                {objectLabel("refs")}
-                <Input.TextArea
-                  aria-label={objectLabel("refs")}
-                  rows={2}
-                  value={sampleRefs}
-                  onChange={(event) => editSample(setSampleRefs, event.target.value)}
-                />
-              </label>
+              {thresholdCheck ? (
+                <div>
+                  <EvalFieldLabel required>{thresholdLabel}</EvalFieldLabel>
+                  <InputNumber
+                    aria-label={thresholdLabel}
+                    min={1}
+                    max={sampleType === "fill_rate" ? 100 : 525600}
+                    precision={0}
+                    value={sampleRows ? Number(sampleRows) : null}
+                    onChange={(value) => editSample(setSampleRows, value?.toString() ?? "")}
+                  />
+                </div>
+              ) : (
+                <>
+                  <label>
+                    {objectLabel(sampleType === "enum" ? "allowedValues" : "rows")}
+                    <Input.TextArea
+                      aria-label={objectLabel(sampleType === "enum" ? "allowedValues" : "rows")}
+                      rows={4}
+                      value={sampleRows}
+                      onChange={(event) => editSample(setSampleRows, event.target.value)}
+                    />
+                  </label>
+                  <span>
+                    {objectLabel(
+                      sampleType === "enum"
+                        ? "allowedValuesHelp"
+                        : propertyReference
+                          ? "propertyReferenceHelp"
+                          : sampleType === "property_filter"
+                            ? "sampleHelp"
+                            : sampleType === "mapped_values"
+                              ? "mappingHelp"
+                              : "lookupHelp",
+                    )}
+                  </span>
+                  {sampleType !== "enum" && (
+                    <label>
+                      <EvalFieldLabel required={propertyReference}>
+                        {objectLabel("refs")}
+                      </EvalFieldLabel>
+                      <Input.TextArea
+                        aria-label={objectLabel("refs")}
+                        rows={2}
+                        value={sampleRefs}
+                        onChange={(event) => editSample(setSampleRefs, event.target.value)}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
             </Space>
           ) : fixedObjectInput ? (
             <span>{label("noArguments")}</span>
@@ -558,7 +607,12 @@ function SampleEditor({
       </div>
       {error && <Alert type="error" showIcon message={error} />}
       <Space className={styles.toolbar}>
-        <Button type="primary" onClick={apply} loading={validatingSample}>
+        <Button
+          type="primary"
+          disabled={propertyReference && !sampleRefs.trim()}
+          onClick={apply}
+          loading={validatingSample}
+        >
           {hasObjectSamples ? objectLabel("prepare") : label("applyConfiguration")}
         </Button>
         <Button onClick={onCopy}>{label("newSample")}</Button>

@@ -809,6 +809,37 @@ export function EvalCaseResult({
                       {totalCount ?? "—"}
                     </Descriptions.Item>
                   )}
+                  {typeof query.fill_rate_percent === "number" &&
+                    Number.isFinite(query.fill_rate_percent) && (
+                      <Descriptions.Item label={resultUiText("fillRate")}>
+                        {new Intl.NumberFormat(i18n.language, {
+                          style: "percent",
+                          maximumFractionDigits: 2,
+                        }).format(query.fill_rate_percent / 100)}
+                      </Descriptions.Item>
+                    )}
+                  {validCount(query.minimum_fill_rate_percent) !== undefined && (
+                    <Descriptions.Item
+                      label={t("knowledgeNetwork.eval.objectRuleUi.minimumFillRate")}
+                    >
+                      {query.minimum_fill_rate_percent}%
+                    </Descriptions.Item>
+                  )}
+                  {validCount(query.empty_rows) !== undefined && (
+                    <Descriptions.Item label={resultUiText("emptyRows")}>
+                      {query.empty_rows}
+                    </Descriptions.Item>
+                  )}
+                  {validCount(query.max_age_minutes) !== undefined && (
+                    <Descriptions.Item label={t("knowledgeNetwork.eval.objectRuleUi.maximumAge")}>
+                      {query.max_age_minutes}
+                    </Descriptions.Item>
+                  )}
+                  {query.reference_time && (
+                    <Descriptions.Item label={resultUiText("freshnessReferenceTime")}>
+                      {query.reference_time}
+                    </Descriptions.Item>
+                  )}
                   <Descriptions.Item label={text("violations")}>
                     {verified && !emptyData ? (violations ?? "—") : "—"}
                   </Descriptions.Item>

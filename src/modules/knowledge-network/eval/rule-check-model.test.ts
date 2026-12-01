@@ -56,6 +56,18 @@ it("keeps fixed check scopes and falls back to sampling when full mode is unsupp
   });
 });
 
+it.each(["fill_rate", "freshness"])(
+  "falls back to sampling for %s without a paged capability",
+  (type) => {
+    const check = { type, binding: "property", program_input: true };
+    expect(ruleCheckScope(ruleCheckScopeKind(check), { mode: "all" })).toEqual({
+      mode: "sample",
+      limit: 100,
+    });
+    expect(ruleCheckScopeKind(check, undefined, true)).toBe("sampleOrAll");
+  },
+);
+
 it("validates actual capability definitions without business rule IDs", () => {
   expect(() =>
     validateRuleCheck(

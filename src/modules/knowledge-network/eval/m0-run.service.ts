@@ -1141,6 +1141,11 @@ export type M0CaseDetail = M0CaseRun & {
       scan_complete?: boolean;
       scan_pages?: number;
       scan_stop_reason?: string;
+      empty_rows?: number;
+      fill_rate_percent?: number;
+      minimum_fill_rate_percent?: number;
+      max_age_minutes?: number;
+      reference_time?: string;
       violation_counts?: Record<string, number>;
       violation_examples?: {
         resource_id: string;
