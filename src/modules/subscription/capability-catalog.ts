@@ -96,7 +96,7 @@ export const CAPABILITY_CATALOG: CapabilityCatalogEntry[] = [
   {
     category: "permission",
     key: CAPABILITIES.SSO,
-    minEdition: "professional",
+    minEdition: "enterprise",
     reportedByEndpoint: true,
   },
   {

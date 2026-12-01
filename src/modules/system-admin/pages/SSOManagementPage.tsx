@@ -12,7 +12,7 @@ export function SSOManagementPage() {
   return (
     <RequireEdition
       capability={CAPABILITIES.SSO}
-      minEdition="professional"
+      minEdition="enterprise"
       mountLockedContent={false}
     >
       <SSOManagementScene />

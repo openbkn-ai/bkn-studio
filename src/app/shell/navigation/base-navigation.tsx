@@ -83,7 +83,7 @@ export const baseConsoleNavigation: ConsoleNavItem[] = [
         path: "/system/sso",
         permission: systemAdminPermissions.accessOrigins,
         paidCapability: CAPABILITIES.SSO,
-        paidEdition: "professional",
+        paidEdition: "enterprise",
       },
       {
         key: "access-address-management",
