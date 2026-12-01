@@ -371,6 +371,48 @@ export async function getObjectTypeSampleData(
   };
 }
 
+/** One condition on a data property: `like` takes a SQL LIKE pattern. */
+export type ObjectTypeInstanceCondition = {
+  field: string;
+  operation: "==" | "like";
+  value: string | number | boolean;
+};
+
+/**
+ * The first instances of an object type, optionally those meeting one condition, and how many
+ * meet it when the source can tell. Read as the caller, through the network's authorization.
+ */
+export async function queryObjectTypeInstances(
+  networkId: string,
+  objectTypeId: string,
+  input: { condition?: ObjectTypeInstanceCondition; limit: number },
+): Promise<{ rows: Array<Record<string, unknown>>; total?: number }> {
+  if (useMock) {
+    const preview = await getObjectTypeSampleData(networkId, objectTypeId);
+    const rows = (preview?.rows ?? []).slice(0, input.limit);
+    return { rows, total: preview?.rows.length };
+  }
+
+  const response = await http.post<{
+    datas?: Array<Record<string, unknown>>;
+    total_count?: number;
+  }>(
+    `/ontology-query/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`,
+    {
+      ...(input.condition ? { condition: { ...input.condition, value_from: "const" } } : {}),
+      limit: input.limit,
+      need_total: true,
+    },
+    {
+      headers: { "X-HTTP-Method-Override": "GET" },
+      params: await resolveKnReadParams(networkId),
+      skipErrorToast: true,
+      transformResponse: transformPrecisionSafeJSONResponse,
+    },
+  );
+  return { rows: response.data.datas ?? [], total: response.data.total_count };
+}
+
 /** Fetch one authorized object by its exact primary-key identity. */
 export async function getObjectTypeInstanceData(
   networkId: string,
