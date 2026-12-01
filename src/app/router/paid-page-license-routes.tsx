@@ -8,6 +8,7 @@
 import type { RouteObject } from "react-router-dom";
 
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
+import type { Edition } from "@/framework/entitlement/edition";
 import { RequireEdition, type EditionUpgradeCopy } from "@/framework/entitlement/RequireEdition";
 import { isExtensionInstalled } from "@/framework/extension/registry";
 import { WORKSPACE_MOUNT_SECTIONS } from "@/modules/knowledge-network/constants/workspace-mount-sections";
@@ -15,11 +16,11 @@ import { createKnowledgeNetworkRoute } from "@/modules/knowledge-network/routes/
 
 /**
  * From 0.2.2 Execution Factory and the Dynamic Model (action types, event classes, object
- * metrics, function/API/MCP/Skill mounts) are Professional. Their pages are in the enterprise
- * image (openbkn-ee studio registers them), so a build without them answers each of their paths
- * with the upgrade page: the edition it needs and the way to the licence, or that the licence is
- * there and the enterprise images are not. Resolve after extension registration, so the real
- * pages are never shadowed.
+ * metrics, function/API/MCP/Skill mounts) are Professional, and Workshop is Enterprise. Their
+ * pages are in the enterprise image (openbkn-ee studio registers them), so a build without them
+ * answers each of their paths with the upgrade page: the edition it needs and the way to the
+ * licence, or that the licence is there and the enterprise images are not. Resolve after
+ * extension registration, so the real pages are never shadowed.
  */
 
 const WORKSPACE = "/knowledge-network/workspace/:networkId";
@@ -61,11 +62,15 @@ const PAID_WORKSPACE_PAGES: PaidWorkspacePage[] = [
   })),
 ];
 
-function upgradePage(capability: string, upgradeCopy?: EditionUpgradeCopy) {
+function upgradePage(
+  capability: string,
+  upgradeCopy?: EditionUpgradeCopy,
+  minEdition: Edition = "professional",
+) {
   return (
     <RequireEdition
       capability={capability}
-      minEdition="professional"
+      minEdition={minEdition}
       missingInFrontend
       mountLockedContent={false}
       upgradeCopy={upgradeCopy}
@@ -89,6 +94,19 @@ export function executionFactoryLicenseRoutes(): RouteObject[] {
             },
           },
           element: upgradePage(CAPABILITIES.EXECUTION_FACTORY),
+        },
+      ];
+}
+
+/** The Workshop console paths, inside the app shell. */
+export function workshopLicenseRoutes(): RouteObject[] {
+  return isExtensionInstalled(CAPABILITIES.WORKSHOP)
+    ? []
+    : [
+        {
+          path: "workshop/*",
+          handle: { console: { menuKey: "workshop", titleKey: "shell.items.workshop" } },
+          element: upgradePage(CAPABILITIES.WORKSHOP, undefined, "enterprise"),
         },
       ];
 }
