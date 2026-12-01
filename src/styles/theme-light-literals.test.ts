@@ -34,8 +34,9 @@ function lightLiterals(value: string): string[] {
   } while (rest !== previous);
 
   const found: string[] = [];
+  // Both rgb(255, 255, 255) and the space form rgb(255 255 255 / 80%).
   for (const [literal, red, green, blue] of rest.matchAll(
-    /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g,
+    /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g,
   )) {
     if (isLight(Number(red), Number(green), Number(blue))) found.push(literal);
   }
@@ -90,6 +91,9 @@ describe("colours that follow the theme", () => {
     expect(unthemedLightColours(".mask { background: rgba(246, 248, 251, 0.9); }")).toEqual([
       ".mask { background: rgba(246, 248, 251 }",
     ]);
+    expect(
+      unthemedLightColours(".glow { box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%); }"),
+    ).toEqual([".glow { box-shadow: rgb(255 255 255 }"]);
     expect(
       unthemedLightColours(
         ".mask { background: color-mix(in srgb, var(--color-bg-page) 90%, transparent); }",
