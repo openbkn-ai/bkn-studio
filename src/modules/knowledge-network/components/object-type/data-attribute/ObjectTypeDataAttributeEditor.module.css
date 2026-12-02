@@ -389,7 +389,7 @@
   display: none;
 }
 
-.panelItem:hover .itemIconsActions {
+.panelItem:hover .itemIconsActions:not([hidden]) {
   display: flex;
   pointer-events: auto;
 }

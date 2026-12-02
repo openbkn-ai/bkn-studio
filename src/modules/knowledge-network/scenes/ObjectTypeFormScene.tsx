@@ -56,9 +56,11 @@ import {
   createKnowledgeNetworkObjectType,
   getKnowledgeNetworkObjectType,
   getKnowledgeNetworkObjectTypeDetail,
+  listBoundObjectTypeResourceFields,
   listKnowledgeNetworkConceptGroups,
   listKnowledgeNetworkObjectTypePage,
   listKnowledgeNetworkValueTypes,
+  listObjectTypeResourceFields,
   updateKnowledgeNetworkObjectType,
   validateKnowledgeNetworkObjectType,
 } from "@/modules/knowledge-network/services/knowledge-network.service";
@@ -126,6 +128,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
   const [basicValue, setBasicValue] = useState<BasicFormValues | null>(null);
   const [dataProperties, setDataProperties] = useState<ObjectTypeDataProperty[]>([]);
   const [dataSource, setDataSource] = useState<ObjectTypeDataSource | undefined>();
+  const [savedResourceId, setSavedResourceId] = useState<string>();
   const [logicProperties, setLogicProperties] = useState<ObjectTypeLogicProperty[]>([]);
   const [logicValidationError, setLogicValidationError] =
     useState<ObjectTypeLogicAttributeExternalError | null>(null);
@@ -223,6 +226,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
             ),
           );
           setDataSource(detail.dataSource);
+          setSavedResourceId(detail.dataSource?.id);
           setLogicProperties(detail.logicProperties.map((item) => ({ ...item })));
           setDoneStep(2);
         }
@@ -235,6 +239,14 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
 
     void loadData();
   }, [basicForm, mode, networkId, objectTypeId, t]);
+
+  const readResourceFields = useCallback(
+    (resourceId: string) =>
+      mode === "edit" && objectTypeId && resourceId === savedResourceId
+        ? listBoundObjectTypeResourceFields(networkId, objectTypeId, resourceId)
+        : listObjectTypeResourceFields(networkId, resourceId),
+    [mode, networkId, objectTypeId, savedResourceId],
+  );
 
   const steps = useMemo(
     () => [
@@ -700,6 +712,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
             logicPropertyNames={logicPropertyNames}
             networkId={networkId}
             onChange={handleDataAttributeChange}
+            readResourceFields={readResourceFields}
             ref={dataAttributeRef}
           />
         </div>
