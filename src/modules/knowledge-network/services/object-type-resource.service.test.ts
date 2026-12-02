@@ -26,6 +26,32 @@ describe("object-type-resource.service", () => {
     vi.unstubAllEnvs();
   });
 
+  it("loads saved mapping fields through the object type and rejects a changed binding", async () => {
+    getMock
+      .mockResolvedValueOnce({
+        data: {
+          resource_id: "r-1",
+          schema_definition: [{ name: "order_id", display_name: "Order ID", type: "string" }],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { resource_id: "r-2", schema_definition: [] },
+      });
+    const { listBoundObjectTypeResourceFields } =
+      await import("@/modules/knowledge-network/services/object-type-resource.service");
+
+    expect(await listBoundObjectTypeResourceFields("kn-1", "orders", "r-1")).toEqual([
+      { displayName: "Order ID", name: "order_id", type: "string" },
+    ]);
+    expect(getMock).toHaveBeenCalledWith(
+      "/bkn-backend/v1/knowledge-networks/kn-1/object-types/orders/mapping-schema",
+      { skipErrorToast: true },
+    );
+    await expect(listBoundObjectTypeResourceFields("kn-1", "orders", "r-1")).rejects.toThrow(
+      "The object's bound resource has changed",
+    );
+  });
+
   it("uses Vega paging for the object-type resource preview", async () => {
     getMock.mockResolvedValue({
       data: {

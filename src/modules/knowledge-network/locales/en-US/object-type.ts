@@ -31,7 +31,8 @@ export const objecttypePart = {
   objectTypeReplaceResourceFieldsFailed:
     "The chosen table\u2019s fields cannot be read; the table was not changed.",
   objectTypeResourceFieldsFailed:
-    "The table\u2019s fields cannot be read; the mapping cannot be shown or changed for now.",
+    "The table’s full field list could not be loaded. You can view saved mappings and edit them after a successful retry.",
+  objectTypeSavedMappingField: "Saved mapping to {{field}}",
   objectTypeClickToConnect: "Click an object type property on the right to complete the mapping.",
   objectTypeClearMapping: "Clear mapping",
   objectTypeDescriptionFillConfirm: "Fill selected descriptions",
