@@ -377,3 +377,25 @@ export async function listObjectTypeResourceFields(networkId: string, resourceId
 
   return (detail?.schema_definition ?? []).map(mapResourceField);
 }
+
+export async function listBoundObjectTypeResourceFields(
+  networkId: string,
+  objectTypeId: string,
+  resourceId: string,
+) {
+  if (useMock) {
+    return listObjectTypeResourceFields(networkId, resourceId);
+  }
+
+  const { data } = await http.get<{
+    resource_id: string;
+    schema_definition: BackendResourceField[];
+  }>(
+    `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(networkId)}/object-types/${encodeURIComponent(objectTypeId)}/mapping-schema`,
+    { skipErrorToast: true },
+  );
+  if (data.resource_id !== resourceId) {
+    throw new Error("The object's bound resource has changed");
+  }
+  return data.schema_definition.map(mapResourceField);
+}
