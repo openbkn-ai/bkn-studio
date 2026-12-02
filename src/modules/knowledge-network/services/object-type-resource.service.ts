@@ -397,5 +397,5 @@ export async function listBoundObjectTypeResourceFields(
   if (data.resource_id !== resourceId) {
     throw new Error("The object's bound resource has changed");
   }
-  return data.schema_definition.map(mapResourceField);
+  return (data.schema_definition ?? []).map(mapResourceField);
 }
