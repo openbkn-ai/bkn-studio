@@ -54,6 +54,19 @@ type Result =
 /** Rows read at once: enough to choose from, few enough to read quickly. */
 const LIMIT = 20;
 
+/**
+ * The field that tells the table's rows apart. A data property name starts with a letter or a
+ * digit, so it never hides a property of the row, such as one named `key`.
+ */
+const ROW_KEY = "__logicRowKey";
+
+type Row = Record<string, unknown> & { [ROW_KEY]: number };
+
+/** The instance a table row shows, without the field added to tell the rows apart. */
+function instanceOf(row: Row): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([name]) => name !== ROW_KEY));
+}
+
 /** Text matched literally inside a SQL LIKE pattern. */
 function likeLiteral(text: string) {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -126,7 +139,7 @@ export function LogicDataViewer({
     void load(typeId, condition);
   };
 
-  const columns: TableColumnProps<Record<string, unknown>>[] = properties.map((property) => ({
+  const columns: TableColumnProps<Row>[] = properties.map((property) => ({
     dataIndex: property.name,
     ellipsis: true,
     key: property.name,
@@ -141,7 +154,7 @@ export function LogicDataViewer({
       render: (_, row) => (
         <AppButton
           onClick={() => {
-            onPick(row);
+            onPick(instanceOf(row));
             onClose();
           }}
           size="small"
@@ -234,12 +247,13 @@ export function LogicDataViewer({
         </div>
       ) : (
         <>
-          <Table<Record<string, unknown>>
+          <Table<Row>
             columns={columns}
-            dataSource={rows.map((row, index) => ({ ...row, key: index }))}
+            dataSource={rows.map((row, index) => ({ ...row, [ROW_KEY]: index }))}
             loading={result.status === "loading"}
             locale={{ emptyText: t(key("empty")) }}
             pagination={false}
+            rowKey={ROW_KEY}
             // A fixed width keeps the header and the rows on the same columns.
             scroll={{
               x: columns.reduce((sum, column) => sum + Number(column.width ?? 0), 0),
