@@ -5,15 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  cypherParameterReference,
-  scanCypherParameters,
-} from "@/modules/knowledge-network/cypher/cypher-parameters";
+import { scanCypherParameters } from "@/modules/knowledge-network/cypher/cypher-parameters";
 import { cypherName } from "@/modules/knowledge-network/cypher/cypher-samples";
 import type {
   ObjectTypeLogicParameter,
   ObjectTypeLogicParameterValueFrom,
 } from "@/modules/knowledge-network/types/knowledge-network";
+
+import { anchorCondition, logicLabel } from "./logic-builder";
 
 export const VALUE_FROM_OPTIONS: Array<{
   labelKey: string;
@@ -39,20 +38,18 @@ export function deduplicateByName<T extends { name: string }>(items: T[]) {
 }
 
 /**
- * The statement a new logic property starts from: the current instance, found by its primary
- * key, and one value of it. A composite key takes one `$<key>` parameter per key.
+ * The statement Cypher editing starts from: the current instance, found by its primary key, and
+ * one property of it. A composite key takes one `$<key>` parameter per key.
  */
 export function buildDefaultLogicStatement(input: {
   objectTypeId: string;
   primaryKeys: readonly string[];
+  /** The property returned; a placeholder to replace when there is none. */
+  property?: string;
 }): string {
-  const label = cypherName(input.objectTypeId || "ObjectType");
-  const keys = input.primaryKeys;
-  const condition =
-    keys.length <= 1
-      ? `n.${cypherName(keys[0] ?? "id")} = $id`
-      : keys.map((key) => `n.${cypherName(key)} = ${cypherParameterReference(key)}`).join(" AND ");
-  return `MATCH (n:${label})\nWHERE ${condition}\nRETURN n.<property> AS value`;
+  const label = cypherName(logicLabel(input.objectTypeId));
+  const property = input.property ? cypherName(input.property) : "<property>";
+  return `MATCH (n:${label})\nWHERE ${anchorCondition(input.primaryKeys)}\nRETURN n.${property} AS value`;
 }
 
 /**
