@@ -14,18 +14,20 @@
   padding-top: 0;
 }
 
-.bar :global(.ant-pagination) {
+:is(.bar, .pagination) :global(.ant-pagination),
+.pagination {
   align-items: center;
   flex-wrap: nowrap;
   white-space: nowrap;
   gap: 2px;
 }
 
-.bar :global(.ant-pagination > li) {
+:is(.bar, .pagination) :global(.ant-pagination > li),
+.pagination > li {
   flex-shrink: 0;
 }
 
-.bar :global(.ant-pagination-simple-pager) {
+:is(.bar, .pagination) :global(.ant-pagination-simple-pager) {
   display: inline-flex;
   align-items: center;
   height: 28px;
@@ -35,7 +37,7 @@
   white-space: nowrap;
 }
 
-.bar :global(.ant-pagination-total-text) {
+:is(.bar, .pagination) :global(.ant-pagination-total-text) {
   margin-inline-end: 14px;
   color: var(--color-text-primary);
   font-size: 12px;
@@ -43,9 +45,9 @@
   line-height: 28px;
 }
 
-.bar :global(.ant-pagination-item),
-.bar :global(.ant-pagination-prev),
-.bar :global(.ant-pagination-next) {
+:is(.bar, .pagination) :global(.ant-pagination-item),
+:is(.bar, .pagination) :global(.ant-pagination-prev),
+:is(.bar, .pagination) :global(.ant-pagination-next) {
   min-width: 28px !important;
   width: 28px;
   height: 28px !important;
@@ -53,30 +55,30 @@
   border-radius: 0;
 }
 
-.bar :global(.ant-pagination-item),
-.bar :global(.ant-pagination-prev .ant-pagination-item-link),
-.bar :global(.ant-pagination-next .ant-pagination-item-link),
-.bar :global(.ant-select-selector) {
+:is(.bar, .pagination) :global(.ant-pagination-item),
+:is(.bar, .pagination) :global(.ant-pagination-prev .ant-pagination-item-link),
+:is(.bar, .pagination) :global(.ant-pagination-next .ant-pagination-item-link),
+:is(.bar, .pagination) :global(.ant-select-selector) {
   border-radius: 0 !important;
 }
 
-.bar :global(.ant-pagination-item a) {
+:is(.bar, .pagination) :global(.ant-pagination-item a) {
   line-height: 26px !important;
   color: var(--color-text-primary);
   font-size: 12px;
 }
 
-.bar :global(.ant-pagination-item-active) {
+:is(.bar, .pagination) :global(.ant-pagination-item-active) {
   border-color: var(--color-selection-accent);
 }
 
-.bar :global(.ant-pagination-item-active a) {
+:is(.bar, .pagination) :global(.ant-pagination-item-active a) {
   color: var(--color-text-link);
   font-weight: 500;
 }
 
-.bar :global(.ant-pagination-prev .ant-pagination-item-link),
-.bar :global(.ant-pagination-next .ant-pagination-item-link) {
+:is(.bar, .pagination) :global(.ant-pagination-prev .ant-pagination-item-link),
+:is(.bar, .pagination) :global(.ant-pagination-next .ant-pagination-item-link) {
   border: 0;
   background: transparent;
   color: var(--color-text-tertiary);
@@ -84,23 +86,28 @@
   line-height: 26px !important;
 }
 
-.bar :global(.ant-pagination-options) {
+:is(.bar, .pagination) :global(.ant-pagination-options) {
   margin-inline-start: 8px;
 }
 
-.bar :global(.ant-pagination-options-size-changer) {
+:is(.bar, .pagination) :global(.ant-pagination-options-size-changer) {
   min-width: 82px;
 }
 
-.bar :global(.ant-pagination-options-size-changer .ant-select-selector) {
+:is(.bar, .pagination) :global(.ant-pagination-options-size-changer .ant-select-selector) {
   height: 28px !important;
   padding: 0 6px !important;
   border-color: var(--color-border) !important;
   box-shadow: none !important;
 }
 
-.bar :global(.ant-pagination-options-size-changer .ant-select-selection-item) {
+:is(.bar, .pagination) :global(.ant-pagination-options-size-changer .ant-select-selection-item) {
   line-height: 26px !important;
   color: var(--color-text-primary);
   font-size: 12px;
+}
+
+/* A project page table uses the same controls without the standalone bar wrapper. */
+.pagination:global(.ant-table-pagination) {
+  margin: 12px 0 0 !important;
 }

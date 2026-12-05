@@ -25,7 +25,7 @@ import {
   Table,
 } from "antd";
 import type { DataNode } from "antd/es/tree";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { BusinessTree } from "@/framework/ui/common/BusinessTreePanel";
@@ -51,6 +51,18 @@ type ObjectTypeResourceSelectModalProps = {
   onOk: (resource: ObjectTypeDataSource) => void;
   open: boolean;
   selectedId?: string;
+  className?: string;
+  /** Optional controlled selection for consumers that select multiple resources. */
+  selection?: {
+    allowedCatalogIds: string[];
+    initialCatalogId: string;
+    checked: (item: ObjectTypeDataSource) => boolean;
+    disabled?: (item: ObjectTypeDataSource) => boolean;
+    toggle: (item: ObjectTypeDataSource) => void;
+    groupAction?: (group: ObjectTypeResourceGroup) => ReactNode;
+    listHeader?: (catalogId: string) => ReactNode;
+  };
+  footerContent?: ReactNode;
 };
 
 function getGroupIcon(group: ObjectTypeResourceGroup) {
@@ -79,10 +91,19 @@ export function ObjectTypeResourceSelectModal({
   onOk,
   open,
   selectedId,
+  selection,
+  footerContent,
+  className,
 }: ObjectTypeResourceSelectModalProps) {
   const { t } = useTranslation();
+  const allowedCatalogKey = JSON.stringify(selection?.allowedCatalogIds ?? null);
+  const allowedCatalogIds = useMemo(
+    () => JSON.parse(allowedCatalogKey) as string[] | null,
+    [allowedCatalogKey],
+  );
+  const initialCatalogId = selection?.initialCatalogId ?? "";
   const [groups, setGroups] = useState<ObjectTypeResourceGroup[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+  const [selectedGroupId, setSelectedGroupId] = useState(initialCatalogId);
   const [searchValue, setSearchValue] = useState("");
   const [debouncedSearchValue, setDebouncedSearchValue] = useState("");
   const [checkedItem, setCheckedItem] = useState<ObjectTypeDataSource | null>(null);
@@ -104,12 +125,13 @@ export function ObjectTypeResourceSelectModal({
 
       return (
         <span className={styles.groupNodeTitle}>
+          {selection?.groupAction?.(group)}
           <span className={styles.groupNodeIcon}>{getGroupIcon(group)}</span>
           <span className={styles.groupNodeText}>{displayName}</span>
         </span>
       );
     },
-    [t],
+    [t, selection],
   );
 
   const treeData = useMemo<DataNode[]>(() => {
@@ -184,8 +206,14 @@ export function ObjectTypeResourceSelectModal({
 
   const loadGroups = useCallback(async () => {
     const nextGroups = await listObjectTypeResourceGroups(networkId);
-    setGroups(nextGroups);
-  }, [networkId]);
+    setGroups(
+      allowedCatalogIds
+        ? nextGroups.filter(
+            (group) => group.id.startsWith("source-type:") || allowedCatalogIds.includes(group.id),
+          )
+        : nextGroups,
+    );
+  }, [networkId, allowedCatalogIds]);
 
   const loadPreview = useCallback(
     async (resourceId: string) => {
@@ -238,9 +266,9 @@ export function ObjectTypeResourceSelectModal({
     setPreviewError(null);
     setSearchValue("");
     setDebouncedSearchValue("");
-    setSelectedGroupId("");
+    setSelectedGroupId(initialCatalogId);
     setPagination({ page: 1, pageSize: 10 });
-  }, [open]);
+  }, [initialCatalogId, open]);
 
   useEffect(() => {
     if (!open) {
@@ -262,6 +290,11 @@ export function ObjectTypeResourceSelectModal({
     }
 
     const requestId = ++listRequestIdRef.current;
+    if (allowedCatalogIds && !allowedCatalogIds.includes(selectedGroupId)) {
+      setListItems([]);
+      setListTotal(0);
+      return;
+    }
     const loadList = async () => {
       const result = await queryObjectTypeResources(networkId, {
         dataSourceId: selectedGroupId || undefined,
@@ -289,6 +322,7 @@ export function ObjectTypeResourceSelectModal({
     pagination.page,
     pagination.pageSize,
     selectedGroupId,
+    allowedCatalogIds,
   ]);
 
   useEffect(() => {
@@ -300,6 +334,11 @@ export function ObjectTypeResourceSelectModal({
   }, [loadPreview, open, previewId]);
 
   const handleToggleItem = (item: ObjectTypeDataSource) => {
+    if (selection) {
+      selection.toggle(item);
+      setPreviewId(item.id);
+      return;
+    }
     if (checkedItem?.id === item.id) {
       setCheckedItem(null);
       return;
@@ -347,8 +386,8 @@ export function ObjectTypeResourceSelectModal({
 
   return (
     <Modal
-      className={styles.modal}
-      footer={footer}
+      className={[styles.modal, className].filter(Boolean).join(" ")}
+      footer={footerContent ?? footer}
       maskClosable={false}
       onCancel={onCancel}
       open={open}
@@ -363,6 +402,7 @@ export function ObjectTypeResourceSelectModal({
         <Splitter.Panel className={styles.panelBox} defaultSize={210} max={280} min={150}>
           <div className={styles.groupBox}>
             <div
+              hidden={Boolean(selection)}
               className={`${styles.allItem} ${selectedGroupId ? "" : styles.allItemActive}`}
               onClick={() => {
                 setSelectedGroupId("");
@@ -413,20 +453,33 @@ export function ObjectTypeResourceSelectModal({
                 value={searchValue}
               />
             </div>
+            {selection?.listHeader?.(selectedGroupId)}
             <div className={styles.listContainer}>
               {listItems.length > 0 ? (
                 listItems.map((item) => {
-                  const isChecked = checkedItem?.id === item.id;
-                  const isDisabled = selectedId === item.id;
+                  const isChecked = selection
+                    ? selection.checked(item)
+                    : checkedItem?.id === item.id;
+                  const isDisabled = selection
+                    ? Boolean(selection.disabled?.(item))
+                    : selectedId === item.id;
                   return (
                     <div
                       className={`${styles.listItem} ${previewId === item.id ? styles.listItemActive : ""}`}
                       key={item.id}
                     >
                       {isDisabled ? (
-                        <Checkbox checked disabled />
+                        <Checkbox
+                          checked={selection ? isChecked : true}
+                          disabled
+                          aria-label={item.name}
+                        />
                       ) : (
-                        <Checkbox checked={isChecked} onChange={() => handleToggleItem(item)} />
+                        <Checkbox
+                          checked={isChecked}
+                          aria-label={item.name}
+                          onChange={() => handleToggleItem(item)}
+                        />
                       )}
                       <div
                         className={styles.listItemContent}

@@ -84,6 +84,44 @@ afterEach(() => {
   cleanup();
 });
 
+it("uses the controlled catalog and reports the resource picked", async () => {
+  const resource = createResource("orders", "Orders");
+  queryObjectTypeResources.mockResolvedValue({ items: [resource], total: 1 });
+  const toggle = vi.fn();
+  const onOk = vi.fn();
+  const picker = (checked: boolean) => (
+    <ObjectTypeResourceSelectModal
+      networkId="kn-1"
+      onCancel={vi.fn()}
+      onOk={onOk}
+      open
+      footerContent={<span>Selected tables</span>}
+      selection={{
+        allowedCatalogIds: ["catalog-1"],
+        initialCatalogId: "catalog-1",
+        checked: () => checked,
+        toggle,
+      }}
+    />
+  );
+  const { rerender } = render(picker(false));
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Orders" }));
+  expect(queryObjectTypeResources).toHaveBeenCalledWith(
+    "kn-1",
+    expect.objectContaining({ dataSourceId: "catalog-1" }),
+  );
+  expect(toggle).toHaveBeenCalledWith(resource);
+  const listReads = queryObjectTypeResources.mock.calls.length;
+  const groupReads = listObjectTypeResourceGroups.mock.calls.length;
+  rerender(picker(true));
+  expect(screen.getByRole("checkbox", { name: "Orders" })).toBeChecked();
+  expect(queryObjectTypeResources).toHaveBeenCalledTimes(listReads);
+  expect(listObjectTypeResourceGroups).toHaveBeenCalledTimes(groupReads);
+  expect(screen.getByText("Selected tables")).toBeVisible();
+  expect(onOk).not.toHaveBeenCalled();
+});
+
 describe("ObjectTypeResourceSelectModal search", () => {
   it("keeps the latest search result when an older request resolves last", async () => {
     const staleResult = createDeferred<ObjectTypeResourceListResult>();
