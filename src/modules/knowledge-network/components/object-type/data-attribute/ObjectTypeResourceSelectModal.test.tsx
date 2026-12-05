@@ -89,7 +89,7 @@ it("uses the controlled catalog and reports the resource picked", async () => {
   queryObjectTypeResources.mockResolvedValue({ items: [resource], total: 1 });
   const toggle = vi.fn();
   const onOk = vi.fn();
-  render(
+  const picker = (checked: boolean) => (
     <ObjectTypeResourceSelectModal
       networkId="kn-1"
       onCancel={vi.fn()}
@@ -99,11 +99,12 @@ it("uses the controlled catalog and reports the resource picked", async () => {
       selection={{
         allowedCatalogIds: ["catalog-1"],
         initialCatalogId: "catalog-1",
-        checked: () => false,
+        checked: () => checked,
         toggle,
       }}
-    />,
+    />
   );
+  const { rerender } = render(picker(false));
 
   fireEvent.click(await screen.findByRole("checkbox", { name: "Orders" }));
   expect(queryObjectTypeResources).toHaveBeenCalledWith(
@@ -111,6 +112,12 @@ it("uses the controlled catalog and reports the resource picked", async () => {
     expect.objectContaining({ dataSourceId: "catalog-1" }),
   );
   expect(toggle).toHaveBeenCalledWith(resource);
+  const listReads = queryObjectTypeResources.mock.calls.length;
+  const groupReads = listObjectTypeResourceGroups.mock.calls.length;
+  rerender(picker(true));
+  expect(screen.getByRole("checkbox", { name: "Orders" })).toBeChecked();
+  expect(queryObjectTypeResources).toHaveBeenCalledTimes(listReads);
+  expect(listObjectTypeResourceGroups).toHaveBeenCalledTimes(groupReads);
   expect(screen.getByText("Selected tables")).toBeVisible();
   expect(onOk).not.toHaveBeenCalled();
 });

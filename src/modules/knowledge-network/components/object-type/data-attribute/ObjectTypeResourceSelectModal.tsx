@@ -96,7 +96,11 @@ export function ObjectTypeResourceSelectModal({
   className,
 }: ObjectTypeResourceSelectModalProps) {
   const { t } = useTranslation();
-  const allowedCatalogIds = selection?.allowedCatalogIds;
+  const allowedCatalogKey = JSON.stringify(selection?.allowedCatalogIds ?? null);
+  const allowedCatalogIds = useMemo(
+    () => JSON.parse(allowedCatalogKey) as string[] | null,
+    [allowedCatalogKey],
+  );
   const initialCatalogId = selection?.initialCatalogId ?? "";
   const [groups, setGroups] = useState<ObjectTypeResourceGroup[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState(initialCatalogId);
