@@ -84,6 +84,37 @@ afterEach(() => {
   cleanup();
 });
 
+it("uses the controlled catalog and reports the resource picked", async () => {
+  const resource = createResource("orders", "Orders");
+  queryObjectTypeResources.mockResolvedValue({ items: [resource], total: 1 });
+  const toggle = vi.fn();
+  const onOk = vi.fn();
+  render(
+    <ObjectTypeResourceSelectModal
+      networkId="kn-1"
+      onCancel={vi.fn()}
+      onOk={onOk}
+      open
+      footerContent={<span>Selected tables</span>}
+      selection={{
+        allowedCatalogIds: ["catalog-1"],
+        initialCatalogId: "catalog-1",
+        checked: () => false,
+        toggle,
+      }}
+    />,
+  );
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Orders" }));
+  expect(queryObjectTypeResources).toHaveBeenCalledWith(
+    "kn-1",
+    expect.objectContaining({ dataSourceId: "catalog-1" }),
+  );
+  expect(toggle).toHaveBeenCalledWith(resource);
+  expect(screen.getByText("Selected tables")).toBeVisible();
+  expect(onOk).not.toHaveBeenCalled();
+});
+
 describe("ObjectTypeResourceSelectModal search", () => {
   it("keeps the latest search result when an older request resolves last", async () => {
     const staleResult = createDeferred<ObjectTypeResourceListResult>();
