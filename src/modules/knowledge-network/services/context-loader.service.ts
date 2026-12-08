@@ -275,24 +275,17 @@ export function exampleBodyText(
 }
 
 /* ============================ Test Data Fill ============================ */
-// Builds directly sendable request bodies from the current KN schema and sample rows.
-// Only operations with values inferable from get_kn_detail or sample rows are covered.
+// Builds request bodies from the current KN schema and sample rows. The operations below get a
+// hand-built body; every other operation keeps its example (or inputSchema-derived) shape and gets
+// real values for the fields this network can answer, so a new backend tool is covered without
+// being listed here.
 
-const TEST_DATA_OPS = new Set([
-  "query_object_instance",
-  "search_schema",
-  "get_kn_detail",
-  "query_instance_subgraph",
-  "get_object_types",
-  "get_relation_types",
-]);
+/** Lifecycle tools carry the managed interaction, not network values, so they are never filled. */
+const NO_TEST_DATA_OPS = new Set(["bkn_start_interaction", "bkn_finish_interaction"]);
 
 /** Whether this operation supports test-data fill. */
 export function opSupportsTestData(opId: string): boolean {
-  return (
-    TEST_DATA_OPS.has(opId) ||
-    (extensionSlot("contextLoaderTestData")?.opIds.includes(opId) ?? false)
-  );
+  return !NO_TEST_DATA_OPS.has(opId);
 }
 
 /** Picks an object type bound to a data resource so sample data can be queried. */
@@ -486,8 +479,62 @@ function buildTestDataBody(
     }
 
     default:
-      return { body: exampleBodyText(op, mode, knId), note: "" };
+      return fillFromNetwork(op, mode, knId, detail, ot);
   }
+}
+
+/**
+ * Overlays this network's real values onto an operation's example arguments. Only top-level
+ * fields the example already carries are touched, and an array or string field is replaced only
+ * by a value of the same kind, so the body keeps the shape the tool declares. A field nothing
+ * here can answer keeps its example value, and the note says which fields are real.
+ */
+function fillFromNetwork(
+  op: ContextLoaderOp,
+  mode: ContextLoaderMode,
+  knId: string,
+  detail: KnDetail,
+  ot: KnObjectType | null,
+): TestDataFill {
+  const body = parseBodyObject(exampleBodyText(op, mode, knId));
+  const target = ot ?? pickQueryableObjectType(detail) ?? detail.object_types[0] ?? null;
+  const group = detail.concept_groups[0]?.id;
+  const filled: string[] = [];
+  const set = (key: string, value: unknown) => {
+    body[key] = value;
+    filled.push(key);
+  };
+  for (const [key, current] of Object.entries(body)) {
+    if (key === "kn_id" && typeof current === "string") {
+      set(key, knId);
+    } else if ((key === "ot_id" || key === "source_object_type_id") && target) {
+      if (typeof current === "string") set(key, target.id);
+    } else if ((key === "object_types" || key === "object_type_ids") && target) {
+      if (Array.isArray(current)) set(key, [target.id]);
+    } else if (key === "concept_groups" && group) {
+      if (Array.isArray(current)) set(key, [group]);
+    } else if (key === "query" && typeof current === "string" && target) {
+      // run_cypher takes Cypher; it cannot return whole nodes, so count the type's rows.
+      // Other tools take words to recall, and a type's name is one this network knows.
+      set(
+        key,
+        op.id === "run_cypher"
+          ? `MATCH (n:\`${target.id}\`) RETURN count(*) AS total`
+          : target.name || target.id,
+      );
+    }
+  }
+  if (filled.length === 0) {
+    return { body: JSON.stringify(body, null, 2), note: "No field to fill from this network" };
+  }
+  const about =
+    filled.includes("ot_id") || filled.includes("source_object_type_id") || filled.includes("query")
+      ? ` (object type ${target?.name || target?.id})`
+      : "";
+  return {
+    body: JSON.stringify(body, null, 2),
+    note: `Filled ${filled.join(", ")} from this network${about}; other fields keep example values`,
+  };
 }
 
 export function buildRestUrl(
