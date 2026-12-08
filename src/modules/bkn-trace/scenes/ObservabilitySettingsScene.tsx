@@ -22,7 +22,7 @@ import {
 import axios from "axios";
 import type { ColumnsType } from "antd/es/table";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -104,8 +104,12 @@ export function ObservabilitySettingsScene() {
     page: number;
     runs?: ArchiveRunHistoryPage | null;
     data?: ArchiveHistoryPage | null;
-    failed?: boolean;
   }>();
+  const [historyFailure, setHistoryFailure] = useState<{
+    filter: ArchiveHistoryFilter;
+    page: number;
+  }>();
+  const unavailableHistory = useRef({ runs: false, batches: false });
 
   const [selectedRun, setSelectedRun] = useState<ArchiveHistoryRun>();
   const [batchPage, setBatchPage] = useState(1);
@@ -134,56 +138,56 @@ export function ObservabilitySettingsScene() {
     if (!archiveManage || loading || refreshingArchives) return;
     let active = true;
     const request = { filter: archiveFilter, page: archivePage };
-    void getArchiveRunHistory(archiveFilter, archivePage)
-      .then(async (runs) => ({
-        runs,
-        data: runs ? undefined : await getArchiveHistory(archiveFilter, archivePage),
-      }))
-      .then(
-        ({ runs, data }) => {
-          if (!active) return;
-          const lastPage = Math.max(
-            1,
-            Math.ceil(((runs ?? data)?.total ?? 0) / ARCHIVE_HISTORY_PAGE_SIZE),
-          );
-          if (archivePage > lastPage) {
-            setArchivePage(lastPage);
-            return;
-          }
-          setHistoryResult({ ...request, runs, data });
-        },
-        () => {
-          if (!active) return;
-          setHistoryResult((previous) =>
-            previous?.filter === request.filter && previous.page === request.page
-              ? { ...previous, failed: true }
-              : { ...request, failed: true },
-          );
-        },
+    const load = async () => {
+      const unavailable = unavailableHistory.current;
+      const runs = unavailable.runs ? null : await getArchiveRunHistory(archiveFilter, archivePage);
+      if (!active) return;
+      if (runs === null) unavailable.runs = true;
+      const data = runs
+        ? undefined
+        : unavailable.batches
+          ? null
+          : await getArchiveHistory(archiveFilter, archivePage);
+      if (!active) return;
+      if (data === null) unavailable.batches = true;
+      setHistoryFailure(undefined);
+      const lastPage = Math.max(
+        1,
+        Math.ceil(((runs ?? data)?.total ?? 0) / ARCHIVE_HISTORY_PAGE_SIZE),
       );
+      if (archivePage > lastPage) {
+        setArchivePage(lastPage);
+        return;
+      }
+      setHistoryResult({ ...request, runs, data });
+    };
+    void load().catch(() => {
+      if (active) setHistoryFailure(request);
+    });
     return () => {
       active = false;
     };
   }, [archiveManage, archiveFilter, archivePage, archiveJobs, loading, refreshingArchives]);
 
-  const currentHistory =
-    historyResult?.filter === archiveFilter && historyResult.page === archivePage
-      ? historyResult
-      : undefined;
-  const historyPage = currentHistory?.data;
-  const runHistory = currentHistory?.runs;
-  const showRunHistory = Boolean(runHistory ?? (!currentHistory && historyResult?.runs));
-  const historyTotal =
-    historyResult?.filter === archiveFilter
-      ? (historyResult.runs ?? historyResult.data)?.total
-      : undefined;
+  const sameFilterHistory = historyResult?.filter === archiveFilter ? historyResult : undefined;
+  const currentHistory = sameFilterHistory?.page === archivePage ? sameFilterHistory : undefined;
+  const historyFailed =
+    historyFailure?.filter === archiveFilter && historyFailure.page === archivePage;
+  const displayedHistory = historyFailed ? sameFilterHistory : currentHistory;
+  const historyPage = displayedHistory?.data;
+  const runHistory = displayedHistory?.runs;
+  const showRunHistory = Boolean(
+    runHistory ?? (!currentHistory && !historyFailed && historyResult?.runs),
+  );
+  const historyTotal = (sameFilterHistory?.runs ?? sameFilterHistory?.data)?.total;
+  const displayedArchivePage = displayedHistory?.page ?? archivePage;
   const legacyJobs = archiveJobs
     .filter((job) => archiveFilter === "all" || job.kind === archiveFilter)
     .sort(
       (left, right) => Number(archiveNeedsAttention(right)) - Number(archiveNeedsAttention(left)),
     );
   const visibleHistory = historyPage?.items ?? (historyPage === null ? legacyJobs : []);
-  const historyLoading = archiveManage && !loading && !currentHistory;
+  const historyLoading = archiveManage && !loading && !currentHistory && !historyFailed;
 
   useEffect(() => {
     if (!selectedRun) return;
@@ -776,7 +780,7 @@ export function ObservabilitySettingsScene() {
             {t("bknTrace.settings.archive.historyLimited")}
           </Typography.Text>
         ) : null}
-        {currentHistory?.failed ? (
+        {historyFailed ? (
           <Alert
             type="warning"
             showIcon
@@ -789,7 +793,7 @@ export function ObservabilitySettingsScene() {
             rowKey={(run) => `${run.kind}:${run.id}`}
             dataSource={runHistory?.items ?? []}
             pagination={{
-              current: archivePage,
+              current: displayedArchivePage,
               pageSize: ARCHIVE_HISTORY_PAGE_SIZE,
               total: historyTotal ?? 0,
               showSizeChanger: false,
@@ -853,7 +857,7 @@ export function ObservabilitySettingsScene() {
             pagination={
               historyTotal !== undefined
                 ? {
-                    current: archivePage,
+                    current: displayedArchivePage,
                     pageSize: ARCHIVE_HISTORY_PAGE_SIZE,
                     total: historyTotal,
                     showSizeChanger: false,
@@ -865,7 +869,7 @@ export function ObservabilitySettingsScene() {
             dataSource={visibleHistory}
             columns={batchColumns(false)}
           />
-        ) : !currentHistory?.failed && archiveHistoryUnavailable.length === 0 ? (
+        ) : !historyFailed && archiveHistoryUnavailable.length === 0 ? (
           <Empty
             description={t("bknTrace.settings.archive.noHistory")}
             image={Empty.PRESENTED_IMAGE_SIMPLE}

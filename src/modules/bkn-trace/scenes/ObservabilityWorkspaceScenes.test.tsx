@@ -2445,7 +2445,7 @@ describe("observability workspace scenes", () => {
       expect(
         section.getByText(`bknTrace.settings.storage.archiveStatuses.${traceStatus}`),
       ).not.toBeNull();
-      expect(section.queryByText("bknTrace.settings.storage.archiveTargetUnavailable")).toBeNull();
+      expect(section.queryByText("bknTrace.settings.storage.archiveStatusDenied")).toBeNull();
     },
   );
 
@@ -2584,7 +2584,14 @@ describe("observability workspace scenes", () => {
     );
     renderWithoutAntdStyles(<ObservabilitySettingsScene />);
     expect(await screen.findByText("- ~ all-page-1")).not.toBeNull();
+    history.mockRejectedValueOnce(new Error("page unavailable"));
     fireEvent.click(screen.getByTitle("2"));
+    expect(
+      await screen.findByText("bknTrace.settings.archive.historyPageUnavailable"),
+    ).not.toBeNull();
+    expect(screen.getByText("- ~ all-page-1")).not.toBeNull();
+    expect(screen.getByTitle("2")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "bknTrace.settings.archive.refresh" }));
     expect(await screen.findByText("- ~ all-page-2")).not.toBeNull();
     fireEvent.click(
       screen.getByText("bknTrace.settings.archive.kinds.log", { selector: "label *" }),
@@ -2602,6 +2609,7 @@ describe("observability workspace scenes", () => {
       await screen.findByText("bknTrace.settings.archive.historyPageUnavailable"),
     ).not.toBeNull();
     expect(screen.getByText("- ~ log-page-2")).not.toBeNull();
+    expect(getArchiveRunHistory).toHaveBeenCalledTimes(1);
   });
 
   it("归档历史读取失败不显示无记录，刷新后恢复可操作状态", async () => {
