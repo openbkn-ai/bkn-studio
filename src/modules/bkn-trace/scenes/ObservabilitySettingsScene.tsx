@@ -834,7 +834,8 @@ function ArchivePanel({
         {kind === "trace" && archive?.reevaluateCount ? (
           <Typography.Paragraph type="secondary">
             {t("bknTrace.settings.archive.run.reevaluate", {
-              count: formatNumber(archive.reevaluateCount),
+              count: archive.reevaluateCount,
+              formattedCount: formatNumber(archive.reevaluateCount),
             })}
           </Typography.Paragraph>
         ) : null}

@@ -1164,7 +1164,10 @@ export const bknTraceEnUS = {
           failed: "The archive did not finish: {{reason}}. Completed batches are kept.",
           viewResult: "View result",
           resultTitle: "Archive result",
-          reevaluate: "{{count}} previously retained interactions will be evaluated again.",
+          reevaluate_one:
+            "{{formattedCount}} previously retained interaction will be evaluated again.",
+          reevaluate_other:
+            "{{formattedCount}} previously retained interactions will be evaluated again.",
           retainedSummary: "Oversized interactions kept online, not archived: {{retained}}.",
           viewRetained: "View",
           retainedTitle: "Oversized interactions kept online",
