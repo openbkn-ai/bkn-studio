@@ -412,6 +412,8 @@ export const networkPart = {
   workspaceAbilityVerification: "Capability verification",
   evalNav: "Evaluation",
   workspaceRiskControl: "Risk control",
+  workspaceBusinessKnowledge: "Business knowledge",
+  workspaceBusinessRules: "Business rules",
   riskActionControlNav: "Action control",
   riskActionPending: "Coming later",
   workspaceAnalysis: "Analysis",

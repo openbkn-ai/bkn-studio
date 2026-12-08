@@ -150,6 +150,16 @@ export const subscriptionEnUS = {
           "Define, validate, publish and query atomic, derived and composite metrics by object type.",
         name: "Object Metrics",
       },
+      business_knowledge: {
+        bullets: {
+          b1: "Business rules in plain language, in effect once saved",
+          b2: "Linked to object and action types, handed over when they are queried or run",
+          b3: "Recalled by the question, and cited in the answer",
+        },
+        description:
+          "Keep the business rules of a knowledge network and hand them to agents with the object types, action types and questions they concern.",
+        name: "Business knowledge",
+      },
       workshop: {
         bullets: {
           b1: "Build pages from components with AI help",

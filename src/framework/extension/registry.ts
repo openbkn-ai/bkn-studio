@@ -164,7 +164,8 @@ export type WorkspaceNavEntry = {
   page?: WorkspaceNavPage;
 };
 
-export type WorkspaceNavSection = "verification" | "analysis" | "risk-control";
+export type WorkspaceNavSection =
+  "verification" | "analysis" | "business-knowledge" | "risk-control";
 
 /**
  * A sidebar entry's page, shown inside the knowledge-network workspace. Studio registers its

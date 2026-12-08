@@ -370,6 +370,47 @@ describe("WorkspaceExtensionNavItems", () => {
     expect(within(group).queryByTestId(/^workspace-nav-upgrade-/)).toBeNull();
   });
 
+  it("names business rules under business knowledge, with the upgrade, until a build brings the page", async () => {
+    render(
+      <MemoryRouter basename="/studio" initialEntries={["/studio"]}>
+        <div data-testid="business-group">
+          <WorkspaceExtensionNavItems
+            collapsed={false}
+            networkId="network-1"
+            section="business-knowledge"
+          />
+        </div>
+      </MemoryRouter>,
+    );
+    const group = screen.getByTestId("business-group");
+    const entry = within(group).getByTestId("workspace-nav-upgrade-business_knowledge");
+    expect(entry.textContent).toContain(i18n.t("knowledgeNetwork.workspaceBusinessRules"));
+    expect(within(group).queryByTestId("workspace-nav-upgrade-graph_explorer")).toBeNull();
+    fireEvent.click(entry);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+
+    // Ability verification does not list it.
+    expect(
+      visibleWorkspaceExtensionEntries().upgrades.map((upgrade) => upgrade.capability),
+    ).not.toContain("business_knowledge");
+
+    registerExtension({
+      capability: "business_knowledge",
+      id: "business-knowledge",
+      workspaceNavItems: [
+        {
+          id: "business-rules",
+          labelKey: "knowledgeNetwork.workspaceBusinessRules",
+          path: (networkId) => `/knowledge-network/workspace/${networkId}/business-rules`,
+          section: "business-knowledge",
+        },
+      ],
+    });
+    const entries = visibleWorkspaceExtensionEntries([], "business-knowledge");
+    expect(entries.items.map((item) => item.id)).toEqual(["business-rules"]);
+    expect(entries.upgrades).toEqual([]);
+  });
+
   it("keeps only the icon when the sidebar is collapsed", () => {
     registerGraphExplorer();
     renderItems(true);
