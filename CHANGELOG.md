@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Offer "Fill test data" for every Context Loader operation except the interaction start/finish tools: operations without a hand-built body keep the example or schema body and overwrite network-specific fields (`kn_id`, object type ids, object type and concept group lists, `query`) with values from the current network, and the note names the fields filled. (#450)
+
 - Group archive history by run, filter by Logs or Trace, and page through batches to download archives or retry cleanup. Summarize archive availability and recent runs, show the reported storage status, and compact the capture policy controls.
 
 - Show how many Trace candidates were previously retained and will be re-evaluated, and distinguish verified archives awaiting cleanup in run results. (bkn-foundry#3459)
