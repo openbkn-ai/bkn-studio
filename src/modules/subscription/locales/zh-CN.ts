@@ -149,7 +149,7 @@ export const subscriptionZhCN = {
           b3: "按问题内容召回相关规则，回答中注明依据",
         },
         description: "维护知识网络的业务规则，检索时随对象类、行动类和问题交给 Agent",
-        name: "业务知识",
+        name: "业务知识 (Beta)",
       },
       workshop: {
         bullets: {

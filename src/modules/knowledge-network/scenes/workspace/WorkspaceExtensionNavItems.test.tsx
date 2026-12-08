@@ -385,6 +385,8 @@ describe("WorkspaceExtensionNavItems", () => {
     const group = screen.getByTestId("business-group");
     const entry = within(group).getByTestId("workspace-nav-upgrade-business_knowledge");
     expect(entry.textContent).toContain(i18n.t("knowledgeNetwork.workspaceBusinessRules"));
+    // Business knowledge is in beta; the entry says so before the page is installed.
+    expect(entry.textContent).toContain("(Beta)");
     expect(within(group).queryByTestId("workspace-nav-upgrade-graph_explorer")).toBeNull();
     fireEvent.click(entry);
     expect(await screen.findByRole("dialog")).toBeTruthy();

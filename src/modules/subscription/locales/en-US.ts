@@ -158,7 +158,7 @@ export const subscriptionEnUS = {
         },
         description:
           "Keep the business rules of a knowledge network and hand them to agents with the object types, action types and questions they concern.",
-        name: "Business knowledge",
+        name: "Business knowledge (Beta)",
       },
       workshop: {
         bullets: {

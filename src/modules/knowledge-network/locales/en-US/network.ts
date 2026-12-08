@@ -413,7 +413,7 @@ export const networkPart = {
   evalNav: "Evaluation",
   workspaceRiskControl: "Risk control",
   workspaceBusinessKnowledge: "Business knowledge",
-  workspaceBusinessRules: "Business rules",
+  workspaceBusinessRules: "Business rules (Beta)",
   riskActionControlNav: "Action control",
   riskActionPending: "Coming later",
   workspaceAnalysis: "Analysis",
