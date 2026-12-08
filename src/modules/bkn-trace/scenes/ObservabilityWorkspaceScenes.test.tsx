@@ -2114,7 +2114,7 @@ describe("observability workspace scenes", () => {
     createdAt: "2026-11-27T06:00:00Z",
     ...overrides,
   });
-  const overviewWithRun = (run?: ArchiveRun, retainedCount = 0) =>
+  const overviewWithRun = (run?: ArchiveRun, retainedCount = 0, reevaluateCount = 0) =>
     vi.mocked(getArchiveOverview).mockImplementation((kind) =>
       Promise.resolve({
         candidateCount: kind === "trace" ? 6800 : 0,
@@ -2123,6 +2123,7 @@ describe("observability workspace scenes", () => {
         retentionDays: kind === "log" ? 30 : 7,
         storageStatus: "ready",
         retainedCount: kind === "trace" ? retainedCount : 0,
+        ...(kind === "trace" && reevaluateCount ? { reevaluateCount } : {}),
         ...(kind === "trace" && run ? { currentRun: run } : {}),
       }),
     );
@@ -2186,6 +2187,19 @@ describe("observability workspace scenes", () => {
         "retry bknTrace.settings.archive.run.reasons.temporarily_unavailable 2",
       ),
     ).not.toBeNull();
+  });
+
+  it("显示待重新评估的候选，并在结果中区分已归档待清理的交互", async () => {
+    const run = traceRun({ status: "failed", processedCount: 4, pendingCleanupCount: 2 });
+    overviewWithRun(run, 0, 3);
+    vi.mocked(getArchiveRunResult).mockResolvedValue(run);
+    renderWithoutAntdStyles(<ObservabilitySettingsScene />);
+    expect(await screen.findByText("bknTrace.settings.archive.run.reevaluate")).not.toBeNull();
+    fireEvent.click(screen.getByText("bknTrace.settings.archive.run.viewResult"));
+    expect(
+      await screen.findByText("bknTrace.settings.archive.run.fields.pendingCleanup"),
+    ).not.toBeNull();
+    expect(screen.getByText("bknTrace.settings.archive.run.fields.processed")).not.toBeNull();
   });
 
   it("完成但有超大交互保留时，可分页查看本次结果和保留列表，共同原因只写一次", async () => {

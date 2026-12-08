@@ -831,6 +831,14 @@ function ArchivePanel({
             )}
           </Typography.Text>
         )}
+        {kind === "trace" && archive?.reevaluateCount ? (
+          <Typography.Paragraph type="secondary">
+            {t("bknTrace.settings.archive.run.reevaluate", {
+              count: archive.reevaluateCount,
+              formattedCount: formatNumber(archive.reevaluateCount),
+            })}
+          </Typography.Paragraph>
+        ) : null}
         {kind === "trace" && archive && archive.retainedCount > 0 ? (
           <Typography.Paragraph type="secondary">
             {t("bknTrace.settings.archive.run.retainedSummary", {
@@ -1118,6 +1126,11 @@ function ArchiveRunResultModal({ runId, onClose }: { runId?: string; onClose: ()
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.processed")}>
               {formatNumber(result.processedCount)}
             </Descriptions.Item>
+            {result.pendingCleanupCount ? (
+              <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.pendingCleanup")}>
+                {formatNumber(result.pendingCleanupCount)}
+              </Descriptions.Item>
+            ) : null}
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.startedAt")}>
               {formatDateTime(result.startedAt ?? result.createdAt)}
             </Descriptions.Item>

@@ -197,6 +197,7 @@ export type ArchiveRun = {
   status: ArchiveRunStatus;
   eligibleAtStart: number;
   processedCount: number;
+  pendingCleanupCount?: number;
   retainedCount: number;
   batchCount: number;
   retryCount: number;
@@ -232,6 +233,7 @@ export type ArchiveOverview = {
   /** Latest run of this kind; absent before the first run or on older services. */
   currentRun?: ArchiveRun;
   retainedCount: number;
+  reevaluateCount?: number;
 };
 
 export function isArchiveRunActive(run?: ArchiveRun): boolean {
@@ -459,6 +461,7 @@ export async function getArchiveOverview(kind: ArchiveKind): Promise<ArchiveOver
     storage: { status: "ready" | "unavailable" };
     current_run?: BackendArchiveRun;
     retained_count?: number;
+    reevaluate_count?: number;
   }>(`${OBSERVABILITY_API_PREFIX}/${resource}`, { skipErrorToast: true });
   return {
     candidateCount: response.data.candidate_count,
@@ -467,6 +470,7 @@ export async function getArchiveOverview(kind: ArchiveKind): Promise<ArchiveOver
     retentionDays: response.data.retention_days,
     storageStatus: response.data.storage.status,
     retainedCount: response.data.retained_count ?? 0,
+    ...(response.data.reevaluate_count ? { reevaluateCount: response.data.reevaluate_count } : {}),
     ...(response.data.current_run ? { currentRun: mapArchiveRun(response.data.current_run) } : {}),
   };
 }
@@ -478,6 +482,7 @@ type BackendArchiveRun = {
   status: ArchiveRunStatus;
   eligible_at_start: number;
   processed_count: number;
+  pending_cleanup_count?: number;
   retained_count: number;
   batch_count: number;
   retry_count: number;
@@ -507,6 +512,7 @@ function mapArchiveRun(run: BackendArchiveRun): ArchiveRun {
     status: run.status,
     eligibleAtStart: run.eligible_at_start,
     processedCount: run.processed_count,
+    ...(run.pending_cleanup_count ? { pendingCleanupCount: run.pending_cleanup_count } : {}),
     retainedCount: run.retained_count,
     batchCount: run.batch_count,
     retryCount: run.retry_count,
