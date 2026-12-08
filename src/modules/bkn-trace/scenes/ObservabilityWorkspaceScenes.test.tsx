@@ -16,7 +16,10 @@ import { ObservabilityLogsScene } from "@/modules/bkn-trace/scenes/Observability
 import { ObservabilitySettingsScene } from "@/modules/bkn-trace/scenes/ObservabilitySettingsScene";
 import {
   createArchive,
+  getArchiveHistory,
   getArchiveOverview,
+  getArchiveRunBatches,
+  getArchiveRunHistory,
   getArchiveRunResult,
   getLogDetail,
   listArchiveJobs,
@@ -110,6 +113,9 @@ vi.mock("@/modules/bkn-trace/services/observability.service", async (importOrigi
     getArchiveRunResult: vi.fn(),
     getLogDetail: vi.fn(),
     listArchiveJobs: vi.fn(),
+    getArchiveHistory: vi.fn().mockResolvedValue(null),
+    getArchiveRunHistory: vi.fn().mockResolvedValue(null),
+    getArchiveRunBatches: vi.fn(),
     listRetainedInteractions: vi.fn(),
     listRunRetainedInteractions: vi.fn(),
     listLogPolicies: vi.fn(),
@@ -162,6 +168,9 @@ describe("observability workspace scenes", () => {
     mockCurrentUser.isSuperAdmin = true;
     vi.mocked(createArchive).mockReset();
     vi.mocked(retryArchiveCleanup).mockReset();
+    vi.mocked(getArchiveRunHistory).mockReset().mockResolvedValue(null);
+    vi.mocked(getArchiveRunBatches).mockReset();
+    vi.mocked(getArchiveHistory).mockReset().mockResolvedValue(null);
     vi.mocked(getArchiveOverview).mockReset();
     vi.mocked(listArchiveJobs).mockReset();
     vi.mocked(getArchiveOverview).mockImplementation((kind) =>
@@ -1703,7 +1712,7 @@ describe("observability workspace scenes", () => {
     );
 
     expect(await screen.findByText("bknTrace.settings.capturePolicy.changeFailed")).not.toBeNull();
-    expect(screen.getAllByText("bknTrace.settings.capturePolicy.states.enabled")).toHaveLength(2);
+    expect(screen.getByText("bknTrace.settings.capturePolicy.states.enabled")).not.toBeNull();
     expect(screen.queryByText("bknTrace.settings.capturePolicy.states.disabled")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
@@ -1766,7 +1775,7 @@ describe("observability workspace scenes", () => {
         { timeout: 4000 },
       ),
     ).not.toBeNull();
-    expect(screen.getAllByText("bknTrace.settings.capturePolicy.states.enabled")).toHaveLength(2);
+    expect(screen.getByText("bknTrace.settings.capturePolicy.states.enabled")).not.toBeNull();
     expect(screen.queryByText("bknTrace.settings.capturePolicy.phases.succeeded")).toBeNull();
   });
 
@@ -1945,7 +1954,7 @@ describe("observability workspace scenes", () => {
     await waitFor(() => expect(getTraceEvidenceConfiguration).toHaveBeenCalledTimes(2), {
       timeout: 10000,
     });
-    expect(screen.getAllByText("bknTrace.settings.capturePolicy.states.disabled")).toHaveLength(2);
+    expect(screen.getByText("bknTrace.settings.capturePolicy.states.disabled")).not.toBeNull();
     expect(
       screen
         .getByRole("button", { name: "bknTrace.settings.capturePolicy.enable" })
@@ -2139,7 +2148,8 @@ describe("observability workspace scenes", () => {
             : translate(key, options);
       overviewWithRun(traceRun({}));
       renderWithoutAntdStyles(<ObservabilitySettingsScene />);
-      expect(await screen.findByText("running 3,200/10,000")).not.toBeNull();
+      const running = await screen.findByText("running 3,200/10,000");
+      expect(running.closest('[role="status"]')?.querySelector("time")).toBeNull();
       const [, traceAction] = screen.getAllByRole("button", {
         name: "bknTrace.settings.archive.action",
       });
@@ -2156,12 +2166,17 @@ describe("observability workspace scenes", () => {
       expect(screen.getByText("running 3,200/10,000")).not.toBeNull();
       expect(screen.queryByText("bknTrace.settings.archive.unavailable")).toBeNull();
 
-      overviewWithRun(traceRun({ status: "completed", processedCount: 10000 }));
+      const startedAt = "2026-11-27T06:03:00Z";
+      overviewWithRun(traceRun({ status: "completed", processedCount: 10000, startedAt }));
       await act(async () => {
         vi.advanceTimersByTime(3000);
         await Promise.resolve();
       });
-      expect(await screen.findByText("completed 10,000")).not.toBeNull();
+      const completed = await screen.findByText("completed 10,000");
+      expect(completed.closest('[role="status"]')?.querySelector("time")).toHaveAttribute(
+        "datetime",
+        startedAt,
+      );
       expect(screen.getByText("bknTrace.settings.archive.run.viewResult")).not.toBeNull();
     } finally {
       vi.useRealTimers();
@@ -2194,8 +2209,17 @@ describe("observability workspace scenes", () => {
     overviewWithRun(run, 0, 3);
     vi.mocked(getArchiveRunResult).mockResolvedValue(run);
     renderWithoutAntdStyles(<ObservabilitySettingsScene />);
-    expect(await screen.findByText("bknTrace.settings.archive.run.reevaluate")).not.toBeNull();
-    fireEvent.click(screen.getByText("bknTrace.settings.archive.run.viewResult"));
+    const [, traceAction] = await screen.findAllByRole("button", {
+      name: "bknTrace.settings.archive.action",
+    });
+    const resultLink = screen.getByText("bknTrace.settings.archive.run.viewResult");
+    expect(screen.queryByText("bknTrace.settings.archive.run.reevaluate")).toBeNull();
+    fireEvent.click(traceAction);
+    const confirm = await screen.findByRole("dialog");
+    expect(within(confirm).getByText("bknTrace.settings.archive.run.reevaluate")).not.toBeNull();
+    expect(within(confirm).getByText(/bknTrace.settings.archive.historyCutoff/)).not.toBeNull();
+    fireEvent.click(within(confirm).getByRole("button", { name: "common.cancel" }));
+    fireEvent.click(resultLink);
     expect(
       await screen.findByText("bknTrace.settings.archive.run.fields.pendingCleanup"),
     ).not.toBeNull();
@@ -2370,7 +2394,9 @@ describe("observability workspace scenes", () => {
     vi.mocked(createArchive).mockResolvedValue(undefined);
 
     renderWithoutAntdStyles(<ObservabilitySettingsScene />);
-    expect(await screen.findByText("bknTrace.settings.archive.kinds.trace")).not.toBeNull();
+    expect(
+      await screen.findByRole("cell", { name: "bknTrace.settings.archive.kinds.trace" }),
+    ).not.toBeNull();
     expect(
       screen.getByText("bknTrace.settings.archive.statuses.cleanup_incomplete"),
     ).not.toBeNull();
@@ -2390,8 +2416,38 @@ describe("observability workspace scenes", () => {
         2,
       ),
     );
-    expect(screen.getByText("bknTrace.settings.archive.kinds.trace")).not.toBeNull();
+    expect(
+      screen.getByRole("cell", { name: "bknTrace.settings.archive.kinds.trace" }),
+    ).not.toBeNull();
   });
+
+  it.each(["unavailable", "unknown"] as const)(
+    "归档存储按类别显示可用状态，并区分 %s",
+    async (traceStatus) => {
+      vi.mocked(getArchiveOverview).mockImplementation((kind) => {
+        if (kind === "trace" && traceStatus === "unknown") {
+          return Promise.reject(new Error("overview unavailable"));
+        }
+        return Promise.resolve({
+          kind,
+          candidateCount: 0,
+          cutoffAt: "2026-11-20T00:00:00Z",
+          retentionDays: kind === "log" ? 30 : 7,
+          retainedCount: 0,
+          storageStatus: kind === "log" ? "ready" : "unavailable",
+        });
+      });
+      renderWithoutAntdStyles(<ObservabilitySettingsScene />);
+
+      const heading = await screen.findByText("bknTrace.settings.storageRetention");
+      const section = within(heading.closest("section")!);
+      expect(section.getByText("bknTrace.settings.storage.archiveStatuses.ready")).not.toBeNull();
+      expect(
+        section.getByText(`bknTrace.settings.storage.archiveStatuses.${traceStatus}`),
+      ).not.toBeNull();
+      expect(section.queryByText("bknTrace.settings.storage.archiveTargetUnavailable")).toBeNull();
+    },
+  );
 
   it("设置页按高保真顺序展示五个只读维护分区", async () => {
     renderWithoutAntdStyles(<ObservabilitySettingsScene />);
@@ -2411,8 +2467,8 @@ describe("observability workspace scenes", () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
         );
     });
-    expect(screen.getByText("bknTrace.settings.archive.logRule")).not.toBeNull();
-    expect(screen.getByText("bknTrace.settings.archive.traceRule")).not.toBeNull();
+    expect(screen.queryByText("bknTrace.settings.archive.logRule")).toBeNull();
+    expect(screen.queryByText("bknTrace.settings.archive.traceRule")).toBeNull();
     expect(screen.getAllByText("bknTrace.settings.archive.candidates")).toHaveLength(2);
     expect(
       screen
@@ -2455,6 +2511,99 @@ describe("observability workspace scenes", () => {
 
     expect(await screen.findByText("bknTrace.logs.emptyAssociated")).not.toBeNull();
   });
+  it("同轮归档只有一行，批次详情独立翻页并保留下载和重试清理", async () => {
+    const run = {
+      id: "log-run",
+      kind: "log" as const,
+      status: "completed" as const,
+      started_at: "2026-12-01T00:00:00Z",
+      cutoff_at: "2026-11-01T00:00:00Z",
+      cleaned_count: 311319,
+      batch_count: 80,
+      pending_cleanup: false,
+    };
+    vi.mocked(getArchiveRunHistory).mockResolvedValue({ items: [run], total: 1 });
+    vi.mocked(getArchiveRunBatches).mockImplementation((_, page) =>
+      Promise.resolve({
+        total: 80,
+        items: [
+          {
+            id: `job-${page}`,
+            kind: "log",
+            status: page === 1 ? "completed" : "cleanup_incomplete",
+            candidateCount: 123,
+            range: { to: run.cutoff_at },
+            batchProgress: {
+              run_id: run.id,
+              batch_number: 81 - page,
+              run_complete: false,
+              cleaned_in_run: 123,
+              remaining_at_selection: 1,
+            },
+          },
+        ],
+      }),
+    );
+    renderWithoutAntdStyles(<ObservabilitySettingsScene />);
+    const detail = await screen.findByRole("button", {
+      name: "bknTrace.settings.archive.historyViewBatches",
+    });
+    expect(
+      screen.getAllByRole("button", { name: "bknTrace.settings.archive.historyViewBatches" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("311,319")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "bknTrace.settings.archive.download" })).toBeNull();
+    fireEvent.click(detail);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByRole("button", { name: "bknTrace.settings.archive.download" }),
+    ).not.toBeNull();
+    expect(within(dialog).queryByText("bknTrace.settings.archive.runIncomplete")).toBeNull();
+    fireEvent.click(within(dialog).getByTitle("2"));
+    expect(
+      await within(dialog).findByRole("button", { name: "bknTrace.settings.archive.retryCleanup" }),
+    ).not.toBeNull();
+    expect(getArchiveRunBatches).toHaveBeenLastCalledWith(run, 2);
+  });
+
+  it("在服务端筛选和翻页，手动刷新保留当前类别与页码", async () => {
+    const history = vi.mocked(getArchiveHistory);
+    history.mockImplementation((filter, page) =>
+      Promise.resolve({
+        total: 45,
+        items: [
+          {
+            id: `${filter}-${page}`,
+            kind: filter === "log" ? "log" : "trace",
+            range: { to: `${filter}-page-${page}` },
+            candidateCount: 1,
+            status: "completed",
+          },
+        ],
+      }),
+    );
+    renderWithoutAntdStyles(<ObservabilitySettingsScene />);
+    expect(await screen.findByText("- ~ all-page-1")).not.toBeNull();
+    fireEvent.click(screen.getByTitle("2"));
+    expect(await screen.findByText("- ~ all-page-2")).not.toBeNull();
+    fireEvent.click(
+      screen.getByText("bknTrace.settings.archive.kinds.log", { selector: "label *" }),
+    );
+    expect(await screen.findByText("- ~ log-page-1")).not.toBeNull();
+    fireEvent.click(screen.getByTitle("2"));
+    expect(await screen.findByText("- ~ log-page-2")).not.toBeNull();
+    history.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "bknTrace.settings.archive.refresh" }));
+    await waitFor(() => expect(history.mock.calls).toEqual([["log", 2]]));
+    expect(screen.getByText("- ~ log-page-2")).not.toBeNull();
+    history.mockRejectedValueOnce(new Error("archive history not available"));
+    fireEvent.click(screen.getByRole("button", { name: "bknTrace.settings.archive.refresh" }));
+    expect(
+      await screen.findByText("bknTrace.settings.archive.historyPageUnavailable"),
+    ).not.toBeNull();
+    expect(screen.getByText("- ~ log-page-2")).not.toBeNull();
+  });
+
   it("归档历史读取失败不显示无记录，刷新后恢复可操作状态", async () => {
     vi.mocked(getArchiveOverview).mockImplementation((kind) =>
       Promise.resolve({
@@ -2580,7 +2729,7 @@ describe("observability workspace scenes", () => {
       return Promise.reject(new Error("connection interrupted"));
     });
     renderWithoutAntdStyles(<ObservabilitySettingsScene />);
-    await screen.findByText("bknTrace.settings.archive.kinds.log");
+    await screen.findByRole("cell", { name: "bknTrace.settings.archive.kinds.log" });
     fireEvent.click(screen.getAllByRole("button", { name: "bknTrace.settings.archive.action" })[1]);
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "bknTrace.settings.archive.action" })).at(-1)!,
@@ -2589,8 +2738,12 @@ describe("observability workspace scenes", () => {
     expect(await screen.findByText("bknTrace.settings.archive.runIncomplete")).not.toBeNull();
     // The dialog closes on failure, so a second submit must go through the gated panel button.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByText("bknTrace.settings.archive.kinds.log")).not.toBeNull();
-    expect(screen.getByText("bknTrace.settings.archive.kinds.trace")).not.toBeNull();
+    expect(
+      screen.getByRole("cell", { name: "bknTrace.settings.archive.kinds.log" }),
+    ).not.toBeNull();
+    expect(
+      screen.getByRole("cell", { name: "bknTrace.settings.archive.kinds.trace" }),
+    ).not.toBeNull();
   });
 
   it("未完成清理阻止同类新归档，清理请求失败后仍刷新状态", async () => {
@@ -2674,7 +2827,9 @@ describe("observability workspace scenes", () => {
     vi.mocked(listArchiveJobs).mockRejectedValue(new Error("history unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "bknTrace.settings.archive.refresh" }));
     await waitFor(() => expect(cleanupButton).toBeDisabled());
-    expect(screen.getByText("bknTrace.settings.archive.kinds.trace")).not.toBeNull();
+    expect(
+      screen.getByRole("cell", { name: "bknTrace.settings.archive.kinds.trace" }),
+    ).not.toBeNull();
     expect(screen.queryByText("bknTrace.settings.archive.noHistory")).toBeNull();
   });
 });

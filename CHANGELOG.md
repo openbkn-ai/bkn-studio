@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Group archive history by run, filter by Logs or Trace, and page through batches to download archives or retry cleanup. Summarize archive availability and recent runs, show the reported storage status, and compact the capture policy controls.
+
 - Show how many Trace candidates were previously retained and will be re-evaluated, and distinguish verified archives awaiting cleanup in run results. (bkn-foundry#3459)
 
 - Page the oversized Trace interactions kept online, 20 per page, in both the run result and the retained list; state a shared archive limit once above the table; show sizes just over the limit as "just over"; format batch cleanup counts. (bkn-foundry#2948)

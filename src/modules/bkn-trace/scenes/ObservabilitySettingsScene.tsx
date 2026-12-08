@@ -12,6 +12,8 @@ import {
   Empty,
   Modal,
   Progress,
+  Segmented,
+  Space,
   Spin,
   Table,
   Tag,
@@ -28,10 +30,14 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { formatDateTime, formatFileSize, formatNumber } from "@/framework/i18n/format";
 import styles from "@/modules/bkn-trace/scenes/ObservabilityWorkspace.module.css";
 import {
+  ARCHIVE_HISTORY_PAGE_SIZE,
   BUSINESS_MODULES,
   createArchive,
   downloadArchive,
+  getArchiveHistory,
   getArchiveOverview,
+  getArchiveRunBatches,
+  getArchiveRunHistory,
   getArchiveRunResult,
   isArchiveRunActive,
   listArchiveJobs,
@@ -41,6 +47,10 @@ import {
   listLogPolicies,
   listLogSources,
   retryArchiveCleanup,
+  type ArchiveHistoryFilter,
+  type ArchiveHistoryPage,
+  type ArchiveHistoryRun,
+  type ArchiveRunHistoryPage,
   type ArchiveJob,
   type ArchiveKind,
   type ArchiveOverview,
@@ -87,6 +97,27 @@ export function ObservabilitySettingsScene() {
   const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const [archiveHistoryUnavailable, setArchiveHistoryUnavailable] = useState<ArchiveKind[]>([]);
   const [refreshingArchives, setRefreshingArchives] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState<ArchiveHistoryFilter>("all");
+  const [archivePage, setArchivePage] = useState(1);
+  const [historyResult, setHistoryResult] = useState<{
+    filter: ArchiveHistoryFilter;
+    page: number;
+    runs?: ArchiveRunHistoryPage | null;
+    data?: ArchiveHistoryPage | null;
+    failed?: boolean;
+  }>();
+
+  const [selectedRun, setSelectedRun] = useState<ArchiveHistoryRun>();
+  const [batchPage, setBatchPage] = useState(1);
+  const [batchRequest, setBatchRequest] = useState(0);
+  const [batchResult, setBatchResult] = useState<{
+    run: ArchiveHistoryRun;
+    page: number;
+    request: number;
+    data?: ArchiveHistoryPage;
+    failed?: boolean;
+  }>();
+
   const [retryingJob, setRetryingJob] = useState<string>();
   const [archiveManage, setArchiveManage] = useState(false);
   const [capturePolicy, setCapturePolicy] = useState<CapturePolicyConfiguration>();
@@ -98,6 +129,78 @@ export function ObservabilitySettingsScene() {
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (!archiveManage || loading || refreshingArchives) return;
+    let active = true;
+    const request = { filter: archiveFilter, page: archivePage };
+    void getArchiveRunHistory(archiveFilter, archivePage)
+      .then(async (runs) => ({
+        runs,
+        data: runs ? undefined : await getArchiveHistory(archiveFilter, archivePage),
+      }))
+      .then(
+        ({ runs, data }) => {
+          if (!active) return;
+          const lastPage = Math.max(
+            1,
+            Math.ceil(((runs ?? data)?.total ?? 0) / ARCHIVE_HISTORY_PAGE_SIZE),
+          );
+          if (archivePage > lastPage) {
+            setArchivePage(lastPage);
+            return;
+          }
+          setHistoryResult({ ...request, runs, data });
+        },
+        () => {
+          if (!active) return;
+          setHistoryResult((previous) =>
+            previous?.filter === request.filter && previous.page === request.page
+              ? { ...previous, failed: true }
+              : { ...request, failed: true },
+          );
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [archiveManage, archiveFilter, archivePage, archiveJobs, loading, refreshingArchives]);
+
+  const currentHistory =
+    historyResult?.filter === archiveFilter && historyResult.page === archivePage
+      ? historyResult
+      : undefined;
+  const historyPage = currentHistory?.data;
+  const runHistory = currentHistory?.runs;
+  const showRunHistory = Boolean(runHistory ?? (!currentHistory && historyResult?.runs));
+  const historyTotal =
+    historyResult?.filter === archiveFilter
+      ? (historyResult.runs ?? historyResult.data)?.total
+      : undefined;
+  const legacyJobs = archiveJobs
+    .filter((job) => archiveFilter === "all" || job.kind === archiveFilter)
+    .sort(
+      (left, right) => Number(archiveNeedsAttention(right)) - Number(archiveNeedsAttention(left)),
+    );
+  const visibleHistory = historyPage?.items ?? (historyPage === null ? legacyJobs : []);
+  const historyLoading = archiveManage && !loading && !currentHistory;
+
+  useEffect(() => {
+    if (!selectedRun) return;
+    let active = true;
+    const request = { run: selectedRun, page: batchPage, request: batchRequest };
+    void getArchiveRunBatches(selectedRun, batchPage).then(
+      (data) => {
+        if (active) setBatchResult({ ...request, data });
+      },
+      () => {
+        if (active) setBatchResult({ ...request, failed: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [selectedRun, batchPage, batchRequest, archiveJobs]);
 
   useEffect(() => {
     let active = true;
@@ -213,7 +316,7 @@ export function ObservabilitySettingsScene() {
     .map((archive) => archive.kind)
     .join(",");
   useEffect(() => {
-    if (!activeArchiveKinds) return;
+    if (!activeArchiveKinds || refreshingArchives) return;
     let inFlight = false;
     const timer = window.setInterval(() => {
       // Skip a tick while the previous refresh is still pending on a slow network.
@@ -230,7 +333,7 @@ export function ObservabilitySettingsScene() {
       });
     }, ARCHIVE_POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [activeArchiveKinds]);
+  }, [activeArchiveKinds, refreshingArchives]);
 
   useEffect(() => {
     if (!pollingOperationId) return;
@@ -408,6 +511,96 @@ export function ObservabilitySettingsScene() {
 
   if (loading) return <Spin />;
   if (denied) return <Alert message={t("bknTrace.errors.accessDenied")} showIcon type="warning" />;
+  const batchColumns = (detail: boolean): ColumnsType<ArchiveJob> => [
+    {
+      title: t("bknTrace.settings.archive.jobKind"),
+      dataIndex: "kind",
+      key: "kind",
+      width: 96,
+      render: (kind: ArchiveKind) => t(`bknTrace.settings.archive.kinds.${kind}`),
+    },
+    {
+      title: t(
+        detail ? "bknTrace.settings.archive.historyBatch" : "bknTrace.settings.archive.jobRange",
+      ),
+      key: "range",
+      render: (_, job) =>
+        detail
+          ? (job.batchProgress?.batch_number ?? "—")
+          : `${job.range.from || "-"} ~ ${job.range.to}`,
+    },
+    {
+      title: t("bknTrace.settings.archive.jobCount"),
+      dataIndex: "candidateCount",
+      key: "candidateCount",
+      width: 100,
+    },
+    {
+      title: t("bknTrace.settings.archive.jobStatus"),
+      dataIndex: "status",
+      key: "status",
+      render: (_: ArchiveJob["status"], job) => (
+        <ArchiveJobStatus job={job} showRunProgress={!detail} />
+      ),
+    },
+    {
+      title: t("bknTrace.settings.archive.jobAction"),
+      key: "action",
+      width: 140,
+      render: (_, job) => (
+        <>
+          {job.status === "completed" || job.status === "cleanup_incomplete" ? (
+            <Button
+              size="small"
+              onClick={() => {
+                void downloadArchiveBundle(job).catch(() =>
+                  message.error(t("bknTrace.settings.archive.actionFailed")),
+                );
+              }}
+            >
+              {t("bknTrace.settings.archive.download")}
+            </Button>
+          ) : null}
+          {job.status === "cleanup_incomplete" && !job.batchProgress?.blocked ? (
+            <Button
+              size="small"
+              loading={retryingJob === job.id}
+              disabled={
+                Boolean(retryingJob) ||
+                archiveHistoryUnavailable.includes(job.kind) ||
+                isArchiveRunActive(
+                  archives.find((archive) => archive.kind === job.kind)?.currentRun,
+                )
+              }
+              onClick={() => {
+                setRetryingJob(job.id);
+                void retryArchiveCleanup(job.id)
+                  .catch(() => message.error(t("bknTrace.settings.archive.actionUnconfirmed")))
+                  .finally(async () => {
+                    await refreshArchive(
+                      job.kind,
+                      setArchives,
+                      setArchiveJobs,
+                      setArchiveHistoryUnavailable,
+                    );
+                    setRetryingJob(undefined);
+                  });
+              }}
+            >
+              {t("bknTrace.settings.archive.retryCleanup")}
+            </Button>
+          ) : null}
+        </>
+      ),
+    },
+  ];
+  const currentBatch =
+    batchResult?.run === selectedRun &&
+    batchResult?.page === batchPage &&
+    batchResult.request === batchRequest
+      ? batchResult
+      : undefined;
+
   return (
     <div className={styles.workspace}>
       <header className={styles.header}>
@@ -466,21 +659,45 @@ export function ObservabilitySettingsScene() {
       ) : null}
 
       <SettingsSection title={t("bknTrace.settings.storageRetention")}>
-        <div className={styles.storageLayout}>
-          <Table
-            columns={storageColumns}
-            dataSource={storageRows}
-            pagination={false}
-            rowKey="key"
-            tableLayout="fixed"
-          />
-          <div className={styles.storageSummary}>
-            <Typography.Text strong>{t("bknTrace.settings.storage.archiveTarget")}</Typography.Text>
+        <div className={styles.storageSummary}>
+          <Typography.Text strong>{t("bknTrace.settings.storage.archiveTarget")}</Typography.Text>
+          {archiveManage ? (
+            <div className={styles.storageStatuses}>
+              {(["log", "trace"] as const).map((kind) => {
+                const status = archives.find((archive) => archive.kind === kind)?.storageStatus;
+                return (
+                  <span className={styles.statusPair} key={kind}>
+                    <Typography.Text>
+                      {t(`bknTrace.settings.archive.kinds.${kind}`)}
+                    </Typography.Text>
+                    <Tag
+                      color={
+                        status === "ready"
+                          ? "success"
+                          : status === "unavailable"
+                            ? "error"
+                            : undefined
+                      }
+                    >
+                      {t(`bknTrace.settings.storage.archiveStatuses.${status ?? "unknown"}`)}
+                    </Tag>
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
             <Typography.Text type="secondary">
-              {t("bknTrace.settings.storage.archiveTargetUnavailable")}
+              {t("bknTrace.settings.storage.archiveStatusDenied")}
             </Typography.Text>
-          </div>
+          )}
         </div>
+        <Table
+          columns={storageColumns}
+          dataSource={storageRows}
+          pagination={false}
+          rowKey="key"
+          tableLayout="fixed"
+        />
       </SettingsSection>
 
       <SettingsSection title={t("bknTrace.settings.archive.title")}>
@@ -514,19 +731,35 @@ export function ObservabilitySettingsScene() {
 
       <SettingsSection title={t("bknTrace.settings.recentArchives")}>
         {archiveManage ? (
-          <Button
-            loading={refreshingArchives}
-            onClick={() => {
-              setRefreshingArchives(true);
-              void Promise.allSettled(
-                (["log", "trace"] as const).map((kind) =>
-                  refreshArchive(kind, setArchives, setArchiveJobs, setArchiveHistoryUnavailable),
-                ),
-              ).finally(() => setRefreshingArchives(false));
-            }}
-          >
-            {t("bknTrace.settings.archive.refresh")}
-          </Button>
+          <Space wrap>
+            <Segmented<ArchiveHistoryFilter>
+              aria-label={t("bknTrace.settings.archive.historyFilter")}
+              value={archiveFilter}
+              onChange={(kind) => {
+                setArchiveFilter(kind);
+                setArchivePage(1);
+              }}
+              options={[
+                { value: "all", label: t("bknTrace.settings.archive.historyAllKinds") },
+                { value: "log", label: t("bknTrace.settings.archive.kinds.log") },
+                { value: "trace", label: t("bknTrace.settings.archive.kinds.trace") },
+              ]}
+            />
+            <Button
+              loading={refreshingArchives}
+              disabled={refreshingArchives}
+              onClick={() => {
+                setRefreshingArchives(true);
+                void Promise.allSettled(
+                  (["log", "trace"] as const).map((kind) =>
+                    refreshArchive(kind, setArchives, setArchiveJobs, setArchiveHistoryUnavailable),
+                  ),
+                ).finally(() => setRefreshingArchives(false));
+              }}
+            >
+              {t("bknTrace.settings.archive.refresh")}
+            </Button>
+          </Space>
         ) : null}
         {archiveHistoryUnavailable.map((kind) => (
           <Alert
@@ -538,100 +771,151 @@ export function ObservabilitySettingsScene() {
             })}
           />
         ))}
-        {archiveJobs.length ? (
-          <Table
-            pagination={false}
-            rowKey="id"
-            dataSource={[...archiveJobs].sort(
-              (left, right) =>
-                Number(archiveNeedsAttention(right)) - Number(archiveNeedsAttention(left)),
-            )}
+        {historyPage === null ? (
+          <Typography.Text type="secondary">
+            {t("bknTrace.settings.archive.historyLimited")}
+          </Typography.Text>
+        ) : null}
+        {currentHistory?.failed ? (
+          <Alert
+            type="warning"
+            showIcon
+            message={t("bknTrace.settings.archive.historyPageUnavailable")}
+          />
+        ) : null}
+        {showRunHistory ? (
+          <Table<ArchiveHistoryRun>
+            loading={historyLoading}
+            rowKey={(run) => `${run.kind}:${run.id}`}
+            dataSource={runHistory?.items ?? []}
+            pagination={{
+              current: archivePage,
+              pageSize: ARCHIVE_HISTORY_PAGE_SIZE,
+              total: historyTotal ?? 0,
+              showSizeChanger: false,
+              onChange: setArchivePage,
+            }}
             columns={[
               {
                 title: t("bknTrace.settings.archive.jobKind"),
-                dataIndex: "kind",
                 key: "kind",
-                width: 96,
-                render: (kind: ArchiveKind) => t(`bknTrace.settings.archive.kinds.${kind}`),
+                render: (_, run) => t(`bknTrace.settings.archive.kinds.${run.kind}`),
               },
               {
-                title: t("bknTrace.settings.archive.jobRange"),
-                key: "range",
-                render: (_, job) => `${job.range.from || "-"} ~ ${job.range.to}`,
+                title: t("bknTrace.settings.archive.run.fields.startedAt"),
+                key: "started",
+                render: (_, run) => formatArchiveDateTime(run.started_at),
               },
               {
-                title: t("bknTrace.settings.archive.jobCount"),
-                dataIndex: "candidateCount",
-                key: "candidateCount",
-                width: 100,
+                title: t("bknTrace.settings.archive.historyCutoff"),
+                key: "cutoff",
+                render: (_, run) => formatArchiveDateTime(run.cutoff_at),
               },
               {
-                title: t("bknTrace.settings.archive.jobStatus"),
-                dataIndex: "status",
+                title: t("bknTrace.settings.archive.run.fields.status"),
                 key: "status",
-                render: (_: ArchiveJob["status"], job) => <ArchiveJobStatus job={job} />,
+                render: (_, run) =>
+                  run.pending_cleanup
+                    ? t("bknTrace.settings.archive.run.fields.pendingCleanup")
+                    : t(`bknTrace.settings.archive.run.statuses.${run.status}`),
+              },
+              {
+                title: t("bknTrace.settings.archive.run.fields.processed"),
+                key: "cleaned",
+                render: (_, run) => formatNumber(run.cleaned_count),
+              },
+              {
+                title: t("bknTrace.settings.archive.historyBatchCount"),
+                key: "batches",
+                render: (_, run) => formatNumber(run.batch_count),
               },
               {
                 title: t("bknTrace.settings.archive.jobAction"),
                 key: "action",
-                width: 140,
-                render: (_, job) => (
-                  <>
-                    {job.status === "completed" || job.status === "cleanup_incomplete" ? (
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          void downloadArchiveBundle(job).catch(() =>
-                            message.error(t("bknTrace.settings.archive.actionFailed")),
-                          );
-                        }}
-                      >
-                        {t("bknTrace.settings.archive.download")}
-                      </Button>
-                    ) : null}
-                    {job.status === "cleanup_incomplete" && !job.batchProgress?.blocked ? (
-                      <Button
-                        size="small"
-                        loading={retryingJob === job.id}
-                        disabled={
-                          Boolean(retryingJob) ||
-                          archiveHistoryUnavailable.includes(job.kind) ||
-                          isArchiveRunActive(
-                            archives.find((archive) => archive.kind === job.kind)?.currentRun,
-                          )
-                        }
-                        onClick={() => {
-                          setRetryingJob(job.id);
-                          void retryArchiveCleanup(job.id)
-                            .catch(() =>
-                              message.error(t("bknTrace.settings.archive.actionUnconfirmed")),
-                            )
-                            .finally(async () => {
-                              await refreshArchive(
-                                job.kind,
-                                setArchives,
-                                setArchiveJobs,
-                                setArchiveHistoryUnavailable,
-                              );
-                              setRetryingJob(undefined);
-                            });
-                        }}
-                      >
-                        {t("bknTrace.settings.archive.retryCleanup")}
-                      </Button>
-                    ) : null}
-                  </>
+                render: (_, run) => (
+                  <Button
+                    size="small"
+                    disabled={!run.batch_count}
+                    onClick={() => {
+                      setBatchPage(1);
+                      setSelectedRun(run);
+                    }}
+                  >
+                    {t("bknTrace.settings.archive.historyViewBatches")}
+                  </Button>
                 ),
               },
             ]}
           />
-        ) : archiveHistoryUnavailable.length === 0 ? (
+        ) : visibleHistory.length || historyLoading ? (
+          <Table
+            loading={historyLoading}
+            pagination={
+              historyTotal !== undefined
+                ? {
+                    current: archivePage,
+                    pageSize: ARCHIVE_HISTORY_PAGE_SIZE,
+                    total: historyTotal,
+                    showSizeChanger: false,
+                    onChange: setArchivePage,
+                  }
+                : false
+            }
+            rowKey="id"
+            dataSource={visibleHistory}
+            columns={batchColumns(false)}
+          />
+        ) : !currentHistory?.failed && archiveHistoryUnavailable.length === 0 ? (
           <Empty
             description={t("bknTrace.settings.archive.noHistory")}
             image={Empty.PRESENTED_IMAGE_SIMPLE}
           />
         ) : null}
       </SettingsSection>
+      <Modal
+        open={Boolean(selectedRun)}
+        onCancel={() => setSelectedRun(undefined)}
+        title={t("bknTrace.settings.archive.historyViewBatches")}
+        footer={null}
+        width={900}
+      >
+        {selectedRun ? (
+          <Typography.Paragraph type="secondary">
+            {t(`bknTrace.settings.archive.kinds.${selectedRun.kind}`)}
+            {" · "}
+            {t("bknTrace.settings.archive.historyCutoff")}{" "}
+            {formatArchiveDateTime(selectedRun.cutoff_at)}
+          </Typography.Paragraph>
+        ) : null}
+        {currentBatch?.failed ? (
+          <Alert
+            type="warning"
+            showIcon
+            message={t("bknTrace.settings.archive.historyPageUnavailable")}
+            action={
+              <Button size="small" onClick={() => setBatchRequest((value) => value + 1)}>
+                {t("bknTrace.settings.archive.run.retryLoad")}
+              </Button>
+            }
+          />
+        ) : null}
+        <Table<ArchiveJob>
+          rowKey="id"
+          columns={batchColumns(true)}
+          dataSource={currentBatch?.data?.items ?? []}
+          loading={Boolean(selectedRun) && !currentBatch}
+          pagination={{
+            current: batchPage,
+            pageSize: ARCHIVE_HISTORY_PAGE_SIZE,
+            total:
+              batchResult?.run === selectedRun
+                ? (batchResult?.data?.total ?? selectedRun?.batch_count ?? 0)
+                : (selectedRun?.batch_count ?? 0),
+            showSizeChanger: false,
+            onChange: setBatchPage,
+          }}
+        />
+      </Modal>
     </div>
   );
 }
@@ -695,7 +979,7 @@ function formatArchiveAmount(value: number, unit: string, t: TFunction): string 
   return formatNumber(value);
 }
 
-function ArchiveJobStatus({ job }: { job: ArchiveJob }) {
+function ArchiveJobStatus({ job, showRunProgress }: { job: ArchiveJob; showRunProgress: boolean }) {
   const { t } = useTranslation();
   const progress = job.batchProgress;
   const blocked = progress?.blocked;
@@ -708,7 +992,7 @@ function ArchiveJobStatus({ job }: { job: ArchiveJob }) {
             : `bknTrace.settings.archive.statuses.${job.status}`,
         )}
       </Typography.Text>
-      {progress ? (
+      {progress && showRunProgress ? (
         <Typography.Paragraph type="secondary">
           {t(
             progress.run_complete
@@ -746,6 +1030,18 @@ function ArchiveJobStatus({ job }: { job: ArchiveJob }) {
       ) : null}
     </div>
   );
+}
+
+function formatArchiveDateTime(value: string | null | undefined) {
+  return formatDateTime(value, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "shortOffset",
+  });
 }
 
 function ArchivePanel({
@@ -814,41 +1110,32 @@ function ArchivePanel({
     <div className={styles.archivePanel}>
       <div>
         <Typography.Text strong>{label}</Typography.Text>
-        <Typography.Paragraph type="secondary">{rule}</Typography.Paragraph>
-        {archive ? (
-          <Typography.Text type="secondary">
-            {t("bknTrace.settings.archive.candidates", {
-              count: archive.candidateCount,
-              cutoff: archive.cutoffAt,
-            })}
-          </Typography.Text>
-        ) : (
-          <Typography.Text type="secondary">
-            {t(
-              canManage
-                ? "bknTrace.settings.archive.unavailable"
-                : "bknTrace.settings.archive.permissionDenied",
-            )}
-          </Typography.Text>
-        )}
-        {kind === "trace" && archive?.reevaluateCount ? (
-          <Typography.Paragraph type="secondary">
-            {t("bknTrace.settings.archive.run.reevaluate", {
-              count: archive.reevaluateCount,
-              formattedCount: formatNumber(archive.reevaluateCount),
-            })}
-          </Typography.Paragraph>
-        ) : null}
-        {kind === "trace" && archive && archive.retainedCount > 0 ? (
-          <Typography.Paragraph type="secondary">
-            {t("bknTrace.settings.archive.run.retainedSummary", {
-              retained: formatNumber(archive.retainedCount),
-            })}{" "}
+        <div className={styles.archiveSummary}>
+          {archive ? (
+            <Typography.Text type="secondary">
+              {t("bknTrace.settings.archive.candidates", {
+                count: archive.candidateCount,
+                formattedCount: formatNumber(archive.candidateCount),
+              })}
+            </Typography.Text>
+          ) : (
+            <Typography.Text type="secondary">
+              {t(
+                canManage
+                  ? "bknTrace.settings.archive.unavailable"
+                  : "bknTrace.settings.archive.permissionDenied",
+              )}
+            </Typography.Text>
+          )}
+          {kind === "trace" && archive && archive.retainedCount > 0 ? (
             <Typography.Link onClick={() => setRetainedOpen(true)}>
-              {t("bknTrace.settings.archive.run.viewRetained")}
+              {t("bknTrace.settings.archive.run.viewRetained", {
+                count: archive.retainedCount,
+                formattedCount: formatNumber(archive.retainedCount),
+              })}
             </Typography.Link>
-          </Typography.Paragraph>
-        ) : null}
+          ) : null}
+        </div>
       </div>
       <Button
         disabled={
@@ -889,6 +1176,19 @@ function ArchivePanel({
         <Typography.Paragraph>
           {t("bknTrace.settings.archive.confirm", { rule })}
         </Typography.Paragraph>
+        {archive?.cutoffAt ? (
+          <Typography.Paragraph type="secondary">
+            {t("bknTrace.settings.archive.historyCutoff")} {formatArchiveDateTime(archive.cutoffAt)}
+          </Typography.Paragraph>
+        ) : null}
+        {kind === "trace" && archive?.reevaluateCount ? (
+          <Typography.Paragraph type="secondary">
+            {t("bknTrace.settings.archive.run.reevaluate", {
+              count: archive.reevaluateCount,
+              formattedCount: formatNumber(archive.reevaluateCount),
+            })}
+          </Typography.Paragraph>
+        ) : null}
       </Modal>
       <ArchiveRunResultModal runId={resultRunId} onClose={() => setResultRunId(undefined)} />
       <RetainedInteractionsModal open={retainedOpen} onClose={() => setRetainedOpen(false)} />
@@ -904,9 +1204,9 @@ function archiveReason(t: TFunction, code?: string): string {
   });
 }
 
-/** One sentence for the latest run, with a progress bar while it is active. */
 function ArchiveRunLine({ run, onShowResult }: { run: ArchiveRun; onShowResult: () => void }) {
   const { t } = useTranslation();
+  const active = isArchiveRunActive(run);
   const total = Math.max(run.eligibleAtStart, run.processedCount);
   const percent = total > 0 ? Math.min(100, Math.round((run.processedCount / total) * 100)) : 0;
   let text: string;
@@ -925,7 +1225,7 @@ function ArchiveRunLine({ run, onShowResult }: { run: ArchiveRun; onShowResult: 
       type = "warning";
       text = t("bknTrace.settings.archive.run.retryWait", {
         reason: archiveReason(t, run.lastFailureCode),
-        time: formatDateTime(run.nextAttemptAt),
+        time: formatArchiveDateTime(run.nextAttemptAt),
         attempt: run.retryCount,
       });
       break;
@@ -949,15 +1249,26 @@ function ArchiveRunLine({ run, onShowResult }: { run: ArchiveRun; onShowResult: 
   }
   return (
     <div className={styles.archiveRun} role="status">
-      <Typography.Text {...(type ? { type } : {})}>{text}</Typography.Text>
-      {isArchiveRunActive(run) && total > 0 ? (
-        <Progress percent={percent} showInfo={false} size="small" />
-      ) : null}
-      {isArchiveRunActive(run) ? null : (
-        <Typography.Link onClick={onShowResult}>
-          {t("bknTrace.settings.archive.run.viewResult")}
-        </Typography.Link>
-      )}
+      <div className={styles.archiveSummary}>
+        {!active || run.startedAt ? (
+          <Typography.Text type="secondary">
+            {t("bknTrace.settings.archive.run.latest")}
+            {run.startedAt ? (
+              <>
+                {" "}
+                <time dateTime={run.startedAt}>{formatArchiveDateTime(run.startedAt)}</time>
+              </>
+            ) : null}
+          </Typography.Text>
+        ) : null}
+        <Typography.Text {...(type ? { type } : {})}>{text}</Typography.Text>
+        {active ? null : (
+          <Typography.Link onClick={onShowResult}>
+            {t("bknTrace.settings.archive.run.viewResult")}
+          </Typography.Link>
+        )}
+      </div>
+      {active && total > 0 ? <Progress percent={percent} showInfo={false} size="small" /> : null}
     </div>
   );
 }
@@ -1132,10 +1443,10 @@ function ArchiveRunResultModal({ runId, onClose }: { runId?: string; onClose: ()
               </Descriptions.Item>
             ) : null}
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.startedAt")}>
-              {formatDateTime(result.startedAt ?? result.createdAt)}
+              {formatArchiveDateTime(result.startedAt)}
             </Descriptions.Item>
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.finishedAt")}>
-              {formatDateTime(result.finishedAt)}
+              {formatArchiveDateTime(result.finishedAt)}
             </Descriptions.Item>
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.retained")}>
               {formatNumber(result.retainedCount)}
@@ -1229,50 +1540,65 @@ function CapturePolicySection({
         <Alert message={t("bknTrace.settings.capturePolicy.unavailable")} showIcon type="warning" />
       ) : (
         <>
-          <div className={styles.metricGrid}>
-            <Metric
-              label={t("bknTrace.settings.capturePolicy.desiredState")}
-              value={t(`bknTrace.settings.capturePolicy.states.${configuration.desiredState}`)}
-            />
-            <Metric
-              label={t("bknTrace.settings.capturePolicy.effectiveState")}
-              value={t(`bknTrace.settings.capturePolicy.states.${configuration.effectiveState}`)}
-            />
-            <Metric
-              label={t("bknTrace.settings.capturePolicy.phase")}
-              value={
-                operation
-                  ? t(`bknTrace.settings.capturePolicy.phases.${operation.phase}`)
-                  : operationUnavailable
-                    ? t("bknTrace.settings.capturePolicy.dataUnavailable")
-                    : configuration.activeOperationId
-                      ? t("bknTrace.settings.capturePolicy.phases.pending")
-                      : t("bknTrace.settings.capturePolicy.noActiveOperation")
-              }
-            />
-            <Metric
-              label={t("bknTrace.settings.capturePolicy.revision")}
-              value={configuration.policyRevision}
-            />
-            <Metric
-              label={t("bknTrace.settings.capturePolicy.lastStableRevision")}
-              value={configuration.lastStableRevision}
-            />
+          <div className={styles.capturePanel}>
+            <div className={styles.captureHeading}>
+              <div className={styles.statusPair}>
+                <Typography.Text strong>
+                  {t("bknTrace.settings.capturePolicy.effectiveState")}
+                </Typography.Text>
+                <Tag color={configuration.effectiveState === "enabled" ? "success" : undefined}>
+                  {t(`bknTrace.settings.capturePolicy.states.${configuration.effectiveState}`)}
+                </Tag>
+              </div>
+              {canWrite ? (
+                <Button
+                  className={nextState === "disabled" ? styles.captureWarningAction : undefined}
+                  disabled={!stable || Boolean(configuration.activeOperationId) || submitting}
+                  onClick={() => {
+                    setChangeError(false);
+                    setConfirmOpen(true);
+                  }}
+                  type={nextState === "disabled" ? "default" : "primary"}
+                >
+                  {t(
+                    `bknTrace.settings.capturePolicy.${nextState === "enabled" ? "enable" : "disable"}`,
+                  )}
+                </Button>
+              ) : null}
+            </div>
+            <dl className={styles.captureDetails}>
+              {configuration.desiredState !== configuration.effectiveState ? (
+                <div>
+                  <dt>{t("bknTrace.settings.capturePolicy.desiredState")}</dt>
+                  <dd>
+                    {t(`bknTrace.settings.capturePolicy.states.${configuration.desiredState}`)}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t("bknTrace.settings.capturePolicy.phase")}</dt>
+                <dd>
+                  {operation
+                    ? t(`bknTrace.settings.capturePolicy.phases.${operation.phase}`)
+                    : operationUnavailable
+                      ? t("bknTrace.settings.capturePolicy.dataUnavailable")
+                      : configuration.activeOperationId
+                        ? t("bknTrace.settings.capturePolicy.phases.pending")
+                        : t("bknTrace.settings.capturePolicy.noActiveOperation")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("bknTrace.settings.capturePolicy.revision")}</dt>
+                <dd>{configuration.policyRevision}</dd>
+              </div>
+              {configuration.lastStableRevision !== configuration.policyRevision ? (
+                <div>
+                  <dt>{t("bknTrace.settings.capturePolicy.lastStableRevision")}</dt>
+                  <dd>{configuration.lastStableRevision}</dd>
+                </div>
+              ) : null}
+            </dl>
           </div>
-          {canWrite ? (
-            <Button
-              disabled={!stable || Boolean(configuration.activeOperationId) || submitting}
-              onClick={() => {
-                setChangeError(false);
-                setConfirmOpen(true);
-              }}
-              type="primary"
-            >
-              {t(
-                `bknTrace.settings.capturePolicy.${nextState === "enabled" ? "enable" : "disable"}`,
-              )}
-            </Button>
-          ) : null}
           {!stable &&
           !configuration.activeOperationId &&
           (operation?.phase === "failed" || operation?.phase === "rollback_failed") ? (

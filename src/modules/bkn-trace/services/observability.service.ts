@@ -229,7 +229,7 @@ export type ArchiveOverview = {
   cutoffAt: string;
   kind: ArchiveKind;
   retentionDays: number;
-  storageStatus: "ready" | "unavailable";
+  storageStatus?: "ready" | "unavailable";
   /** Latest run of this kind; absent before the first run or on older services. */
   currentRun?: ArchiveRun;
   retainedCount: number;
@@ -458,7 +458,7 @@ export async function getArchiveOverview(kind: ArchiveKind): Promise<ArchiveOver
     retention_days: number;
     cutoff_at: string;
     candidate_count: number;
-    storage: { status: "ready" | "unavailable" };
+    storage?: { status?: "ready" | "unavailable" };
     current_run?: BackendArchiveRun;
     retained_count?: number;
     reevaluate_count?: number;
@@ -468,7 +468,7 @@ export async function getArchiveOverview(kind: ArchiveKind): Promise<ArchiveOver
     cutoffAt: response.data.cutoff_at,
     kind: response.data.archive_kind,
     retentionDays: response.data.retention_days,
-    storageStatus: response.data.storage.status,
+    storageStatus: response.data.storage?.status,
     retainedCount: response.data.retained_count ?? 0,
     ...(response.data.reevaluate_count ? { reevaluateCount: response.data.reevaluate_count } : {}),
     ...(response.data.current_run ? { currentRun: mapArchiveRun(response.data.current_run) } : {}),
@@ -597,6 +597,88 @@ export async function listArchiveJobs(kind: ArchiveKind): Promise<ArchiveJob[]> 
     skipErrorToast: true,
   });
   return response.data.map(mapArchiveJob);
+}
+
+export type ArchiveHistoryFilter = "all" | ArchiveKind;
+export type ArchiveHistoryPage = { items: ArchiveJob[]; total: number };
+export const ARCHIVE_HISTORY_PAGE_SIZE = 20;
+
+/** Returns null when connected to a service without paged history. */
+export async function getArchiveHistory(
+  filter: ArchiveHistoryFilter,
+  page: number,
+): Promise<ArchiveHistoryPage | null> {
+  try {
+    const response = await http.get<{ items: BackendArchiveJob[]; total: number }>(
+      `${OBSERVABILITY_API_PREFIX}/archive-history`,
+      {
+        params: {
+          ...(filter !== "all" ? { kind: filter } : {}),
+          offset: (page - 1) * ARCHIVE_HISTORY_PAGE_SIZE,
+          limit: ARCHIVE_HISTORY_PAGE_SIZE,
+        },
+        skipErrorToast: true,
+      },
+    );
+    return { items: response.data.items.map(mapArchiveJob), total: response.data.total };
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+    throw error;
+  }
+}
+
+export type ArchiveHistoryRun = {
+  id: string;
+  kind: ArchiveKind;
+  started_at: string;
+  cutoff_at: string;
+  status: ArchiveRunStatus | "incomplete";
+  batch_count: number;
+  cleaned_count: number;
+  pending_cleanup: boolean;
+};
+export type ArchiveRunHistoryPage = { items: ArchiveHistoryRun[]; total: number };
+
+export async function getArchiveRunHistory(
+  filter: ArchiveHistoryFilter,
+  page: number,
+): Promise<ArchiveRunHistoryPage | null> {
+  try {
+    const response = await http.get<ArchiveRunHistoryPage>(
+      `${OBSERVABILITY_API_PREFIX}/archive-history/runs`,
+      {
+        params: {
+          ...(filter !== "all" ? { kind: filter } : {}),
+          offset: (page - 1) * ARCHIVE_HISTORY_PAGE_SIZE,
+          limit: ARCHIVE_HISTORY_PAGE_SIZE,
+        },
+        skipErrorToast: true,
+      },
+    );
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function getArchiveRunBatches(
+  run: ArchiveHistoryRun,
+  page: number,
+): Promise<ArchiveHistoryPage> {
+  const response = await http.get<{ items: BackendArchiveJob[]; total: number }>(
+    `${OBSERVABILITY_API_PREFIX}/archive-history/batches`,
+    {
+      params: {
+        kind: run.kind,
+        run_id: run.id,
+        offset: (page - 1) * ARCHIVE_HISTORY_PAGE_SIZE,
+        limit: ARCHIVE_HISTORY_PAGE_SIZE,
+      },
+      skipErrorToast: true,
+    },
+  );
+  return { items: response.data.items.map(mapArchiveJob), total: response.data.total };
 }
 
 export type ArchiveDownload = { content: Blob; fileName?: string };

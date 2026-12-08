@@ -64,7 +64,6 @@ describe("observability service", () => {
           retention_days: 30,
           cutoff_at: "2026-10-28T00:00:00Z",
           candidate_count: 3,
-          storage: { status: "ready" },
         },
       });
     const {
@@ -75,6 +74,7 @@ describe("observability service", () => {
       listRunRetainedInteractions,
     } = await import("./observability.service");
     const overview = await getArchiveOverview("trace");
+    expect(overview.storageStatus).toBe("ready");
     expect(overview.retainedCount).toBe(1);
     expect(overview.reevaluateCount).toBe(3);
     expect(overview.currentRun).toMatchObject({
@@ -112,10 +112,30 @@ describe("observability service", () => {
     expect((await listRetainedInteractions(0)).items[0]?.interactionId).toBe("large");
     // An older service without runs still yields a usable overview.
     const legacy = await getArchiveOverview("log");
+    expect(legacy.storageStatus).toBeUndefined();
     expect(legacy.currentRun).toBeUndefined();
     expect(legacy.retainedCount).toBe(0);
     expect(legacy.reevaluateCount).toBeUndefined();
     expect(isArchiveRunActive({ ...overview.currentRun!, status: "retry_wait" })).toBe(true);
+  });
+
+  it("passes archive history filters and offsets and tolerates an older service", async () => {
+    getMock.mockResolvedValueOnce({ data: { items: [], total: 65 } });
+    const { getArchiveHistory } = await import("./observability.service");
+    expect(await getArchiveHistory("trace", 3)).toEqual({ items: [], total: 65 });
+    expect(getMock).toHaveBeenLastCalledWith("/observability/v1/archive-history", {
+      params: { kind: "trace", offset: 40, limit: 20 },
+      skipErrorToast: true,
+    });
+
+    const missing = new AxiosError("Not found");
+    missing.response = { status: 404 } as NonNullable<AxiosError["response"]>;
+    getMock.mockRejectedValueOnce(missing);
+    expect(await getArchiveHistory("all", 1)).toBeNull();
+    expect(getMock).toHaveBeenLastCalledWith("/observability/v1/archive-history", {
+      params: { offset: 0, limit: 20 },
+      skipErrorToast: true,
+    });
   });
 
   it("preserves archive diagnostics consistently for create, history and cleanup retry", async () => {
