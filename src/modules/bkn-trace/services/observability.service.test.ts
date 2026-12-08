@@ -24,6 +24,7 @@ describe("observability service", () => {
       status: "completed",
       eligible_at_start: 10,
       processed_count: 9,
+      pending_cleanup_count: 2,
       retained_count: 1,
       batch_count: 2,
       retry_count: 1,
@@ -47,7 +48,8 @@ describe("observability service", () => {
           archive_kind: "trace",
           retention_days: 7,
           cutoff_at: "2026-11-20T00:00:00Z",
-          candidate_count: 0,
+          candidate_count: 3,
+          reevaluate_count: 3,
           storage: { status: "ready" },
           current_run: run,
           retained_count: 1,
@@ -74,10 +76,12 @@ describe("observability service", () => {
     } = await import("./observability.service");
     const overview = await getArchiveOverview("trace");
     expect(overview.retainedCount).toBe(1);
+    expect(overview.reevaluateCount).toBe(3);
     expect(overview.currentRun).toMatchObject({
       id: "arc_trace_1",
       status: "completed",
       processedCount: 9,
+      pendingCleanupCount: 2,
       retainedCount: 1,
       lastFailureCode: "temporarily_unavailable",
       finishedAt: "2026-11-27T06:10:00Z",
@@ -110,6 +114,7 @@ describe("observability service", () => {
     const legacy = await getArchiveOverview("log");
     expect(legacy.currentRun).toBeUndefined();
     expect(legacy.retainedCount).toBe(0);
+    expect(legacy.reevaluateCount).toBeUndefined();
     expect(isArchiveRunActive({ ...overview.currentRun!, status: "retry_wait" })).toBe(true);
   });
 

@@ -1099,6 +1099,7 @@ export const bknTraceZhCN = {
           failed: "归档未完成：{{reason}}。已完成的批次已保留。",
           viewResult: "查看本次结果",
           resultTitle: "本次归档结果",
+          reevaluate: "其中 {{count}} 条曾保留在线，本次将重新评估。",
           retainedSummary: "已保留 {{retained}} 条超大交互，未归档。",
           viewRetained: "查看",
           retainedTitle: "保留在线的超大交互",
@@ -1113,6 +1114,7 @@ export const bknTraceZhCN = {
           fields: {
             status: "状态",
             processed: "已归档并清理",
+            pendingCleanup: "已归档，待清理",
             startedAt: "开始",
             finishedAt: "结束",
             retained: "未归档、保留在线",
