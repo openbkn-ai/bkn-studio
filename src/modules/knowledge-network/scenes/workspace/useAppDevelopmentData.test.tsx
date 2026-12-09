@@ -12,7 +12,6 @@ import { useAppDevelopmentData } from "./useAppDevelopmentData";
 
 const mocks = vi.hoisted(() => ({
   fetchKnDetailRest: vi.fn(),
-  fetchObjectInstances: vi.fn(),
   fetchOAuthEndpoints: vi.fn(),
   fetchPlatformVersion: vi.fn(),
   getObjectTypeDefinitions: vi.fn(),
@@ -40,7 +39,6 @@ vi.mock("@/modules/knowledge-network/services/app-development.service", () => ({
 }));
 vi.mock("@/modules/knowledge-network/services/context-loader.service", () => ({
   fetchKnDetailRest: mocks.fetchKnDetailRest,
-  fetchObjectInstances: mocks.fetchObjectInstances,
   listMcpTools: mocks.listMcpTools,
 }));
 vi.mock("@/modules/knowledge-network/services/network-schema.service", () => ({
@@ -120,7 +118,6 @@ describe("useAppDevelopmentData", () => {
       expect.objectContaining({ limit: 1 }),
     );
     expect(mocks.fetchKnDetailRest).not.toHaveBeenCalled();
-    expect(mocks.fetchObjectInstances).not.toHaveBeenCalled();
 
     expect(state.data.objectTypes).toEqual([
       { id: "order", name: "order name" },

@@ -12,9 +12,7 @@ import {
   CONTEXT_LOADER_OPS,
   buildCurl,
   createMcpSession,
-  fetchObjectInstances,
   fetchObjectTypes,
-  fetchKnDetail,
   fetchKnDetailRest,
   listMcpCatalog,
   listMcpTools,
@@ -370,59 +368,6 @@ describe("sendRequest", () => {
   });
 });
 
-describe("fetchKnDetail", () => {
-  it("uses the MCP get_kn_detail tool with managed context", async () => {
-    const controller = new AbortController();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response("{}", { status: 200, headers: { "Mcp-Session-Id": "session-1" } }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 202 }))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            result: {
-              structuredContent: {
-                id: "kn-demo",
-                object_types: [],
-                concept_groups: [],
-                relation_types: [],
-              },
-            },
-          }),
-          { status: 200 },
-        ),
-      );
-
-    await fetchKnDetail(
-      { base: "https://platform.example.com", token: "", knId: "kn-demo" },
-      undefined,
-      controller.signal,
-      {
-        nextContext: () => bknContext,
-      },
-    );
-
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
-    expect(jsonRpcBody(fetchSpy.mock.calls[2][1])).toMatchObject({
-      method: "tools/call",
-      params: {
-        name: "get_kn_detail",
-        arguments: {
-          kn_id: "kn-demo",
-          response_format: "json",
-          bkn_context: bknContext,
-        },
-      },
-    });
-    fetchSpy.mock.calls.forEach(([, init]) => {
-      expect(init?.signal).toBe(controller.signal);
-    });
-  });
-});
-
 describe("fetchKnDetailRest", () => {
   const detailPayload = {
     id: "kn-demo",
@@ -458,40 +403,6 @@ describe("fetchKnDetailRest", () => {
     expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({ "Accept-Language": "en-US" });
   });
 
-  it("returns the same KnDetail the MCP tool yields for the same payload", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify(detailPayload), { status: 200 }),
-    );
-    const viaRest = await fetchKnDetailRest({
-      base: "https://platform.example.com",
-      token: "",
-      knId: "kn-demo",
-    });
-
-    vi.restoreAllMocks();
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response("{}", { status: 200, headers: { "Mcp-Session-Id": "session-1" } }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 202 }))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ jsonrpc: "2.0", result: { structuredContent: detailPayload } }),
-          { status: 200 },
-        ),
-      );
-    const viaMcp = await fetchKnDetail({
-      base: "https://platform.example.com",
-      token: "",
-      knId: "kn-demo",
-    });
-
-    expect(viaRest).toEqual(viaMcp);
-    expect(viaRest.relation_types).toEqual([
-      { id: "rel", name: "Rel", sourceId: "orders", targetId: "orders" },
-    ]);
-  });
-
   it("surfaces the error body of a failed call", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response('{"description":"not found"}', { status: 404 }),
@@ -499,56 +410,6 @@ describe("fetchKnDetailRest", () => {
     await expect(
       fetchKnDetailRest({ base: "https://platform.example.com", token: "", knId: "kn-demo" }),
     ).rejects.toThrow('{"description":"not found"}');
-  });
-});
-
-describe("fetchObjectInstances", () => {
-  it("posts query_object_instance with kn_id and ot_id in the query string and no bkn_context", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response('{"datas":[]}', { status: 200 }));
-
-    await fetchObjectInstances(
-      { base: "https://platform.example.com", token: "", knId: "kn-demo" },
-      "orders",
-      5,
-    );
-
-    expect(fetchSpy.mock.calls[0][0]).toBe(
-      "https://platform.example.com/api/agent-retrieval/v1/kn/query_object_instance?kn_id=kn-demo&ot_id=orders&response_format=json",
-    );
-    expect(restBody(fetchSpy.mock.calls[0][1])).toEqual({
-      limit: 5,
-      need_total: false,
-      properties: [],
-    });
-  });
-
-  it("preserves unsafe integers in object-instance preview rows", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response(
-          '{"datas":[{"order_id":110101199001152345,"signed":-9223372036854775808,"unsigned":18446744073709551615}]}',
-          { status: 200 },
-        ),
-      );
-
-    await expect(
-      fetchObjectInstances(
-        { base: "https://platform.example.com", token: "", knId: "kn-demo" },
-        "orders",
-      ),
-    ).resolves.toEqual([
-      {
-        order_id: "110101199001152345",
-        signed: "-9223372036854775808",
-        unsigned: "18446744073709551615",
-      },
-    ]);
-    expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({
-      "Accept-Language": "en-US",
-    });
   });
 });
 

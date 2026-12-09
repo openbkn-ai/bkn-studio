@@ -1514,53 +1514,10 @@ export async function restPost(
   return resp;
 }
 
-/** Fetches knowledge-network detail through the MCP tool, inside the caller's managed turn. */
-export async function fetchKnDetail(
-  env: ContextLoaderEnv,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-  scope?: BknCallScope,
-): Promise<KnDetail> {
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-
-  const result = await createMcpSession(env, auth).callTool(
-    "get_kn_detail",
-    withBknContext({ kn_id: env.knId, response_format: "json" }, scope?.nextContext()),
-    signal,
-  );
-
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-
-  if (!result.ok || result.isError || result.rpcError) {
-    throw new Error(result.rpcError?.message || result.text || "get_kn_detail failed");
-  }
-
-  const fromStructured = knDetailFromMcpPayload(result.structured, env.knId);
-  if (fromStructured) {
-    return fromStructured;
-  }
-
-  try {
-    const fromText = knDetailFromMcpPayload(parsePrecisionSafeJSON(result.text), env.knId);
-    if (fromText) {
-      return fromText;
-    }
-  } catch {
-    // JSON response requested; fall through to the normalized error below.
-  }
-
-  throw new Error("get_kn_detail did not return knowledge network detail");
-}
-
 /**
- * Fetches knowledge-network detail over REST /kn/get_kn_detail, for pages that are not agent
- * turns. No bkn_context is sent, so the call runs ad hoc and opens no interaction. The route
- * shares its handler logic with the MCP tool (same summary default, same metric counts), and the
- * payload goes through the same normalization as fetchKnDetail, so both return the same KnDetail.
+ * Fetches knowledge-network detail over REST /kn/get_kn_detail. No bkn_context is sent, so the
+ * call runs ad hoc and opens no interaction. Pages do not read it: past its size budget the answer
+ * narrows to a navigation shell with no types; they read bkn-backend instead.
  */
 export async function fetchKnDetailRest(
   env: ContextLoaderEnv,
@@ -1640,31 +1597,4 @@ function objectTypesFromPayload(payload: unknown): KnObjectType[] | null {
     return (data as Record<string, unknown>).object_types as KnObjectType[];
   }
   return null;
-}
-
-/**
- * Fetches sample rows for one object type through query_object_instance.
- */
-export async function fetchObjectInstances(
-  env: ContextLoaderEnv,
-  otId: string,
-  limit = 5,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-): Promise<Record<string, unknown>[]> {
-  const base = env.base.replace(/\/+$/, "");
-  const params = new URLSearchParams({ kn_id: env.knId, ot_id: otId, response_format: "json" });
-  const response = await restPost(
-    env,
-    auth,
-    `${base}${REST_PREFIX}/kn/query_object_instance?${params.toString()}`,
-    { limit, need_total: false, properties: [] },
-    signal,
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(text || `Failed to query object instances (${response.status})`);
-  }
-  const data = parsePrecisionSafeJSON(text) as { datas?: unknown };
-  return Array.isArray(data.datas) ? (data.datas as Record<string, unknown>[]) : [];
 }
