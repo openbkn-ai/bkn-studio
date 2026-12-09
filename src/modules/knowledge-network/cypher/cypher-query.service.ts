@@ -209,6 +209,9 @@ export function unmappedPropertyFrom(
 /**
  * The properties of the given object types, keyed by id, through Context Loader's
  * get_object_types (get_kn_detail lists the types without them).
+ *
+ * @deprecated Context Loader answers agents and may narrow its answer; a page reads
+ * {@link getObjectTypeDefinitionProperties} instead. Kept until the enterprise build stops using it.
  */
 export async function getObjectTypeProperties(params: {
   env: ContextLoaderEnv;
@@ -241,6 +244,35 @@ export async function getObjectTypeProperties(params: {
         ...(typeof property.display_name === "string" && property.display_name
           ? { displayName: property.display_name }
           : {}),
+        ...(typeof property.type === "string" ? { type: property.type } : {}),
+        mapped: hasMappedColumn(property),
+      }));
+  }
+  return properties;
+}
+
+/**
+ * The properties of the given object types, keyed by id, from their bkn-backend definitions.
+ * Context Loader's get_object_types is shaped for agents and may narrow its answer, so the page
+ * does not read it. An unknown id fails the whole call, so pass ids from the network's lists.
+ */
+export async function getObjectTypeDefinitionProperties(params: {
+  networkId: string;
+  objectTypeIds: readonly string[];
+}): Promise<Record<string, ObjectTypeProperty[]>> {
+  if (params.objectTypeIds.length === 0) return {};
+  const response = await http.get<BackendListResponse<BackendObjectType>>(
+    `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(params.networkId)}/object-types/${params.objectTypeIds.map(encodeURIComponent).join(",")}`,
+    { skipErrorToast: true },
+  );
+  const properties: Record<string, ObjectTypeProperty[]> = {};
+  for (const item of response.data.entries ?? []) {
+    if (!item.id) continue;
+    properties[item.id] = (item.data_properties ?? [])
+      .filter((property) => typeof property.name === "string")
+      .map((property) => ({
+        name: property.name,
+        ...(property.display_name ? { displayName: property.display_name } : {}),
         ...(typeof property.type === "string" ? { type: property.type } : {}),
         mapped: hasMappedColumn(property),
       }));

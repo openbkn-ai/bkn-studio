@@ -125,7 +125,10 @@ function persistMockRelationTypeMappingBundle(
   removeMockRelationTypeResourceMappings(networkId, relationTypeId);
 }
 
-export async function listKnowledgeNetworkRelationTypes(networkId: string) {
+export async function listKnowledgeNetworkRelationTypes(
+  networkId: string,
+  options: { skipErrorToast?: boolean } = {},
+) {
   if (useMock) {
     return wait(
       (mockRelationTypes[networkId] ?? []).map((item) => ({
@@ -146,6 +149,7 @@ export async function listKnowledgeNetworkRelationTypes(networkId: string) {
         offset: 0,
         sort: "update_time",
       },
+      skipErrorToast: options.skipErrorToast,
     },
   );
 
