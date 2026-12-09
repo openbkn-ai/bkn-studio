@@ -31,7 +31,10 @@ export type ContextLoaderSlots = {
     fill(context: {
       op: ContextLoaderOp;
       mode: ContextLoaderMode;
+      /** The network as Context Loader names it, for the request being filled. */
       knId: string;
+      /** The network's bkn-backend id, for product reads the fill makes. */
+      networkId: string;
       env: ContextLoaderEnv;
       auth?: McpAuth;
       detail: KnDetail;

@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppDevelopmentData } from "./useAppDevelopmentData";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
   fetchOAuthEndpoints: vi.fn(),
   fetchPlatformVersion: vi.fn(),
   getObjectTypeDefinitions: vi.fn(),
@@ -38,7 +37,6 @@ vi.mock("@/modules/knowledge-network/services/app-development.service", () => ({
   fetchPlatformVersion: mocks.fetchPlatformVersion,
 }));
 vi.mock("@/modules/knowledge-network/services/context-loader.service", () => ({
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
   listMcpTools: mocks.listMcpTools,
 }));
 vi.mock("@/modules/knowledge-network/services/network-schema.service", () => ({
@@ -117,7 +115,6 @@ describe("useAppDevelopmentData", () => {
       "order",
       expect.objectContaining({ limit: 1 }),
     );
-    expect(mocks.fetchKnDetailRest).not.toHaveBeenCalled();
 
     expect(state.data.objectTypes).toEqual([
       { id: "order", name: "order name" },
@@ -140,8 +137,6 @@ describe("useAppDevelopmentData", () => {
   });
 
   it("keeps every object type of a network too large for get_kn_detail's full answer", async () => {
-    // Past 200 object types get_kn_detail answers with counts only; the page must not depend on it.
-    mocks.fetchKnDetailRest.mockResolvedValue({ object_types: [], relation_types: [] });
     mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue(
       Array.from({ length: 250 }, (_, index) => objectType(`ot_${String(index)}`)),
     );
@@ -154,7 +149,6 @@ describe("useAppDevelopmentData", () => {
     if (state.status !== "ready") throw new Error("not ready");
     expect(state.data.objectTypes).toHaveLength(250);
     expect(state.data.queryObjects?.objectTypeId).toBe("ot_0");
-    expect(mocks.fetchKnDetailRest).not.toHaveBeenCalled();
   });
 
   it("shows the error when the object types cannot be read", async () => {

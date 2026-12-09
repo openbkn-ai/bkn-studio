@@ -168,16 +168,18 @@ describe("ExperienceScene response display", () => {
 describe("ExperienceScene extension test data", () => {
   it("narrows an extension's fill to the arguments the reported tool declares", async () => {
     resetExtensionsForTesting();
+    const fill = vi.fn(() =>
+      Promise.resolve({
+        body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
+        note: "extension fill",
+      }),
+    );
     registerExtension({
       id: "test-fill",
       slots: {
         contextLoaderTestData: {
           opIds: ["query_object_instance"],
-          fill: () =>
-            Promise.resolve({
-              body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
-              note: "extension fill",
-            }),
+          fill,
         },
       },
     } as unknown as Parameters<typeof registerExtension>[0]);
@@ -195,6 +197,10 @@ describe("ExperienceScene extension test data", () => {
     const body = await renderConsole("mcp");
     fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
     await waitFor(() => expect(JSON.parse(body.value)).toEqual({ kn_id: "kn_demo", extra: 1 }));
+    // The fill reads the product APIs by the bkn-backend id; the request names Context Loader's.
+    expect(fill).toHaveBeenCalledWith(
+      expect.objectContaining({ knId: "kn_demo", networkId: "network-1" }),
+    );
     resetExtensionsForTesting();
   });
 });

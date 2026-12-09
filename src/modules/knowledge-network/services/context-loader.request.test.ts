@@ -12,8 +12,6 @@ import {
   CONTEXT_LOADER_OPS,
   buildCurl,
   createMcpSession,
-  fetchObjectTypes,
-  fetchKnDetailRest,
   listMcpCatalog,
   listMcpTools,
   mcpOpsFrom,
@@ -365,98 +363,6 @@ describe("sendRequest", () => {
     );
 
     expect(restBody(fetchSpy.mock.calls[0][1])).toEqual({ query: "订单", bkn_context: bknContext });
-  });
-});
-
-describe("fetchKnDetailRest", () => {
-  const detailPayload = {
-    id: "kn-demo",
-    name: "Demo",
-    comment: "purpose",
-    object_types: [
-      {
-        id: "orders",
-        name: "Orders",
-        data_properties: [{ name: "order_id", type: "string" }],
-        related_metric_count: 2,
-      },
-    ],
-    concept_groups: [{ id: "cg", name: "Group", object_type_ids: ["orders"] }],
-    relation_types: [
-      { id: "rel", name: "Rel", source_object_type_id: "orders", target_object_type_id: "orders" },
-    ],
-    action_types: [],
-  };
-
-  it("posts get_kn_detail over REST without bkn_context and in the current UI locale", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify(detailPayload), { status: 200 }));
-
-    await fetchKnDetailRest({ base: "https://platform.example.com/", token: "", knId: "kn-demo" });
-
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0][0]).toBe(
-      "https://platform.example.com/api/agent-retrieval/v1/kn/get_kn_detail?response_format=json",
-    );
-    expect(restBody(fetchSpy.mock.calls[0][1])).toEqual({ kn_id: "kn-demo" });
-    expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({ "Accept-Language": "en-US" });
-  });
-
-  it("surfaces the error body of a failed call", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response('{"description":"not found"}', { status: 404 }),
-    );
-    await expect(
-      fetchKnDetailRest({ base: "https://platform.example.com", token: "", knId: "kn-demo" }),
-    ).rejects.toThrow('{"description":"not found"}');
-  });
-});
-
-describe("fetchObjectTypes", () => {
-  it("posts get_object_types over REST without bkn_context and returns related metrics", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          kn_id: "kn-demo",
-          object_types: [{ id: "orders", related_metrics: [{ id: "m_order_count" }] }],
-        }),
-        { status: 200 },
-      ),
-    );
-
-    await expect(
-      fetchObjectTypes({ base: "https://platform.example.com", token: "", knId: "kn-demo" }, [
-        "orders",
-      ]),
-    ).resolves.toEqual([{ id: "orders", related_metrics: [{ id: "m_order_count" }] }]);
-    expect(fetchSpy.mock.calls[0][0]).toBe(
-      "https://platform.example.com/api/agent-retrieval/v1/kn/get_object_types?response_format=json",
-    );
-    expect(restBody(fetchSpy.mock.calls[0][1])).toEqual({ kn_id: "kn-demo", ids: ["orders"] });
-  });
-
-  it("accepts a data envelope", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        '{"data":{"object_types":[{"id":"orders","related_metrics":[{"id":"m_order_count"}]}]}}',
-        { status: 200 },
-      ),
-    );
-    await expect(
-      fetchObjectTypes({ base: "https://platform.example.com", token: "", knId: "kn-demo" }, [
-        "orders",
-      ]),
-    ).resolves.toEqual([{ id: "orders", related_metrics: [{ id: "m_order_count" }] }]);
-  });
-
-  it("names the tool and status when a failed call has no body", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 500 }));
-    await expect(
-      fetchObjectTypes({ base: "https://platform.example.com", token: "", knId: "kn-demo" }, [
-        "orders",
-      ]),
-    ).rejects.toThrow("get_object_types failed (500)");
   });
 });
 

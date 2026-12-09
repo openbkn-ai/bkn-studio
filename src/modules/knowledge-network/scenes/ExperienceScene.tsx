@@ -639,6 +639,7 @@ export function ExperienceScene({
             op,
             mode,
             knId,
+            networkId: browseNetworkId,
             env,
             auth: tokenProvider,
             detail,

@@ -14,7 +14,6 @@ import { CypherAgentError } from "@/modules/knowledge-network/cypher/cypher-ai";
 import { CypherQueryScene } from "./CypherQueryScene";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
   listKnowledgeNetworkObjectTypes: vi.fn(),
   listKnowledgeNetworkRelationTypes: vi.fn(),
   getObjectTypeDisplayKeys: vi.fn(),
@@ -44,13 +43,6 @@ const runtimeConfig = vi.hoisted(() => ({
 
 vi.mock("@/framework/context/use-runtime-config", () => ({
   useRuntimeConfig: () => runtimeConfig,
-}));
-
-vi.mock("@/modules/knowledge-network/services/context-loader.service", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/modules/knowledge-network/services/context-loader.service")
-  >()),
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
 }));
 
 vi.mock("@/modules/knowledge-network/services/object-type.service", async (importOriginal) => ({
@@ -194,15 +186,6 @@ afterAll(() => {
 
 beforeEach(() => {
   localStorage.clear();
-  // What Context Loader's get_kn_detail answers for a network past its size limit: counts,
-  // no types. The schema panel must not depend on it.
-  mocks.fetchKnDetailRest.mockReset();
-  mocks.fetchKnDetailRest.mockResolvedValue({
-    id: "worldcup",
-    object_types: [],
-    concept_groups: [],
-    relation_types: [],
-  });
   mocks.listKnowledgeNetworkObjectTypes.mockReset();
   mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([
     { id: "goals", name: "进球" },
@@ -249,7 +232,6 @@ describe("CypherQueryScene", () => {
     expect(mocks.listKnowledgeNetworkRelationTypes).toHaveBeenCalledWith("kn-1", {
       skipErrorToast: true,
     });
-    expect(mocks.fetchKnDetailRest).not.toHaveBeenCalled();
   });
 
   it("shows the read failure when a type list cannot be read", async () => {
