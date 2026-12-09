@@ -107,7 +107,11 @@ async function loadAppDevelopmentData(
   const sample = (objectTypeId: string) => {
     let row = samples.get(objectTypeId);
     if (!row) {
-      row = queryObjectTypeInstances(networkId, objectTypeId, { limit: 1, signal })
+      row = queryObjectTypeInstances(networkId, objectTypeId, {
+        limit: 1,
+        needTotal: false,
+        signal,
+      })
         .then(({ rows }) => rows[0] ?? null)
         .catch(() => null);
       samples.set(objectTypeId, row);

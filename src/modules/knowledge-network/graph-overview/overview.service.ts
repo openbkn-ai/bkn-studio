@@ -21,10 +21,7 @@ import {
   loadNetworkSchema,
   type NetworkSchema,
 } from "@/modules/knowledge-network/services/network-schema.service";
-import {
-  queryObjectTypeInstances,
-  type ObjectTypeInstanceCondition,
-} from "@/modules/knowledge-network/services/object-type.service";
+import { queryObjectTypeInstances } from "@/modules/knowledge-network/services/object-type.service";
 
 /*
  * What the graph overview reads, all through the product routes: the network's lists and object
@@ -174,13 +171,15 @@ export function createOverviewClient(networkId: string): OverviewClient {
       const leaves = meta.primaryKeys.map((field) => ({
         field,
         operation: "==" as const,
-        // Keys come back from Cypher as scalars (large integers as precise numbers, sent as text).
-        value: identity[field] as ObjectTypeInstanceCondition["value"],
+        // Keys come back from Cypher as scalars; large integers stay precise numbers and are sent
+        // with their exact digits.
+        value: identity[field],
       }));
       if (leaves.length === 0 || leaves.some((leaf) => leaf.value === undefined)) return null;
       const { rows } = await queryObjectTypeInstances(networkId, meta.id, {
         condition: leaves.length === 1 ? leaves[0] : { operation: "and", sub_conditions: leaves },
         limit: 1,
+        needTotal: false,
       });
       const row = rows.find(isRecord);
       if (!row) return null;
