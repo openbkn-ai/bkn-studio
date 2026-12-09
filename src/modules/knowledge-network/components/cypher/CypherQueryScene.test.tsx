@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   listKnowledgeNetworkObjectTypes: vi.fn(),
   listKnowledgeNetworkRelationTypes: vi.fn(),
   getObjectTypeDisplayKeys: vi.fn(),
-  getObjectTypeDefinitionProperties: vi.fn(),
+  getObjectTypeProperties: vi.fn(),
   cancelExecution: vi.fn(),
   runCypherQuery: vi.fn(),
   generateCypher: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock("@/modules/knowledge-network/cypher/cypher-query.service", async (import
     typeof import("@/modules/knowledge-network/cypher/cypher-query.service")
   >()),
   getObjectTypeDisplayKeys: mocks.getObjectTypeDisplayKeys,
-  getObjectTypeDefinitionProperties: mocks.getObjectTypeDefinitionProperties,
+  getObjectTypeProperties: mocks.getObjectTypeProperties,
   runCypherQuery: mocks.runCypherQuery,
 }));
 
@@ -218,7 +218,7 @@ beforeEach(() => {
     },
   ]);
   mocks.getObjectTypeDisplayKeys.mockResolvedValue({ teams: "team_name" });
-  mocks.getObjectTypeDefinitionProperties.mockResolvedValue({
+  mocks.getObjectTypeProperties.mockResolvedValue({
     teams: [
       { name: "team_name", displayName: "球队名", mapped: true },
       { name: "team_segment", displayName: "分群", mapped: false },
@@ -273,6 +273,8 @@ describe("CypherQueryScene", () => {
 
     await screen.findByText("79");
     expect(mocks.runCypherQuery.mock.calls[0][0]).toMatchObject({
+      // bkn-backend's network id, not Context Loader's kn_id.
+      networkId: "kn-1",
       query: "MATCH (n:goals) RETURN n LIMIT 25",
       objectProperties: {},
     });

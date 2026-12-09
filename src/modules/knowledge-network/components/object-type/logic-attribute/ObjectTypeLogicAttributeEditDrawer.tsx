@@ -634,12 +634,11 @@ export function ObjectTypeLogicAttributeEditDrawer({
   const runStatement = async (explain: boolean, seq?: number): Promise<TrialState | null> => {
     const local = localProblem();
     if (local) return { message: local, status: "error" };
-    if (!canRun || !knId) return null;
+    if (!canRun) return null;
     const parameters = Object.fromEntries(settingList.map((item) => [item.name, sampleFor(item)]));
     try {
       const run = await runCypherQuery({
-        auth: tokenProvider,
-        env: { base, knId, token: tokenProvider.getToken() },
+        networkId,
         explain,
         parameters,
         query: statement,
@@ -691,7 +690,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
       void message.error(t("knowledgeNetwork.objectTypeLogicAttributeFillParameters"));
       return;
     }
-    if (canRun && knId) {
+    if (canRun) {
       setChecking(true);
       const problem = await runStatement(true);
       setChecking(false);
@@ -1099,7 +1098,7 @@ export function ObjectTypeLogicAttributeEditDrawer({
 
           <div className={styles.trial}>
             <AppButton
-              disabled={!canRun || !knId}
+              disabled={!canRun}
               loading={trial.status === "running"}
               onClick={() => void handleTrial()}
             >

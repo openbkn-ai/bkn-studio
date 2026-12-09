@@ -391,7 +391,7 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
     fireEvent.click(screen.getByRole("button", { name: "common.ok" }));
 
     expect(await screen.findByText("line 1, column 3: bad statement")).not.toBeNull();
-    expect(runCypherQuery.mock.calls[0][0]).toMatchObject({ explain: true });
+    expect(runCypherQuery.mock.calls[0][0]).toMatchObject({ explain: true, networkId: "net-1" });
     expect(onOk).not.toHaveBeenCalled();
   });
 

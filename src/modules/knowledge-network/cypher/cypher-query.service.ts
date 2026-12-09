@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import axios from "axios";
+
 import { formatErrorDetails } from "@/framework/request/error-message";
 import { http } from "@/framework/request/http";
 import { parsePrecisionSafeJSON } from "@/framework/request/precision-safe-json";
@@ -14,14 +16,12 @@ import type {
   BackendListResponse,
   BackendObjectType,
 } from "@/modules/knowledge-network/services/mappers/backend-types";
-import {
-  REST_PREFIX,
-  restPost,
-  type ContextLoaderEnv,
-  type McpAuth,
-} from "@/modules/knowledge-network/services/context-loader.service";
+import { resolveKnReadParams } from "@/modules/knowledge-network/services/shared/kn-version-context";
 
-export const RUN_CYPHER_PATH = `${REST_PREFIX}/kn/run_cypher`;
+/** bkn-backend's Cypher route of a network, relative to the API base. */
+export function cypherQueriesPath(networkId: string): string {
+  return `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(networkId)}/cypher-queries`;
+}
 
 type Rec = Record<string, unknown>;
 
@@ -207,56 +207,11 @@ export function unmappedPropertyFrom(
 }
 
 /**
- * The properties of the given object types, keyed by id, through Context Loader's
- * get_object_types (get_kn_detail lists the types without them).
- *
- * @deprecated Context Loader answers agents and may narrow its answer; a page reads
- * {@link getObjectTypeDefinitionProperties} instead. Kept until the enterprise build stops using it.
- */
-export async function getObjectTypeProperties(params: {
-  env: ContextLoaderEnv;
-  auth?: McpAuth;
-  objectTypeIds: readonly string[];
-  signal?: AbortSignal;
-}): Promise<Record<string, ObjectTypeProperty[]>> {
-  if (params.objectTypeIds.length === 0) return {};
-  const base = params.env.base.replace(/\/+$/, "");
-  const response = await restPost(
-    params.env,
-    params.auth,
-    `${base}${REST_PREFIX}/kn/get_object_types?response_format=json`,
-    { kn_id: params.env.knId, ids: params.objectTypeIds },
-    params.signal,
-  );
-  const text = await response.text();
-  if (!response.ok) throw new Error(text || `get_object_types failed (${response.status})`);
-  const payload: unknown = parsePrecisionSafeJSON(text);
-  const body = isRec(payload) && isRec(payload.data) ? payload.data : payload;
-  const list = isRec(body) && Array.isArray(body.object_types) ? body.object_types : [];
-  const properties: Record<string, ObjectTypeProperty[]> = {};
-  for (const item of list) {
-    if (!isRec(item) || typeof item.id !== "string") continue;
-    properties[item.id] = (Array.isArray(item.data_properties) ? item.data_properties : [])
-      .filter(isRec)
-      .filter((property) => typeof property.name === "string")
-      .map((property) => ({
-        name: property.name as string,
-        ...(typeof property.display_name === "string" && property.display_name
-          ? { displayName: property.display_name }
-          : {}),
-        ...(typeof property.type === "string" ? { type: property.type } : {}),
-        mapped: hasMappedColumn(property),
-      }));
-  }
-  return properties;
-}
-
-/**
  * The properties of the given object types, keyed by id, from their bkn-backend definitions.
  * Context Loader's get_object_types is shaped for agents and may narrow its answer, so the page
  * does not read it. An unknown id fails the whole call, so pass ids from the network's lists.
  */
-export async function getObjectTypeDefinitionProperties(params: {
+export async function getObjectTypeProperties(params: {
   networkId: string;
   objectTypeIds: readonly string[];
 }): Promise<Record<string, ObjectTypeProperty[]>> {
@@ -285,47 +240,66 @@ function refusedObjectProperties(error: CypherRunError): boolean {
   return /object_properties/i.test(error.message);
 }
 
-async function post(
-  env: ContextLoaderEnv,
-  auth: McpAuth | undefined,
-  body: Rec,
-  signal?: AbortSignal,
-): Promise<CypherRun> {
-  const base = env.base.replace(/\/+$/, "");
-  const url = `${base}${RUN_CYPHER_PATH}?response_format=json`;
+async function post(networkId: string, body: Rec, signal?: AbortSignal): Promise<CypherRun> {
+  const path = cypherQueriesPath(networkId);
+  // A Cypher query reads: the version on screen, never the write handling of a POST.
+  const params = await resolveKnReadParams(networkId);
   const started = performance.now();
-  const response = await restPost(env, auth, url, body, signal);
-  const text = await response.text();
+  let status: number;
+  let text: string;
+  try {
+    const response = await http.post<string>(path, body, {
+      _knSkip: true,
+      params,
+      responseType: "text",
+      signal,
+      skipErrorToast: true,
+      // A statement runs as long as bkn-backend allows; the page cancels it, not a client timer.
+      timeout: 0,
+      // Kept as text so large integers survive and the raw view shows what came back.
+      transformResponse: [(data: unknown) => data],
+    });
+    status = response.status;
+    text = typeof response.data === "string" ? response.data : JSON.stringify(response.data);
+  } catch (error) {
+    if (axios.isCancel(error)) throw new DOMException("Aborted", "AbortError");
+    if (!axios.isAxiosError(error) || !error.response) throw error;
+    status = error.response.status;
+    const data: unknown = error.response.data;
+    text = typeof data === "string" ? data : JSON.stringify(data ?? "");
+  }
   let payload: unknown = text;
   try {
     payload = parsePrecisionSafeJSON(text);
   } catch {
     // Not JSON; the text is the answer.
   }
+  const query = new URLSearchParams(params).toString();
   const exchange: CypherExchange = {
-    url: `${RUN_CYPHER_PATH}?response_format=json`,
+    url: `${path}${query ? `?${query}` : ""}`,
     request: body,
-    status: response.status,
+    status,
     latencyMs: Math.round(performance.now() - started),
     response: payload,
   };
-  if (!response.ok) {
-    return { ok: false, error: cypherErrorFrom(payload, response.status, text), exchange };
+  if (status < 200 || status >= 300) {
+    return { ok: false, error: cypherErrorFrom(payload, status, text), exchange };
   }
   const result = cypherResultFrom(payload);
   if (!result)
-    return { ok: false, error: { message: text || "run_cypher returned no result" }, exchange };
+    return { ok: false, error: { message: text || "cypher query returned no result" }, exchange };
   return { ok: true, result, exchange };
 }
 
 /**
- * Runs one query as written. `objectProperties` asks returned nodes to carry their display
- * property; the page guesses the returned node variables from the text, so when the backend
- * refuses them the query runs again without. `explain` returns the plan in place of rows.
+ * Runs one query as written against the network's bkn-backend Cypher route. `objectProperties`
+ * asks returned nodes to carry their display property; the page guesses the returned node
+ * variables from the text, so when the backend refuses them the query runs again without.
+ * `explain` returns the plan in place of rows.
  */
 export async function runCypherQuery(params: {
-  env: ContextLoaderEnv;
-  auth?: McpAuth;
+  /** bkn-backend id of the network. */
+  networkId: string;
   query: string;
   objectProperties?: Record<string, string[]>;
   /** Check and plan the query without reading any data. */
@@ -335,7 +309,6 @@ export async function runCypherQuery(params: {
   signal?: AbortSignal;
 }): Promise<CypherRun> {
   const body: Rec = {
-    kn_id: params.env.knId,
     query: params.query,
     ...(params.explain ? { explain: true } : {}),
     ...(params.parameters && Object.keys(params.parameters).length > 0
@@ -344,13 +317,8 @@ export async function runCypherQuery(params: {
   };
   // A plan returns no nodes, so there is nothing to name.
   const extra = params.explain ? {} : (params.objectProperties ?? {});
-  if (Object.keys(extra).length === 0) return post(params.env, params.auth, body, params.signal);
-  const first = await post(
-    params.env,
-    params.auth,
-    { ...body, object_properties: extra },
-    params.signal,
-  );
+  if (Object.keys(extra).length === 0) return post(params.networkId, body, params.signal);
+  const first = await post(params.networkId, { ...body, object_properties: extra }, params.signal);
   if (first.ok || !refusedObjectProperties(first.error)) return first;
-  return post(params.env, params.auth, body, params.signal);
+  return post(params.networkId, body, params.signal);
 }
