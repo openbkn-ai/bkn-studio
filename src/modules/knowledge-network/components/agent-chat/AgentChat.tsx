@@ -174,15 +174,25 @@ export function AgentChat({
   const [input, setInput] = useState("");
   const [models, setModels] = useState<LlmModel[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
-  // Automatically loaded knowledge-network scale shown in the empty state.
-  const [knSummary, setKnSummary] = useState<{ objectTypes: number; relations: number } | null>(
-    null,
+  // The network's outline, read once per network; the empty state's scale, the template
+  // suggestions and the prompt for generated ones all derive from it.
+  const [outline, setOutline] = useState<NetworkOutline | null>(null);
+  // Suggestions the model generated (or the cache kept); they replace the templates.
+  const [generated, setGenerated] = useState<string[] | null>(null);
+  const knSummary = useMemo(
+    () =>
+      outline
+        ? { objectTypes: outline.object_types.length, relations: outline.relation_types.length }
+        : null,
+    [outline],
   );
-  // Render templates immediately and replace them with generated results when the model is ready.
-  const [suggestions, setSuggestions] = useState<string[]>(defaultSuggestions);
-  // Loaded network structure supplies business descriptions for suggestions.
   /** Prompt-sized outline the recommended questions are generated from. */
-  const [knDetail, setKnDetail] = useState<NetworkOutline | null>(null);
+  const knDetail = useMemo(() => (outline ? outlineForPrompt(outline) : null), [outline]);
+  // Templates show at once, so the empty state is actionable before a model answers.
+  const suggestions = useMemo(
+    () => generated ?? (outline ? templateSuggestions(outline, t) : defaultSuggestions),
+    [generated, outline, t, defaultSuggestions],
+  );
 
   // Busy state reported by the pane for send-disable and stop behavior.
   const [busy, setBusy] = useState(false);
@@ -191,10 +201,6 @@ export function AgentChat({
   const paneRef = useRef<ChatPaneHandle>(null);
   const experience = useSampleExperience(knId);
   const pageScrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setSuggestions((prev) => (prev === defaultSuggestions ? prev : defaultSuggestions));
-  }, [defaultSuggestions]);
 
   // Load the model-factory list once: no model means chat cannot run, and suggestions need one.
   useEffect(() => {
@@ -218,21 +224,15 @@ export function AgentChat({
   // without requiring prior browsing. It is read from bkn-backend like any page read: this is the
   // page describing the network, not the Agent's work, and get_kn_detail narrows to a navigation
   // shell (no types) on large networks.
+  // The read depends on the network alone: a language change re-derives the suggestions from the
+  // outline already read, and does not read a large network again.
   useEffect(() => {
     let cancelled = false;
-    setKnSummary(null);
-    setKnDetail(null);
-    setSuggestions(defaultSuggestions);
+    setOutline(null);
+    setGenerated(null);
     loadNetworkOutline(networkId)
-      .then((outline) => {
-        if (cancelled) return;
-        setKnSummary({
-          objectTypes: outline.object_types.length,
-          relations: outline.relation_types.length,
-        });
-        setKnDetail(outlineForPrompt(outline));
-        // Show template results first so the empty state is immediately actionable without waiting for a model.
-        setSuggestions(templateSuggestions(outline, t));
+      .then((loaded) => {
+        if (!cancelled) setOutline(loaded);
       })
       .catch(() => {
         /* Fall back to default suggestions when a placeholder or unauthorized network cannot load structure; the Agent can still explore tools. */
@@ -240,7 +240,7 @@ export function AgentChat({
     return () => {
       cancelled = true;
     };
-  }, [networkId, defaultSuggestions, t]);
+  }, [networkId]);
 
   // With a default model, generate suggestions from BKN business descriptions and replace templates; retain templates with no model, failure, or unexpected output.
   useEffect(() => {
@@ -250,7 +250,7 @@ export function AgentChat({
     const fp = recommendationFingerprint(knDetail);
     const cached = loadCachedSuggestions(knId, activeLocale, fp);
     if (cached) {
-      setSuggestions(cached);
+      setGenerated(cached);
       return;
     }
     const controller = new AbortController();
@@ -272,7 +272,7 @@ export function AgentChat({
         if (controller.signal.aborted) return;
         const list = parseSuggestions(text);
         if (list.length < 2) return; // 输出不可用 → 保持模板
-        setSuggestions(list);
+        setGenerated(list);
         saveCachedSuggestions(knId, activeLocale, fp, list);
       })
       .catch(() => {

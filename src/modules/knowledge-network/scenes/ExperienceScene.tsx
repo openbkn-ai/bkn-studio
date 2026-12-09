@@ -17,7 +17,7 @@ import {
   KeyOutlined,
   QuestionCircleOutlined,
 } from "@ant-design/icons";
-import { App, Select, Tooltip } from "antd";
+import { App, Select, Spin, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -894,14 +894,22 @@ export function ExperienceScene({
       ) : null}
 
       {mode === "agent" ? (
-        <AgentChat
-          key={env.knId}
-          env={env}
-          networkId={id}
-          networkName={network?.name}
-          tokenProvider={tokenProvider}
-          modelTokenProvider={modelTokenProvider}
-        />
+        // Mount the chat once the network is known: it is keyed by the network, so mounting it
+        // with an empty name first would read the network's outline twice.
+        knId ? (
+          <AgentChat
+            key={knId}
+            env={env}
+            networkId={id}
+            networkName={network?.name}
+            tokenProvider={tokenProvider}
+            modelTokenProvider={modelTokenProvider}
+          />
+        ) : (
+          <div className={styles.agentLoading} aria-busy="true">
+            <Spin />
+          </div>
+        )
       ) : (
         <ContextLoaderIntegrationPanel
           mode={mode}

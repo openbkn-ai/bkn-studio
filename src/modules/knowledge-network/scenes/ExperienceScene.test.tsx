@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   loadObjectTypeSampleRows: vi.fn(),
   listMcpCatalog: vi.fn(),
   sendRequest: vi.fn(),
+  agentChatMounted: vi.fn(),
   writeTextToClipboard: vi.fn(),
   message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   runtimeConfig: {
@@ -108,6 +109,18 @@ vi.mock("./ContextLoaderIntegrationPanel", () => ({
   ),
 }));
 
+vi.mock("@/modules/knowledge-network/components/agent-chat/AgentChat", async () => {
+  const { useEffect } = await import("react");
+  return {
+    AgentChat: function AgentChatStub(props: { env: { knId: string }; networkId: string }) {
+      useEffect(() => {
+        mocks.agentChatMounted(props.env.knId, props.networkId);
+      }, []); // eslint-disable-line react-hooks/exhaustive-deps -- counts mounts
+      return <p>agent chat for {props.env.knId}</p>;
+    },
+  };
+});
+
 async function renderConsole(mode: "rest" | "mcp") {
   render(
     <MemoryRouter>
@@ -162,6 +175,32 @@ describe("ExperienceScene response display", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(screen.getByLabelText("Response text").textContent).toBe(expected));
     expect(screen.getByLabelText("Response kind")).toHaveTextContent("json");
+  });
+});
+
+describe("ExperienceScene agent chat", () => {
+  it("mounts the chat once, after the network is known", async () => {
+    const scene = (network: ComponentProps<typeof ExperienceScene>["network"]) => (
+      <MemoryRouter>
+        <ExperienceScene
+          embedded
+          lockMode
+          initialMode="agent"
+          networkId="network-1"
+          network={network}
+        />
+      </MemoryRouter>
+    );
+    // The workspace hands the network over once its detail has loaded.
+    const view = render(scene(null));
+    expect(screen.queryByText(/agent chat for/)).toBeNull();
+    expect(mocks.agentChatMounted).not.toHaveBeenCalled();
+
+    view.rerender(scene({ id: "network-1", slug: "kn_demo", name: "Demo" }));
+
+    expect(await screen.findByText("agent chat for kn_demo")).toBeTruthy();
+    expect(mocks.agentChatMounted).toHaveBeenCalledTimes(1);
+    expect(mocks.agentChatMounted).toHaveBeenCalledWith("kn_demo", "network-1");
   });
 });
 
