@@ -82,6 +82,33 @@ describe("knowledgeHits", () => {
     });
   });
 
+  it("reads the rules and terms that lead a result cut short for display", () => {
+    // search_schema writes them first, so the display's length limit cuts the schema instead.
+    const cut = [
+      "rules[#1]:",
+      "  - id: R-004",
+      "    text: 交期晚于下单日期 30 天以上的采购订单，视为长交期订单",
+      "    title: 长交期采购订单口径",
+      "terms[#1]:",
+      "  - definition: 发给供应商的正式采购订单",
+      "    matched: PO",
+      "    term: 采购订单",
+      "action_types[#8]:",
+      "  - comment: 对选中的采购订单行提交改期申请…[truncated]",
+    ].join("\n");
+
+    expect(knowledgeHits([cut])).toEqual({
+      rules: [
+        {
+          id: "R-004",
+          title: "长交期采购订单口径",
+          text: "交期晚于下单日期 30 天以上的采购订单，视为长交期订单",
+        },
+      ],
+      terms: [{ term: "采购订单", matched: "PO", definition: "发给供应商的正式采购订单" }],
+    });
+  });
+
   it("ignores results that are not JSON or TOON sections, lack the keys or have malformed items", () => {
     expect(
       knowledgeHits([
