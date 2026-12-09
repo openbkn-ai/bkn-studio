@@ -16,7 +16,8 @@ import { ExperienceScene } from "./ExperienceScene";
 import type { ContextLoaderIntegrationPanel } from "./ContextLoaderIntegrationPanel";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
+  loadNetworkBrowseData: vi.fn(),
+  loadObjectTypeSampleRows: vi.fn(),
   listMcpCatalog: vi.fn(),
   sendRequest: vi.fn(),
   writeTextToClipboard: vi.fn(),
@@ -48,9 +49,13 @@ vi.mock("@/modules/knowledge-network/services/context-loader.service", async (im
   ...(await importOriginal<
     typeof import("@/modules/knowledge-network/services/context-loader.service")
   >()),
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
   listMcpCatalog: mocks.listMcpCatalog,
   sendRequest: mocks.sendRequest,
+}));
+
+vi.mock("@/modules/knowledge-network/services/network-browse.service", () => ({
+  loadNetworkBrowseData: mocks.loadNetworkBrowseData,
+  loadObjectTypeSampleRows: mocks.loadObjectTypeSampleRows,
 }));
 
 vi.mock("@/modules/knowledge-network/services/bkn-lifecycle.service", async (importOriginal) => ({
@@ -124,12 +129,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.writeTextToClipboard.mockResolvedValue(undefined);
   mocks.listMcpCatalog.mockResolvedValue({ tools: [{ name: "query_object_instance" }] });
-  mocks.fetchKnDetailRest.mockResolvedValue({
-    id: "kn_demo",
+  mocks.loadNetworkBrowseData.mockResolvedValue({
     object_types: [{ id: "order", data_source: { id: "res_orders" } }],
     relation_types: [],
     concept_groups: [],
   });
+  mocks.loadObjectTypeSampleRows.mockResolvedValue([{ order_no: "A-1" }]);
 });
 
 describe("ExperienceScene response display", () => {
@@ -191,5 +196,34 @@ describe("ExperienceScene extension test data", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
     await waitFor(() => expect(JSON.parse(body.value)).toEqual({ kn_id: "kn_demo", extra: 1 }));
     resetExtensionsForTesting();
+  });
+});
+
+describe("ExperienceScene test data", () => {
+  it("fills a request from product reads of the network, keyed by its bkn-backend id", async () => {
+    const body = await renderConsole("rest");
+    fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
+
+    await waitFor(() =>
+      expect(JSON.parse(body.value)).toEqual({
+        filters: [{ field: "order_no", op: "==", value: "A-1" }],
+        limit: 10,
+        need_total: true,
+        properties: [],
+      }),
+    );
+    expect(mocks.loadNetworkBrowseData).toHaveBeenCalledWith("network-1", expect.any(AbortSignal));
+    expect(mocks.loadObjectTypeSampleRows).toHaveBeenCalledWith(
+      "network-1",
+      "order",
+      1,
+      expect.any(AbortSignal),
+    );
+    // Filling is no Context Loader call; only Send Request is.
+    expect(mocks.sendRequest).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
+    await waitFor(() => expect(mocks.loadObjectTypeSampleRows).toHaveBeenCalledTimes(2));
+    expect(mocks.loadNetworkBrowseData).toHaveBeenCalledTimes(1);
   });
 });
