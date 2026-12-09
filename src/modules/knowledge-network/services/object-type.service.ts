@@ -378,6 +378,20 @@ export type ObjectTypeInstanceCondition = {
   value: string | number | boolean;
 };
 
+/** One condition, or several that must all hold (a composite primary key, say). */
+export type ObjectTypeInstanceFilter =
+  ObjectTypeInstanceCondition | { operation: "and"; sub_conditions: ObjectTypeInstanceCondition[] };
+
+/** The filter as ontology-query takes it: every compared value is a constant. */
+function instanceConditionBody(filter: ObjectTypeInstanceFilter) {
+  return filter.operation === "and"
+    ? {
+        operation: "and",
+        sub_conditions: filter.sub_conditions.map((leaf) => ({ ...leaf, value_from: "const" })),
+      }
+    : { ...filter, value_from: "const" };
+}
+
 /**
  * The first instances of an object type, optionally those meeting one condition, and how many
  * meet it when the source can tell. Read as the caller, through the network's authorization.
@@ -385,7 +399,7 @@ export type ObjectTypeInstanceCondition = {
 export async function queryObjectTypeInstances(
   networkId: string,
   objectTypeId: string,
-  input: { condition?: ObjectTypeInstanceCondition; limit: number },
+  input: { condition?: ObjectTypeInstanceFilter; limit: number; signal?: AbortSignal },
 ): Promise<{ rows: Array<Record<string, unknown>>; total?: number }> {
   if (useMock) {
     const preview = await getObjectTypeSampleData(networkId, objectTypeId);
@@ -399,13 +413,14 @@ export async function queryObjectTypeInstances(
   }>(
     `/ontology-query/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`,
     {
-      ...(input.condition ? { condition: { ...input.condition, value_from: "const" } } : {}),
+      ...(input.condition ? { condition: instanceConditionBody(input.condition) } : {}),
       limit: input.limit,
       need_total: true,
     },
     {
       headers: { "X-HTTP-Method-Override": "GET" },
       params: await resolveKnReadParams(networkId),
+      signal: input.signal,
       skipErrorToast: true,
       transformResponse: transformPrecisionSafeJSONResponse,
     },
