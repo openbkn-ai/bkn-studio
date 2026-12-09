@@ -9,10 +9,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   cypherErrorFrom,
+  getObjectTypeDefinitionProperties,
   getObjectTypeProperties,
   runCypherQuery,
   unmappedPropertyFrom,
 } from "./cypher-query.service";
+
+const mockGet = vi.hoisted(() => vi.fn());
+
+vi.mock("@/framework/request/http", () => ({
+  http: { get: mockGet },
+}));
 
 const env = { base: "https://platform.example.com/", token: "token-1", knId: "worldcup" };
 
@@ -322,6 +329,53 @@ describe("getObjectTypeProperties mapping", () => {
       ["segment", false],
       ["blank", false],
     ]);
+  });
+});
+
+describe("getObjectTypeDefinitionProperties", () => {
+  it("reads bkn-backend definitions, marking a property mapped only when its mapped_field names a column", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        entries: [
+          {
+            id: "uc",
+            data_properties: [
+              {
+                name: "days",
+                display_name: "天数",
+                type: "integer",
+                mapped_field: { name: "days_col", type: "integer" },
+              },
+              { name: "segment", type: "string" },
+              { name: "blank", type: "string", mapped_field: { name: " ", type: "string" } },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await getObjectTypeDefinitionProperties({
+      networkId: "kn 1",
+      objectTypeIds: ["uc", "a/b"],
+    });
+
+    expect(mockGet).toHaveBeenCalledWith(
+      "/bkn-backend/v1/knowledge-networks/kn%201/object-types/uc,a%2Fb",
+      { skipErrorToast: true },
+    );
+    expect(result.uc).toEqual([
+      { name: "days", displayName: "天数", type: "integer", mapped: true },
+      { name: "segment", type: "string", mapped: false },
+      { name: "blank", type: "string", mapped: false },
+    ]);
+  });
+
+  it("asks nothing when there are no object types", async () => {
+    mockGet.mockClear();
+    expect(
+      await getObjectTypeDefinitionProperties({ networkId: "kn-1", objectTypeIds: [] }),
+    ).toEqual({});
+    expect(mockGet).not.toHaveBeenCalled();
   });
 });
 

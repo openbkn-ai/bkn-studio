@@ -76,7 +76,7 @@ import {
 import { splitExplain, withExplain } from "@/modules/knowledge-network/cypher/cypher-plan";
 import {
   getObjectTypeDisplayKeys,
-  getObjectTypeProperties,
+  getObjectTypeDefinitionProperties,
   runCypherQuery,
   type ObjectTypeProperty,
 } from "@/modules/knowledge-network/cypher/cypher-query.service";
@@ -107,15 +107,41 @@ import {
 } from "@/modules/knowledge-network/cypher/graph-values";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import { cancelExecution } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
-import {
-  fetchKnDetailRest,
-  type ContextLoaderEnv,
-  type KnDetail,
+import type {
+  ContextLoaderEnv,
+  KnObjectType,
+  KnRelationType,
 } from "@/modules/knowledge-network/services/context-loader.service";
+import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
+import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
 
 import styles from "./CypherQueryScene.module.css";
 
 type Mode = "cypher" | "ask";
+
+/** The object and relation types the schema panel lists and completion offers. */
+type CypherSchema = { object_types: KnObjectType[]; relation_types: KnRelationType[] };
+
+/**
+ * Reads every object and relation type of the network from bkn-backend's lists. The panel
+ * once read Context Loader's get_kn_detail, but that answer is bounded for agents: past its
+ * size limit it keeps only counts, and the panel then showed an empty network.
+ */
+async function loadCypherSchema(networkId: string): Promise<CypherSchema> {
+  const [objectTypes, relationTypes] = await Promise.all([
+    listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
+    listKnowledgeNetworkRelationTypes(networkId, { skipErrorToast: true }),
+  ]);
+  return {
+    object_types: objectTypes.map((item) => ({ id: item.id, name: item.name })),
+    relation_types: relationTypes.map((item) => ({
+      id: item.id,
+      name: item.name,
+      sourceId: item.sourceObjectTypeId,
+      targetId: item.targetObjectTypeId,
+    })),
+  };
+}
 
 const EDITOR_MAX_HEIGHT = 168;
 const EDITOR_MAX_HEIGHT_EXPANDED = 360;
@@ -179,7 +205,7 @@ export function CypherQueryScene({
 
   /* ---------------- schema ---------------- */
 
-  const [schema, setSchema] = useState<KnDetail | null>(null);
+  const [schema, setSchema] = useState<CypherSchema | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(true);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [properties, setProperties] = useState<Record<string, ObjectTypeProperty[]>>({});
@@ -210,22 +236,17 @@ export function CypherQueryScene({
     const controller = new AbortController();
     setSchemaLoading(true);
     setSchemaError(null);
-    fetchKnDetailRest(
-      { base, token: tokenProvider.getToken(), knId },
-      tokenProvider,
-      controller.signal,
-    )
+    loadCypherSchema(networkId)
       .then(async (detail) => {
+        if (controller.signal.aborted) return;
         setSchema(detail);
         setSchemaLoading(false);
         // Properties feed the schema panel and completion; the page works without them.
         const ids = detail.object_types.map((item) => item.id);
         for (let start = 0; start < ids.length; start += PROPERTY_BATCH) {
-          const part = await getObjectTypeProperties({
-            env: { base, token: tokenProvider.getToken(), knId },
-            auth: tokenProvider,
+          const part = await getObjectTypeDefinitionProperties({
+            networkId,
             objectTypeIds: ids.slice(start, start + PROPERTY_BATCH),
-            signal: controller.signal,
           }).catch(() => ({}));
           if (controller.signal.aborted) return;
           setProperties((current) => ({ ...current, ...part }));
@@ -237,7 +258,7 @@ export function CypherQueryScene({
         setSchemaLoading(false);
       });
     return () => controller.abort();
-  }, [base, knId, tokenProvider]);
+  }, [networkId]);
 
   const names = useMemo<CypherSchemaNames>(
     () => ({
