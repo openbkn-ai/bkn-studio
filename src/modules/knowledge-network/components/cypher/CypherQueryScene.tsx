@@ -76,7 +76,7 @@ import {
 import { splitExplain, withExplain } from "@/modules/knowledge-network/cypher/cypher-plan";
 import {
   getObjectTypeDisplayKeys,
-  getObjectTypeDefinitionProperties,
+  getObjectTypeProperties,
   runCypherQuery,
   type ObjectTypeProperty,
 } from "@/modules/knowledge-network/cypher/cypher-query.service";
@@ -107,40 +107,22 @@ import {
 } from "@/modules/knowledge-network/cypher/graph-values";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import { cancelExecution } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
-import type {
-  ContextLoaderEnv,
-  KnObjectType,
-  KnRelationType,
-} from "@/modules/knowledge-network/services/context-loader.service";
-import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
-import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
+import { loadNetworkSchema } from "@/modules/knowledge-network/services/network-schema.service";
 
 import styles from "./CypherQueryScene.module.css";
 
 type Mode = "cypher" | "ask";
 
 /** The object and relation types the schema panel lists and completion offers. */
-type CypherSchema = { object_types: KnObjectType[]; relation_types: KnRelationType[] };
+type CypherSchema = {
+  object_types: Array<{ id: string; name?: string }>;
+  relation_types: Array<{ id: string; name?: string; sourceId: string; targetId: string }>;
+};
 
-/**
- * Reads every object and relation type of the network from bkn-backend's lists. The panel
- * once read Context Loader's get_kn_detail, but that answer is bounded for agents: past its
- * size limit it keeps only counts, and the panel then showed an empty network.
- */
+/** The schema as the panel and completion read it. */
 async function loadCypherSchema(networkId: string): Promise<CypherSchema> {
-  const [objectTypes, relationTypes] = await Promise.all([
-    listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
-    listKnowledgeNetworkRelationTypes(networkId, { skipErrorToast: true }),
-  ]);
-  return {
-    object_types: objectTypes.map((item) => ({ id: item.id, name: item.name })),
-    relation_types: relationTypes.map((item) => ({
-      id: item.id,
-      name: item.name,
-      sourceId: item.sourceObjectTypeId,
-      targetId: item.targetObjectTypeId,
-    })),
-  };
+  const schema = await loadNetworkSchema(networkId);
+  return { object_types: schema.objectTypes, relation_types: schema.relationTypes };
 }
 
 const EDITOR_MAX_HEIGHT = 168;
@@ -198,10 +180,6 @@ export function CypherQueryScene({
     }),
     [runtimeConfig],
   );
-  const env = useMemo<ContextLoaderEnv>(
-    () => ({ base, token: tokenProvider.getToken(), knId }),
-    [base, knId, tokenProvider],
-  );
 
   /* ---------------- schema ---------------- */
 
@@ -244,7 +222,7 @@ export function CypherQueryScene({
         // Properties feed the schema panel and completion; the page works without them.
         const ids = detail.object_types.map((item) => item.id);
         for (let start = 0; start < ids.length; start += PROPERTY_BATCH) {
-          const part = await getObjectTypeDefinitionProperties({
+          const part = await getObjectTypeProperties({
             networkId,
             objectTypeIds: ids.slice(start, start + PROPERTY_BATCH),
           }).catch(() => ({}));
@@ -412,8 +390,7 @@ export function CypherQueryScene({
       const wanted = (propertiesRef.current[node.objectTypeId] ?? []).map((item) => item.name);
       if (!query || wanted.length === 0) return null;
       const run = await runCypherQuery({
-        env,
-        auth: tokenProvider,
+        networkId,
         query,
         objectProperties: { n: wanted },
         signal,
@@ -421,7 +398,7 @@ export function CypherQueryScene({
       const value = run.ok ? run.result.entries[0]?.n : undefined;
       return isObjectValue(value) ? (value.properties ?? null) : null;
     },
-    [env, tokenProvider],
+    [networkId],
   );
 
   const controllerFor = useCallback((frameId: string) => {
@@ -453,8 +430,7 @@ export function CypherQueryScene({
         // `EXPLAIN …` is sent as the query after it, planned but not run.
         const asked = splitExplain(query);
         const run = await runCypherQuery({
-          env,
-          auth: tokenProvider,
+          networkId,
           query: asked.query,
           explain: asked.explain,
           objectProperties: asked.explain ? undefined : await objectPropertiesFor(asked.query),
@@ -482,7 +458,7 @@ export function CypherQueryScene({
         if (controllers.current.get(frameId) === controller) controllers.current.delete(frameId);
       }
     },
-    [controllerFor, env, objectPropertiesFor, remember, tokenProvider],
+    [controllerFor, networkId, objectPropertiesFor, remember],
   );
 
   const runNew = useCallback(

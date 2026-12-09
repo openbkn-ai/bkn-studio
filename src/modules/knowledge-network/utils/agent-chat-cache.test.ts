@@ -7,10 +7,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { KnDetail } from "@/modules/knowledge-network/services/context-loader.service";
+import type { NetworkOutline } from "@/modules/knowledge-network/services/network-outline.service";
 import { recommendationFingerprint } from "@/modules/knowledge-network/utils/agent-chat-cache";
 
-const detail = (): KnDetail => ({
+const detail = (): NetworkOutline => ({
   id: "supply-chain",
   name: "供应链",
   comment: "供应链业务知识网络",

@@ -9,7 +9,10 @@ import { filterMockOperations } from "@/framework/runtime/mock-user";
 import { http } from "@/framework/request/http";
 import { throwIfStillReferenced } from "@/modules/knowledge-network/services/shared/definition-refusals";
 import { withMockDefinitionDeclarations } from "@/modules/knowledge-network/services/shared/mock-declarations";
-import { transformPrecisionSafeJSONResponse } from "@/framework/request/precision-safe-json";
+import {
+  transformPrecisionSafeJSONRequest,
+  transformPrecisionSafeJSONResponse,
+} from "@/framework/request/precision-safe-json";
 import { unwrapSingleEntryResponse, type SingleEntryResponse } from "@/framework/request/normalize";
 import { ensureKnowledgeNetworkChildOperations } from "@/modules/knowledge-network/services/child-resource-operations.service";
 import type {
@@ -375,18 +378,45 @@ export async function getObjectTypeSampleData(
 export type ObjectTypeInstanceCondition = {
   field: string;
   operation: "==" | "like";
-  value: string | number | boolean;
+  /** A precise number parsed from user input (a BigNumber) is sent with its exact digits. */
+  value: unknown;
 };
 
 /**
- * The first instances of an object type, optionally those meeting one condition, and how many
- * meet it when the source can tell. Read as the caller, through the network's authorization.
+ * One condition, or several of which all must hold (a composite primary key, say) or any may
+ * hold (a text search over several properties).
+ */
+export type ObjectTypeInstanceFilter =
+  | ObjectTypeInstanceCondition
+  | { operation: "and" | "or"; sub_conditions: ObjectTypeInstanceCondition[] };
+
+/** The filter as ontology-query takes it: every compared value is a constant. */
+function instanceConditionBody(filter: ObjectTypeInstanceFilter) {
+  return "sub_conditions" in filter
+    ? {
+        operation: filter.operation,
+        sub_conditions: filter.sub_conditions.map((leaf) => ({ ...leaf, value_from: "const" })),
+      }
+    : { ...filter, value_from: "const" };
+}
+
+/**
+ * A page of an object type's instances, optionally those meeting a condition, and how many meet
+ * it when the source can tell. Pass `cursor` back as given to read the next page; none means the
+ * last page. Read as the caller, through the network's authorization.
  */
 export async function queryObjectTypeInstances(
   networkId: string,
   objectTypeId: string,
-  input: { condition?: ObjectTypeInstanceCondition; limit: number },
-): Promise<{ rows: Array<Record<string, unknown>>; total?: number }> {
+  input: {
+    condition?: ObjectTypeInstanceFilter;
+    cursor?: string;
+    limit: number;
+    /** Skip counting the matches when only the rows are wanted. Defaults to counting. */
+    needTotal?: boolean;
+    signal?: AbortSignal;
+  },
+): Promise<{ rows: Array<Record<string, unknown>>; total?: number; nextCursor?: string }> {
   if (useMock) {
     const preview = await getObjectTypeSampleData(networkId, objectTypeId);
     const rows = (preview?.rows ?? []).slice(0, input.limit);
@@ -394,23 +424,32 @@ export async function queryObjectTypeInstances(
   }
 
   const response = await http.post<{
+    cursor?: string;
     datas?: Array<Record<string, unknown>>;
     total_count?: number;
   }>(
     `/ontology-query/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`,
     {
-      ...(input.condition ? { condition: { ...input.condition, value_from: "const" } } : {}),
+      ...(input.condition ? { condition: instanceConditionBody(input.condition) } : {}),
+      ...(input.cursor ? { cursor: input.cursor } : {}),
       limit: input.limit,
-      need_total: true,
+      need_total: input.needTotal ?? true,
     },
     {
-      headers: { "X-HTTP-Method-Override": "GET" },
+      // A custom request transform leaves the body a plain string, so name its type.
+      headers: { "Content-Type": "application/json", "X-HTTP-Method-Override": "GET" },
       params: await resolveKnReadParams(networkId),
+      signal: input.signal,
       skipErrorToast: true,
+      transformRequest: transformPrecisionSafeJSONRequest,
       transformResponse: transformPrecisionSafeJSONResponse,
     },
   );
-  return { rows: response.data.datas ?? [], total: response.data.total_count };
+  return {
+    rows: response.data.datas ?? [],
+    total: response.data.total_count,
+    nextCursor: response.data.cursor || undefined,
+  };
 }
 
 /** Fetch one authorized object by its exact primary-key identity. */

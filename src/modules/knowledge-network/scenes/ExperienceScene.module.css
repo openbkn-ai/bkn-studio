@@ -28,6 +28,14 @@
   min-height: 0;
 }
 
+.agentLoading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
 /* ---------------- config bar ---------------- */
 .topbar {
   flex: 0 0 auto;

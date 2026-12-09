@@ -11,12 +11,12 @@ import { canQueryDataBrowserObjectType } from "@/modules/knowledge-network/utils
 
 describe("data browser record access", () => {
   it("allows dynamic requests while access is unknown", () => {
-    expect(canQueryDataBrowserObjectType({ id: "order" })).toBe(true);
+    expect(canQueryDataBrowserObjectType({})).toBe(true);
   });
 
   it("blocks known-denied object types and accepts query_data or wildcard access", () => {
-    expect(canQueryDataBrowserObjectType({ id: "order", operations: ["view_detail"] })).toBe(false);
-    expect(canQueryDataBrowserObjectType({ id: "order", operations: ["query_data"] })).toBe(true);
-    expect(canQueryDataBrowserObjectType({ id: "order", operations: ["*"] })).toBe(true);
+    expect(canQueryDataBrowserObjectType({ operations: ["view_detail"] })).toBe(false);
+    expect(canQueryDataBrowserObjectType({ operations: ["query_data"] })).toBe(true);
+    expect(canQueryDataBrowserObjectType({ operations: ["*"] })).toBe(true);
   });
 });

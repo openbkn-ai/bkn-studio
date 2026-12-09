@@ -5,63 +5,106 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { AxiosError, CanceledError, type AxiosResponse } from "axios";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   cypherErrorFrom,
-  getObjectTypeDefinitionProperties,
   getObjectTypeProperties,
   runCypherQuery,
   unmappedPropertyFrom,
 } from "./cypher-query.service";
 
 const mockGet = vi.hoisted(() => vi.fn());
+const mockPost = vi.hoisted(() => vi.fn());
 
 vi.mock("@/framework/request/http", () => ({
-  http: { get: mockGet },
+  http: { get: mockGet, post: mockPost },
 }));
 
-const env = { base: "https://platform.example.com/", token: "token-1", knId: "worldcup" };
+vi.mock("@/modules/knowledge-network/services/shared/kn-version-context", () => ({
+  resolveKnReadParams: () => Promise.resolve({ kn_version: "draft" }),
+}));
 
-function reply(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), { status });
+/** A 2xx answer as `http.post` resolves it: the body kept as text. */
+function ok(body: unknown) {
+  return { status: 200, data: JSON.stringify(body) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+/** A non-2xx answer as `http.post` rejects with it. */
+function refused(status: number, body: unknown) {
+  const response = { status, data: JSON.stringify(body), headers: {}, statusText: "" };
+  return new AxiosError(
+    `Request failed with status code ${status}`,
+    "ERR_BAD_REQUEST",
+    undefined,
+    undefined,
+    response as AxiosResponse,
+  );
+}
+
+function postedBodies() {
+  return mockPost.mock.calls.map(([, body]) => body as Record<string, unknown>);
+}
+
+beforeEach(() => {
+  mockGet.mockReset();
+  mockPost.mockReset();
+});
 
 describe("runCypherQuery", () => {
-  it("posts the query as written and reads columns, value types and execution", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      reply(200, {
+  it("posts the query to bkn-backend for the version on screen and reads the result", async () => {
+    mockPost.mockResolvedValueOnce(
+      ok({
         columns: [{ name: "n", type: "integer" }],
         entries: [{ n: 79 }],
         execution: { conclusions_limited: true, match_rows: 79 },
       }),
     );
-    vi.stubGlobal("fetch", fetchMock);
     const query = "MATCH (g:goals) WHERE g.team_id <> g.player_team_id RETURN count(*) AS n";
 
-    const run = await runCypherQuery({ env, query });
+    const run = await runCypherQuery({ networkId: "kn 1", query });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(
-      "https://platform.example.com/api/agent-retrieval/v1/kn/run_cypher?response_format=json",
-    );
-    expect(JSON.parse(init.body as string)).toEqual({ kn_id: "worldcup", query });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    const [path, body, config] = mockPost.mock.calls[0] as [
+      string,
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(path).toBe("/bkn-backend/v1/knowledge-networks/kn%201/cypher-queries");
+    expect(body).toEqual({ query });
+    expect(config).toMatchObject({
+      _knSkip: true,
+      params: { kn_version: "draft" },
+      responseType: "text",
+      skipErrorToast: true,
+      timeout: 0,
+    });
     expect(run.ok && run.result).toEqual({
       columns: [{ name: "n", type: "integer" }],
       entries: [{ n: 79 }],
       execution: { conclusions_limited: true, match_rows: 79 },
     });
+    expect(run.exchange.url).toBe(
+      "/bkn-backend/v1/knowledge-networks/kn%201/cypher-queries?kn_version=draft",
+    );
+  });
+
+  it("keeps integers past 2^53 exact", async () => {
+    mockPost.mockResolvedValueOnce({
+      status: 200,
+      data: '{"columns":[{"name":"id"}],"entries":[{"id":9007199254740993}]}',
+    });
+    const run = await runCypherQuery({ networkId: "kn-1", query: "MATCH (n:t) RETURN n.id AS id" });
+    expect(run.ok && String(run.result.entries[0].id)).toBe("9007199254740993");
   });
 
   it("reads limited, which says the default limit cut the rows", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(reply(200, { columns: [], entries: [{ n: 1 }], limited: true })),
-    );
-    const run = await runCypherQuery({ env, query: "MATCH (t:teams) RETURN t.team_id AS n" });
+    mockPost.mockResolvedValueOnce(ok({ columns: [], entries: [{ n: 1 }], limited: true }));
+    const run = await runCypherQuery({
+      networkId: "kn-1",
+      query: "MATCH (t:teams) RETURN t.team_id AS n",
+    });
     expect(run.ok && run.result.limited).toBe(true);
   });
 
@@ -74,62 +117,55 @@ describe("runCypherQuery", () => {
       limit_source: "explicit",
       reads: ["teams.team_name"],
     };
-    const fetchMock = vi.fn().mockResolvedValue(reply(200, { columns: [], entries: [], plan }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockPost.mockResolvedValueOnce(ok({ columns: [], entries: [], plan }));
     const query = "MATCH (t:teams) RETURN t LIMIT 5";
 
     const run = await runCypherQuery({
-      env,
+      networkId: "kn-1",
       query,
       explain: true,
       objectProperties: { t: ["team_name"] },
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({ kn_id: "worldcup", query, explain: true });
+    expect(postedBodies()).toEqual([{ query, explain: true }]);
     expect(run.ok && run.result.plan).toMatchObject(plan);
   });
 
   it("asks for display properties, and runs again without them when the backend refuses", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        reply(400, {
+    mockPost
+      .mockRejectedValueOnce(
+        refused(400, {
           code: "BknBackend.Cypher.InvalidQuery",
           description: 'object_properties names "t", but the query does not return that node',
         }),
       )
-      .mockResolvedValueOnce(reply(200, { columns: [], entries: [] }));
-    vi.stubGlobal("fetch", fetchMock);
+      .mockResolvedValueOnce(ok({ columns: [], entries: [] }));
 
     const run = await runCypherQuery({
-      env,
+      networkId: "kn-1",
       query: "MATCH (t:teams) RETURN t.team_name",
       objectProperties: { t: ["team_name"] },
     });
 
     expect(run.ok).toBe(true);
-    const bodies = fetchMock.mock.calls.map(
-      ([, init]) => JSON.parse((init as RequestInit).body as string) as Record<string, unknown>,
-    );
+    const bodies = postedBodies();
     expect(bodies[0].object_properties).toEqual({ t: ["team_name"] });
     expect(bodies[1]).not.toHaveProperty("object_properties");
   });
 
   it("returns the backend's refusal with its code, ignoring legacy guidance", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        reply(400, {
-          code: "BknBackend.Cypher.SyntaxError",
-          description: "unexpected token !=",
-          solution: "write not-equal as <>",
-        }),
-      ),
+    mockPost.mockRejectedValueOnce(
+      refused(400, {
+        code: "BknBackend.Cypher.SyntaxError",
+        description: "unexpected token !=",
+        solution: "write not-equal as <>",
+      }),
     );
 
-    const run = await runCypherQuery({ env, query: "MATCH (g:goals) WHERE g.a != 1 RETURN g" });
+    const run = await runCypherQuery({
+      networkId: "kn-1",
+      query: "MATCH (g:goals) WHERE g.a != 1 RETURN g",
+    });
 
     expect(run.ok).toBe(false);
     if (run.ok) return;
@@ -138,6 +174,20 @@ describe("runCypherQuery", () => {
       code: "BknBackend.Cypher.SyntaxError",
     });
     expect(run.exchange.status).toBe(400);
+  });
+
+  it("reports a cancelled run as an AbortError, as the page expects", async () => {
+    mockPost.mockRejectedValueOnce(new CanceledError());
+    await expect(
+      runCypherQuery({ networkId: "kn-1", query: "MATCH (t:teams) RETURN t" }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("lets a failure without a response through", async () => {
+    mockPost.mockRejectedValueOnce(new AxiosError("Network Error", "ERR_NETWORK"));
+    await expect(
+      runCypherQuery({ networkId: "kn-1", query: "MATCH (t:teams) RETURN t" }),
+    ).rejects.toThrow("Network Error");
   });
 });
 
@@ -298,41 +348,7 @@ describe("cypherErrorFrom", () => {
   });
 });
 
-describe("getObjectTypeProperties mapping", () => {
-  it("marks a property mapped only when its mapped_field names a column", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        reply(200, {
-          object_types: [
-            {
-              id: "uc",
-              data_properties: [
-                {
-                  name: "days",
-                  type: "integer",
-                  mapped_field: { name: "days_col", type: "integer" },
-                },
-                { name: "segment", type: "string" },
-                { name: "blank", type: "string", mapped_field: { name: " ", type: "string" } },
-              ],
-            },
-          ],
-        }),
-      ),
-    );
-
-    const result = await getObjectTypeProperties({ env, objectTypeIds: ["uc"] });
-
-    expect(result.uc.map((property) => [property.name, property.mapped])).toEqual([
-      ["days", true],
-      ["segment", false],
-      ["blank", false],
-    ]);
-  });
-});
-
-describe("getObjectTypeDefinitionProperties", () => {
+describe("getObjectTypeProperties", () => {
   it("reads bkn-backend definitions, marking a property mapped only when its mapped_field names a column", async () => {
     mockGet.mockResolvedValueOnce({
       data: {
@@ -354,14 +370,14 @@ describe("getObjectTypeDefinitionProperties", () => {
       },
     });
 
-    const result = await getObjectTypeDefinitionProperties({
+    const result = await getObjectTypeProperties({
       networkId: "kn 1",
       objectTypeIds: ["uc", "a/b"],
     });
 
     expect(mockGet).toHaveBeenCalledWith(
       "/bkn-backend/v1/knowledge-networks/kn%201/object-types/uc,a%2Fb",
-      { skipErrorToast: true },
+      expect.objectContaining({ skipErrorToast: true }),
     );
     expect(result.uc).toEqual([
       { name: "days", displayName: "天数", type: "integer", mapped: true },
@@ -371,10 +387,7 @@ describe("getObjectTypeDefinitionProperties", () => {
   });
 
   it("asks nothing when there are no object types", async () => {
-    mockGet.mockClear();
-    expect(
-      await getObjectTypeDefinitionProperties({ networkId: "kn-1", objectTypeIds: [] }),
-    ).toEqual({});
+    expect(await getObjectTypeProperties({ networkId: "kn-1", objectTypeIds: [] })).toEqual({});
     expect(mockGet).not.toHaveBeenCalled();
   });
 });

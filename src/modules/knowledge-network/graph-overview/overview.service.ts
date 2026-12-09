@@ -5,24 +5,29 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { parsePrecisionSafeJSON } from "@/framework/request/precision-safe-json";
+import {
+  runCypherQuery,
+  type CypherRun,
+} from "@/modules/knowledge-network/cypher/cypher-query.service";
 import {
   buildInstanceId,
   pickDisplay,
   stringifyValue,
   type Rec,
 } from "@/modules/knowledge-network/lib/instance-label";
+import { getKnowledgeNetwork } from "@/modules/knowledge-network/services/network.service";
 import {
-  REST_PREFIX,
-  restPost,
-  type ContextLoaderEnv,
-  type McpAuth,
-} from "@/modules/knowledge-network/services/context-loader.service";
+  getObjectTypeDefinitions,
+  loadNetworkSchema,
+  type NetworkSchema,
+} from "@/modules/knowledge-network/services/network-schema.service";
+import { queryObjectTypeInstances } from "@/modules/knowledge-network/services/object-type.service";
 
 /*
- * The Context Loader calls the graph overview makes: Cypher for the instances and relations,
- * object type definitions for keys and properties, and one instance in full for the drawer.
- * These are page clicks, not agent turns, so no bkn_context is sent.
+ * What the graph overview reads, all through the product routes: the network's lists and object
+ * type definitions from bkn-backend, Cypher on bkn-backend's route, and one instance in full from
+ * ontology-query for the drawer. These are page clicks, not agent turns: Context Loader's answers
+ * are shaped for agents and narrow past their limits, so the page does not read them.
  */
 
 export type PropertyMeta = { name: string; displayName?: string; type?: string };
@@ -34,17 +39,25 @@ export type ObjectTypeMeta = {
   properties: PropertyMeta[];
   /** Display property configured on the object type definition, when known. */
   displayKey?: string;
+  /** Colour the object type definition sets, when it sets one. */
+  color?: string;
 };
+
+/**
+ * What the object type mapping fills in when the definition sets no colour. Taken as no colour:
+ * a network whose types all carry it would otherwise be drawn in one blue.
+ */
+export const UNSET_OBJECT_TYPE_COLOR = "#1677ff";
 
 export type CypherResult = {
   columns: { name: string; type?: string }[];
   entries: Record<string, unknown>[];
 };
 
-/** A query and the values it refers to as `$p0`, `$p1`, …, as run_cypher takes them. */
+/** A query and the values it refers to as `$p0`, `$p1`, …, as the Cypher route takes them. */
 export type CypherQuery = { query: string; parameters: Record<string, unknown> };
 
-/** run_cypher's ceiling on LIMIT. */
+/** The Cypher route's ceiling on LIMIT. */
 export const MAX_CYPHER_LIMIT = 10000;
 
 /** One instance as the drawer shows it. */
@@ -70,46 +83,7 @@ function isRecord(value: unknown): value is Rec {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Posts to one Context Loader capability route and returns its JSON object. */
-async function postCapability(
-  env: ContextLoaderEnv,
-  auth: McpAuth | undefined,
-  tool: string,
-  query: Record<string, string>,
-  body: Rec,
-  signal?: AbortSignal,
-): Promise<Rec> {
-  const base = env.base.replace(/\/+$/, "");
-  const params = new URLSearchParams({ ...query, response_format: "json" });
-  const response = await restPost(
-    env,
-    auth,
-    `${base}${REST_PREFIX}/kn/${tool}?${params.toString()}`,
-    body,
-    signal,
-  );
-  const text = await response.text();
-  if (!response.ok) throw new Error(text || `${tool} failed (${response.status})`);
-  let payload: unknown;
-  try {
-    payload = parsePrecisionSafeJSON(text);
-  } catch {
-    throw new Error(`${tool} did not return JSON`);
-  }
-  if (!isRecord(payload)) throw new Error(`${tool} did not return an object`);
-  // Some routes wrap the business payload under `data`.
-  if (
-    isRecord(payload.data) &&
-    !("nodes" in payload) &&
-    !("datas" in payload) &&
-    !("objects" in payload)
-  ) {
-    return payload.data;
-  }
-  return payload;
-}
-
-/** Normalises one get_object_types entry into what the overview needs. */
+/** Normalises one bkn-backend object type definition into what the overview needs. */
 export function objectTypeMetaFrom(raw: unknown): ObjectTypeMeta | null {
   if (!isRecord(raw) || typeof raw.id !== "string" || !raw.id) return null;
   const primaryKeys = Array.isArray(raw.primary_keys)
@@ -124,15 +98,33 @@ export function objectTypeMetaFrom(raw: unknown): ObjectTypeMeta | null {
           type: typeof item.type === "string" ? item.type : undefined,
         }))
     : [];
+  const displayKey = typeof raw.display_key === "string" ? raw.display_key : "";
+  const color = typeof raw.color === "string" ? raw.color.trim() : "";
   return {
     id: raw.id,
     name: typeof raw.name === "string" && raw.name ? raw.name : raw.id,
     primaryKeys,
     properties,
+    ...(displayKey ? { displayKey } : {}),
+    ...(color && color.toLowerCase() !== UNSET_OBJECT_TYPE_COLOR ? { color } : {}),
   };
 }
 
+/** The network's name with its object and relation types. */
+export type OverviewNetwork = NetworkSchema & { name?: string };
+
+/**
+ * The refusal as one string friendlyError can read: the backend's envelope when it sent one, so
+ * the innermost cause still leads, else the message the Cypher service made of it.
+ */
+function cypherFailure(run: Extract<CypherRun, { ok: false }>): Error {
+  const body = run.exchange.response;
+  return new Error(isRecord(body) ? JSON.stringify(body) : run.error.message);
+}
+
 export type OverviewClient = {
+  /** The network's name and lists; the name is left out when it cannot be read. */
+  loadNetwork(): Promise<OverviewNetwork>;
   runCypher(
     query: string,
     signal?: AbortSignal,
@@ -147,48 +139,49 @@ export type OverviewClient = {
   ): Promise<OverviewInstance | null>;
 };
 
-export function createOverviewClient(env: ContextLoaderEnv, auth?: McpAuth): OverviewClient {
-  const knId = env.knId;
+export function createOverviewClient(networkId: string): OverviewClient {
   return {
+    async loadNetwork() {
+      const [schema, network] = await Promise.all([
+        loadNetworkSchema(networkId),
+        // The name only labels the page; the lists decide whether it can draw.
+        getKnowledgeNetwork(networkId, { skipErrorToast: true }).catch(() => null),
+      ]);
+      return { ...schema, ...(network?.name ? { name: network.name } : {}) };
+    },
     async runCypher(query, signal, parameters) {
-      const body: Rec = { kn_id: knId, query };
-      if (parameters && Object.keys(parameters).length > 0) body.parameters = parameters;
-      const payload = await postCapability(env, auth, "run_cypher", {}, body, signal);
-      const columns = Array.isArray(payload.columns)
-        ? payload.columns.filter(isRecord).map((column) => ({
-            name: stringifyValue(column.name),
-            type: typeof column.type === "string" ? column.type : undefined,
-          }))
-        : [];
+      const run = await runCypherQuery({ networkId, query, parameters, signal });
+      if (!run.ok) throw cypherFailure(run);
       return {
-        columns,
-        entries: Array.isArray(payload.entries) ? payload.entries.filter(isRecord) : [],
+        columns: run.result.columns.map((column) => ({
+          name: stringifyValue(column.name),
+          type: column.type,
+        })),
+        entries: run.result.entries,
       };
     },
     async loadObjectTypes(ids) {
       if (ids.length === 0) return [];
-      const payload = await postCapability(env, auth, "get_object_types", {}, { kn_id: knId, ids });
-      const list = Array.isArray(payload.object_types) ? payload.object_types : [];
-      return list.map(objectTypeMetaFrom).filter((meta): meta is ObjectTypeMeta => meta !== null);
+      const definitions = await getObjectTypeDefinitions(networkId, ids);
+      return definitions
+        .map(objectTypeMetaFrom)
+        .filter((meta): meta is ObjectTypeMeta => meta !== null);
     },
     async fetchInstance(meta, identity, labelKey) {
       const leaves = meta.primaryKeys.map((field) => ({
         field,
-        operation: "==",
+        operation: "==" as const,
+        // Keys come back from Cypher as scalars; large integers stay precise numbers and are sent
+        // with their exact digits.
         value: identity[field],
       }));
       if (leaves.length === 0 || leaves.some((leaf) => leaf.value === undefined)) return null;
-      const condition =
-        leaves.length === 1 ? leaves[0] : { operation: "and", sub_conditions: leaves };
-      const payload = await postCapability(
-        env,
-        auth,
-        "query_object_instance",
-        { kn_id: knId, ot_id: meta.id },
-        { condition, limit: 1 },
-      );
-      const rows = Array.isArray(payload.datas) ? payload.datas.filter(isRecord) : [];
-      const row = rows[0];
+      const { rows } = await queryObjectTypeInstances(networkId, meta.id, {
+        condition: leaves.length === 1 ? leaves[0] : { operation: "and", sub_conditions: leaves },
+        limit: 1,
+        needTotal: false,
+      });
+      const row = rows.find(isRecord);
       if (!row) return null;
       const id = buildInstanceId(meta.id, meta.primaryKeys, identity);
       if (!id) return null;
@@ -207,9 +200,9 @@ export function createOverviewClient(env: ContextLoaderEnv, auth?: McpAuth): Ove
 }
 
 /**
- * Turns a backend error into one readable sentence. Context Loader wraps a downstream
- * failure as JSON whose `details` string embeds the downstream JSON, which may embed yet
- * another one (ontology-query → bkn-backend / vega). Every layer is unwrapped and the
+ * Turns a backend error into one readable sentence. A backend wraps a downstream failure as
+ * JSON whose `details` string embeds the downstream JSON, which may embed yet another one
+ * (bkn-backend → ontology-query / vega). Every layer is unwrapped and the
  * innermost description — the actual cause — leads the message.
  */
 export function friendlyError(error: unknown): string {
