@@ -886,6 +886,7 @@ export function ExperienceScene({
         <AgentChat
           key={env.knId}
           env={env}
+          networkId={id}
           networkName={network?.name}
           tokenProvider={tokenProvider}
           modelTokenProvider={modelTokenProvider}

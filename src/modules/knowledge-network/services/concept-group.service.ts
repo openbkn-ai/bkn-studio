@@ -54,7 +54,10 @@ function resolveConceptGroupMutationResultId(value: unknown): string | null {
   return null;
 }
 
-export async function listKnowledgeNetworkConceptGroups(networkId: string) {
+export async function listKnowledgeNetworkConceptGroups(
+  networkId: string,
+  options: { skipErrorToast?: boolean } = {},
+) {
   if (useMock) {
     return wait(
       (mockConceptGroups[networkId] ?? []).map((item) => ({
@@ -76,6 +79,7 @@ export async function listKnowledgeNetworkConceptGroups(networkId: string) {
         offset: 0,
         sort: "update_time",
       },
+      skipErrorToast: options.skipErrorToast,
     },
   );
 

@@ -131,9 +131,6 @@ export const agentChatPart = {
         },
       },
     },
-    managedTurns: {
-      loadSummary: "载入知识网络摘要",
-    },
     placeholders: {
       askAgent: "向 Agent 提问，例如：{{suggestion}}",
     },

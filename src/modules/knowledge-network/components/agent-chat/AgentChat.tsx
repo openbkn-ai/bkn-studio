@@ -25,17 +25,12 @@ import {
   runAgentChat,
   type AgentTokenProvider,
 } from "@/modules/knowledge-network/services/agent-chat.service";
+import type { ContextLoaderEnv } from "@/modules/knowledge-network/services/context-loader.service";
 import {
-  fetchKnDetail,
-  type ContextLoaderEnv,
-  type KnDetail,
-} from "@/modules/knowledge-network/services/context-loader.service";
-import {
-  createBknLifecycle,
-  lifecycleEnv,
-  memoryConversationStore,
-  withManagedTurn,
-} from "@/modules/knowledge-network/services/bkn-lifecycle.service";
+  loadNetworkOutline,
+  outlineForPrompt,
+  type NetworkOutline,
+} from "@/modules/knowledge-network/services/network-outline.service";
 import { ExperienceCasePanel } from "@/modules/knowledge-network/experience/ExperienceCasePanel";
 import { useSampleExperience } from "@/modules/knowledge-network/experience/useSampleExperience";
 import { recommendationFingerprint } from "@/modules/knowledge-network/utils/agent-chat-cache";
@@ -63,7 +58,7 @@ function fallbackSuggestions(t: TFunction): string[] {
  * without ontology terminology. Most networks have empty concept groups, so prefer relation names
  * for the second question because relations are business verbs.
  */
-function templateSuggestions(detail: KnDetail, t: TFunction): string[] {
+function templateSuggestions(detail: NetworkOutline, t: TFunction): string[] {
   const out: string[] = [];
   const [first, second] = detail.object_types;
   if (first)
@@ -153,11 +148,14 @@ function saveCachedSuggestions(knId: string, locale: string, fp: string, list: s
 
 export function AgentChat({
   env,
+  networkId,
   networkName,
   tokenProvider,
   modelTokenProvider,
 }: {
   env: ContextLoaderEnv;
+  /** bkn-backend id of the network; the empty state reads the network's outline with it. */
+  networkId: string;
   networkName?: string;
   /** Authentication for BKN Agent executions: OAuth session or bak_ AppKey. */
   tokenProvider: AgentTokenProvider;
@@ -183,21 +181,12 @@ export function AgentChat({
   // Render templates immediately and replace them with generated results when the model is ready.
   const [suggestions, setSuggestions] = useState<string[]>(defaultSuggestions);
   // Loaded network structure supplies business descriptions for suggestions.
-  const [knDetail, setKnDetail] = useState<KnDetail | null>(null);
+  /** Prompt-sized outline the recommended questions are generated from. */
+  const [knDetail, setKnDetail] = useState<NetworkOutline | null>(null);
 
   // Busy state reported by the pane for send-disable and stop behavior.
   const [busy, setBusy] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-
-  /** One-time managed session for platform prefetching, not either conversation. */
-  const summaryLifecycle = useMemo(
-    () =>
-      createBknLifecycle(lifecycleEnv(env.base, knId), tokenProvider, {
-        agentName: "bkn-agent-smart-qa-summary",
-        conversationStore: memoryConversationStore(),
-      }),
-    [env.base, knId, tokenProvider],
-  );
 
   const paneRef = useRef<ChatPaneHandle>(null);
   const experience = useSampleExperience(knId);
@@ -225,28 +214,25 @@ export function AgentChat({
     };
   }, []);
 
-  // Load the selected network ontology automatically for the empty state and tailored suggestions, without requiring prior browsing.
+  // Load the selected network's outline automatically for the empty state and tailored suggestions,
+  // without requiring prior browsing. It is read from bkn-backend like any page read: this is the
+  // page describing the network, not the Agent's work, and get_kn_detail narrows to a navigation
+  // shell (no types) on large networks.
   useEffect(() => {
     let cancelled = false;
     setKnSummary(null);
     setKnDetail(null);
     setSuggestions(defaultSuggestions);
-    // Summary prefetch is also a managed business call because get_kn_detail uses /kn/*. It belongs
-    // to neither conversation, so use a one-time session rather than a panel conversation.
-    withManagedTurn(
-      summaryLifecycle,
-      t("knowledgeNetwork.agentChat.managedTurns.loadSummary"),
-      (turn) => fetchKnDetail(env, tokenProvider, undefined, turn ?? undefined),
-    )
-      .then((detail) => {
+    loadNetworkOutline(networkId)
+      .then((outline) => {
         if (cancelled) return;
         setKnSummary({
-          objectTypes: detail.object_types.length,
-          relations: detail.relation_types.length,
+          objectTypes: outline.object_types.length,
+          relations: outline.relation_types.length,
         });
-        setKnDetail(detail);
+        setKnDetail(outlineForPrompt(outline));
         // Show template results first so the empty state is immediately actionable without waiting for a model.
-        setSuggestions(templateSuggestions(detail, t));
+        setSuggestions(templateSuggestions(outline, t));
       })
       .catch(() => {
         /* Fall back to default suggestions when a placeholder or unauthorized network cannot load structure; the Agent can still explore tools. */
@@ -254,7 +240,7 @@ export function AgentChat({
     return () => {
       cancelled = true;
     };
-  }, [env, tokenProvider, summaryLifecycle, defaultSuggestions, t]);
+  }, [networkId, defaultSuggestions, t]);
 
   // With a default model, generate suggestions from BKN business descriptions and replace templates; retain templates with no model, failure, or unexpected output.
   useEffect(() => {
