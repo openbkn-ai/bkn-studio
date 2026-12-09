@@ -107,8 +107,7 @@ import {
 } from "@/modules/knowledge-network/cypher/graph-values";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import { cancelExecution } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
-import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
-import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
+import { loadNetworkSchema } from "@/modules/knowledge-network/services/network-schema.service";
 
 import styles from "./CypherQueryScene.module.css";
 
@@ -120,25 +119,10 @@ type CypherSchema = {
   relation_types: Array<{ id: string; name?: string; sourceId: string; targetId: string }>;
 };
 
-/**
- * Reads every object and relation type of the network from bkn-backend's lists. The panel
- * once read Context Loader's get_kn_detail, but that answer is bounded for agents: past its
- * size limit it keeps only counts, and the panel then showed an empty network.
- */
+/** The schema as the panel and completion read it. */
 async function loadCypherSchema(networkId: string): Promise<CypherSchema> {
-  const [objectTypes, relationTypes] = await Promise.all([
-    listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
-    listKnowledgeNetworkRelationTypes(networkId, { skipErrorToast: true }),
-  ]);
-  return {
-    object_types: objectTypes.map((item) => ({ id: item.id, name: item.name })),
-    relation_types: relationTypes.map((item) => ({
-      id: item.id,
-      name: item.name,
-      sourceId: item.sourceObjectTypeId,
-      targetId: item.targetObjectTypeId,
-    })),
-  };
+  const schema = await loadNetworkSchema(networkId);
+  return { object_types: schema.objectTypes, relation_types: schema.relationTypes };
 }
 
 const EDITOR_MAX_HEIGHT = 168;

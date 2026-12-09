@@ -377,7 +377,7 @@ describe("getObjectTypeProperties", () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       "/bkn-backend/v1/knowledge-networks/kn%201/object-types/uc,a%2Fb",
-      { skipErrorToast: true },
+      expect.objectContaining({ skipErrorToast: true }),
     );
     expect(result.uc).toEqual([
       { name: "days", displayName: "天数", type: "integer", mapped: true },

@@ -16,6 +16,7 @@ import type {
   BackendListResponse,
   BackendObjectType,
 } from "@/modules/knowledge-network/services/mappers/backend-types";
+import { getObjectTypeDefinitions } from "@/modules/knowledge-network/services/network-schema.service";
 import { resolveKnReadParams } from "@/modules/knowledge-network/services/shared/kn-version-context";
 
 /** bkn-backend's Cypher route of a network, relative to the API base. */
@@ -216,12 +217,9 @@ export async function getObjectTypeProperties(params: {
   objectTypeIds: readonly string[];
 }): Promise<Record<string, ObjectTypeProperty[]>> {
   if (params.objectTypeIds.length === 0) return {};
-  const response = await http.get<BackendListResponse<BackendObjectType>>(
-    `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(params.networkId)}/object-types/${params.objectTypeIds.map(encodeURIComponent).join(",")}`,
-    { skipErrorToast: true },
-  );
+  const definitions = await getObjectTypeDefinitions(params.networkId, params.objectTypeIds);
   const properties: Record<string, ObjectTypeProperty[]> = {};
-  for (const item of response.data.entries ?? []) {
+  for (const item of definitions) {
     if (!item.id) continue;
     properties[item.id] = (item.data_properties ?? [])
       .filter((property) => typeof property.name === "string")
