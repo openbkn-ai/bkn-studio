@@ -318,6 +318,61 @@ describe("ChatPane BKN Agent execution", () => {
     expect(screen.getByText("旧答复")).toBeTruthy();
   });
 
+  it("lists the business rules and terms a tool handed the Agent under the call", async () => {
+    const output = {
+      object_types: [
+        {
+          id: "po",
+          rules: [{ id: "R-001", title: "大额采购订单审批", text: "超过 50 万元须审批" }],
+        },
+      ],
+      rules: [
+        { id: "R-001", title: "大额采购订单审批", text: "超过 50 万元须审批" },
+        { id: "R-004", title: "长交期采购订单口径", text: "交期晚于下单日期 30 天以上" },
+      ],
+      terms: [{ term: "采购订单", matched: "PO", definition: "发给供应商的正式采购单据" }],
+    };
+    streams([
+      meta("run-1", "thread-1"),
+      { type: "tool_started", id: "c1", name: "search_schema", input: { query: "PO 长交期" } },
+      {
+        type: "tool_finished",
+        id: "c1",
+        name: "search_schema",
+        status: "succeeded",
+        output: [{ type: "text", text: JSON.stringify(output) }],
+      },
+      { type: "token", content: "按 R-004 口径统计。" },
+    ]);
+    const ref = renderPane();
+
+    await send(ref, "PO 里长交期的有多少");
+    const hits = screen.getByTestId("agent-chat-knowledge-hits");
+    expect(hits.textContent).toContain("R-001大额采购订单审批");
+    expect(hits.textContent).toContain("R-004长交期采购订单口径");
+    expect(hits.textContent).toContain("PO → 采购订单");
+    // Each rule once, though two places carried R-001.
+    expect(hits.textContent?.match(/R-001/g)).toHaveLength(1);
+  });
+
+  it("shows no business knowledge line for results without rules or terms", async () => {
+    streams([
+      meta("run-1", "thread-1"),
+      { type: "tool_started", id: "c1", name: "search_schema", input: {} },
+      {
+        type: "tool_finished",
+        id: "c1",
+        name: "search_schema",
+        status: "succeeded",
+        output: [{ type: "text", text: JSON.stringify({ object_types: [{ id: "po" }] }) }],
+      },
+    ]);
+    const ref = renderPane();
+
+    await send(ref, "问题");
+    expect(screen.queryByTestId("agent-chat-knowledge-hits")).toBeNull();
+  });
+
   it("closes a tool call that never finished when the turn ends", async () => {
     streams(
       [meta("run-1", "thread-1"), { type: "tool_started", id: "c1", name: "run_sql", input: {} }],
