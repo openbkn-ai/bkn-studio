@@ -69,6 +69,8 @@ const ROLE_RESOURCE_TYPE_GROUPS = [
     key: "system",
     types: ["admin-user", "admin-dept", "admin-role", "admin-authz", "admin-audit", "safe_admin"],
   },
+  // A role grants it on every app (no instance picker); one app is shared from the app itself.
+  { key: "workshop", types: ["workshop_app"] },
 ] as const;
 
 function normalizeOperations(selected: string[], definitions: GrantOperation[]): string[] {

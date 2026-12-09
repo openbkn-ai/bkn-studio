@@ -623,6 +623,7 @@ export const systemAdminZhCN = {
         knowledge: "知识网络",
         model: "模型管理",
         system: "系统管理",
+        workshop: "应用工坊",
         other: "其他资源",
       },
       createPageOpsPlaceholder: "选择允许的操作…",
