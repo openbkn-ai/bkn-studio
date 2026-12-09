@@ -26,6 +26,11 @@ export async function fetchPlatformVersion(): Promise<string | null> {
   return typeof version === "string" && version ? version : null;
 }
 
+/**
+ * Calls one Context Loader tool over its REST route. Only the page's try-it boxes use it: they run
+ * the very call the page shows a developer how to make, so the route itself is what is being
+ * tried. Everything else the page reads comes from the product's own services.
+ */
 export async function postKnTool(
   env: ContextLoaderEnv,
   auth: McpAuth | undefined,

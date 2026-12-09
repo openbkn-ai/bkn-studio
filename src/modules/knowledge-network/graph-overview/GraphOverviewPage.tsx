@@ -33,15 +33,8 @@ import { useHref, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useResolvedTheme } from "@/app/theme/theme-context";
 import { useAppServices } from "@/framework/context/use-app-services";
-import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
 import { extensionInstanceHandOvers, handOverLimit } from "@/framework/extension/registry";
 import { readReturnTo } from "@/framework/navigation/back-navigation";
-import {
-  fetchKnDetailRest,
-  type KnDetail,
-  type McpAuth,
-} from "@/modules/knowledge-network/services/context-loader.service";
-import { getKnowledgeNetworkObjectTypeDetail } from "@/modules/knowledge-network/services/object-type.service";
 
 import styles from "./GraphOverviewPage.module.css";
 import { supportsGpuOverview, supportsWebGL } from "./gpu-support";
@@ -59,6 +52,7 @@ import {
   friendlyError,
   type ObjectTypeMeta,
   type OverviewInstance,
+  type OverviewNetwork,
 } from "./overview.service";
 import { compactCount, compactTotal } from "./compact-count";
 import { OverviewNodeDrawer } from "./OverviewNodeDrawer";
@@ -71,11 +65,6 @@ const OverviewCanvas = lazy(async () => ({
 }));
 
 const UNKNOWN_COLOR = "#8c8c8c";
-/**
- * What the object type mapping fills in when the definition sets no colour. Taken as no colour:
- * a network whose types all carry it would otherwise be drawn in one blue.
- */
-const UNSET_OBJECT_TYPE_COLOR = "#1677ff";
 /** Colours for object types whose definition sets none, handed out in network order. */
 const OBJECT_TYPE_PALETTE = [
   "#2e68ff",
@@ -169,7 +158,6 @@ export function GraphOverviewScene() {
   const { networkId = "" } = useParams<{ networkId: string }>();
   const { t } = useTranslation();
   const { message } = useAppServices();
-  const runtimeConfig = useRuntimeConfig();
   const dark = useResolvedTheme() === "dark";
   // The page another build lets the selection be opened in, if any (see registry.ts). Read once:
   // registrations are frozen before the app mounts.
@@ -178,28 +166,13 @@ export function GraphOverviewScene() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // The page's own origin, for the link that hands the selection over.
   const [base] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
-  // Read the token manager through a ref: a new runtime config (a token refresh, say) must not
-  // rebuild the client and read the network definition again under a loaded overview.
-  const runtimeConfigRef = useRef(runtimeConfig);
-  useEffect(() => {
-    runtimeConfigRef.current = runtimeConfig;
-  }, [runtimeConfig]);
-  const auth = useMemo<McpAuth>(
-    () => ({
-      getToken: () => runtimeConfigRef.current.auth.tokenManager.getAccessToken() ?? "",
-      refresh: () => runtimeConfigRef.current.auth.tokenManager.refreshAccessToken(),
-    }),
-    [],
-  );
-  const client = useMemo(
-    () => createOverviewClient({ base, token: "", knId: networkId }, auth),
-    [auth, base, networkId],
-  );
+  const client = useMemo(() => createOverviewClient(networkId), [networkId]);
 
   const [phase, setPhase] = useState<Phase>("meta");
   const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<KnDetail | null>(null);
+  const [detail, setDetail] = useState<OverviewNetwork | null>(null);
   const [metas, setMetas] = useState<Record<string, ObjectTypeMeta>>({});
   const [data, setData] = useState<OverviewData | null>(null);
   const [fromCache, setFromCache] = useState(false);
@@ -216,8 +189,6 @@ export function GraphOverviewScene() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [drawerNode, setDrawerNode] = useState<OverviewInstance | null>(null);
-  /** Colours the object type definitions set, by object type. */
-  const [definedColors, setDefinedColors] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   // The GPU canvas where the browser can run it; everywhere else the CPU one, at smaller budgets.
   const [gpu] = useState(supportsGpuOverview);
@@ -243,31 +214,14 @@ export function GraphOverviewScene() {
     if (!startedRef.current) setPhase("meta");
     void (async () => {
       try {
-        const knDetail = await fetchKnDetailRest({ base, token: "", knId: networkId }, auth);
-        const ids = knDetail.object_types.map((item) => item.id);
-        const [loaded, definitions] = await Promise.all([
-          client.loadObjectTypes(ids),
-          // The display property and the colour live on the object type definition.
-          Promise.all(
-            ids.map((id) => getKnowledgeNetworkObjectTypeDetail(networkId, id).catch(() => null)),
-          ),
-        ]);
+        const network = await client.loadNetwork();
+        // The display property and the colour come with the definitions.
+        const loaded = await client.loadObjectTypes(network.objectTypes.map((item) => item.id));
         if (cancelled) return;
-        const displayKeyOf = new Map(ids.map((id, index) => [id, definitions[index]?.displayKey]));
-        const colors: Record<string, string> = {};
-        ids.forEach((id, index) => {
-          const color = definitions[index]?.color.trim();
-          if (color && color.toLowerCase() !== UNSET_OBJECT_TYPE_COLOR) colors[id] = color;
-        });
         const next: Record<string, ObjectTypeMeta> = {};
-        for (const meta of loaded)
-          next[meta.id] = {
-            ...meta,
-            displayKey: displayKeyOf.get(meta.id) || undefined,
-          };
-        setDetail(knDetail);
+        for (const meta of loaded) next[meta.id] = meta;
+        setDetail(network);
         setMetas(next);
-        setDefinedColors(colors);
       } catch (cause) {
         if (cancelled) return;
         setError(friendlyError(cause));
@@ -277,15 +231,15 @@ export function GraphOverviewScene() {
     return () => {
       cancelled = true;
     };
-  }, [auth, base, client, networkId]);
+  }, [client, networkId]);
 
   const objectTypes = useMemo(
-    () => (detail?.object_types ?? []).filter((item) => metas[item.id]),
+    () => (detail?.objectTypes ?? []).filter((item) => metas[item.id]),
     [detail, metas],
   );
   const relations = useMemo<OverviewRelation[]>(
     () =>
-      (detail?.relation_types ?? [])
+      (detail?.relationTypes ?? [])
         .filter((item) => item.id && item.sourceId && item.targetId)
         .map((item) => ({
           id: item.id,
@@ -316,7 +270,7 @@ export function GraphOverviewScene() {
     const out: Record<string, string> = {};
     let slot = 0;
     for (const item of objectTypes) {
-      const defined = definedColors[item.id];
+      const defined = metas[item.id]?.color;
       if (defined) out[item.id] = defined;
       else {
         out[item.id] = OBJECT_TYPE_PALETTE[slot % OBJECT_TYPE_PALETTE.length];
@@ -324,7 +278,7 @@ export function GraphOverviewScene() {
       }
     }
     return out;
-  }, [definedColors, objectTypes]);
+  }, [metas, objectTypes]);
   const colorOf = useCallback((otId: string) => colorByOt[otId] ?? UNKNOWN_COLOR, [colorByOt]);
 
   /* ------------------------------ loading ------------------------------ */

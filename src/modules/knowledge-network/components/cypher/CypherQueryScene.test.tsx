@@ -14,11 +14,10 @@ import { CypherAgentError } from "@/modules/knowledge-network/cypher/cypher-ai";
 import { CypherQueryScene } from "./CypherQueryScene";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
   listKnowledgeNetworkObjectTypes: vi.fn(),
   listKnowledgeNetworkRelationTypes: vi.fn(),
   getObjectTypeDisplayKeys: vi.fn(),
-  getObjectTypeDefinitionProperties: vi.fn(),
+  getObjectTypeProperties: vi.fn(),
   cancelExecution: vi.fn(),
   runCypherQuery: vi.fn(),
   generateCypher: vi.fn(),
@@ -46,13 +45,6 @@ vi.mock("@/framework/context/use-runtime-config", () => ({
   useRuntimeConfig: () => runtimeConfig,
 }));
 
-vi.mock("@/modules/knowledge-network/services/context-loader.service", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/modules/knowledge-network/services/context-loader.service")
-  >()),
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
-}));
-
 vi.mock("@/modules/knowledge-network/services/object-type.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/modules/knowledge-network/services/object-type.service")
@@ -72,7 +64,7 @@ vi.mock("@/modules/knowledge-network/cypher/cypher-query.service", async (import
     typeof import("@/modules/knowledge-network/cypher/cypher-query.service")
   >()),
   getObjectTypeDisplayKeys: mocks.getObjectTypeDisplayKeys,
-  getObjectTypeDefinitionProperties: mocks.getObjectTypeDefinitionProperties,
+  getObjectTypeProperties: mocks.getObjectTypeProperties,
   runCypherQuery: mocks.runCypherQuery,
 }));
 
@@ -194,15 +186,6 @@ afterAll(() => {
 
 beforeEach(() => {
   localStorage.clear();
-  // What Context Loader's get_kn_detail answers for a network past its size limit: counts,
-  // no types. The schema panel must not depend on it.
-  mocks.fetchKnDetailRest.mockReset();
-  mocks.fetchKnDetailRest.mockResolvedValue({
-    id: "worldcup",
-    object_types: [],
-    concept_groups: [],
-    relation_types: [],
-  });
   mocks.listKnowledgeNetworkObjectTypes.mockReset();
   mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([
     { id: "goals", name: "进球" },
@@ -218,7 +201,7 @@ beforeEach(() => {
     },
   ]);
   mocks.getObjectTypeDisplayKeys.mockResolvedValue({ teams: "team_name" });
-  mocks.getObjectTypeDefinitionProperties.mockResolvedValue({
+  mocks.getObjectTypeProperties.mockResolvedValue({
     teams: [
       { name: "team_name", displayName: "球队名", mapped: true },
       { name: "team_segment", displayName: "分群", mapped: false },
@@ -249,7 +232,6 @@ describe("CypherQueryScene", () => {
     expect(mocks.listKnowledgeNetworkRelationTypes).toHaveBeenCalledWith("kn-1", {
       skipErrorToast: true,
     });
-    expect(mocks.fetchKnDetailRest).not.toHaveBeenCalled();
   });
 
   it("shows the read failure when a type list cannot be read", async () => {
@@ -273,6 +255,8 @@ describe("CypherQueryScene", () => {
 
     await screen.findByText("79");
     expect(mocks.runCypherQuery.mock.calls[0][0]).toMatchObject({
+      // bkn-backend's network id, not Context Loader's kn_id.
+      networkId: "kn-1",
       query: "MATCH (n:goals) RETURN n LIMIT 25",
       objectProperties: {},
     });

@@ -138,9 +138,6 @@ export const agentChatPart = {
         },
       },
     },
-    managedTurns: {
-      loadSummary: "Load knowledge network summary",
-    },
     placeholders: {
       askAgent: "Ask agent, for example: {{suggestion}}",
     },

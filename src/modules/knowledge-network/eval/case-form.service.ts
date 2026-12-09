@@ -7,11 +7,11 @@
 
 import { http } from "@/framework/request/http";
 import type { EvalCaseResource } from "./m0-run.service";
+import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
 import {
-  parsePrecisionPreservingJSON,
-  transformPrecisionSafeJSONRequest,
-  transformPrecisionSafeJSONResponse,
-} from "@/framework/request/precision-safe-json";
+  queryObjectTypeInstances,
+  type ObjectTypeInstanceCondition,
+} from "@/modules/knowledge-network/services/object-type.service";
 
 export type CaseFormOptions = { version: number; predicates: string[] };
 export type CaseSchema = Record<string, unknown>;
@@ -91,24 +91,19 @@ export async function getCaseTargetSchema(
   return response.data.target;
 }
 
+// A page of instances to pick an action's or a check's target from. The counting is skipped:
+// the pickers only need to know whether there is a next page.
 export async function listCaseActionInstances(
   networkId: string,
   objectTypeId: string,
   cursor?: string,
 ) {
-  const response = await http.post<{
-    datas?: Record<string, unknown>[];
-    cursor?: string;
-  }>(
-    "/agent-retrieval/v1/kn/query_object_instance",
-    { limit: 20, need_total: false, properties: [], ...(cursor ? { cursor } : {}) },
-    {
-      params: { kn_id: networkId, ot_id: objectTypeId, response_format: "json" },
-      skipErrorToast: true,
-      transformResponse: transformPrecisionSafeJSONResponse,
-    },
-  );
-  return { rows: response.data.datas ?? [], nextCursor: response.data.cursor };
+  const page = await queryObjectTypeInstances(networkId, objectTypeId, {
+    cursor,
+    limit: 20,
+    needTotal: false,
+  });
+  return { rows: page.rows, nextCursor: page.nextCursor };
 }
 
 // Relation pickers search the authorized object query, not just the first page.
@@ -119,7 +114,7 @@ export async function listRelationCheckInstances(
   cursor?: string,
 ) {
   const needle = query.trim();
-  const conditions: Record<string, unknown>[] = [];
+  const conditions: ObjectTypeInstanceCondition[] = [];
   if (needle) {
     let identity: Record<string, unknown> | undefined;
     try {
@@ -136,7 +131,7 @@ export async function listRelationCheckInstances(
     }
     if (identity)
       for (const key of endpoint.primary_keys)
-        conditions.push({ field: key, operation: "==", value_from: "const", value: identity[key] });
+        conditions.push({ field: key, operation: "==", value: identity[key] });
     else {
       const textual = endpoint.data_properties.filter((p) =>
         ["string", "keyword", "text", "varchar", "char"].includes(p.type),
@@ -148,7 +143,6 @@ export async function listRelationCheckInstances(
         conditions.push({
           field: p.name,
           operation: "like",
-          value_from: "const",
           value: `%${needle.replace(/[%_\\]/g, (char) => "\\" + char)}%`,
         });
       if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(needle))
@@ -158,29 +152,18 @@ export async function listRelationCheckInstances(
             conditions.push({
               field: key,
               operation: "==",
-              value_from: "const",
               value: parsePrecisionPreservingJSON(needle),
             });
         }
     }
     if (!conditions.length) return { rows: [] as Record<string, unknown>[], nextCursor: undefined };
-    const response = await http.post<{ datas?: Record<string, unknown>[]; cursor?: string }>(
-      "/agent-retrieval/v1/kn/query_object_instance",
-      {
-        limit: 20,
-        need_total: false,
-        properties: [],
-        condition: { operation: identity ? "and" : "or", sub_conditions: conditions },
-        ...(cursor ? { cursor } : {}),
-      },
-      {
-        params: { kn_id: networkId, ot_id: endpoint.id, response_format: "json" },
-        skipErrorToast: true,
-        transformRequest: transformPrecisionSafeJSONRequest,
-        transformResponse: transformPrecisionSafeJSONResponse,
-      },
-    );
-    return { rows: response.data.datas ?? [], nextCursor: response.data.cursor };
+    const page = await queryObjectTypeInstances(networkId, endpoint.id, {
+      condition: { operation: identity ? "and" : "or", sub_conditions: conditions },
+      cursor,
+      limit: 20,
+      needTotal: false,
+    });
+    return { rows: page.rows, nextCursor: page.nextCursor };
   }
   return listCaseActionInstances(networkId, endpoint.id, cursor);
 }
