@@ -679,6 +679,7 @@ export const systemAdminEnUS = {
         knowledge: "Knowledge networks",
         model: "Model management",
         system: "System management",
+        workshop: "Workshop",
         other: "Other resources",
       },
       createPageOpsPlaceholder: "Pick allowed operations...",
