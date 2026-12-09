@@ -21,6 +21,8 @@ export type WorkspaceUpgradeEntry = {
   labelKey: string;
   /** The sidebar group it is listed in; ability verification when absent. */
   section?: WorkspaceNavSection;
+  /** The product stage shown beside the label. */
+  stage?: "beta";
 };
 
 /**
@@ -38,6 +40,7 @@ const UPGRADE_ENTRIES: WorkspaceUpgradeEntry[] = [
     icon: <BookOutlined />,
     labelKey: "knowledgeNetwork.workspaceBusinessRules",
     section: "business-knowledge",
+    stage: "beta",
   },
 ];
 

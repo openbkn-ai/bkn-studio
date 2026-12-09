@@ -43,7 +43,6 @@ const PROPER_PHRASES = [
   "SQL Server",
   "Hong Kong",
   "(Lab)",
-  "(Beta)",
 ];
 
 const PROPER_WORDS = new Set([

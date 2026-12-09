@@ -146,6 +146,33 @@ describe("WorkspaceExtensionNavItems", () => {
     expect(within(dialog).queryByRole("link", { name: /^升级到/ })).toBeNull();
   });
 
+  it("marks a registered entry with its product stage", () => {
+    registerExtension({
+      capability: "business_knowledge",
+      id: "business-knowledge",
+      workspaceNavItems: [
+        {
+          id: "business-rules",
+          labelKey: "knowledgeNetwork.workspaceBusinessRules",
+          path: (networkId) => `/knowledge-network/workspace/${networkId}/business-rules`,
+          section: "business-knowledge",
+          stage: "beta",
+        },
+      ],
+    });
+    render(
+      <MemoryRouter basename="/studio" initialEntries={["/studio"]}>
+        <WorkspaceExtensionNavItems
+          collapsed={false}
+          networkId="network-1"
+          section="business-knowledge"
+        />
+      </MemoryRouter>,
+    );
+    const entry = screen.getByTestId("workspace-nav-business-rules");
+    expect(within(entry).getByText("Beta")).toHaveClass("console-stage-badge-beta");
+  });
+
   it("leaves out the entries the deployment hides, by entry key and by capability", () => {
     registerExtension({
       capability: "graph_explorer",
@@ -386,7 +413,7 @@ describe("WorkspaceExtensionNavItems", () => {
     const entry = within(group).getByTestId("workspace-nav-upgrade-business_knowledge");
     expect(entry.textContent).toContain(i18n.t("knowledgeNetwork.workspaceBusinessRules"));
     // Business knowledge is in beta; the entry says so before the page is installed.
-    expect(entry.textContent).toContain("(Beta)");
+    expect(within(entry).getByText("Beta")).toHaveClass("console-stage-badge-beta");
     expect(within(group).queryByTestId("workspace-nav-upgrade-graph_explorer")).toBeNull();
     fireEvent.click(entry);
     expect(await screen.findByRole("dialog")).toBeTruthy();

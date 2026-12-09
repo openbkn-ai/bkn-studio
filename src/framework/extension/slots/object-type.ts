@@ -69,7 +69,7 @@ export type ObjectTypeDetailDynamicModel = {
   /** The section on screen, "relations" unless the extension offers the requested one. */
   relatedSection: string;
   /** Sections after "relations". */
-  relatedSections: { label: string; value: string }[];
+  relatedSections: { label: ReactNode; value: string }[];
   relatedSectionSubtitle: (section: string) => string | undefined;
 };
 

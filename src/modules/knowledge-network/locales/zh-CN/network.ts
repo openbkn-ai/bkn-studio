@@ -384,7 +384,7 @@ export const networkPart = {
   riskActionPending: "待实现",
   workspaceAnalysis: "分析",
   workspaceBusinessKnowledge: "业务知识",
-  workspaceBusinessRules: "业务规则 (Beta)",
+  workspaceBusinessRules: "业务规则",
   workspaceExperienceAgent: "智能问答",
   workspaceExperienceMcp: "MCP 调试",
   workspaceExperienceCypher: "数据查询",

@@ -160,6 +160,8 @@ export type WorkspaceNavEntry = {
    * after ability verification that the sidebar shows only while some entry is listed there.
    */
   section?: WorkspaceNavSection;
+  /** The product stage shown beside the label (a Beta page says so). */
+  stage?: "beta";
   /** A page shown inside the workspace; see WorkspaceNavPage. */
   page?: WorkspaceNavPage;
 };
