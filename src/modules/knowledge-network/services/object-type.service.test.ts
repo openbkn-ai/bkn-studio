@@ -166,7 +166,10 @@ describe("object-type.service · getObjectTypeSampleData", () => {
       limit: 1,
       need_total: true,
     });
-    expect(postMock.mock.calls[0][2]).toMatchObject({ params: { kn_version: "draft" } });
+    expect(postMock.mock.calls[0][2]).toMatchObject({
+      headers: { "Content-Type": "application/json", "X-HTTP-Method-Override": "GET" },
+      params: { kn_version: "draft" },
+    });
   });
 
   it("loads every object type page by default", async () => {
