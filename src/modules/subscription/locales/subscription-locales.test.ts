@@ -85,10 +85,10 @@ describe("subscription capability copy", () => {
   it("lists Doris in Professional and SAP HANA in Enterprise without version labels", () => {
     expect(
       Object.values(subscriptionZhCN.subscription.capabilities.connector_certified.cardBullets),
-    ).toEqual(["SQL Server", "Oracle", "Doris", "以 API 方式连接数据"]);
+    ).toEqual(["SQL Server", "Oracle", "Doris、StarRocks", "以 API 方式连接数据"]);
     expect(
       Object.values(subscriptionEnUS.subscription.capabilities.connector_certified.cardBullets),
-    ).toEqual(["SQL Server", "Oracle", "Doris", "Data through APIs"]);
+    ).toEqual(["SQL Server", "Oracle", "Doris and StarRocks", "Data through APIs"]);
     expect(subscriptionZhCN.subscription.capabilities.connector_certified.name).toBe(
       "高级数据连接",
     );

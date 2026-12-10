@@ -142,6 +142,7 @@ describe("validateConnectorOptions", () => {
     ["sqlserver", { encrypt: "true" }, "boolean"],
     ["oracle", { ssl: "false" }, "boolean"],
     ["doris", { tls: "true" }, "boolean"],
+    ["starrocks", { tls: "true" }, "boolean"],
     ["sqlserver", { tlsmin: "1.4" }, "enum"],
     ["postgresql", { sslmode: "unsupported" }, "enum"],
     ["mysql", { tls: "custom-profile" }, "enum"],

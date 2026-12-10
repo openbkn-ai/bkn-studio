@@ -59,6 +59,8 @@ const CONNECTOR_CONFIG_FIELD_ORDER: Record<string, readonly string[]> = {
   sqlserver: ["host", "port", "username", "password", "database", "schemas", "options"],
   oracle: ["host", "port", "username", "password", "service_name", "schemas", "options"],
   hana: ["host", "port", "username", "password", "database", "schemas", "options"],
+  doris: ["host", "port", "username", "password", "source_catalog", "databases", "options"],
+  starrocks: ["host", "port", "username", "password", "source_catalog", "databases", "options"],
   opensearch: ["host", "port", "username", "password", "index_pattern"],
   anyshare: [
     "protocol",

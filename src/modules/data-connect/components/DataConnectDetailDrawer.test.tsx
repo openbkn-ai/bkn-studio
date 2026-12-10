@@ -441,6 +441,11 @@ describe("DataConnectDetailDrawer", () => {
   it.each([
     ["mariadb", ["host", "port", "username", "password", "databases", "options"]],
     ["mysql", ["host", "port", "username", "password", "databases", "options"]],
+    ["doris", ["host", "port", "username", "password", "source_catalog", "databases", "options"]],
+    [
+      "starrocks",
+      ["host", "port", "username", "password", "source_catalog", "databases", "options"],
+    ],
     ["postgresql", ["host", "port", "username", "password", "database", "schemas", "options"]],
     ["sqlserver", ["host", "port", "username", "password", "database", "schemas", "options"]],
     ["opensearch", ["host", "port", "username", "password", "index_pattern"]],
