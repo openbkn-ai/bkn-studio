@@ -83,9 +83,23 @@ type SettingItem = ObjectTypeLogicParameter & {
   error?: Record<string, string>;
 };
 
+/**
+ * What a new property starts with when another page drafted it, such as a business rule turned
+ * into a logic property: its names and comment, and the request for the Cypher Agent.
+ */
+export type LogicPropertyDraft = {
+  comment?: string;
+  displayName?: string;
+  name?: string;
+  /** Filled into the AI request; the person starts the generation. */
+  request?: string;
+};
+
 type ObjectTypeLogicAttributeEditDrawerProps = {
   allData: ObjectTypeDataProperty[];
   attrInfo: ObjectTypeLogicProperty;
+  /** Starts a new property (one without a name) from this draft. */
+  draft?: LogicPropertyDraft;
   logicFields: ObjectTypeLogicProperty[];
   networkId?: string;
   objectTypeId?: string;
@@ -128,6 +142,7 @@ function formatTrialValue(value: unknown) {
 export function ObjectTypeLogicAttributeEditDrawer({
   allData,
   attrInfo,
+  draft,
   logicFields,
   networkId = "",
   objectTypeId = "",
@@ -370,6 +385,15 @@ export function ObjectTypeLogicAttributeEditDrawer({
       setSettingList(attrInfo.parameters ?? []);
     } else {
       form.resetFields();
+      if (draft) {
+        form.setFieldsValue({
+          comment: draft.comment,
+          displayName: draft.displayName,
+          name: draft.name,
+        });
+        if (draft.displayName) isDisplayNameManuallyEdited.current = true;
+        setAiText(draft.request ?? "");
+      }
       setSpec(emptyLogicSpec(startKind));
       setMode("builder");
       setStatement("");

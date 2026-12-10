@@ -205,6 +205,39 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
     },
   ];
 
+  it("starts a new property from a draft: its names, comment and the AI request", async () => {
+    render(
+      <ObjectTypeLogicAttributeEditDrawer
+        allData={person}
+        attrInfo={{} as ObjectTypeLogicProperty}
+        draft={{
+          comment: "Whether the order waits long",
+          displayName: "Long lead",
+          name: "is_long_lead",
+          request: "true when promised_date is over 30 days after order_date",
+        }}
+        logicFields={[]}
+        networkId="net-1"
+        objectTypeId=""
+        onClose={vi.fn()}
+        onOk={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      await screen.findByLabelText<HTMLInputElement>("knowledgeNetwork.objectTypePropertyName"),
+    ).toHaveProperty("value", "is_long_lead");
+    expect(
+      screen.getByLabelText<HTMLInputElement>("knowledgeNetwork.objectTypePropertyDisplayName"),
+    ).toHaveProperty("value", "Long lead");
+    expect(
+      screen.getByLabelText<HTMLInputElement>("knowledgeNetwork.objectTypeLogicAi.input"),
+    ).toHaveProperty("value", "true when promised_date is over 30 days after order_date");
+    // The person starts the generation.
+    expect(generateCypher).not.toHaveBeenCalled();
+  });
+
   it("builds a new logic property from the instance by primary key, bound to it", async () => {
     const onOk = vi.fn();
     render(
