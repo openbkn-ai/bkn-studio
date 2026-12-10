@@ -219,6 +219,13 @@ export type StartExecutionParams = {
   modelId?: string;
   /** More request context beside kn_id, for an Agent that needs it (the graph explorer's canvas). */
   context?: Record<string, unknown>;
+  /**
+   * Whether the model reasons before it answers: `enabled` or `disabled` for the whole run, or
+   * `first` for the first model call of the question only (where it decides what the question
+   * needs), not for the reads and answer after it. Left out, the model's own default decides,
+   * which for a reasoning model is to think, often for minutes between tool calls.
+   */
+  thinking?: "enabled" | "disabled" | "first";
   signal?: AbortSignal;
   onEvent: (event: ExecutionEvent) => void;
 };
@@ -234,7 +241,11 @@ export async function startExecution(
   const fetchFn = makeAuthedFetch(params.tokenProvider);
   const response = await fetchFn(`${params.base}${BKN_AGENT_EXECUTIONS_PATH}`, {
     method: "POST",
-    headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      ...(params.thinking ? { "x-bkn-agent-thinking-mode": params.thinking } : {}),
+    },
     body: JSON.stringify({
       agent_id: params.agentId ?? SMART_QA_AGENT_ID,
       message: params.message,
