@@ -90,6 +90,7 @@ describe("connector-template · SQL Server", () => {
 
   it.each(["zh-CN", "en-US"])("labels databases by connector type in %s", async (locale) => {
     await i18n.changeLanguage(locale);
+    expect(getConnectorFieldHint("source_catalog", "starrocks")).toContain("default_catalog");
     const relational = locale === "zh-CN" ? "关系型数据库" : "Relational database";
     const analytical = locale === "zh-CN" ? "分析型数据库（OLAP）" : "Analytical database (OLAP)";
     for (const type of ["mysql", "mariadb", "postgresql", "sqlserver", "oracle", "hana", "doris"]) {
@@ -103,6 +104,9 @@ describe("connector-template · SQL Server", () => {
       locale === "zh-CN"
         ? "连接 Apache Doris 分析型数据库（OLAP）。"
         : "Connect Apache Doris analytical databases (OLAP).",
+    );
+    expect(getConnectorTemplateMeta({ ...sqlServerConnector, type: "starrocks" }).label).toBe(
+      analytical,
     );
     expect(
       getConnectorTypeTags(

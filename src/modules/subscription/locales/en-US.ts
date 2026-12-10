@@ -76,7 +76,7 @@ export const subscriptionEnUS = {
       },
       connector_certified: {
         bullets: {
-          b1: "Connect directly to SQL Server, Oracle and Doris, and connect data through APIs; SAP HANA requires Enterprise or higher",
+          b1: "Connect directly to SQL Server, Oracle, Doris and StarRocks, and connect data through APIs; SAP HANA requires Enterprise or higher",
           b2: "Connection parameters, drivers and dialects are vendor-maintained and validated each release",
           b3: "Same modelling, indexing and query path as the community connectors — switching changes no model",
           b4: "Using a connector requires a valid licence for its edition and a Vega deployment image containing its implementation",
@@ -85,11 +85,11 @@ export const subscriptionEnUS = {
         cardBullets: {
           b1: "SQL Server",
           b2: "Oracle",
-          b3: "Doris",
+          b3: "Doris and StarRocks",
           b4: "Data through APIs",
         },
         description:
-          "Certified and advanced source connectors: Professional includes SQL Server, Oracle, Doris and API connections; Enterprise adds SAP HANA. Community ships the basic connectors only.",
+          "Certified and advanced source connectors: Professional includes SQL Server, Oracle, Doris, StarRocks and API connections; Enterprise adds SAP HANA. Community ships the basic connectors only.",
         name: "Advanced data connectivity",
       },
       vega_logic_view: {

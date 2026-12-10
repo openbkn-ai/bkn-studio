@@ -532,6 +532,7 @@ export const dataCatalogZhCN = {
       physicalGroup: "物理数据源",
       logicalGroup: "逻辑分组",
       connectorTypes: {
+        starrocks: "StarRocks",
         anyshare: "AnyShare",
         mariadb: "MariaDB",
         mysql: "MySQL",

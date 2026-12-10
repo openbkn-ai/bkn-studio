@@ -570,6 +570,7 @@ export const dataCatalogEnUS = {
       physicalGroup: "Physical data source",
       logicalGroup: "Logical group",
       connectorTypes: {
+        starrocks: "StarRocks",
         anyshare: "AnyShare",
         mariadb: "MariaDB",
         mysql: "MySQL",

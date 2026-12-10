@@ -1453,6 +1453,82 @@ describe("DataConnectFormScene · connection preflight", () => {
   );
 
   it(
+    "creates a StarRocks connection in the default catalog with automatic database discovery",
+    async () => {
+      permissionState.values = new Set(["catalog:create"]);
+      getDataConnectConnectorTypeMock.mockResolvedValue(starrocksConnector);
+      listDataConnectConnectorTypesMock.mockResolvedValue([starrocksConnector]);
+      render(<DataConnectFormScene mode="create" />);
+
+      fireEvent.click(await findConnectorCard("StarRocks"));
+      fireEvent.click(getFormAction("common.next"));
+      fireEvent.change(await screen.findByPlaceholderText("dataConnect.namePlaceholder"), {
+        target: { value: "starrocks-orders" },
+      });
+      fireEvent.change(screen.getByPlaceholderText("例如 db.example.internal"), {
+        target: { value: "fe.example.com" },
+      });
+      fireEvent.change(screen.getByPlaceholderText("例如 readonly_user"), {
+        target: { value: "reader" },
+      });
+      fireEvent.click(getFormAction("common.confirm"));
+
+      await waitFor(() => expect(createDataConnectRecordMock).toHaveBeenCalled());
+      expect(createDataConnectRecordMock.mock.lastCall?.[0]).toMatchObject({
+        connectorType: "starrocks",
+        connectorConfig: {
+          host: "fe.example.com",
+          port: 9030,
+          source_catalog: "default_catalog",
+          username: "reader",
+        },
+      });
+      expect(
+        (createDataConnectRecordMock.mock.lastCall?.[0] as DataConnectMutationPayload)
+          .connectorConfig.databases,
+      ).toBeUndefined();
+    },
+    HEAVY_SCENE_TIMEOUT_MS,
+  );
+
+  it(
+    "uses the saved StarRocks catalog and database scope when testing an edited connection",
+    async () => {
+      permissionState.values.add("catalog:create");
+      getDataConnectConnectorTypeMock.mockResolvedValue(starrocksConnector);
+      listDataConnectConnectorTypesMock.mockResolvedValue([starrocksConnector]);
+      const connectorConfig = {
+        host: "fe.example.com",
+        port: 9130,
+        source_catalog: "analytics_catalog",
+        databases: ["Sales"],
+        username: "reader",
+      };
+      getDataConnectRecordMock.mockResolvedValue({
+        id: "starrocks-orders",
+        name: "orders",
+        connectorType: "starrocks",
+        connectorConfig,
+        enabled: true,
+        type: "physical",
+        operations: ["modify", "view_detail"],
+      });
+      render(<DataConnectFormScene mode="edit" recordId="starrocks-orders" />);
+
+      expect(await screen.findByDisplayValue("analytics_catalog")).toBeInTheDocument();
+      expect(screen.getByText("Sales")).toBeInTheDocument();
+      fireEvent.click(getFormAction("common.testConnection"));
+      await waitFor(() =>
+        expect(testDataConnectConfigMock).toHaveBeenCalledWith({
+          connectorType: "starrocks",
+          connectorConfig,
+        }),
+      );
+    },
+    HEAVY_SCENE_TIMEOUT_MS,
+  );
+
+  it(
     "creates an Oracle catalog with a service name and the default port",
     async () => {
       permissionState.values = new Set(["catalog:create"]);
@@ -1770,6 +1846,24 @@ function createDeferred<T>() {
     resolve: (value: T) => resolve(value),
   };
 }
+
+const starrocksConnector: DataConnectConnectorType = {
+  available: true,
+  category: "table",
+  description: "",
+  enabled: true,
+  fieldConfig: {
+    host: connectorField("Host", "string", true),
+    port: connectorField("Port", "integer", true),
+    username: connectorField("Username", "string", true),
+    password: connectorField("Password", "string", false, true),
+    source_catalog: connectorField("Source catalog", "string", false),
+    databases: connectorField("Database list", "array", false),
+  },
+  mode: "local",
+  name: "StarRocks",
+  type: "starrocks",
+};
 
 function sqlServerConnectorType(enabled: boolean, available: boolean): DataConnectConnectorType {
   return {

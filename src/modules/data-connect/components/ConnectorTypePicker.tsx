@@ -32,6 +32,7 @@ import mysqlLogo from "@/modules/data-connect/assets/connectors/mysql.png";
 import opensearchLogo from "@/modules/data-connect/assets/connectors/opensearch.png";
 import oracleLogo from "@/modules/data-connect/assets/connectors/oracle.png";
 import postgresqlLogo from "@/modules/data-connect/assets/connectors/postgresql.png";
+import starrocksLogo from "@/modules/data-connect/assets/connectors/starrocks.svg";
 import sqlserverLogo from "@/modules/data-connect/assets/connectors/sqlserver.png";
 import type { DataConnectConnectorType } from "@/modules/data-connect/types/data-connect";
 
@@ -49,6 +50,7 @@ const CONNECTOR_LOGOS = new Map([
   ["oracle", oracleLogo],
   ["postgresql", postgresqlLogo],
   ["sqlserver", sqlserverLogo],
+  ["starrocks", starrocksLogo],
 ]);
 
 type ConnectorTypePickerProps = {
