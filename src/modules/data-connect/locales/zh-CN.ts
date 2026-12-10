@@ -415,6 +415,10 @@ export const dataConnectZhCN = {
         anyshare: {
           description: "面向文件集 / 文档资源接入。",
         },
+        starrocks: {
+          label: "分析型数据库（OLAP）",
+          description: "连接 StarRocks 分析型数据库（OLAP）。",
+        },
         doris: {
           label: "分析型数据库（OLAP）",
           description: "连接 Apache Doris 分析型数据库（OLAP）。",
@@ -448,6 +452,7 @@ export const dataConnectZhCN = {
         },
       },
       fieldLabels: {
+        starrocks: { source_catalog: "源 Catalog" },
         hana: {
           database: "租户数据库",
         },
@@ -538,6 +543,7 @@ export const dataConnectZhCN = {
         warehouse: "例如 analytics_wh",
       },
       hints: {
+        starrocksCatalog: "内部表使用 default_catalog，数据库名称请填入数据库列表。",
         databaseIdentifierCase: "填写时必须与数据库中的实际名称及大小写完全一致",
         schemaIdentifierCase: "填写时必须与数据库中的实际名称及大小写完全一致",
         oracleSchemaIdentifierCase:
@@ -546,6 +552,7 @@ export const dataConnectZhCN = {
           "按 HANA 中实际存储的 Schema 名称及大小写填写；未加引号的名称通常为大写",
       },
       portPlaceholders: {
+        starrocks: "例如 9030",
         default: "例如 3306",
         mariadb: "例如 3306",
         mysql: "例如 3306",

@@ -85,6 +85,7 @@ describe("ConnectorTypePicker edition guidance", () => {
     ["sqlserver", "专业版"],
     ["oracle", "专业版"],
     ["doris", "专业版"],
+    ["starrocks", "专业版"],
     ["hana", "企业版"],
   ])("shows availability and an edition dialog action for %s", (type, edition) => {
     const { button, onChange } = renderPicker("community", { type });
@@ -256,22 +257,31 @@ describe("ConnectorTypePicker edition guidance", () => {
     },
   );
 
-  it.each(["mysql", "mariadb", "postgresql", "sqlserver", "oracle", "hana", "doris", "opensearch"])(
-    "renders the bundled %s logo without duplicating its accessible name",
-    (type) => {
-      const { button } = renderPicker("community", { type, available: true });
-      const image = button.querySelector("img");
-      expect(image).toHaveAttribute(
-        "src",
-        expect.stringMatching(
-          type === "doris" ? /\.svg|^data:image\/svg\+xml/ : /\.png|^data:image\/png/,
-        ),
-      );
-      expect(image).toHaveAttribute("alt", "");
-      expect(within(button).queryByRole("img")).not.toBeInTheDocument();
-      expect(button).toHaveAccessibleName(/Test connector/);
-    },
-  );
+  it.each([
+    "mysql",
+    "mariadb",
+    "postgresql",
+    "sqlserver",
+    "oracle",
+    "hana",
+    "doris",
+    "starrocks",
+    "opensearch",
+  ])("renders the bundled %s logo without duplicating its accessible name", (type) => {
+    const { button } = renderPicker("community", { type, available: true });
+    const image = button.querySelector("img");
+    expect(image).toHaveAttribute(
+      "src",
+      expect.stringMatching(
+        ["doris", "starrocks"].includes(type)
+          ? /\.svg|^data:image\/svg\+xml/
+          : /\.png|^data:image\/png/,
+      ),
+    );
+    expect(image).toHaveAttribute("alt", "");
+    expect(within(button).queryByRole("img")).not.toBeInTheDocument();
+    expect(button).toHaveAccessibleName(/Test connector/);
+  });
 
   it.each(["custom", "constructor"])(
     "uses a generic icon for unknown connector type %s",

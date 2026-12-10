@@ -445,6 +445,10 @@ export const dataConnectEnUS = {
         anyshare: {
           description: "Connect fileset and document resources.",
         },
+        starrocks: {
+          label: "Analytical database (OLAP)",
+          description: "Connect StarRocks analytical databases (OLAP).",
+        },
         doris: {
           label: "Analytical database (OLAP)",
           description: "Connect Apache Doris analytical databases (OLAP).",
@@ -478,6 +482,7 @@ export const dataConnectEnUS = {
         },
       },
       fieldLabels: {
+        starrocks: { source_catalog: "Source catalog" },
         hana: {
           database: "Tenant database",
         },
@@ -571,6 +576,8 @@ export const dataConnectEnUS = {
         warehouse: "For example: analytics_wh",
       },
       hints: {
+        starrocksCatalog:
+          "Use default_catalog for internal tables. Enter database names in the database list.",
         databaseIdentifierCase:
           "When specified, database names must exactly match the database, including case",
         schemaIdentifierCase:
@@ -581,6 +588,7 @@ export const dataConnectEnUS = {
           "Use the schema name as stored in HANA, including case; unquoted names are usually uppercase",
       },
       portPlaceholders: {
+        starrocks: "For example: 9030",
         default: "For example: 3306",
         mariadb: "For example: 3306",
         mysql: "For example: 3306",
