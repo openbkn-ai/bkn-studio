@@ -73,6 +73,32 @@ const DORIS_OPTIONS: readonly ConnectorOptionDefinition[] = [
   { kind: "boolean", key: "tls", label: "tls" },
 ];
 
+const STARROCKS_OPTIONS: readonly ConnectorOptionDefinition[] = [
+  TIME_ZONE,
+  {
+    kind: "duration",
+    key: "timeout",
+    label: "connectTimeout",
+    hint: "positiveDuration",
+    positive: true,
+  },
+  {
+    kind: "duration",
+    key: "readTimeout",
+    label: "readTimeout",
+    hint: "positiveDuration",
+    positive: true,
+  },
+  {
+    kind: "duration",
+    key: "writeTimeout",
+    label: "writeTimeout",
+    hint: "positiveDuration",
+    positive: true,
+  },
+  { kind: "boolean", key: "tls", label: "tls" },
+];
+
 const OPTION_TEMPLATES: Record<string, readonly ConnectorOptionDefinition[]> = {
   http: [
     {
@@ -161,7 +187,7 @@ const OPTION_TEMPLATES: Record<string, readonly ConnectorOptionDefinition[]> = {
     { kind: "seconds", key: "timeout", label: "timeout", signedString: true },
   ],
   doris: DORIS_OPTIONS,
-  starrocks: DORIS_OPTIONS,
+  starrocks: STARROCKS_OPTIONS,
 };
 
 export function getConnectorOptionDefinitions(connectorType?: string) {
