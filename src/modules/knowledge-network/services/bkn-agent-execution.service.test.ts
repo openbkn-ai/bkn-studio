@@ -190,6 +190,35 @@ describe("startExecution", () => {
     expect(JSON.parse(platform?.body as string)).not.toHaveProperty("model_id");
   });
 
+  it("says the thinking mode only when the caller sets it", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(streamResponse([sse("terminal", { status: "succeeded", sequence: 1 })])),
+    );
+    const params = {
+      base: "https://platform.example.com",
+      tokenProvider,
+      agentId: "graph_explorer",
+      knId: "kn-1",
+      message: "问题",
+      clientRequestId: "req-1",
+      onEvent: () => undefined,
+    };
+
+    await startExecution({ ...params, thinking: "disabled" });
+    await startExecution({ ...params, thinking: "enabled" });
+    await startExecution({ ...params, thinking: "first" });
+    await startExecution(params);
+
+    const [off, on, first, unsaid] = fetchMock.mock.calls.map(
+      ([, init]) => new Headers(init?.headers),
+    );
+    expect(off.get("x-bkn-agent-thinking-mode")).toBe("disabled");
+    expect(on.get("x-bkn-agent-thinking-mode")).toBe("enabled");
+    expect(first.get("x-bkn-agent-thinking-mode")).toBe("first");
+    expect(unsaid.has("x-bkn-agent-thinking-mode")).toBe(false);
+    expect(off.get("Accept")).toBe("text/event-stream");
+  });
+
   it("sends extra context beside the network, which stays the caller's kn_id", async () => {
     fetchMock.mockResolvedValue(
       streamResponse([sse("terminal", { status: "succeeded", sequence: 1 })]),
