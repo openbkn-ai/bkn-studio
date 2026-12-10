@@ -669,11 +669,13 @@ export const systemAdminZhCN = {
       newGrantTitle: "新增授权",
       grantUserLabel: "授权主体",
       grantOperationsLabel: "允许操作",
+      grantDeniedOperationsLabel: "拒绝的操作",
       selectedOperationCount: "已选择 {{selected}} / {{total}} 项操作",
       selectAllOperations: "全选",
       clearOperations: "清空",
       grantNeedsUser: "请先选择授权用户或角色",
       grantNeedsOperation: "请至少选择 1 项允许操作",
+      grantNeedsDeniedOperation: "请至少选择 1 项要拒绝的操作",
       grantNeedsBundle: "请选择完整业务访问",
       grantNoChanges: "当前权限配置未发生变化",
       grantReady: "将为所选用户添加 {{count}} 项操作权限",
@@ -684,6 +686,10 @@ export const systemAdminZhCN = {
       grantRoleReady_other: "将为所选角色添加 {{count}} 项操作权限",
       grantBundleReady: "将为所选用户授予完整业务访问",
       grantRoleBundleReady: "将为所选角色授予完整业务访问",
+      saveGrant: "保存权限",
+      selfViewDenyBlocked: "不能拒绝自己或所属角色的查看权限。请由平台授权管理员配置这条规则。",
+      grantClearReady: "保存后将清空这组规则",
+      grantSetReady: "将保存所选的{{effect}}规则",
       addGrant: "添加授权",
       grantDetails: "授权明细",
       grantUserCount_one: "共 {{count}} 个授权主体",
@@ -725,6 +731,8 @@ export const systemAdminZhCN = {
         "将删除「{{name}}」的 {{count}} 条可直接删除来源。角色继承、系统派生等只读权限不会被删除，是否继续？",
       deleteGrantConfirm_other:
         "将删除「{{name}}」的 {{count}} 条可直接删除来源。角色继承、系统派生等只读权限不会被删除，是否继续？",
+      deleteGrantWithDenyConfirm:
+        "将移除「{{name}}」的直接权限规则，其中允许 {{allowCount}} 条、拒绝 {{denyCount}} 条。移除拒绝规则后，已有授权或继承权限可能恢复生效。",
       deleteGrantUnavailable: "当前没有可直接删除的授权来源",
       deleteSourceTitle: "删除授权来源",
       deleteSourceConfirm:
@@ -802,6 +810,7 @@ export const systemAdminZhCN = {
         actions: "操作",
       },
       toast: {
+        grantSaved: "权限已保存",
         granteeAdded: "已添加权限主体",
         grantCreated: "已创建权限配置",
         revoked: "已撤销权限",

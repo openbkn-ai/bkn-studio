@@ -179,73 +179,116 @@ describe("ObjectTypeAuthorizationScene", () => {
   // This integration path mounts the directory picker and the authorization
   // editor together. It completes in about four seconds alone, but can exceed
   // the global ten-second limit while the full jsdom suite runs in parallel.
-  it("uses the page-owned base permission editor instead of the shared drawer", async () => {
-    mocks.getDetail.mockResolvedValue({
-      color: "#356af6",
-      conceptGroupIds: [],
-      conceptGroupNames: [],
-      dataProperties: [],
-      description: "",
-      displayKey: "",
-      hasIndex: false,
-      id: "object-1",
-      incrementalKey: "",
-      logicProperties: [],
-      name: "Customer",
-      operations: ["view_detail"],
-      primaryKeys: [],
-      tags: [],
-      updateTime: "",
-      updaterName: "",
-    });
-    const alice = {
-      account: "alice",
-      accountType: "local",
-      email: "alice@example.com",
-      enabled: true,
-      id: "user-1",
-      name: "Alice",
-      roleIds: [],
-      telephone: "",
-    };
-    mocks.listObjectGrantsForObject.mockResolvedValue({ accounts: [alice], grants: [] });
-
-    render(<ObjectTypeAuthorizationScene />);
-
-    expect(await screen.findByText("systemAdmin.objectGrants.newGrantTitle")).not.toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("systemAdmin.objectGrants.grantDetails")).not.toBeNull();
-    expect(screen.getByText("knowledgeNetwork.rowFilterTab")).not.toBeNull();
-    expect(mocks.listGrantableRolesForObject).toHaveBeenCalledWith(
-      "object_type",
-      "network-1/object-1",
-    );
-    fireEvent.mouseDown(
-      screen.getByRole("combobox", {
-        name: "systemAdmin.objectGrants.grantUserLabel",
-      }),
-    );
-    fireEvent.click(await screen.findByRole("option", { name: /Alice/ }));
-    fireEvent.click(screen.getByRole("button", { name: "view_detail" }));
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /systemAdmin\.objectGrants\.addGrant/,
-      }),
-    );
-
-    await waitFor(() =>
-      expect(mocks.upsertObjectGrantForObject).toHaveBeenCalledWith({
-        accessorId: "user-1",
-        accessorType: "user",
-        effect: "allow",
-        objId: "network-1/object-1",
-        objName: "Customer",
-        objSub: "network-1",
-        objType: "object_type",
+  it.each([
+    ["allow", false],
+    ["deny", false],
+    ["deny", true],
+  ] as const)(
+    "saves %s in the page-owned base editor (retry after load failure: %s)",
+    async (effect, loadFails) => {
+      mocks.getDetail.mockResolvedValue({
+        color: "#356af6",
+        conceptGroupIds: [],
+        conceptGroupNames: [],
+        dataProperties: [],
+        description: "",
+        displayKey: "",
+        hasIndex: false,
+        id: "object-1",
+        incrementalKey: "",
+        logicProperties: [],
+        name: "Customer",
         operations: ["view_detail"],
-      }),
-    );
-  }, 20_000);
+        primaryKeys: [],
+        tags: [],
+        updateTime: "",
+        updaterName: "",
+      });
+      const alice = {
+        account: "alice",
+        accountType: "local",
+        email: "alice@example.com",
+        enabled: true,
+        id: "user-1",
+        name: "Alice",
+        roleIds: [],
+        telephone: "",
+      };
+      mocks.listObjectGrantsForObject.mockResolvedValue({ accounts: [alice], grants: [] });
+      if (loadFails) {
+        mocks.listObjectGrantsForObject.mockRejectedValueOnce(new Error("grants unavailable"));
+      }
+
+      render(<ObjectTypeAuthorizationScene />);
+
+      expect(await screen.findByText("systemAdmin.objectGrants.newGrantTitle")).not.toBeNull();
+      if (loadFails) {
+        expect(
+          screen.getByRole("combobox", { name: "systemAdmin.objectGrants.grantUserLabel" }),
+        ).toBeDisabled();
+        expect(screen.getByRole("button", { name: "view_detail" })).toBeDisabled();
+        expect(
+          screen.getByRole("button", { name: /systemAdmin\.objectGrants\.saveGrant/ }),
+        ).toBeDisabled();
+        expect(mocks.upsertObjectGrantForObject).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: "view_detail" })).toBeEnabled(),
+        );
+      }
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText("systemAdmin.objectGrants.grantDetails")).not.toBeNull();
+      expect(screen.getByText("knowledgeNetwork.rowFilterTab")).not.toBeNull();
+      expect(mocks.listGrantableRolesForObject).toHaveBeenCalledWith(
+        "object_type",
+        "network-1/object-1",
+      );
+      fireEvent.mouseDown(
+        screen.getByRole("combobox", {
+          name: "systemAdmin.objectGrants.grantUserLabel",
+        }),
+      );
+      fireEvent.click(await screen.findByRole("option", { name: /Alice/ }));
+      if (effect === "deny") {
+        fireEvent.click(screen.getByText("systemAdmin.objectGrants.effectDeny"));
+      }
+      expect(
+        screen.getByRole("group", {
+          name:
+            effect === "deny"
+              ? /systemAdmin\.objectGrants\.grantDeniedOperationsLabel/
+              : /systemAdmin\.objectGrants\.grantOperationsLabel/,
+        }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          effect === "deny"
+            ? "systemAdmin.objectGrants.grantNeedsDeniedOperation"
+            : "systemAdmin.objectGrants.grantNeedsOperation",
+        ),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "view_detail" }));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /systemAdmin\.objectGrants\.saveGrant/,
+        }),
+      );
+
+      await waitFor(() =>
+        expect(mocks.upsertObjectGrantForObject).toHaveBeenCalledWith({
+          accessorId: "user-1",
+          accessorType: "user",
+          effect,
+          objId: "network-1/object-1",
+          objName: "Customer",
+          objSub: "network-1",
+          objType: "object_type",
+          operations: ["view_detail"],
+        }),
+      );
+    },
+    20_000,
+  );
 
   it("does not expose role subjects when role write exists without role read", async () => {
     mocks.networkAuthorized = false;
@@ -529,7 +572,7 @@ describe("ObjectTypeAuthorizationScene", () => {
       "true",
     );
     const saveButton = screen.getByRole("button", {
-      name: /systemAdmin\.objectGrants\.addGrant/,
+      name: /systemAdmin\.objectGrants\.saveGrant/,
     });
     expect((saveButton as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(saveButton);
@@ -618,7 +661,7 @@ describe("ObjectTypeAuthorizationScene", () => {
     );
     expect(
       screen.getByRole("button", {
-        name: /systemAdmin\.objectGrants\.addGrant/,
+        name: /systemAdmin\.objectGrants\.saveGrant/,
       }),
     ).toBeDisabled();
   });
@@ -808,7 +851,7 @@ describe("ObjectTypeAuthorizationScene", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Alice/ }));
     fireEvent.click(
       screen.getByRole("button", {
-        name: /systemAdmin\.objectGrants\.addGrant/,
+        name: /systemAdmin\.objectGrants\.saveGrant/,
       }),
     );
     await waitFor(() =>

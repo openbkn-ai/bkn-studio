@@ -7,9 +7,19 @@
 
 import type {
   GrantAuthoritySource,
+  GrantEffect,
   GrantRecord,
   ObjectGrant,
 } from "@/modules/system-admin/types/authz";
+
+export function isDelegatedSelfViewDeny(details: unknown): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    "reason" in details &&
+    details.reason === "delegated_self_view_deny"
+  );
+}
 
 /** The subject bkn-safe writes when the execution factory publishes something to everyone. */
 export const PUBLIC_ACCESSOR_ID = "00000000-0000-0000-0000-000000000000";
@@ -64,10 +74,12 @@ export function objectGrantMatchesSubject(
 export function managedObjectGrantSources({
   authoritySource,
   createdBy,
+  effect = "allow",
   grant,
 }: {
   authoritySource: GrantAuthoritySource;
   createdBy: string | null | undefined;
+  effect?: GrantEffect;
   grant: ObjectGrant | undefined;
 }) {
   if (!createdBy) return [];
@@ -75,18 +87,16 @@ export function managedObjectGrantSources({
     (source) =>
       source.active &&
       !source.inherited &&
-      source.effect === "allow" &&
+      source.effect === effect &&
       source.policySource === "professional_rule" &&
       source.authoritySource === authoritySource &&
       source.createdBy === createdBy,
   );
 }
 
-export function managedObjectGrantOperations(input: {
-  authoritySource: GrantAuthoritySource;
-  createdBy: string | null | undefined;
-  grant: ObjectGrant | undefined;
-}) {
+export function managedObjectGrantOperations(
+  input: Parameters<typeof managedObjectGrantSources>[0],
+) {
   return [...new Set(managedObjectGrantSources(input).map((source) => source.operation))];
 }
 
@@ -120,24 +130,29 @@ export function isDelegateProtectedGrant(grant: ObjectGrant) {
  * authorization admins may manage every source through the administrator route.
  */
 export function canManageGrantSource({
+  allowDelegatedDeny = false,
   currentUserId,
   isPlatformAuthzAdmin,
   source,
 }: {
+  allowDelegatedDeny?: boolean;
   currentUserId: string | null | undefined;
   isPlatformAuthzAdmin: boolean;
   source: GrantRecord;
 }) {
+  const delegatedRule =
+    source.authoritySource === "owner_delegate" &&
+    source.policySource === "professional_rule" &&
+    (source.effect === "allow" || (allowDelegatedDeny && source.effect === "deny"));
+  const approvedAllow =
+    source.authoritySource === "permission_request" &&
+    source.effect === "allow" &&
+    (source.policySource === "professional_rule" || source.policySource === "community_bundle");
   return (
     isPlatformAuthzAdmin ||
     (Boolean(currentUserId) &&
       source.createdBy === currentUserId &&
-      ((source.authoritySource === "owner_delegate" &&
-        source.policySource === "professional_rule") ||
-        (source.authoritySource === "permission_request" &&
-          (source.policySource === "professional_rule" ||
-            source.policySource === "community_bundle"))) &&
-      source.effect === "allow" &&
+      (delegatedRule || approvedAllow) &&
       source.operation !== "authorize")
   );
 }
