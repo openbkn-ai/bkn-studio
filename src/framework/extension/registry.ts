@@ -160,11 +160,14 @@ export type WorkspaceNavEntry = {
    * after ability verification that the sidebar shows only while some entry is listed there.
    */
   section?: WorkspaceNavSection;
+  /** The product stage shown beside the label (a Beta page says so). */
+  stage?: "beta";
   /** A page shown inside the workspace; see WorkspaceNavPage. */
   page?: WorkspaceNavPage;
 };
 
-export type WorkspaceNavSection = "verification" | "analysis" | "risk-control";
+export type WorkspaceNavSection =
+  "verification" | "analysis" | "business-knowledge" | "risk-control";
 
 /**
  * A sidebar entry's page, shown inside the knowledge-network workspace. Studio registers its

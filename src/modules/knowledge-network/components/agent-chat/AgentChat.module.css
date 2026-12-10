@@ -994,3 +994,41 @@
     padding: 16px 16px 0;
   }
 }
+
+/* Business rules and terms a run of tool calls handed the Agent. */
+.hits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: -2px 0 8px;
+  font-size: 12px;
+}
+.hitsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.hitsLabel {
+  color: var(--faint);
+  margin-right: 2px;
+}
+.hit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--code);
+  color: var(--txt);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+.hitCode {
+  color: var(--color-text-link);
+  font-family: var(--mono);
+}

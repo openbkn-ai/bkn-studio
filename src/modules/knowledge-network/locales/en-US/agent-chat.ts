@@ -169,6 +169,11 @@ export const agentChatPart = {
         error: "Error",
         response: "Response",
       },
+      knowledgeHits: {
+        rules: "Business rules",
+        terms: "Terms",
+        termAs: "{{matched}} → {{term}}",
+      },
       toolGroup: {
         summary: "Called {{count}} tools",
         summary_one: "Called {{count}} tool",

@@ -162,6 +162,11 @@ export const agentChatPart = {
         error: "错误",
         response: "响应",
       },
+      knowledgeHits: {
+        rules: "业务规则",
+        terms: "术语",
+        termAs: "{{matched}} → {{term}}",
+      },
       toolGroup: {
         summary: "已调用工具 {{count}} 次",
         summary_one: "已调用工具 {{count}} 次",

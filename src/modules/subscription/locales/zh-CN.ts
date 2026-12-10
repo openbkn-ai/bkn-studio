@@ -142,6 +142,15 @@ export const subscriptionZhCN = {
         description: "按对象类定义、验证、发布并查询原子、衍生和复合对象指标",
         name: "对象指标",
       },
+      business_knowledge: {
+        bullets: {
+          b1: "以自然语言编写业务规则，保存即生效",
+          b2: "关联对象类与行动类，查询或执行时随之下发",
+          b3: "按问题内容召回相关规则，回答中注明依据",
+        },
+        description: "维护知识网络的业务规则，检索时随对象类、行动类和问题交给 Agent",
+        name: "业务知识",
+      },
       workshop: {
         bullets: {
           b1: "组件搭建页面，AI 辅助配置",
