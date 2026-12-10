@@ -19,6 +19,36 @@ import type { KnowledgeNetworkRecord } from "@/modules/knowledge-network/types/k
 import { WorkspaceOverviewSection } from "./WorkspaceOverviewSection";
 
 const messageMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const riskMocks = vi.hoisted(() => ({
+  useCapability: vi.fn(),
+  listRiskTypes: vi.fn(),
+}));
+vi.mock("@/framework/entitlement/use-entitlement", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/framework/entitlement/use-entitlement")>()),
+  useCapability: riskMocks.useCapability,
+}));
+vi.mock("@/modules/knowledge-network/services/risk-type.service", () => ({
+  listKnowledgeNetworkRiskTypes: riskMocks.listRiskTypes,
+}));
+vi.mock(
+  "@/modules/knowledge-network/components/shared/KnowledgeNetworkObjectAuthorizeDrawer",
+  () => ({
+    KnowledgeNetworkObjectAuthorizeDrawer: ({
+      networkId,
+      objectType,
+      record,
+    }: {
+      networkId: string;
+      objectType: string;
+      record: { id: string } | null;
+    }) =>
+      record ? (
+        <div data-testid="risk-grant-target">
+          {networkId}/{record.id}|{objectType}
+        </div>
+      ) : null,
+  }),
+);
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -26,7 +56,10 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }));
 
 vi.mock("@/framework/context/use-app-services", () => ({
-  useAppServices: () => ({ message: messageMock }),
+  useAppServices: () => ({
+    message: messageMock,
+    runtimeConfig: { currentUser: { permissions: [] } },
+  }),
 }));
 
 vi.mock("@/modules/knowledge-network/components/preview/OverviewOntologyBlock", () => ({
@@ -123,6 +156,7 @@ function renderLoadingOverview() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  riskMocks.useCapability.mockReturnValue("not-licensed");
 });
 
 afterEach(() => {
@@ -139,6 +173,23 @@ afterEach(() => {
   } else {
     Reflect.deleteProperty(document, "execCommand");
   }
+});
+
+describe("WorkspaceOverviewSection risk permissions", () => {
+  it("opens risk authorization with the fine-grained capability and network authority", async () => {
+    riskMocks.useCapability.mockReturnValue("available");
+    riskMocks.listRiskTypes.mockResolvedValue([
+      { id: "delay", name: "Delivery delay", operations: ["view_detail"] },
+    ]);
+    renderOverview(undefined, { ...detail, operations: ["view_detail", "authorize"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "knowledgeNetwork.authorizeRiskTypes" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delivery delay" }));
+    expect(riskMocks.listRiskTypes).toHaveBeenCalledWith("network-1");
+    expect(await screen.findByTestId("risk-grant-target")).toHaveTextContent(
+      "network-1/delay|risk_type",
+    );
+  });
 });
 
 describe("WorkspaceOverviewSection clipboard fallback", () => {

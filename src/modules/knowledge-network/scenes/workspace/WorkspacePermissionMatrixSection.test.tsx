@@ -21,10 +21,13 @@ const mocks = vi.hoisted(() => ({
   property: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   sources: vi.fn<(...args: unknown[]) => Promise<PermissionSourceDecision[]>>(),
   actionTypes: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
+  conceptGroups: vi.fn(),
+  riskTypes: vi.fn(),
   metrics: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
 }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
-vi.mock("react-i18next", () => ({
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) =>
       values ? `${key}:${JSON.stringify(values)}` : key,
@@ -60,8 +63,11 @@ vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
 vi.mock("@/modules/knowledge-network/services/relation-type.service", () => ({
   listKnowledgeNetworkRelationTypes: () => Promise.resolve([]),
 }));
+vi.mock("@/modules/knowledge-network/services/risk-type.service", () => ({
+  listKnowledgeNetworkRiskTypes: mocks.riskTypes,
+}));
 vi.mock("@/modules/knowledge-network/services/concept-group.service", () => ({
-  listKnowledgeNetworkConceptGroups: () => Promise.resolve([]),
+  listKnowledgeNetworkConceptGroups: mocks.conceptGroups,
 }));
 vi.mock("@/modules/knowledge-network/services/row-filter-authorization.service", () => ({
   explainRowFilter: async (...args: unknown[]) => ({
@@ -84,6 +90,8 @@ beforeEach(() => {
   }));
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.sources.mockResolvedValue([]);
+  mocks.conceptGroups.mockResolvedValue([]);
+  mocks.riskTypes.mockResolvedValue([]);
   mocks.metrics.mockResolvedValue([]);
   mocks.actionTypes.mockResolvedValue([]);
   resetExtensionsForTesting();
@@ -199,6 +207,60 @@ describe("WorkspacePermissionMatrixSection", () => {
       expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     },
   );
+  it.each([
+    ["workspaceConceptGroups", "concept_group", "conceptGroups"],
+    ["permissionMatrix.riskTypesTabBase", "risk_type", "riskTypes"],
+  ] as const)("projects %s by its canonical child ID", async (label, type, loader) => {
+    mocks[loader].mockResolvedValue([
+      { id: "resource", name: "Model resource", operations: ["view_detail"] },
+    ]);
+    renderMatrix();
+    await selectRole();
+    fireEvent.click(screen.getByRole("tab", { name: `knowledgeNetwork.${label}` }));
+
+    await waitFor(() =>
+      expect(mocks.effective).toHaveBeenCalledWith(
+        "network-1",
+        expect.objectContaining({ id: "sales", type: "role" }),
+        [{ type, id: "network-1/resource" }],
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  it("lets delegates open visible resources when platform projection is forbidden", async () => {
+    mocks.riskTypes.mockResolvedValue([
+      { id: "delay", name: "Delivery delay", operations: ["view_detail"] },
+      { id: "hidden", name: "Hidden risk", operations: [] },
+    ]);
+    mocks.effective.mockRejectedValue(
+      Object.assign(new Error("Forbidden"), {
+        isAxiosError: true,
+        response: { status: 403 },
+      }),
+    );
+    renderMatrix();
+    await selectRole();
+    fireEvent.click(
+      screen.getByRole("tab", { name: "knowledgeNetwork.permissionMatrix.riskTypesTabBase" }),
+    );
+
+    expect(
+      await screen.findByText("knowledgeNetwork.permissionMatrix.delegatedResourceAccess"),
+    ).toBeVisible();
+    expect(screen.queryByText("Hidden risk")).not.toBeInTheDocument();
+    const row = screen.getByText("Delivery delay").closest("tr")!;
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "knowledgeNetwork.permissionMatrix.managePermissions",
+      }),
+    );
+    expect(await screen.findByTestId("authorization-target")).toHaveTextContent(
+      "Delivery delay|network-1/delay|true",
+    );
+    expect(mocks.sources).not.toHaveBeenCalled();
+  });
+
   it("does not request or display metrics when the capability is unavailable", async () => {
     renderMatrix(true, undefined, false);
     await selectRole();

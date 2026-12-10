@@ -30,7 +30,7 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { RequireEdition } from "@/framework/entitlement/RequireEdition";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
-import { extractRequestErrorMessage } from "@/framework/request/error-message";
+import { extractRequestErrorMessage, readErrorDetails } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { AuthorizationRegistryFailureAlert } from "@/modules/system-admin/components/AuthorizationRegistryFailureAlert";
 import { hasPermissions } from "@/framework/permission/has-permissions";
@@ -44,16 +44,19 @@ import {
 import type { AdminUser } from "@/modules/system-admin/types/admin";
 import type {
   EffectiveDecision,
+  GrantEffect,
   GrantRecord,
   ObjectGrant,
 } from "@/modules/system-admin/types/authz";
 import {
   HIDDEN_INSTANCE_OPS,
   isCommunityObjectGrantType,
+  supportsKnowledgeNetworkDeny,
 } from "@/modules/system-admin/utils/authz-catalog";
 import {
   canManageGrantSource,
   grantCreatorUserId,
+  isDelegatedSelfViewDeny,
   isDelegateProtectedGrant,
   isRoleGrantSubject,
   isSelfAuthorizeLockout,
@@ -85,6 +88,7 @@ type ObjectAuthorizeDrawerProps = {
   /** Optionally preselect the grantee when opening the drawer. */
   prefillGranteeId?: string;
   prefillGranteeType?: "user" | "role";
+  prefillEffect?: GrantEffect;
   onChanged?: () => void;
   onClose: () => void;
   open: boolean;
@@ -109,6 +113,7 @@ export function ObjectAuthorizeDrawer({
   objType,
   prefillGranteeId,
   prefillGranteeType = "user",
+  prefillEffect = "allow",
   onChanged,
   onClose,
   open,
@@ -151,6 +156,14 @@ export function ObjectAuthorizeDrawer({
   const [busy, setBusy] = useState(false);
   const [candidate, setCandidate] = useState<string>();
   const [candidateType, setCandidateType] = useState<"user" | "role">("user");
+  const allowDeny = fineGrained && supportsKnowledgeNetworkDeny(objType);
+  const [selectedEffect, setSelectedEffect] = useState<GrantEffect>("allow");
+  const candidateEffect = allowDeny ? selectedEffect : "allow";
+  const operationsLabel = t(
+    candidateEffect === "deny"
+      ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
+      : "systemAdmin.objectGrants.grantOperationsLabel",
+  );
   const [candidateOperations, setCandidateOperations] = useState<string[]>([]);
   const [candidateHydrationVersion, setCandidateHydrationVersion] = useState(0);
   const [sourceAccessorId, setSourceAccessorId] = useState<string>();
@@ -188,6 +201,7 @@ export function ObjectAuthorizeDrawer({
         resourceKey,
         candidateType,
         candidateAuthoritySource,
+        candidateEffect,
         currentUserId,
         candidate,
         candidateHydrationVersion,
@@ -199,6 +213,7 @@ export function ObjectAuthorizeDrawer({
   const candidateManagedSources = managedObjectGrantSources({
     authoritySource: candidateAuthoritySource,
     createdBy: currentUserId,
+    effect: candidateEffect,
     grant: candidateGrant,
   });
   const candidateManagedOperations = new Set(
@@ -223,6 +238,7 @@ export function ObjectAuthorizeDrawer({
           ? managedObjectGrantOperations({
               authoritySource: candidateAuthoritySource,
               createdBy: currentUserId,
+              effect: candidateEffect,
               grant,
             })
           : [],
@@ -243,12 +259,14 @@ export function ObjectAuthorizeDrawer({
       managedObjectGrantOperations({
         authoritySource: candidateAuthoritySource,
         createdBy: currentUserId,
+        effect: candidateEffect,
         grant: candidateGrant,
       }),
     );
   }, [
     candidate,
     candidateAuthoritySource,
+    candidateEffect,
     candidateGrant,
     candidateHydrationKey,
     currentUserId,
@@ -258,19 +276,26 @@ export function ObjectAuthorizeDrawer({
 
   const candidateRequirements = useMemo(
     () =>
-      ops.flatMap((requirement) => {
-        const dependents = ops.filter(
-          (operation) =>
-            candidateOperations.includes(operation.key) &&
-            operation.requires.includes(requirement.key),
-        );
-        return dependents.length > 0 ? [{ dependents, requirement }] : [];
-      }),
-    [candidateOperations, ops],
+      candidateEffect === "deny"
+        ? []
+        : ops.flatMap((requirement) => {
+            const dependents = ops.filter(
+              (operation) =>
+                candidateOperations.includes(operation.key) &&
+                operation.requires.includes(requirement.key),
+            );
+            return dependents.length > 0 ? [{ dependents, requirement }] : [];
+          }),
+    [candidateEffect, candidateOperations, ops],
   );
 
   const toggleCandidateOperation = (operationKey: string) => {
     setCandidateOperations((current) => {
+      if (candidateEffect === "deny") {
+        return current.includes(operationKey)
+          ? current.filter((operation) => operation !== operationKey)
+          : [...current, operationKey];
+      }
       if (current.includes(operationKey)) {
         const requiredBySelection = ops.some(
           (operation) =>
@@ -326,6 +351,7 @@ export function ObjectAuthorizeDrawer({
   );
 
   useEffect(() => {
+    setSelectedEffect(prefillEffect);
     if (!open) {
       loadRequestId.current += 1;
       setGrants([]);
@@ -349,7 +375,7 @@ export function ObjectAuthorizeDrawer({
     const controller = new AbortController();
     void loadRemote(controller.signal);
     return () => controller.abort();
-  }, [loadRemote, open, prefillGranteeId, prefillGranteeType]);
+  }, [loadRemote, open, prefillEffect, prefillGranteeId, prefillGranteeType]);
 
   const grantUserMap = useMemo(
     () => new Map(scopedGrantUsers.map((user) => [user.id, user])),
@@ -450,7 +476,10 @@ export function ObjectAuthorizeDrawer({
       void message.error(t("systemAdmin.objectGrants.pickGranteeFirst"));
       return;
     }
-    if (!candidateOperations.length) {
+    if (
+      (!candidateOperations.length && !canClearCandidate) ||
+      (fineGrained && hydratedCandidateKey.current !== candidateHydrationKey)
+    ) {
       return;
     }
     if (fineGrained && !candidateHasChanges) {
@@ -458,24 +487,39 @@ export function ObjectAuthorizeDrawer({
     }
     setBusy(true);
     try {
-      await upsertObjectGrantForObject({
-        accessorId: candidate,
-        accessorType: candidateType,
-        ...(fineGrained
-          ? { effect: "allow" as const, operations: candidateOperations }
-          : { bundle: FULL_BUSINESS_ACCESS }),
-        objType,
-        objId,
-        objName,
-        objSub,
-      });
-      message.success(t("systemAdmin.objectGrants.toast.granteeAdded"));
+      if (candidateOperations.length) {
+        await upsertObjectGrantForObject({
+          accessorId: candidate,
+          accessorType: candidateType,
+          ...(fineGrained
+            ? { effect: candidateEffect, operations: candidateOperations }
+            : { bundle: FULL_BUSINESS_ACCESS }),
+          objType,
+          objId,
+          objName,
+          objSub,
+        });
+        message.success(
+          t(
+            allowDeny
+              ? "systemAdmin.objectGrants.toast.grantSaved"
+              : "systemAdmin.objectGrants.toast.granteeAdded",
+          ),
+        );
+      } else {
+        await revokeObjectGrantsForObject(candidateManagedSources.map((source) => source.grantId));
+        message.success(t("systemAdmin.objectGrants.toast.revoked"));
+      }
       setCandidate(undefined);
       setCandidateOperations([]);
       await loadRemote();
       onChanged?.();
     } catch (error) {
-      void message.error(extractRequestErrorMessage(error));
+      void message.error(
+        isDelegatedSelfViewDeny(readErrorDetails(error))
+          ? t("systemAdmin.objectGrants.selfViewDenyBlocked")
+          : extractRequestErrorMessage(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -502,6 +546,7 @@ export function ObjectAuthorizeDrawer({
         !source.inherited &&
         source.policySource !== "role_permission" &&
         canManageGrantSource({
+          allowDelegatedDeny: allowDeny,
           currentUserId,
           isPlatformAuthzAdmin: isPlatformAuthzRevoker,
           source,
@@ -511,6 +556,15 @@ export function ObjectAuthorizeDrawer({
         !(protection.selfAuthorizeLocked && source.operation === "authorize")
       );
     });
+
+  const revocableCandidateIds = new Set(
+    revocableSourcesForGrant(candidateGrant).map((source) => source.grantId),
+  );
+  const canClearCandidate =
+    allowDeny &&
+    canRevoke &&
+    candidateManagedSources.length > 0 &&
+    candidateManagedSources.every((source) => revocableCandidateIds.has(source.grantId));
 
   const dependentOperationsForGrant = (grant: ObjectGrant | undefined, source: GrantRecord) => {
     if (source.effect !== "allow") {
@@ -552,12 +606,20 @@ export function ObjectAuthorizeDrawer({
       return;
     }
     const grantee = resolveGrantee(grant);
+    const denyCount = sources.filter((source) => source.effect === "deny").length;
     void modal.confirm({
       cancelText: t("common.cancel"),
-      content: t("systemAdmin.objectGrants.deleteGrantConfirm", {
-        count: sources.length,
-        name: grantee.name,
-      }),
+      content: t(
+        denyCount
+          ? "systemAdmin.objectGrants.deleteGrantWithDenyConfirm"
+          : "systemAdmin.objectGrants.deleteGrantConfirm",
+        {
+          allowCount: sources.length - denyCount,
+          count: sources.length,
+          denyCount,
+          name: grantee.name,
+        },
+      ),
       okButtonProps: { danger: true },
       okText: t("systemAdmin.objectGrants.deleteGrant"),
       onOk: async () => {
@@ -585,6 +647,7 @@ export function ObjectAuthorizeDrawer({
     if (
       !grant ||
       !canManageGrantSource({
+        allowDelegatedDeny: allowDeny,
         currentUserId,
         isPlatformAuthzAdmin: isPlatformAuthzRevoker,
         source,
@@ -1085,10 +1148,20 @@ export function ObjectAuthorizeDrawer({
               )}
             </div>
             <div className={styles.authzGrantField}>
+              {allowDeny ? (
+                <Segmented
+                  aria-label={t("systemAdmin.objectGrants.effectLabel")}
+                  disabled={busy}
+                  options={[
+                    { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
+                    { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
+                  ]}
+                  onChange={(effect) => setSelectedEffect(effect as GrantEffect)}
+                  value={candidateEffect}
+                />
+              ) : null}
               <div className={styles.authzGrantFieldHead}>
-                <span className={styles.authzGrantFieldLabel}>
-                  {t("systemAdmin.objectGrants.grantOperationsLabel")}
-                </span>
+                <span className={styles.authzGrantFieldLabel}>{operationsLabel}</span>
                 {fineGrained ? (
                   <div className={styles.authzGrantFieldActions}>
                     <AppButton
@@ -1120,7 +1193,7 @@ export function ObjectAuthorizeDrawer({
               </div>
               {fineGrained ? (
                 <div
-                  aria-label={t("systemAdmin.objectGrants.grantOperationsLabel")}
+                  aria-label={operationsLabel}
                   className={styles.authzGrantOperations}
                   role="group"
                 >
@@ -1153,7 +1226,7 @@ export function ObjectAuthorizeDrawer({
               ) : (
                 <>
                   <div
-                    aria-label={t("systemAdmin.objectGrants.grantOperationsLabel")}
+                    aria-label={operationsLabel}
                     className={[
                       styles.authzGrantOperations,
                       styles.authzGrantOperationsSingle,
@@ -1191,28 +1264,36 @@ export function ObjectAuthorizeDrawer({
               <span aria-live="polite">
                 {!candidate
                   ? t("systemAdmin.objectGrants.grantNeedsUser")
-                  : !candidateOperations.length
-                    ? t(
-                        fineGrained
-                          ? "systemAdmin.objectGrants.grantNeedsOperation"
-                          : "systemAdmin.objectGrants.grantNeedsBundle",
-                      )
-                    : fineGrained && !candidateHasChanges
-                      ? t("systemAdmin.objectGrants.grantNoChanges")
-                      : fineGrained
-                        ? t(
-                            candidateType === "role"
-                              ? "systemAdmin.objectGrants.grantRoleReady"
-                              : "systemAdmin.objectGrants.grantReady",
-                            {
-                              count: candidateOperations.length,
-                            },
-                          )
-                        : t(
-                            candidateType === "role"
-                              ? "systemAdmin.objectGrants.grantRoleBundleReady"
-                              : "systemAdmin.objectGrants.grantBundleReady",
-                          )}
+                  : !candidateOperations.length && canClearCandidate
+                    ? t("systemAdmin.objectGrants.grantClearReady")
+                    : !candidateOperations.length
+                      ? t(
+                          fineGrained
+                            ? candidateEffect === "deny"
+                              ? "systemAdmin.objectGrants.grantNeedsDeniedOperation"
+                              : "systemAdmin.objectGrants.grantNeedsOperation"
+                            : "systemAdmin.objectGrants.grantNeedsBundle",
+                        )
+                      : fineGrained && !candidateHasChanges
+                        ? t("systemAdmin.objectGrants.grantNoChanges")
+                        : allowDeny
+                          ? t("systemAdmin.objectGrants.grantSetReady", {
+                              effect: t(`systemAdmin.objectGrants.effect.${candidateEffect}`),
+                            })
+                          : fineGrained
+                            ? t(
+                                candidateType === "role"
+                                  ? "systemAdmin.objectGrants.grantRoleReady"
+                                  : "systemAdmin.objectGrants.grantReady",
+                                {
+                                  count: candidateOperations.length,
+                                },
+                              )
+                            : t(
+                                candidateType === "role"
+                                  ? "systemAdmin.objectGrants.grantRoleBundleReady"
+                                  : "systemAdmin.objectGrants.grantBundleReady",
+                              )}
               </span>
               <AppButton
                 disabled={
@@ -1220,7 +1301,7 @@ export function ObjectAuthorizeDrawer({
                   loading ||
                   !resourceLoaded ||
                   !candidate ||
-                  !candidateOperations.length ||
+                  (!candidateOperations.length && !canClearCandidate) ||
                   (fineGrained && !candidateHasChanges)
                 }
                 icon={<PlusOutlined />}
@@ -1228,7 +1309,11 @@ export function ObjectAuthorizeDrawer({
                 onClick={() => void handleAdd()}
                 type="primary"
               >
-                {t("systemAdmin.objectGrants.addGrant")}
+                {t(
+                  allowDeny
+                    ? "systemAdmin.objectGrants.saveGrant"
+                    : "systemAdmin.objectGrants.addGrant",
+                )}
               </AppButton>
             </footer>
           </div>

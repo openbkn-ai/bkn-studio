@@ -730,11 +730,13 @@ export const systemAdminEnUS = {
       newGrantTitle: "Add authorization",
       grantUserLabel: "Grantee",
       grantOperationsLabel: "Allowed operations",
+      grantDeniedOperationsLabel: "Denied operations",
       selectedOperationCount: "{{selected}} / {{total}} operations selected",
       selectAllOperations: "Select all",
       clearOperations: "Clear",
       grantNeedsUser: "Select a user or role first",
       grantNeedsOperation: "Select at least 1 allowed operation",
+      grantNeedsDeniedOperation: "Select at least 1 operation to deny",
       grantNeedsBundle: "Select full business access",
       grantNoChanges: "The permission configuration has not changed",
       grantReady: "Add {{count}} operation permissions for the selected user",
@@ -745,6 +747,11 @@ export const systemAdminEnUS = {
       grantRoleReady_other: "Add {{count}} operation permissions for the selected role",
       grantBundleReady: "Grant full business access to the selected user",
       grantRoleBundleReady: "Grant full business access to the selected role",
+      saveGrant: "Save permissions",
+      selfViewDenyBlocked:
+        "You cannot deny view access to yourself or a role you belong to. Ask a platform authorization administrator to configure this rule.",
+      grantClearReady: "Save to clear this set of rules",
+      grantSetReady: "Save the selected {{effect}} rules",
       addGrant: "Add grant",
       grantDetails: "Grant details",
       grantUserCount_one: "{{count}} authorized subject",
@@ -787,6 +794,8 @@ export const systemAdminEnUS = {
         "This deletes {{count}} directly removable source for {{name}}. Read-only access inherited from roles or derived by the system will remain. Continue?",
       deleteGrantConfirm_other:
         "This deletes {{count}} directly removable sources for {{name}}. Read-only access inherited from roles or derived by the system will remain. Continue?",
+      deleteGrantWithDenyConfirm:
+        "Remove direct rules for {{name}} ({{allowCount}} allow, {{denyCount}} deny). Removing deny rules may restore access through existing grants or inheritance.",
       deleteGrantUnavailable: "No directly removable grant source is available",
       deleteSourceTitle: "Delete grant source",
       deleteSourceConfirm:
@@ -870,6 +879,7 @@ export const systemAdminEnUS = {
         actions: "Actions",
       },
       toast: {
+        grantSaved: "Permissions saved",
         granteeAdded: "Subject added",
         grantCreated: "Permission rule created",
         revoked: "Permissions revoked",

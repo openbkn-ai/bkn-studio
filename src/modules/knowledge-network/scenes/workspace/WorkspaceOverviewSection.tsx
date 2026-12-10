@@ -19,7 +19,7 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Empty, Spin, Table, Tag, Tooltip } from "antd";
+import { Dropdown, Empty, Spin, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,11 +31,16 @@ import {
   extensionWorkspaceActions,
   type WorkspaceAction,
 } from "@/framework/extension/registry";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
+import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { formatNumber } from "@/framework/i18n/format";
 import { useAppServices } from "@/framework/context/use-app-services";
+import { hasPermissions } from "@/framework/permission/has-permissions";
+import { authzPoints } from "@/modules/system-admin/permissions";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
+import { listKnowledgeNetworkRiskTypes } from "@/modules/knowledge-network/services/risk-type.service";
 import { OverviewOntologyBlock } from "@/modules/knowledge-network/components/preview/OverviewOntologyBlock";
 import { WorkspaceGraphOverviewAction } from "@/modules/knowledge-network/scenes/workspace/WorkspaceGraphOverviewAction";
 import { MarkdownText } from "@/framework/ui/common/MarkdownText";
@@ -51,6 +56,12 @@ import styles from "../KnowledgeNetworkWorkspaceScene.module.css";
 const ObjectAuthorizeDrawer = lazy(async () => ({
   default: (await import("@/modules/system-admin/components/ObjectAuthorizeDrawer"))
     .ObjectAuthorizeDrawer,
+}));
+
+const RiskAuthorizationDrawer = lazy(async () => ({
+  default: (
+    await import("@/modules/knowledge-network/components/shared/KnowledgeNetworkObjectAuthorizeDrawer")
+  ).KnowledgeNetworkObjectAuthorizeDrawer,
 }));
 
 type WorkspaceOverviewSectionProps = {
@@ -82,7 +93,7 @@ export function WorkspaceOverviewSection({
 }: WorkspaceOverviewSectionProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { message } = useAppServices();
+  const { message, runtimeConfig } = useAppServices();
   const CreateActionTypeEntry = extensionSlot("WorkspaceCreateActionTypeEntry");
   const EventClassesEntry = extensionSlot("WorkspaceEventClassesEntry");
   const [authorizeOpen, setAuthorizeOpen] = useState(false);
@@ -92,6 +103,15 @@ export function WorkspaceOverviewSection({
   // like; admin-authz:grant is a platform-administrator capability that a builder never holds, and
   // gating on it hid the button from exactly the person the grant was written for.
   const canAuthorize = hasKnowledgeNetworkRecordOperation(detail, "authorize");
+  const fineGrained = useCapability(CAPABILITIES.PERM_FINE_GRAINED) === "available";
+  const canManageRiskPermissions =
+    canAuthorize ||
+    [authzPoints.grant, authzPoints.revoke].some((requiredPermissions) =>
+      hasPermissions({
+        currentPermissions: runtimeConfig.currentUser.permissions,
+        requiredPermissions,
+      }),
+    );
   const [graphExpanded, setGraphExpanded] = useState(false);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [recentPage, setRecentPage] = useState(1);
@@ -216,6 +236,13 @@ export function WorkspaceOverviewSection({
                 >
                   {t("knowledgeNetwork.authorizeAction")}
                 </AppButton>
+              ) : null}
+              {detail && canManageRiskPermissions && fineGrained ? (
+                <RiskTypeAuthorizationPicker
+                  key={networkId}
+                  networkId={networkId}
+                  networkName={detail.name}
+                />
               ) : null}
               {canModify ? (
                 <AppButton icon={<EditOutlined />} onClick={onEdit}>
@@ -422,6 +449,89 @@ export function WorkspaceOverviewSection({
         </Suspense>
       ) : null}
     </div>
+  );
+}
+
+function RiskTypeAuthorizationPicker({
+  networkId,
+  networkName,
+}: {
+  networkId: string;
+  networkName: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [risks, setRisks] = useState<Awaited<ReturnType<typeof listKnowledgeNetworkRiskTypes>>>([]);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState<(typeof risks)[number] | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    void listKnowledgeNetworkRiskTypes(networkId)
+      .then((records) => {
+        if (active) setRisks(records);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [networkId, open]);
+
+  return (
+    <>
+      <Dropdown
+        menu={{
+          items:
+            !loading && !failed && risks.length
+              ? risks.map((risk) => ({ key: risk.id, label: risk.name }))
+              : [
+                  {
+                    key: "status",
+                    disabled: true,
+                    label: loading ? (
+                      <Spin size="small" />
+                    ) : (
+                      t(
+                        failed
+                          ? "knowledgeNetwork.riskTypesLoadError"
+                          : "knowledgeNetwork.emptyRiskTypes",
+                      )
+                    ),
+                  },
+                ],
+          onClick: ({ key }) => {
+            setSelected(risks.find((risk) => risk.id === key) ?? null);
+            setOpen(false);
+          },
+        }}
+        onOpenChange={setOpen}
+        open={open}
+        trigger={["click"]}
+      >
+        <AppButton>{t("knowledgeNetwork.authorizeRiskTypes")}</AppButton>
+      </Dropdown>
+      {selected ? (
+        <Suspense fallback={null}>
+          <RiskAuthorizationDrawer
+            networkId={networkId}
+            networkName={networkName}
+            objectType="risk_type"
+            onClose={() => setSelected(null)}
+            open
+            record={selected}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 

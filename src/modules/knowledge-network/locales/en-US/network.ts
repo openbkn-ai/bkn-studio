@@ -88,6 +88,8 @@ export const networkPart = {
     configureResource: "Choose resource to configure",
     fineScope:
       "Row rules and field permissions reflect the effective configuration returned by the backend; use each rule's source to identify where it came from.",
+    delegatedResourceAccess:
+      "Open a visible resource to manage its authorization. Viewing the full permission matrix requires platform authorization access.",
     effectiveLoadError: "Unable to load effective permissions for this grantee. Retry.",
     searchResource: "Search resources or operations",
     resource: "Resource",
@@ -142,6 +144,7 @@ export const networkPart = {
     relationsTab: "Relation types ({{count}})",
     relationsTab_one: "Relation type ({{count}})",
     relationsTab_other: "Relation types ({{count}})",
+    riskTypesTabBase: "Risk types",
     relationsTabBase: "Relation types",
     relation: "Relation",
     conditions: "Conditions",
@@ -178,6 +181,9 @@ export const networkPart = {
   emptyRelationTypes: "No relation types yet.",
   emptyTitle: "No knowledge networks yet",
   enterWorkspace: "Open workspace",
+  emptyRiskTypes: "No risk types",
+  riskTypesLoadError: "Could not load risk types",
+  authorizeRiskTypes: "Risk type permissions",
   authorizeAction: "Permissions",
   requestPermission: "Request permissions",
   permissionRequestTitle: "Request knowledge network permissions",

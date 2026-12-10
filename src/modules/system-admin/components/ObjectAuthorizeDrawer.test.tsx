@@ -24,7 +24,8 @@ const mocks = vi.hoisted(() => ({
   revokeObjectGrantsForObject: vi.fn(),
   upsertObjectGrantForObject: vi.fn(),
   useCapability: vi.fn(),
-  translateGrantCopy: vi.fn<(key: string) => string | undefined>(),
+  translateGrantCopy:
+    vi.fn<(key: string, options?: Record<string, unknown>) => string | undefined>(),
 }));
 const appServices = vi.hoisted(() => ({
   message: { error: vi.fn(), success: vi.fn() },
@@ -63,7 +64,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      mocks.translateGrantCopy(key) ??
+      mocks.translateGrantCopy(key, options) ??
       (key === "systemAdmin.objectGrants.selectedOperationCount"
         ? `${key}:${String(options?.selected)}/${String(options?.total)}`
         : key),
@@ -277,6 +278,47 @@ describe("ObjectAuthorizeDrawer source records", () => {
     expect(mocks.revokeObjectGrantsForObject).toHaveBeenCalledTimes(2);
   });
 
+  it("shows allow and deny counts before revoking a mixed grant in bulk", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en-US", resources: { "en-US": { translation: systemAdminEnUS } } });
+    const confirmationKey = "systemAdmin.objectGrants.deleteGrantWithDenyConfirm";
+    mocks.translateGrantCopy.mockImplementation((key, options) =>
+      key === confirmationKey ? i18n.t(key, options ?? {}) : undefined,
+    );
+    mocks.listObjectGrantsForObject.mockResolvedValue({
+      accounts: [],
+      grants: [
+        grant(
+          [
+            source({ grantId: "allow-view" }),
+            source({ effect: "deny", grantId: "deny-execute", operation: "execute" }),
+          ],
+          { accessorName: "Alice", objType: "action_type", objId: "kn/action-1" },
+        ),
+      ],
+    });
+
+    render(
+      <ObjectAuthorizeDrawer
+        objId="kn/action-1"
+        objName="Approve order"
+        objType="action_type"
+        onClose={vi.fn()}
+        open
+      />,
+    );
+    await screen.findByText("Alice");
+    fireEvent.click(rowDeleteButton("Alice"));
+    expect(appServices.modal.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content:
+          "Remove direct rules for Alice (1 allow, 1 deny). " +
+          "Removing deny rules may restore access through existing grants or inheritance.",
+      }),
+    );
+    expect(mocks.revokeObjectGrantsForObject).not.toHaveBeenCalled();
+  });
+
   it("shows a retryable main error when object grants fail to load", async () => {
     mocks.listObjectGrantsForObject
       .mockRejectedValueOnce(new Error("object grants unavailable"))
@@ -429,7 +471,9 @@ describe("ObjectAuthorizeDrawer source records", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /execute/ }));
-    fireEvent.click(screen.getByRole("button", { name: /systemAdmin\.objectGrants\.addGrant/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /systemAdmin\.objectGrants\.(addGrant|saveGrant)/ }),
+    );
     await waitFor(() =>
       expect(mocks.upsertObjectGrantForObject).toHaveBeenCalledWith({
         accessorId: alice.id,
@@ -649,6 +693,105 @@ describe("ObjectAuthorizeDrawer source records", () => {
     );
   }, 20_000);
 
+  it("edits delegated knowledge-network denies separately and clears only their own sources", async () => {
+    appServices.runtimeConfig.currentUser.id = "u-owner";
+    appServices.runtimeConfig.currentUser.permissions = [];
+    const savedDeny = source({
+      authoritySource: "owner_delegate",
+      createdBy: "u-owner",
+      effect: "deny",
+      grantId: "owner-deny",
+      operation: "execute",
+    });
+    mocks.listObjectGrantsForObject.mockResolvedValue({
+      accounts: [],
+      grants: [
+        grant(
+          [
+            source({ authoritySource: "owner_delegate", createdBy: "u-owner" }),
+            savedDeny,
+            source({
+              ...savedDeny,
+              createdBy: "other-owner",
+              grantId: "other-deny",
+              operation: "delete",
+            }),
+          ],
+          { objId: "kn/action-1", objType: "action_type" },
+        ),
+      ],
+    });
+    const { rerender } = render(
+      <ObjectAuthorizeDrawer
+        objectAuthorized
+        objId="kn/action-1"
+        objName="Approve order"
+        objType="action_type"
+        onClose={vi.fn()}
+        open
+        prefillGranteeId="u-mate"
+      />,
+    );
+    const view = () => screen.getByRole("button", { name: /view_detail/ });
+    const execute = screen.getByRole("button", { name: /execute/ });
+    const modify = screen.getByRole("button", { name: /modify/ });
+    const save = () => screen.getByRole("button", { name: /systemAdmin\.objectGrants\.saveGrant/ });
+    await waitFor(() => expect(view()).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByText("systemAdmin.objectGrants.effectDeny"));
+    expect(screen.getByText("systemAdmin.objectGrants.grantDeniedOperationsLabel")).toBeVisible();
+    expect(
+      screen.getByRole("group", { name: "systemAdmin.objectGrants.grantDeniedOperationsLabel" }),
+    ).toBeVisible();
+    expect(view()).toHaveAttribute("aria-pressed", "false");
+    expect(execute).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /delete \(delete\)/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(modify);
+    expect(view()).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(mocks.upsertObjectGrantForObject).toHaveBeenCalledWith(
+        expect.objectContaining({ effect: "deny", operations: ["execute", "modify"] }),
+      ),
+    );
+    expect(mocks.revokeObjectGrantsForObject).not.toHaveBeenCalled();
+    await waitFor(() => expect(save()).toBeDisabled());
+
+    rerender(
+      <ObjectAuthorizeDrawer
+        objectAuthorized
+        objId="kn/action-1"
+        objName="Approve order"
+        objType="action_type"
+        onClose={vi.fn()}
+        open={false}
+        prefillGranteeId="u-mate"
+      />,
+    );
+    rerender(
+      <ObjectAuthorizeDrawer
+        objectAuthorized
+        objId="kn/action-1"
+        objName="Approve order"
+        objType="action_type"
+        onClose={vi.fn()}
+        open
+        prefillGranteeId="u-mate"
+      />,
+    );
+    await waitFor(() => expect(view()).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByText("systemAdmin.objectGrants.effectDeny"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "systemAdmin.objectGrants.clearOperations" }),
+    );
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(mocks.revokeObjectGrantsForObject).toHaveBeenCalledWith(["owner-deny"]),
+    );
+  });
+
   it("waits for the current resource grants before hydrating a prefilled subject", async () => {
     const response = deferred<{ accounts: AdminUser[]; grants: ObjectGrant[] }>();
     const alice = directoryUser("user-1", "Alice", "alice");
@@ -665,7 +808,7 @@ describe("ObjectAuthorizeDrawer source records", () => {
       />,
     );
     const addButton = screen.getByRole("button", {
-      name: /systemAdmin\.objectGrants\.addGrant/,
+      name: /systemAdmin\.objectGrants\.(addGrant|saveGrant)/,
     });
     expect(addButton).toBeDisabled();
     expect(screen.getByRole("button", { name: /view_detail/ })).toHaveAttribute(
@@ -1089,7 +1232,7 @@ describe("ObjectAuthorizeDrawer source records", () => {
 
     const bundleButton = screen.getByRole("button", { name: /full_business_access/ });
     const addButton = screen.getByRole("button", {
-      name: /systemAdmin\.objectGrants\.addGrant/,
+      name: /systemAdmin\.objectGrants\.(addGrant|saveGrant)/,
     });
     expect(bundleButton.getAttribute("aria-pressed")).toBe("false");
     expect(addButton.hasAttribute("disabled")).toBe(true);
@@ -1151,7 +1294,7 @@ describe("ObjectAuthorizeDrawer source records", () => {
     await waitFor(() => {
       expect(bundleButton).toHaveAttribute("aria-pressed", "true");
       expect(
-        screen.getByRole("button", { name: /systemAdmin\.objectGrants\.addGrant/ }),
+        screen.getByRole("button", { name: /systemAdmin\.objectGrants\.(addGrant|saveGrant)/ }),
       ).toBeEnabled();
     });
   }, 20_000);
@@ -1207,7 +1350,9 @@ describe("ObjectAuthorizeDrawer source records", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Readers/ }));
     fireEvent.click(screen.getByRole("button", { name: /view_detail/ }));
     expect(screen.getByText("systemAdmin.objectGrants.grantRoleReady")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /systemAdmin\.objectGrants\.addGrant/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /systemAdmin\.objectGrants\.(addGrant|saveGrant)/ }),
+    );
 
     await waitFor(() =>
       expect(mocks.upsertObjectGrantForObject).toHaveBeenCalledWith({

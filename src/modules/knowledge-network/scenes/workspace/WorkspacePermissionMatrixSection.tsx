@@ -26,8 +26,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { isRequestForbidden } from "@/framework/request/error-message";
 import { extensionSlot } from "@/framework/extension/registry";
 import type { WorkspacePermissionResourceLoader } from "@/framework/extension/slots/workspace";
+import { listKnowledgeNetworkConceptGroups } from "@/modules/knowledge-network/services/concept-group.service";
+import { listKnowledgeNetworkRiskTypes } from "@/modules/knowledge-network/services/risk-type.service";
 import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
 import { getEffectivePropertySnapshot } from "@/modules/knowledge-network/services/property-authorization.service";
 import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
@@ -51,7 +54,11 @@ import {
   listGrantableUsersForObject,
   projectNetworkPermissions,
 } from "@/modules/system-admin/services/authz.service";
-import type { EffectiveDecision, ObjectGrant } from "@/modules/system-admin/types/authz";
+import type {
+  EffectiveDecision,
+  GrantEffect,
+  ObjectGrant,
+} from "@/modules/system-admin/types/authz";
 
 import styles from "./WorkspacePermissionMatrixSection.module.css";
 
@@ -60,7 +67,17 @@ const ObjectAuthorizeDrawer = lazy(async () => ({
     .ObjectAuthorizeDrawer,
 }));
 
-type Category = "knowledge_network" | "object_type" | "relation_type" | "action_type" | "metric";
+const TAB_CATEGORIES = {
+  network: "knowledge_network",
+  objects: "object_type",
+  relations: "relation_type",
+  conceptGroups: "concept_group",
+  risks: "risk_type",
+  actions: "action_type",
+  metrics: "metric",
+} as const;
+type TabKey = keyof typeof TAB_CATEGORIES;
+type Category = (typeof TAB_CATEGORIES)[TabKey];
 type ResourceRow = {
   id: string;
   name: string;
@@ -96,7 +113,13 @@ type ObjectPermissionRow = {
   fields: PropertyGrantEntry[];
 };
 
-const BASE_CATEGORIES: Category[] = ["knowledge_network", "object_type", "relation_type"];
+const BASE_CATEGORIES: Category[] = [
+  "knowledge_network",
+  "object_type",
+  "relation_type",
+  "concept_group",
+  "risk_type",
+];
 /** Resource kinds a build with the Dynamic Model adds, in the order of the tabs. */
 const EXTENSION_CATEGORIES = ["action_type", "metric"] as const;
 const EMPTY_ROWS: ResourceRow[] = [];
@@ -105,6 +128,8 @@ const CATEGORY_LABELS: Record<Category, string> = {
   knowledge_network: "permissionMatrix.root",
   object_type: "workspaceObjectTypes",
   relation_type: "workspaceRelationTypes",
+  concept_group: "workspaceConceptGroups",
+  risk_type: "permissionMatrix.riskTypesTabBase",
   action_type: "workspaceActionTypes",
   metric: "workspaceMetrics",
 };
@@ -127,12 +152,15 @@ async function loadCategory(
 ): Promise<ResourceRow[]> {
   if (category === "knowledge_network")
     return [{ id: networkId, name: networkName, objId: networkId, type: category, canAuthorize }];
-  const records: Array<{ id: string; name: string; operations?: string[] }> =
-    category === "object_type"
-      ? await listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true })
-      : category === "relation_type"
-        ? await listKnowledgeNetworkRelationTypes(networkId)
-        : ((await loadExtension?.(networkId)) ?? []);
+  const loaders = {
+    object_type: () => listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
+    relation_type: () => listKnowledgeNetworkRelationTypes(networkId),
+    concept_group: () => listKnowledgeNetworkConceptGroups(networkId, { skipErrorToast: true }),
+    risk_type: () => listKnowledgeNetworkRiskTypes(networkId),
+    action_type: loadExtension,
+    metric: loadExtension,
+  };
+  const records = (await loaders[category]?.(networkId)) ?? [];
   return records.map((record) => ({
     id: record.id,
     name: record.name,
@@ -176,7 +204,7 @@ export function WorkspacePermissionMatrixSection({
     ],
     [extensionLoaders],
   );
-  const [tab, setTab] = useState("objects");
+  const [tab, setTab] = useState<TabKey>("objects");
   const [resourceState, setResourceState] = useState<{
     networkId: string;
     groups: Partial<Record<Category, ResourceRow[]>>;
@@ -214,8 +242,9 @@ export function WorkspacePermissionMatrixSection({
   const [resourcePageSize, setResourcePageSize] = useState(10);
   const [drawerRow, setDrawerRow] = useState<ResourceRow | null>(null);
   const [drawerSubject, setDrawerSubject] = useState<SubjectOption | null>(null);
+  const [drawerEffect, setDrawerEffect] = useState<GrantEffect>("allow");
   const [effectiveLoading, setEffectiveLoading] = useState(false);
-  const [effectiveError, setEffectiveError] = useState(false);
+  const [effectiveError, setEffectiveError] = useState<"forbidden" | "unavailable">();
   const [effectiveEntries, setEffectiveEntries] = useState<ObjectGrant[]>([]);
   const fineCache = useRef<Record<string, FineState>>({});
   const fineCacheKey = useRef("");
@@ -227,16 +256,7 @@ export function WorkspacePermissionMatrixSection({
   );
   const objectRows = resourceGroups.object_type ?? EMPTY_ROWS;
   const objectLoading = !resourceGroups.object_type && !resourceErrors.includes("object_type");
-  const activeCategory: Category =
-    tab === "network"
-      ? "knowledge_network"
-      : tab === "objects"
-        ? "object_type"
-        : tab === "relations"
-          ? "relation_type"
-          : tab === "actions"
-            ? "action_type"
-            : "metric";
+  const activeCategory = TAB_CATEGORIES[tab];
   const filteredResources = useMemo(
     () =>
       (resourceGroups[activeCategory] ?? EMPTY_ROWS).filter(
@@ -468,14 +488,14 @@ export function WorkspacePermissionMatrixSection({
     if (!selectedSubject || pageResources.length === 0) {
       setEffectiveEntries([]);
       setEffectiveLoading(false);
-      setEffectiveError(false);
+      setEffectiveError(undefined);
       return () => {
         active = false;
       };
     }
     setEffectiveEntries([]);
     setEffectiveLoading(true);
-    setEffectiveError(false);
+    setEffectiveError(undefined);
     void (async () => {
       try {
         const entries = await projectNetworkPermissions(
@@ -485,10 +505,10 @@ export function WorkspacePermissionMatrixSection({
           controller.signal,
         );
         if (active) setEffectiveEntries(entries);
-      } catch {
+      } catch (error) {
         if (active) {
           setEffectiveEntries([]);
-          setEffectiveError(true);
+          setEffectiveError(isRequestForbidden(error) ? "forbidden" : "unavailable");
         }
       } finally {
         if (active) setEffectiveLoading(false);
@@ -585,7 +605,7 @@ export function WorkspacePermissionMatrixSection({
           })),
         ]
     ).filter((decision) => decision.operation !== "create");
-  const openGrantEditor = (row: ConfiguredGrant, source?: GrantSource) => {
+  const openGrantEditor = (resource: ResourceRow, source?: GrantSource) => {
     if (source && !source.id) return;
     const sourceName = source?.id
       ? (configuredGrants.find(
@@ -597,7 +617,8 @@ export function WorkspacePermissionMatrixSection({
         ? { id: source.id, type: source.type, name: sourceName ?? source.id }
         : selectedSubject,
     );
-    setDrawerRow(row.resource);
+    setDrawerEffect("allow");
+    setDrawerRow(resource);
   };
 
   const renderPermissionSources = (resource: ResourceRow, grant: ObjectGrant) => (
@@ -618,6 +639,25 @@ export function WorkspacePermissionMatrixSection({
       </Button>
     </Space>
   );
+  const showDelegatedResources = canAuthorize && effectiveError === "forbidden";
+  const delegatedResources = showDelegatedResources
+    ? filteredResources.filter((resource) => resource.canAuthorize)
+    : EMPTY_ROWS;
+  const delegatedColumns: ColumnsType<ResourceRow> = [
+    {
+      title: t("knowledgeNetwork.permissionMatrix.resource"),
+      dataIndex: "name",
+    },
+    {
+      title: t("knowledgeNetwork.permissionMatrix.actions"),
+      key: "actions",
+      render: (_value, resource) => (
+        <Button size="small" type="link" onClick={() => openGrantEditor(resource)}>
+          {t("knowledgeNetwork.permissionMatrix.managePermissions")}
+        </Button>
+      ),
+    },
+  ];
   const grantColumns: ColumnsType<ConfiguredGrant> = [
     {
       title: t("knowledgeNetwork.permissionMatrix.resource"),
@@ -669,7 +709,7 @@ export function WorkspacePermissionMatrixSection({
       width: 160,
       render: (_value, row) => (
         <Space direction="vertical" size={0}>
-          <Button size="small" type="link" onClick={() => openGrantEditor(row)}>
+          <Button size="small" type="link" onClick={() => openGrantEditor(row.resource)}>
             {t("knowledgeNetwork.permissionMatrix.managePermissions")}
           </Button>
           {row.resource.type === "object_type" ? (
@@ -942,6 +982,7 @@ export function WorkspacePermissionMatrixSection({
           type="link"
           onClick={() => {
             setDrawerSubject(selectedSubject);
+            setDrawerEffect("allow");
             setDrawerRow(row.object);
           }}
         >
@@ -1037,6 +1078,33 @@ export function WorkspacePermissionMatrixSection({
         />
       ),
     },
+    ...(["conceptGroups", "risks"] as const).map((key) => {
+      const category = TAB_CATEGORIES[key];
+      return {
+        key,
+        label: t(`knowledgeNetwork.${CATEGORY_LABELS[category]}`),
+        children: (
+          <Table<ConfiguredGrant>
+            {...tableProps}
+            locale={{
+              emptyText: t(
+                selectedSubject
+                  ? "knowledgeNetwork.permissionMatrix.noSubjectGrants"
+                  : "knowledgeNetwork.permissionMatrix.chooseSubject",
+              ),
+            }}
+            rowKey="key"
+            columns={grantColumns}
+            dataSource={subjectGrants.filter(
+              (item) => item.resource.type === category && matchesGrant(item),
+            )}
+            loading={
+              effectiveLoading || (!resourceGroups[category] && !resourceErrors.includes(category))
+            }
+          />
+        ),
+      };
+    }),
     {
       key: "actions",
       label: t("knowledgeNetwork.permissionMatrix.actionsTabBase"),
@@ -1226,7 +1294,12 @@ export function WorkspacePermissionMatrixSection({
               })}
             />
           ) : null}
-          {effectiveError ? (
+          {showDelegatedResources ? (
+            <Alert
+              type="info"
+              message={t("knowledgeNetwork.permissionMatrix.delegatedResourceAccess")}
+            />
+          ) : effectiveError ? (
             <Alert
               type="warning"
               message={t("knowledgeNetwork.permissionMatrix.effectiveLoadError")}
@@ -1251,14 +1324,34 @@ export function WorkspacePermissionMatrixSection({
           <Tabs
             activeKey={tab}
             onChange={(value) => {
-              setTab(value);
+              if (Object.hasOwn(TAB_CATEGORIES, value)) setTab(value as TabKey);
               setResourcePage(1);
             }}
-            items={tabs.filter(
-              (item) =>
-                (item.key !== "actions" || categories.includes("action_type")) &&
-                (item.key !== "metrics" || (metricsAvailable && categories.includes("metric"))),
-            )}
+            items={tabs
+              .filter(
+                (item) =>
+                  (item.key !== "actions" || categories.includes("action_type")) &&
+                  (item.key !== "metrics" || (metricsAvailable && categories.includes("metric"))),
+              )
+              .map((item) =>
+                showDelegatedResources && item.key === tab
+                  ? {
+                      ...item,
+                      children: (
+                        <Table<ResourceRow>
+                          {...tableProps}
+                          columns={delegatedColumns}
+                          dataSource={delegatedResources}
+                          pagination={{
+                            ...tableProps.pagination,
+                            total: delegatedResources.length,
+                          }}
+                          rowKey="objId"
+                        />
+                      ),
+                    }
+                  : item,
+              )}
             className={styles.matrixTabs}
           />
         </div>
@@ -1339,6 +1432,7 @@ export function WorkspacePermissionMatrixSection({
                         type: grant.subject_kind as SubjectType,
                         name: grant.subject_name || "",
                       });
+                      setDrawerEffect(grant.effect === "deny" ? "deny" : "allow");
                       if (target) setDrawerRow(target);
                     }}
                   >
@@ -1572,6 +1666,7 @@ export function WorkspacePermissionMatrixSection({
             objName={drawerRow.name}
             objSub={drawerRow.type === "knowledge_network" ? undefined : networkName}
             objectAuthorized={drawerRow.canAuthorize}
+            prefillEffect={drawerEffect}
             prefillGranteeId={drawerSubject?.id}
             prefillGranteeType={drawerSubject?.type}
             onClose={() => {
