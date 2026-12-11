@@ -559,9 +559,7 @@ describe("ResourcePreviewPanel", () => {
       expect(toggle).toBeDisabled();
       fireEvent.focus(toggle.closest("span[tabindex]")!);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        category === "table"
-          ? "dataCatalog.preview.queryOriginalAlreadyActive"
-          : "dataCatalog.preview.queryOriginalUnavailable",
+        "dataCatalog.preview.queryOriginalAlreadyActive",
       );
       fireEvent.click(toggle);
       expect(previewCatalogResourceMock).toHaveBeenCalledTimes(1);
@@ -642,6 +640,42 @@ describe("ResourcePreviewPanel", () => {
       expect(previewCatalogResourceMock).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("queries a saved SQL view without requiring derived source metadata", async () => {
+    previewCatalogResourceMock.mockResolvedValue({
+      rows: [{ id: 123 }],
+      total: 1,
+      querySource: "source",
+    });
+    render(
+      <ResourcePreviewPanel
+        active
+        resource={{
+          ...resource,
+          category: "logical_view",
+          logicalType: "query",
+          logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{orders}}" },
+          schema: [{ name: "id", type: "integer" }],
+          sourceResources: [{ id: "orders" }],
+        }}
+      />,
+    );
+    expect(await screen.findByRole("cell", { name: "123" })).toBeVisible();
+    expect(screen.getByText("dataCatalog.preview.dataSourceOriginal")).toBeVisible();
+    const toggle = screen.getByRole("checkbox", {
+      name: "dataCatalog.preview.queryOriginalSource",
+    });
+    expect(toggle).toBeDisabled();
+    fireEvent.focus(toggle.closest("span[tabindex]")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "dataCatalog.preview.queryOriginalAlreadyActive",
+    );
+    expect(previewCatalogResourceMock).toHaveBeenCalledWith(
+      resource.id,
+      expect.not.objectContaining({ ignoreLocalIndex: true }),
+    );
+    expect(screen.queryByText("dataCatalog.preview.invalidViewMetadata")).not.toBeInTheDocument();
+  });
 
   it("reports initial preview failure through the query error and allows an explicit retry", async () => {
     const failure = Object.assign(new Error("source unavailable"), {

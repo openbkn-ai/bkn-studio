@@ -95,8 +95,9 @@ export type CatalogResource = {
   /** Authoritative query availability of the Resource's local index. */
   localIndexStatus: ResourceLocalIndexStatus;
   /** Present on a logic view detail response. List results may only carry logicalType. */
-  logicalViewDefinition?: DerivedLogicalViewDefinition;
-  logicalType?: "derived" | "composite";
+  logicalViewDefinition?: DerivedLogicalViewDefinition | QueryLogicalViewDefinition;
+  logicalType?: "derived" | "composite" | "query";
+  sourceResources?: ViewSourceResource[];
   name: string;
   /** Effective operations for the current account on this Resource. */
   operations?: string[];
@@ -156,22 +157,57 @@ export type ResourceUpdateInput = Omit<ResourceCreateInput, "schema"> & {
 export type DerivedLogicalViewDefinition = {
   sourceResourceId: string;
   filterCondition?: Record<string, unknown> | null;
+  query?: never;
 };
 
-export type DerivedViewInput = {
+export type QueryLogicalViewDefinition = {
+  queryFormat: "sql";
+  query: string;
+  sourceResourceId?: never;
+  filterCondition?: never;
+};
+
+export type ViewSourceResource = {
+  id: string;
+  name?: string;
+};
+
+type LogicalViewMetadataInput = {
   catalogId: string;
   description: string;
   enabled: boolean;
   name: string;
-  schema: ResourceSchemaField[];
-  sourceResourceId: string;
-  filterCondition?: Record<string, unknown> | null;
   tags: string[];
+};
+
+export type DerivedViewInput = LogicalViewMetadataInput & {
+  sourceResourceId: string;
+  schema: ResourceSchemaField[];
+  filterCondition?: Record<string, unknown> | null;
+};
+
+export type QueryViewDraftInput = LogicalViewMetadataInput & QueryLogicalViewDefinition;
+
+export type QueryViewSchemaField = Pick<
+  ResourceSchemaField,
+  "name" | "type" | "displayName" | "description"
+> & { filterable: boolean };
+
+export type QueryViewInput = QueryViewDraftInput & {
+  schema: QueryViewSchemaField[];
 };
 
 export type DerivedViewUpdateInput = DerivedViewInput & {
   expectedUpdateTime: number;
-  filterCondition?: Record<string, unknown> | null;
+};
+
+export type QueryViewUpdateInput = QueryViewInput & {
+  expectedUpdateTime: number;
+};
+
+export type SqlViewPreview = {
+  schema: ResourceSchemaField[];
+  rows: Record<string, unknown>[];
 };
 
 export type ResourcePreviewQuery = {

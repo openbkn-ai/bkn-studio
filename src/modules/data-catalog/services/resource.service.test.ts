@@ -331,7 +331,9 @@ describe("resource.service · previewCatalogResource", () => {
     const index = mockResources.findIndex((item) => item.id === "res-query-source-fulltext-view");
     const original = mockResources[index];
     const view = await getCatalogResource(original.id);
-    const source = await getCatalogResource(view.logicalViewDefinition!.sourceResourceId);
+    const sourceId = view.logicalViewDefinition?.sourceResourceId;
+    if (!sourceId) throw new Error("Expected a derived view source.");
+    const source = await getCatalogResource(sourceId);
     const parsed = parseFilterCondition(view.logicalViewDefinition!.filterCondition, "local_index");
     expect(parsed).not.toBeNull();
     try {
@@ -455,11 +457,13 @@ describe("resource.service · previewCatalogResource", () => {
   it("refreshes a mock view's source category when changing its source", async () => {
     vi.resetModules();
     vi.stubEnv("VITE_USE_MOCK", "true");
-    const { createDerivedView, updateDerivedView, deleteCatalogResource } =
+    const { createDerivedView, getCatalogResource, updateDerivedView, deleteCatalogResource } =
       await import("@/modules/data-catalog/services/resource.service");
     const { mockResources } = await import("@/modules/data-catalog/services/mock-db");
     const source = mockResources.find((item) => item.id === "res-kn-chunks")!;
+    const localTable = mockResources.find((item) => item.id === "res-customers")!;
     const originalCategory = source.category;
+    const originalTableCatalog = localTable.catalogId;
     source.category = "index";
     let createdId: string | undefined;
     try {
@@ -472,24 +476,36 @@ describe("resource.service · previewCatalogResource", () => {
         tags: [],
         schema: [{ name: "id", originalName: "chunk_id", type: "string" }],
       };
-      const created = await createDerivedView(input);
-      createdId = created.id;
+      const { id } = await createDerivedView(input);
+      createdId = id;
+      const created = await getCatalogResource(id);
       expect(created.sourceMetadata?.sourceCategory).toBe("index");
-      const updated = await updateDerivedView(created.id, {
+      const replacement = {
         ...input,
-        sourceResourceId: "res-customers",
+        sourceResourceId: localTable.id,
         schema: [{ name: "id", originalName: "customer_id", type: "integer", filterable: true }],
         expectedUpdateTime: created.expectedUpdateTime,
+      };
+      await expect(updateDerivedView(created.id, replacement)).rejects.toMatchObject({
+        response: {
+          status: 400,
+          data: { error_code: "VegaBackend.LogicalView.InvalidParameter.LogicDefinition" },
+        },
       });
+      localTable.catalogId = created.catalogId;
+      await updateDerivedView(created.id, replacement);
+      const updated = await getCatalogResource(id);
       expect(updated?.sourceMetadata?.sourceCategory).toBe("table");
-      const restored = await updateDerivedView(created.id, {
+      await updateDerivedView(created.id, {
         ...input,
         schema: created.schema,
-        expectedUpdateTime: updated!.expectedUpdateTime,
+        expectedUpdateTime: updated.expectedUpdateTime,
       });
+      const restored = await getCatalogResource(id);
       expect(restored?.sourceMetadata?.sourceCategory).toBe("index");
     } finally {
       source.category = originalCategory;
+      localTable.catalogId = originalTableCatalog;
       if (createdId) await deleteCatalogResource(createdId);
     }
   });
@@ -539,17 +555,18 @@ describe("resource.service · previewCatalogResource", () => {
         },
         [{ name: "customer_id", type: "integer" }],
       );
-      const updated = await updateDerivedView(created.id, {
-        catalogId: created.catalogId,
-        description: created.description,
+      await updateDerivedView(created.id, {
+        catalogId: saved.catalogId,
+        description: saved.description,
         enabled: true,
-        expectedUpdateTime: created.expectedUpdateTime,
+        expectedUpdateTime: saved.expectedUpdateTime,
         filterCondition: updatedFilter,
-        name: created.name,
-        schema: created.schema,
+        name: saved.name,
+        schema: saved.schema,
         sourceResourceId: "res-customers",
         tags: [],
       });
+      const updated = await getCatalogResource(created.id);
       expect(
         parseFilterCondition(updated?.logicalViewDefinition?.filterCondition)?.children[0],
       ).toMatchObject({ value: "9007199254740995" });
@@ -644,6 +661,7 @@ describe("resource.service · previewCatalogResource", () => {
     const { mockResources } = await import("@/modules/data-catalog/services/mock-db");
     const resource = mockResources.find((item) => item.id === "res-high-value-orders-view")!;
     const originalDefinition = resource.logicalViewDefinition;
+    if (!originalDefinition?.sourceResourceId) throw new Error("Expected a derived view source.");
     const source = mockResources.find((item) => item.id === originalDefinition?.sourceResourceId)!;
     const originalCount = source.rowCount;
     source.rowCount = 1;
@@ -652,7 +670,7 @@ describe("resource.service · previewCatalogResource", () => {
       const excludesAll = { field: "amount", operation: "<", value: 0 };
       for (const fixedUnsupported of [true, false]) {
         resource.logicalViewDefinition = {
-          ...originalDefinition!,
+          ...originalDefinition,
           filterCondition: fixedUnsupported ? unsupported : excludesAll,
         };
         await expect(
@@ -772,7 +790,8 @@ describe("resource.service · previewCatalogResource", () => {
           operation === "contain" ? "value_1" : "value_2",
         ]);
         expect(result.querySource).toBe(route === "index" ? "source" : "local_index");
-        expect(created.sourceMetadata?.sourceCategory).toBe(route === "index" ? "index" : "table");
+        const view = mockResources.find((resource) => resource.id === created.id);
+        expect(view?.sourceMetadata?.sourceCategory).toBe(route === "index" ? "index" : "table");
       } finally {
         Object.assign(source, original);
         if (createdId) await deleteCatalogResource(createdId);
@@ -943,7 +962,7 @@ describe("resource.service · previewCatalogResource", () => {
   });
 });
 
-describe("resource.service · derived view contract", () => {
+describe("resource.service · logical view contract", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("VITE_USE_MOCK", "false");
@@ -954,6 +973,311 @@ describe("resource.service · derived view contract", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("returns the current name of a visible mock derived view source", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    vi.stubEnv("VITE_MOCK_USER", "admin");
+    const { getCatalogResource } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
+    const viewId = "res-filter-compatible-view";
+    const sourceId = "res-filter-orders";
+    const sourceIndex = mockResources.findIndex((resource) => resource.id === sourceId);
+    const source = mockResources[sourceIndex];
+
+    expect((await getCatalogResource(viewId))?.sourceResources).toEqual([
+      { id: sourceId, name: "filter_demo_orders" },
+    ]);
+    try {
+      mockResources[sourceIndex] = { ...source, name: "renamed_orders" };
+      expect((await getCatalogResource(viewId))?.sourceResources).toEqual([
+        { id: sourceId, name: "renamed_orders" },
+      ]);
+      mockResources[sourceIndex] = { ...source, operations: ["query_data"] };
+      expect((await getCatalogResource(viewId))?.sourceResources).toEqual([{ id: sourceId }]);
+    } finally {
+      mockResources[sourceIndex] = source;
+    }
+  });
+
+  it("lists the MariaDB SQL view fixture and reopens edits saved in mock mode", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    vi.stubEnv("VITE_MOCK_USER", "admin");
+    const { getCatalogResource, listCatalogResourcePage, previewQueryView, updateQueryView } =
+      await import("./resource.service");
+    const id = "res-orders-with-customer-sql";
+    const page = await listCatalogResourcePage({
+      catalogId: "cat-001",
+      category: "logical_view",
+      keyword: "orders_with_customer_sql",
+    });
+    expect(page.items.map(({ id, logicalType }) => ({ id, logicalType }))).toEqual([
+      { id, logicalType: "query" },
+    ]);
+    const initial = await getCatalogResource(id);
+    expect(initial?.sourceResources).toEqual([
+      { id: "res-orders", name: "orders" },
+      { id: "res-customers", name: "customers" },
+    ]);
+    const draft = {
+      catalogId: "cat-001",
+      description: "Edited SQL view fixture",
+      enabled: true,
+      expectedUpdateTime: initial.expectedUpdateTime,
+      name: "edited_orders_sql",
+      queryFormat: "sql" as const,
+      query:
+        "SELECT order_id, 'Unknown' AS customer_name, amount FROM {{res-orders}} /* {{res-customers}} */",
+      tags: ["demo"],
+    };
+    const preview = await previewQueryView(draft, id);
+    expect(
+      preview.schema.map(({ name, type, filterable }) => ({ name, type, filterable })),
+    ).toEqual(initial.schema.map(({ name, type, filterable }) => ({ name, type, filterable })));
+    expect(preview.rows).toHaveLength(3);
+    const input = {
+      ...draft,
+      schema: preview.schema.map((field) => ({
+        ...field,
+        filterable: false,
+        displayName: "Edited " + field.name,
+        description: "Fixture metadata",
+      })),
+    };
+    await expect(
+      updateQueryView(id, { ...input, schema: [...input.schema].reverse() }),
+    ).rejects.toMatchObject({
+      response: { status: 409, data: { error_code: "VegaBackend.LogicalView.SchemaMismatch" } },
+    });
+    for (const [firstLabel, secondLabel] of [
+      [" Shared ", "Shared"],
+      [" customer_name ", " "],
+    ]) {
+      const schema = input.schema.map((field, index) => ({
+        ...field,
+        displayName: [firstLabel, secondLabel][index] ?? field.displayName,
+      }));
+      await expect(updateQueryView(id, { ...input, schema })).rejects.toMatchObject({
+        response: {
+          status: 400,
+          data: { error_code: "VegaBackend.LogicalView.Duplicated.FieldDisplayName" },
+        },
+      });
+    }
+    await updateQueryView(id, input);
+    expect(await getCatalogResource(id)).toMatchObject({
+      name: draft.name,
+      description: draft.description,
+      logicalViewDefinition: { queryFormat: "sql", query: draft.query },
+      schema: input.schema,
+      sourceResources: [{ id: "res-orders", name: "orders" }],
+    });
+    await expect(updateQueryView(id, input)).rejects.toMatchObject({ response: { status: 409 } });
+  });
+
+  it("rejects foreign sources until a saved view is repaired within its catalog", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    vi.stubEnv("VITE_MOCK_USER", "admin");
+    const { mockResources } = await import("./mock-db");
+    const { getCatalogResource, previewCatalogResource, previewQueryView, updateQueryView } =
+      await import("./resource.service");
+    const id = "res-orders-with-customer-sql";
+    const foreign = mockResources.find((resource) => resource.id === "res-customers")!;
+    foreign.catalogId = "other-catalog";
+    const saved = await getCatalogResource(id);
+    const draft = {
+      catalogId: saved.catalogId,
+      description: saved.description,
+      enabled: true,
+      name: saved.name,
+      queryFormat: "sql" as const,
+      query: saved.logicalViewDefinition!.query!,
+      tags: saved.tags ?? [],
+    };
+    const request = {
+      ...draft,
+      expectedUpdateTime: saved.expectedUpdateTime,
+      schema: saved.schema.map((field) => ({ ...field, filterable: field.filterable ?? false })),
+    };
+    const dataPage = { limit: 20, offset: 0 };
+    await expect(previewCatalogResource(id, dataPage)).rejects.toMatchObject({
+      response: { status: 400, data: { error_code: "VegaBackend.LogicalView.DefinitionInvalid" } },
+    });
+    for (const write of [() => previewQueryView(draft, id), () => updateQueryView(id, request)]) {
+      await expect(write()).rejects.toMatchObject({
+        response: {
+          status: 400,
+          data: { error_code: "VegaBackend.LogicalView.InvalidParameter.LogicDefinition" },
+        },
+      });
+    }
+    const query = "SELECT order_id, 'Unknown' AS customer_name, amount FROM {{res-orders}}";
+    const preview = await previewQueryView({ ...draft, query }, id);
+    expect(preview.schema.map(({ name }) => name)).toEqual(saved.schema.map(({ name }) => name));
+    await expect(updateQueryView(id, { ...request, query })).resolves.toEqual({ id });
+    expect((await getCatalogResource(id)).sourceResources).toEqual([
+      { id: "res-orders", name: "orders" },
+    ]);
+    await expect(previewCatalogResource(id, dataPage)).resolves.toMatchObject({ total: 3 });
+  });
+
+  it("previews an unnamed draft with precise numeric and null results", async () => {
+    const { previewQueryView } = await import("./resource.service");
+    postMock.mockImplementationOnce(
+      (_url: string, _body: unknown, config: { transformResponse: (data: unknown) => unknown }) =>
+        Promise.resolve({
+          data: config.transformResponse(
+            '{"schema_definition":[{"name":"amount","type":"integer"}],"entries":[{"amount":9007199254740993},{"amount":null}]}',
+          ),
+        }),
+    );
+    const preview = await previewQueryView({
+      catalogId: "cat",
+      name: "",
+      description: "",
+      tags: [],
+      enabled: true,
+      queryFormat: "sql",
+      query: "SELECT amount FROM {{src}}",
+    });
+    expect(postMock.mock.calls[0][1]).not.toHaveProperty("id");
+    expect(postMock.mock.calls[0][1]).not.toHaveProperty("expected_update_time");
+    expect(preview.rows).toEqual([{ amount: "9007199254740993" }, { amount: null }]);
+  });
+
+  it("previews SQL without a schema and saves the confirmed ordered metadata", async () => {
+    const { previewQueryView, createQueryView, getCatalogResource, updateQueryView } =
+      await import("./resource.service");
+    const sql =
+      "SELECT SUBSTR(code, 1, 2) AS region, amount FROM {{src}} UNION ALL SELECT region, amount FROM {{archive}}";
+    const definition = { query_format: "sql", query: sql };
+    const sourceResources = [{ id: "src", name: "Orders" }, { id: "archive" }];
+    const schema = [
+      { name: "region", type: "string", filterable: true },
+      { name: "amount", type: "integer", filterable: true },
+    ];
+    const input = {
+      catalogId: "cat",
+      enabled: false,
+      queryFormat: "sql" as const,
+      query: sql,
+      name: "regions",
+      description: "current definition",
+      tags: ["new-tag"],
+    };
+    const saveInput = {
+      ...input,
+      schema: [
+        {
+          name: "region",
+          type: "string",
+          filterable: false,
+          displayName: "Sales Region",
+          description: "First two characters",
+        },
+        { name: "amount", type: "integer", filterable: true },
+      ],
+    };
+    const confirmedSchema = [
+      {
+        name: "region",
+        type: "string",
+        filterable: false,
+        display_name: "Sales Region",
+        description: "First two characters",
+      },
+      {
+        name: "amount",
+        type: "integer",
+        filterable: true,
+        display_name: "amount",
+        description: "",
+      },
+    ];
+    postMock.mockResolvedValueOnce({ data: { schema_definition: schema, entries: [] } });
+    const result = await previewQueryView(input, "view");
+    expect(postMock.mock.calls[0]?.slice(0, 2)).toEqual([
+      "/vega-backend/v1/resources/preview",
+      {
+        id: "view",
+        catalog_id: "cat",
+        category: "logical_view",
+        logical_type: "query",
+        logical_view_definition: definition,
+        description: input.description,
+        enabled: input.enabled,
+        name: input.name,
+        tags: input.tags,
+      },
+    ]);
+    expect(result).toMatchObject({ schema, rows: [] });
+    postMock.mockResolvedValueOnce({ data: { id: "view" } });
+    getMock.mockResolvedValue({
+      data: {
+        entries: [
+          {
+            id: "view",
+            name: input.name,
+            category: "logical_view",
+            logical_type: "query",
+            catalog_id: "cat",
+            schema_definition: confirmedSchema,
+            logical_view_definition: definition,
+            source_resources: sourceResources,
+          },
+        ],
+      },
+    });
+    await expect(createQueryView(saveInput)).resolves.toEqual({ id: "view" });
+    expect(getMock).not.toHaveBeenCalled();
+    const saved = await getCatalogResource("view");
+    expect(saved.logicalType).toBe("query");
+    expect(saved.logicalViewDefinition).toEqual({ queryFormat: "sql", query: sql });
+    expect(saved.sourceResources).toEqual(sourceResources);
+    const updatedSql = sql.replace("{{archive}}", "{{active}}");
+    const updatedDefinition = { ...definition, query: updatedSql };
+    const updatedSources = [
+      { id: "src", name: "Orders" },
+      { id: "active", name: "Active orders" },
+    ];
+    putMock.mockResolvedValueOnce({ data: {} });
+    getMock.mockRejectedValueOnce(new Error("Could not read saved view")).mockResolvedValueOnce({
+      data: {
+        entries: [
+          {
+            id: "view",
+            name: input.name,
+            category: "logical_view",
+            logical_type: "query",
+            catalog_id: "cat",
+            schema_definition: confirmedSchema,
+            logical_view_definition: updatedDefinition,
+            source_resources: updatedSources,
+          },
+        ],
+      },
+    });
+    await expect(
+      updateQueryView("view", { ...saveInput, query: updatedSql, expectedUpdateTime: 123 }),
+    ).resolves.toEqual({ id: "view" });
+    expect(getMock).toHaveBeenCalledTimes(1);
+    await expect(getCatalogResource("view")).rejects.toThrow("Could not read saved view");
+    const edited = await getCatalogResource("view");
+    expect(edited?.schema).toMatchObject(saveInput.schema);
+    expect(edited?.sourceResources).toEqual(updatedSources);
+    for (const body of [postMock.mock.calls[1][1], putMock.mock.calls[0][1]]) {
+      expect(body).toHaveProperty("schema_definition", confirmedSchema);
+      expect(body).not.toHaveProperty("source_resources");
+    }
+    const createdDraft = postMock.mock.calls[1][1] as Record<string, unknown>;
+    expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
+    expect(createdDraft.enabled).toBe(true);
+    expect(putMock.mock.calls[0][1]).toEqual({
+      ...createdDraft,
+      enabled: input.enabled,
+      expected_update_time: 123,
+      logical_view_definition: updatedDefinition,
+    });
   });
 
   it("creates a view with source bindings, a custom display name, and tags", async () => {
@@ -976,7 +1300,8 @@ describe("resource.service · derived view contract", () => {
         ],
       },
     });
-    const { createDerivedView } = await import("@/modules/data-catalog/services/resource.service");
+    const { createDerivedView, getCatalogResource } =
+      await import("@/modules/data-catalog/services/resource.service");
 
     const created = await createDerivedView({
       catalogId: "cat-1",
@@ -991,7 +1316,7 @@ describe("resource.service · derived view contract", () => {
     expect(postMock.mock.calls[0]?.[1]).toMatchObject({
       catalog_id: "cat-1",
       category: "logical_view",
-      enabled: false,
+      enabled: true,
       logical_type: "derived",
       logical_view_definition: { source_resource_id: "source-1" },
       tags: ["orders"],
@@ -1006,8 +1331,11 @@ describe("resource.service · derived view contract", () => {
       schema_definition: Array<Record<string, unknown>>;
     };
     expect(createPayload.schema_definition[0]).not.toHaveProperty("features");
-    expect(created.logicalViewDefinition?.sourceResourceId).toBe("source-1");
-    expect(created.schema[0]?.displayName).toBe("Order ID");
+    expect(created).toEqual({ id: "view-1" });
+    expect(getMock).not.toHaveBeenCalled();
+    const detail = await getCatalogResource(created.id);
+    expect(detail.logicalViewDefinition?.sourceResourceId).toBe("source-1");
+    expect(detail.schema[0]?.displayName).toBe("Order ID");
   });
 
   it("preserves a nested fixed filter in a complete PUT", async () => {
@@ -2245,6 +2573,8 @@ describe("resource.service · mock SQL LIKE", () => {
     const { createDerivedView, updateDerivedView } = await import("./resource.service");
     const { mockResources, subscribeMockDb } = await import("./mock-db");
     const view = mockResources.find((resource) => resource.id === "res-query-source-switch-view")!;
+    const sourceResourceId = view.logicalViewDefinition?.sourceResourceId;
+    if (!sourceResourceId) throw new Error("Expected a derived view source.");
     const before = structuredClone(mockResources);
     const changed = vi.fn();
     const unsubscribe = subscribeMockDb(changed);
@@ -2253,7 +2583,7 @@ describe("resource.service · mock SQL LIKE", () => {
       name: view.name,
       description: view.description,
       enabled: true,
-      sourceResourceId: view.logicalViewDefinition!.sourceResourceId,
+      sourceResourceId,
       schema: view.schema,
       tags: view.tags ?? [],
       filterCondition: {
@@ -2364,7 +2694,7 @@ describe("resource.service · mock filterability", () => {
           : service.updateDerivedView(current.id, input);
       await vi.runAllTimersAsync();
       const updated = await pending;
-      expect(updated?.schema).toEqual(input.schema);
+      expect(updated?.id).toBe(current.id);
       expect(mockResources.find((resource) => resource.id === current.id)?.schema).toEqual(
         input.schema,
       );
@@ -2551,9 +2881,10 @@ describe("resource.service · mock filterability", () => {
         tags: [],
       });
       await vi.runAllTimersAsync();
-      const created = await pending;
+      const { id } = await pending;
+      const created = mockResources.find((resource) => resource.id === id);
 
-      expect(created.schema).toMatchObject([
+      expect(created?.schema).toMatchObject([
         { name: "public_id", originalName: nativeName ?? "source_id", filterable: expected },
       ]);
       expect(schema).toEqual(beforeInput);
@@ -2597,10 +2928,11 @@ describe("resource.service · mock filterability", () => {
 
   it("completes derived view defaults without reopening an explicitly disabled field", async () => {
     const { createDerivedView } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
     const pending = createDerivedView({
       catalogId: "cat-001",
       description: "",
-      enabled: true,
+      enabled: false,
       name: "mock-filterability-view",
       schema: [
         { name: "record_id", originalName: "id", type: "integer" },
@@ -2610,9 +2942,11 @@ describe("resource.service · mock filterability", () => {
       tags: [],
     });
     await vi.runAllTimersAsync();
-    const created = await pending;
+    const { id } = await pending;
+    const created = mockResources.find((resource) => resource.id === id);
 
-    expect(created.schema).toMatchObject([
+    expect(created?.enabled).toBe(true);
+    expect(created?.schema).toMatchObject([
       { name: "record_id", filterable: true },
       { name: "content", filterable: false },
     ]);

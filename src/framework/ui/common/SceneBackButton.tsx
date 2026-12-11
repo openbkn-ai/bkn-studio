@@ -16,15 +16,17 @@ import styles from "./SceneBackButton.module.css";
 type SceneBackButtonProps = {
   children?: ReactNode;
   className?: string;
+  disabled?: boolean;
   onClick: () => void;
 };
 
-export function SceneBackButton({ children, className, onClick }: SceneBackButtonProps) {
+export function SceneBackButton({ children, className, disabled, onClick }: SceneBackButtonProps) {
   const { t } = useTranslation();
 
   return (
     <AppButton
       className={[styles.backButton, className].filter(Boolean).join(" ")}
+      disabled={disabled}
       icon={<ArrowLeftOutlined />}
       onClick={onClick}
     >

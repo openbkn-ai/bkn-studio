@@ -578,6 +578,47 @@ export const mockResources: CatalogResource[] = [
     rowCount: 256,
     expectedUpdateTime: minutesAgo(9),
   }),
+  makeResource({
+    id: "res-orders-with-customer-sql",
+    catalogId: "cat-001",
+    name: "orders_with_customer_sql",
+    category: "logical_view",
+    logicalType: "query",
+    sourceIdentifier: "res-orders-with-customer-sql",
+    logicalViewDefinition: {
+      queryFormat: "sql",
+      query: [
+        "SELECT o.order_id, c.name AS customer_name, o.amount",
+        "FROM {{res-orders}} AS o",
+        "LEFT JOIN {{res-customers}} AS c ON o.customer_id = c.customer_id",
+      ].join("\n"),
+    },
+    sourceResources: [
+      { id: "res-orders", name: "orders" },
+      { id: "res-customers", name: "customers" },
+    ],
+    description: "SQL 查询视图界面样例。输出字段和数据样例由 Mock 提供。",
+    tags: ["demo", "sql"],
+    status: "active",
+    operations: ["view_detail", "query_data", "modify", "delete"],
+    schema: [
+      { name: "order_id", displayName: "订单 ID", type: "integer", originalType: "bigint" },
+      {
+        name: "customer_name",
+        displayName: "客户名称",
+        type: "string",
+        originalType: "varchar(128)",
+      },
+      { name: "amount", displayName: "订单金额", type: "decimal", originalType: "decimal(18,2)" },
+    ].map((field) => ({
+      ...field,
+      description: "",
+      originalName: field.name,
+      originalDescription: "",
+    })),
+    rowCount: 3,
+    expectedUpdateTime: minutesAgo(3),
+  }),
   ...querySourceDemoTables,
   ...querySourceDemoViews,
   makeResource({
