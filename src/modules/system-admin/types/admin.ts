@@ -31,6 +31,8 @@ export type AdminUser = {
   departmentNames?: string[];
   email: string;
   enabled: boolean;
+  expiresAt?: string | null;
+  status?: "enabled" | "disabled" | "expired";
   id: string;
   name: string;
   /** Role IDs directly bound to this user through role-bindings, excluding inherited department roles. */
@@ -84,7 +86,12 @@ export type DeptTreeEntry = {
   depth: number;
 };
 
-export type CreateUserInput = {
+export type AccountValidityInput = {
+  validityDays?: number;
+  expiresAt?: string | null;
+};
+
+export type CreateUserInput = AccountValidityInput & {
   account: string;
   departmentIds: string[];
   email: string;
@@ -94,7 +101,7 @@ export type CreateUserInput = {
   telephone: string;
 };
 
-export type UpdateUserInput = {
+export type UpdateUserInput = AccountValidityInput & {
   /** Replacement semantics: an array replaces the whole set, [] clears it, and omission is decided by the caller. */
   departmentIds: string[];
   email?: string;

@@ -34,6 +34,7 @@ import { DepartmentFormDrawer } from "@/modules/system-admin/components/Departme
 import { DepartmentNavTree } from "@/modules/system-admin/components/DepartmentNavTree";
 import { DeptMembersModal } from "@/modules/system-admin/components/DeptMembersModal";
 import { ResetPasswordModal } from "@/modules/system-admin/components/ResetPasswordModal";
+import { extensionSlot } from "@/framework/extension/registry";
 import { UserFormDrawer } from "@/modules/system-admin/components/UserFormDrawer";
 import { UserRolesDrawer } from "@/modules/system-admin/components/UserRolesDrawer";
 import {
@@ -107,6 +108,7 @@ function renderSummaryNameList(
 }
 
 export function UserManagementScene() {
+  const AccountExpiryStatus = extensionSlot("userAccountExpiryStatus");
   const { t, i18n } = useTranslation();
   const { message, modal, runtimeConfig } = useAppServices();
   const userPermissions = runtimeConfig.currentUser.permissions;
@@ -529,19 +531,22 @@ export function UserManagementScene() {
     {
       title: t("systemAdmin.users.columns.status"),
       key: "status",
-      width: 88,
-      render: (_, user) => (
-        <Tag
-          className={[
-            styles.statusTag,
-            user.enabled ? styles.statusEnabled : styles.statusDisabled,
-          ].join(" ")}
-        >
-          {user.enabled
-            ? t("systemAdmin.users.statusEnabled")
-            : t("systemAdmin.users.statusDisabled")}
-        </Tag>
-      ),
+      width: AccountExpiryStatus ? 152 : 88,
+      render: (_, user) =>
+        AccountExpiryStatus && user.expiresAt ? (
+          <AccountExpiryStatus user={user} />
+        ) : (
+          <Tag
+            className={[
+              styles.statusTag,
+              user.enabled ? styles.statusEnabled : styles.statusDisabled,
+            ].join(" ")}
+          >
+            {user.enabled
+              ? t("systemAdmin.users.statusEnabled")
+              : t("systemAdmin.users.statusDisabled")}
+          </Tag>
+        ),
     },
     {
       title: t("systemAdmin.users.columns.updateTime"),
