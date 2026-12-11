@@ -14,6 +14,17 @@ const mocks = vi.hoisted(() => ({
   createUser: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  validityField: false,
+}));
+vi.mock("@/framework/extension/registry", () => ({
+  extensionSlot: (key: string) =>
+    key === "userAccountValidityField" && mocks.validityField
+      ? ({ onChange }: { onChange?: (value: { expiresAt: string }) => void }) => (
+          <button type="button" onClick={() => onChange?.({ expiresAt: "2000-01-01T00:00:00Z" })}>
+            select expired time
+          </button>
+        )
+      : undefined,
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -44,6 +55,7 @@ const user: AdminUser = {
 describe("UserFormDrawer external profiles", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.validityField = false;
     mocks.getUser.mockResolvedValue(user);
     mocks.updateUser.mockResolvedValue(undefined);
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -92,5 +104,20 @@ describe("UserFormDrawer external profiles", () => {
       <UserFormDrawer user={unknown} departments={[]} onClose={vi.fn()} onSaved={vi.fn()} open />,
     );
     expect(screen.getByLabelText("systemAdmin.users.drawer.displayName")).toBeDisabled();
+  });
+  it("rejects a custom expiry in the past before submitting", async () => {
+    mocks.validityField = true;
+    const local = { ...user, source: "local" };
+    mocks.getUser.mockResolvedValue(local);
+    render(
+      <UserFormDrawer user={local} departments={[]} onClose={vi.fn()} onSaved={vi.fn()} open />,
+    );
+    await waitFor(() => expect(mocks.getUser).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "select expired time" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(
+      await screen.findByText("systemAdmin.users.drawer.expiryMustBeFuture"),
+    ).toBeInTheDocument();
+    expect(mocks.updateUser).not.toHaveBeenCalled();
   });
 });

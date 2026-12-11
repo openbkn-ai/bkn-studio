@@ -10,9 +10,14 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { extensionSlot } from "@/framework/extension/registry";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { createUser, getUser, updateUser } from "@/modules/system-admin/services/admin.service";
-import type { AdminDepartment, AdminUser } from "@/modules/system-admin/types/admin";
+import type {
+  AccountValidityInput,
+  AdminDepartment,
+  AdminUser,
+} from "@/modules/system-admin/types/admin";
 import { extractSystemAdminErrorMessage } from "@/modules/system-admin/utils/system-admin-error-message";
 
 import drawerStyles from "@/modules/system-admin/components/UserFormDrawer.module.css";
@@ -24,6 +29,7 @@ type UserFormValues = {
   name: string;
   password: string;
   telephone: string;
+  validity?: AccountValidityInput;
 };
 
 type UserFormDrawerProps = {
@@ -109,6 +115,9 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
   const [seeding, setSeeding] = useState(false);
   const isEdit = Boolean(user);
   const external = Boolean(user && user.source !== "local");
+  const AccountValidityField = extensionSlot("userAccountValidityField");
+  const AccountExpiryStatus = extensionSlot("userAccountExpiryStatus");
+  const [deadline, setDeadline] = useState<string | null | undefined>(undefined);
 
   // TreeSelect uses a real tree (not flat indents).
   const deptTreeData = useMemo(() => buildDeptTreeData(departments, null), [departments]);
@@ -124,6 +133,8 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
       telephone: user?.telephone ?? "",
       password: "",
     });
+    form.resetFields(["validity"]);
+    setDeadline(user?.expiresAt);
     setDeptIds(user?.departmentIds ?? []);
     if (user) {
       setSeeding(true);
@@ -136,6 +147,7 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
             telephone: detail.telephone,
           });
           setDeptIds(detail.departmentIds ?? []);
+          setDeadline(detail.expiresAt);
         })
         .catch(() => undefined)
         .finally(() => setSeeding(false));
@@ -147,48 +159,53 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
       return;
     }
 
-    void form.validateFields().then(async (values) => {
-      setSubmitting(true);
-      try {
-        if (isEdit && user) {
-          await updateUser(
-            user.id,
-            {
-              ...(external
-                ? {}
-                : {
-                    name: values.name.trim(),
-                    email: values.email.trim(),
-                    telephone: values.telephone.trim(),
-                  }),
-              departmentIds: deptIds,
-            },
-            { skipErrorToast: true },
-          );
-          message.success(t("systemAdmin.users.toast.userSaved"));
-        } else {
-          await createUser(
-            {
-              account: values.account.trim(),
-              name: values.name.trim(),
-              email: values.email.trim(),
-              telephone: values.telephone.trim(),
-              password: values.password,
-              departmentIds: deptIds,
-              roleIds: [],
-            },
-            { skipErrorToast: true },
-          );
-          message.success(t("systemAdmin.users.toast.userCreated"));
+    void form
+      .validateFields()
+      .then(async (values) => {
+        setSubmitting(true);
+        try {
+          if (isEdit && user) {
+            await updateUser(
+              user.id,
+              {
+                ...(external
+                  ? {}
+                  : {
+                      name: values.name.trim(),
+                      email: values.email.trim(),
+                      telephone: values.telephone.trim(),
+                    }),
+                departmentIds: deptIds,
+                ...values.validity,
+              },
+              { skipErrorToast: true },
+            );
+            message.success(t("systemAdmin.users.toast.userSaved"));
+          } else {
+            await createUser(
+              {
+                account: values.account.trim(),
+                name: values.name.trim(),
+                email: values.email.trim(),
+                telephone: values.telephone.trim(),
+                password: values.password,
+                departmentIds: deptIds,
+                roleIds: [],
+                ...values.validity,
+              },
+              { skipErrorToast: true },
+            );
+            message.success(t("systemAdmin.users.toast.userCreated"));
+          }
+          onSaved();
+          onClose();
+        } catch (error) {
+          void message.error(extractSystemAdminErrorMessage(error));
+        } finally {
+          setSubmitting(false);
         }
-        onSaved();
-        onClose();
-      } catch (error) {
-        void message.error(extractSystemAdminErrorMessage(error));
-      } finally {
-        setSubmitting(false);
-      }
-    });
+      })
+      .catch(() => undefined);
   };
 
   const optionalSuffix = (
@@ -245,16 +262,20 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
                 <div className={drawerStyles.summaryTopRow}>
                   <h3 className={drawerStyles.summaryTitle}>{displayName}</h3>
                   <div className={drawerStyles.summaryMeta}>
-                    <Tag
-                      className={[
-                        styles.statusTag,
-                        user.enabled ? styles.statusEnabled : styles.statusDisabled,
-                      ].join(" ")}
-                    >
-                      {user.enabled
-                        ? t("systemAdmin.users.statusEnabled")
-                        : t("systemAdmin.users.statusDisabled")}
-                    </Tag>
+                    {AccountExpiryStatus && user.expiresAt ? (
+                      <AccountExpiryStatus user={user} />
+                    ) : (
+                      <Tag
+                        className={[
+                          styles.statusTag,
+                          user.enabled ? styles.statusEnabled : styles.statusDisabled,
+                        ].join(" ")}
+                      >
+                        {user.enabled
+                          ? t("systemAdmin.users.statusEnabled")
+                          : t("systemAdmin.users.statusDisabled")}
+                      </Tag>
+                    )}
                     {user.builtin ? (
                       <Tag className={styles.roleTag}>{t("systemAdmin.users.builtin")}</Tag>
                     ) : null}
@@ -285,6 +306,28 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
             layout="vertical"
             requiredMark={false}
           >
+            {AccountValidityField && !external && !user?.builtin && user?.accountType !== "app" && (
+              <Form.Item
+                name="validity"
+                rules={[
+                  {
+                    validator: (_, value?: AccountValidityInput) => {
+                      if (value?.expiresAt === "") {
+                        return Promise.reject(new Error(t("common.required")));
+                      }
+                      if (value?.expiresAt && !(Date.parse(value.expiresAt) > Date.now())) {
+                        return Promise.reject(
+                          new Error(t("systemAdmin.users.drawer.expiryMustBeFuture")),
+                        );
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <AccountValidityField deadline={deadline} />
+              </Form.Item>
+            )}
             <FormSection
               description={t("systemAdmin.users.drawer.sectionBasicDesc")}
               title={t("systemAdmin.users.drawer.sectionBasic")}

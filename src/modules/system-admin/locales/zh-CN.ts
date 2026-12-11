@@ -929,6 +929,7 @@ export const systemAdminZhCN = {
         description: "为 {{account}} 分配直接绑定的角色，决定其平台权限。",
       },
       drawer: {
+        expiryMustBeFuture: "到期时间必须晚于当前时间",
         createTitle: "新建用户",
         editTitle: "编辑用户 · {{name}}",
         sectionBasic: "基本信息",

@@ -1002,6 +1002,7 @@ export const systemAdminEnUS = {
         description: "Assign direct role bindings for {{account}} to control platform permissions.",
       },
       drawer: {
+        expiryMustBeFuture: "Expiration time must be in the future",
         createTitle: "New User",
         editTitle: "Edit User · {{name}}",
         sectionBasic: "Basic information",
