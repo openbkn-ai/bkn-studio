@@ -6,7 +6,8 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
@@ -15,8 +16,13 @@ import type { CatalogRecord } from "@/shared/catalog";
 const getCatalogMock = vi.hoisted(() => vi.fn());
 const getResourceMock = vi.hoisted(() => vi.fn());
 const listResourcesMock = vi.hoisted(() => vi.fn());
+const previewSqlMock = vi.hoisted(() => vi.fn());
 const createViewMock = vi.hoisted(() => vi.fn());
 const updateViewMock = vi.hoisted(() => vi.fn());
+const createQueryViewMock = vi.hoisted(() => vi.fn());
+const updateQueryViewMock = vi.hoisted(() => vi.fn());
+const writeClipboardMock = vi.hoisted(() => vi.fn());
+const showMessageErrorMock = vi.hoisted(() => vi.fn());
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
 
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
@@ -39,9 +45,17 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
-    message: { success: vi.fn() },
+    message: { success: vi.fn(), error: showMessageErrorMock },
     modal: { confirm: ({ onOk }: { onOk: () => void }) => onOk() },
   }),
+}));
+
+vi.mock("@/framework/compat/clipboard", () => ({
+  writeTextToClipboard: writeClipboardMock,
+}));
+
+vi.mock("@/framework/monaco/MonacoEditor", () => ({
+  MonacoEditor: ({ fallback }: { fallback: ReactNode }) => fallback,
 }));
 
 vi.mock("@/shared/catalog", () => ({
@@ -54,14 +68,20 @@ vi.mock("@/modules/data-catalog/services/resource.service", () => ({
   getCatalogResource: getResourceMock,
   listCatalogResourcePage: listResourcesMock,
   createDerivedView: createViewMock,
+  previewQueryView: previewSqlMock,
   updateDerivedView: updateViewMock,
+  createQueryView: createQueryViewMock,
+  updateQueryView: updateQueryViewMock,
 }));
 
 import { ViewEditorScene } from "./ViewEditorScene";
+import styles from "./ViewEditorScene.module.css";
 
 const catalog = {
   id: "cat-1",
   name: "Orders",
+  category: "table",
+  type: "physical",
   builtin: false,
   enabled: true,
   status: "enabled",
@@ -96,6 +116,13 @@ function renderEditor(props: { catalogId?: string; resourceId?: string }) {
       <ViewEditorScene {...props} />
     </MemoryRouter>,
   );
+}
+
+async function addSqlSourceTable(name: string) {
+  fireEvent.mouseDown(
+    screen.getByLabelText("dataCatalog.viewEditor.sqlSourceSearch", { selector: "input" }),
+  );
+  fireEvent.click(await screen.findByText(name));
 }
 
 async function openDerivedEditorWithTwoFields() {
@@ -146,7 +173,686 @@ describe("ViewEditorScene", () => {
     );
     createViewMock.mockResolvedValue({ id: "view-1" });
     updateViewMock.mockResolvedValue({ id: "view-1" });
+    createQueryViewMock.mockResolvedValue({ id: "view-1" });
+    updateQueryViewMock.mockResolvedValue({ id: "view-1" });
+    writeClipboardMock.mockResolvedValue(undefined);
   });
+
+  it("blocks SQL creation in an index catalog and still allows derived views", async () => {
+    getCatalogMock.mockResolvedValue({ ...catalog, category: "index" });
+    renderEditor({ catalogId: "cat-1" });
+
+    const queryType = await screen.findByRole("button", {
+      name: /dataCatalog\.viewEditor\.queryType/,
+    });
+    expect(queryType).toBeDisabled();
+    expect(screen.getByText("dataCatalog.viewEditor.sqlRequiresTableCatalog")).toBeVisible();
+    fireEvent.click(queryType);
+    expect(screen.queryByRole("radio", { name: "SQL" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.derivedType"));
+    fireEvent.click(screen.getByText("common.next"));
+    expect(
+      screen.getByRole("combobox", { name: "dataCatalog.viewEditor.sourceSearch" }),
+    ).toBeEnabled();
+  });
+
+  it("creates a SQL view and ignores stale previews after the SQL changes", async () => {
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByText("common.next"));
+    expect(screen.getByText("dataCatalog.viewEditor.queryFormatRequired")).toBeTruthy();
+    expect(screen.queryByLabelText("dataCatalog.viewEditor.sqlMode")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    expect(screen.getByLabelText("dataCatalog.viewEditor.sqlSourceSearch")).toBeEnabled();
+    await addSqlSourceTable("public.orders");
+    const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(
+      /SELECT t1\.`id`\s+FROM \{\{source-1\}\} AS t1/,
+    );
+    expect(screen.getByText("orders", { selector: "strong" })).toBeVisible();
+    expect(screen.getByText("public.orders", { selector: "small" })).toBeVisible();
+    expect(screen.getByText("{{source-1}}", { selector: "code" })).toBeVisible();
+    const copyReference = screen.getByRole("button", {
+      name: "dataCatalog.viewEditor.sqlCopyReference",
+    });
+    const originalSql = editor.value;
+    fireEvent.click(copyReference);
+    expect(writeClipboardMock).toHaveBeenCalledWith("{{source-1}}");
+    expect(editor).toHaveValue(originalSql);
+    writeClipboardMock.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    fireEvent.click(copyReference);
+    await waitFor(() => expect(showMessageErrorMock).toHaveBeenCalledWith("common.copyFailed"));
+    const previewButton = screen.getByRole("button", {
+      name: "dataCatalog.viewEditor.runSqlPreview",
+    });
+    let complete!: (value: unknown) => void;
+    const pending = new Promise((resolve) => (complete = resolve));
+    previewSqlMock.mockReturnValueOnce(pending);
+    fireEvent.click(previewButton);
+    expect(previewSqlMock.mock.calls[0][0]).toEqual({
+      catalogId: "cat-1",
+      name: "",
+      description: "",
+      enabled: true,
+      tags: [],
+      query: editor.value,
+      queryFormat: "sql",
+    });
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.name"), {
+      target: { value: "regions" },
+    });
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.description"), {
+      target: { value: "current description" },
+    });
+    const status = screen.getByRole("switch", { name: "common.status" });
+    expect(status).toBeChecked();
+    expect(status).toBeDisabled();
+    const sql =
+      "SELECT orders.id AS region, orders.payload AS details FROM {{source-1}} AS orders JOIN {{source-2}} AS customers ON orders.id = customers.id";
+    fireEvent.change(editor, { target: { value: sql } });
+    await act(async () => {
+      complete({ schema: [{ name: "old", type: "int" }], rows: [{ old: 5 }] });
+      await pending;
+    });
+    expect(screen.queryByRole("columnheader", { name: "old (int)" })).toBeNull();
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.create"));
+    expect(createQueryViewMock).not.toHaveBeenCalled();
+    previewSqlMock.mockResolvedValueOnce({
+      schema: [
+        { name: "region", type: "integer", filterable: true },
+        { name: "details", type: "binary", filterable: false },
+      ],
+      rows: [],
+    });
+    fireEvent.click(previewButton);
+    expect(await screen.findByRole("columnheader", { name: "region (integer)" })).toBeTruthy();
+    expect(screen.getByText("dataCatalog.viewEditor.sqlNoRows")).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterable details" }),
+    ).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "dataCatalog.viewEditor.name" }), {
+      target: { value: "new name after preview" },
+    });
+    const regionDisplayName = screen.getByRole("textbox", {
+      name: "dataCatalog.resource.fieldDisplayName region",
+    });
+    fireEvent.change(regionDisplayName, { target: { value: " details " } });
+    expect(regionDisplayName).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText("dataCatalog.viewEditor.duplicateDisplayName")).toHaveLength(2);
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.create"));
+    expect(createQueryViewMock).not.toHaveBeenCalled();
+    fireEvent.change(regionDisplayName, { target: { value: "Business region" } });
+    expect(regionDisplayName).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "dataCatalog.resource.fieldDescription region" }),
+      {
+        target: { value: "Confirmed output region" },
+      },
+    );
+    fireEvent.click(
+      screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterable region" }),
+    );
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.create"));
+    await waitFor(() => expect(createQueryViewMock).toHaveBeenCalledTimes(1));
+    expect(previewSqlMock.mock.calls[1][0]).not.toHaveProperty("schema");
+    expect(createQueryViewMock.mock.calls[0][0]).toMatchObject({
+      description: "current description",
+      enabled: true,
+      name: "new name after preview",
+      query: sql,
+      queryFormat: "sql",
+      schema: [
+        {
+          name: "region",
+          type: "integer",
+          displayName: "Business region",
+          description: "Confirmed output region",
+          filterable: false,
+        },
+        { name: "details", type: "binary", filterable: false },
+      ],
+    });
+    expect(createViewMock).not.toHaveBeenCalled();
+    expect(createQueryViewMock.mock.calls[0][0]).not.toHaveProperty("sourceResourceId");
+    expect(createQueryViewMock.mock.calls[0][0]).not.toHaveProperty("filterCondition");
+  });
+
+  it("fixes the source catalog and inserts local self-joins and union branches", async () => {
+    const archive = {
+      ...source,
+      id: "archive",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+    };
+    listResourcesMock.mockResolvedValue({
+      items: [
+        source,
+        archive,
+        { ...source, id: "foreign", sourceIdentifier: "foreign.orders", catalogId: "other" },
+        { ...source, id: "private", sourceIdentifier: "private.orders", operations: [] },
+      ],
+      total: 4,
+    });
+    getResourceMock.mockImplementation((id) =>
+      Promise.resolve(id === archive.id ? archive : source),
+    );
+
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    expect(screen.getByText("dataCatalog.viewEditor.sqlSourceCatalog")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "dataCatalog.viewEditor.sqlSourceCatalog" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(
+      screen.getByLabelText("dataCatalog.viewEditor.sqlSourceSearch", { selector: "input" }),
+    );
+    const ordersTable = await screen.findByText("public.orders");
+    expect(screen.queryByText("foreign.orders")).toBeNull();
+    expect(screen.queryByText("private.orders")).toBeNull();
+    fireEvent.click(ordersTable);
+    expect(listResourcesMock).toHaveBeenCalledWith(
+      expect.objectContaining({ catalogId: "cat-1", category: "table", enabled: true }),
+    );
+    await addSqlSourceTable("public.archive");
+    expect(await screen.findByRole("button", { name: "UNION archive" })).toBeTruthy();
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    const firstStatement = "SELECT t1.`id`\nFROM {{source-1}} AS t1";
+    expect(sql.value).toBe(firstStatement);
+
+    fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN orders" }));
+    expect(sql.value).toBe(firstStatement + "\nLEFT JOIN {{source-1}} AS `t2`\n  ON <condition>");
+    await waitFor(() => expect(sql).toHaveFocus());
+    expect(sql.value.slice(sql.selectionStart, sql.selectionEnd)).toBe("<condition>");
+
+    fireEvent.change(sql, {
+      target: { value: sql.value.replace("<condition>", "t1.id = t2.id") + "; -- keep this ;" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "UNION archive" }));
+    fireEvent.click(screen.getByRole("button", { name: "UNION ALL archive" }));
+    expect(sql.value).toContain(
+      "ON t1.id = t2.id\nUNION\nSELECT `id`\nFROM {{archive}}\nUNION ALL\nSELECT `id`\nFROM {{archive}}; -- keep this ;",
+    );
+  });
+
+  it("keeps foreign saved sources visible for repair and restores actions for local tables", async () => {
+    const foreign = {
+      ...source,
+      id: "foreign",
+      catalogId: "other",
+      name: "foreign_orders",
+      sourceIdentifier: "other.orders",
+    };
+    const savedSql = "SELECT o.id FROM {{source-1}} AS o JOIN {{foreign}} AS f ON o.id = f.id";
+    const view = {
+      ...source,
+      id: "view",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query: savedSql },
+      sourceResources: [
+        { id: source.id, name: source.name },
+        { id: foreign.id, name: foreign.name },
+        { id: "unavailable-source" },
+      ],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : id === foreign.id ? foreign : source),
+    );
+    renderEditor({ resourceId: view.id, catalogId: "ignored-route-catalog" });
+    const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(savedSql);
+    expect(
+      await screen.findByText("dataCatalog.viewEditor.sqlTemplateCatalogConflict"),
+    ).toBeVisible();
+    expect(screen.getByText("foreign_orders")).toBeVisible();
+    expect(screen.getByText("{{unavailable-source}}")).toBeVisible();
+    expect(getResourceMock).not.toHaveBeenCalledWith("unavailable-source");
+    expect(getCatalogMock).toHaveBeenCalledWith("cat-1", { skipErrorToast: true });
+    expect(screen.queryByRole("button", { name: "UNION foreign_orders" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlFieldPicker orders" }),
+    ).toBeEnabled();
+    const union = screen.getByRole("button", { name: "UNION orders" });
+    expect(union).toBeDisabled();
+    fireEvent.change(editor, { target: { value: "SELECT id FROM {{source-1}}" } });
+    expect(union).toBeEnabled();
+  });
+
+  it("shows why SQL preview rejects a same-catalog derived view with a foreign source", async () => {
+    const derived = {
+      ...source,
+      id: "derived",
+      category: "logical_view",
+      logicalType: "derived",
+      logicalViewDefinition: { sourceResourceId: "foreign-table" },
+    };
+    const sql = "SELECT id FROM {{derived}}";
+    const view = {
+      ...source,
+      id: "view",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query: sql },
+      sourceResources: [{ id: derived.id, name: derived.name }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : derived),
+    );
+    const description = "Invalid logic view definition. Please check the logic view definition";
+    const details =
+      "logical view sources must belong to the view's Catalog; edit the definition to use sources in that Catalog";
+    previewSqlMock.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          error_code: "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+          description,
+          error_details: details,
+        },
+      },
+    });
+    renderEditor({ resourceId: view.id });
+    await screen.findByDisplayValue(sql);
+    expect(
+      screen.queryByText("dataCatalog.viewEditor.sqlTemplateCatalogConflict"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(description)).toBeVisible();
+    expect(within(alert).getByText(details)).toBeVisible();
+  });
+
+  it("inserts JOIN in the cursor's SELECT branch and disables both buttons in a branch without a source", async () => {
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    const join = await screen.findByRole("button", { name: "INNER JOIN orders" });
+    const leftJoin = screen.getByRole("button", { name: "LEFT JOIN orders" });
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    const secondBranch = "SELECT 1 AS id";
+    const firstBranch = "SELECT t1.id FROM {{source-1}} t1";
+    const suffix = "\nWHERE t1.id > 0\nUNION ALL\n" + secondBranch;
+    const query = firstBranch + suffix;
+    fireEvent.change(sql, { target: { value: query } });
+    const second = query.indexOf(secondBranch);
+    sql.focus();
+    sql.setSelectionRange(second, second);
+    fireEvent.mouseUp(sql);
+    expect(join).toBeDisabled();
+    expect(leftJoin).toBeDisabled();
+    expect(join).toHaveAccessibleDescription("dataCatalog.viewEditor.sqlJoinNeedsSource");
+    sql.setSelectionRange(0, 0);
+    fireEvent.keyUp(sql, { key: "ArrowLeft" });
+    expect(join).toBeEnabled();
+    fireEvent.click(join);
+    expect(sql.value).toBe(
+      firstBranch + "\nINNER JOIN {{source-1}} AS `t2`\n  ON <condition>" + suffix,
+    );
+  });
+
+  it("inserts a JOIN at the right offset in saved SQL with mixed line endings", async () => {
+    const savedSql = "SELECT o.id\r\nFROM {{source-1}} AS o\nWHERE o.id > 0";
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query: savedSql },
+      sourceResources: [{ id: source.id, name: source.name }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    previewSqlMock.mockResolvedValueOnce({ schema: [{ name: "id", type: "integer" }], rows: [] });
+    renderEditor({ resourceId: view.id });
+    const join = await screen.findByRole("button", { name: "INNER JOIN orders" });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    expect(previewSqlMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: savedSql }),
+      view.id,
+    );
+    fireEvent.click(join);
+    expect(screen.getByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" })).toHaveValue(
+      "SELECT o.id\nFROM {{source-1}} AS o\nINNER JOIN {{source-1}} AS `t1`\n  ON <condition>\nWHERE o.id > 0",
+    );
+  });
+
+  it("searches and inserts SQL fields in selection order and preserves custom SQL around the cursor", async () => {
+    getResourceMock.mockResolvedValue({
+      ...source,
+      schema: [...source.schema, { name: "net`amount", displayName: "Net total", type: "decimal" }],
+    });
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    const fieldsButton = await screen.findByRole("button", {
+      name: "dataCatalog.viewEditor.sqlFieldPicker orders",
+    });
+    fireEvent.click(fieldsButton);
+    const search = screen.getByLabelText("dataCatalog.viewEditor.sqlSearchFields");
+    fireEvent.change(search, { target: { value: "net total" } });
+    expect(screen.queryByRole("checkbox", { name: /Order ID/ })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Net total/ }));
+    fireEvent.change(search, { target: { value: "id" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlInsertFields" }));
+
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    expect(sql.value).toBe("SELECT `t1`.`net``amount`, `t1`.`id`\nFROM {{source-1}} AS t1");
+    const template = "SELECT <field> FROM {{source-1}} AS totals WHERE totals.id > 2";
+    fireEvent.change(sql, { target: { value: template } });
+    sql.setSelectionRange(
+      template.indexOf("<field>"),
+      template.indexOf("<field>") + "<field>".length,
+    );
+    fireEvent.click(fieldsButton);
+    expect(screen.getByLabelText("dataCatalog.viewEditor.sqlJoinAlias")).toHaveValue("totals");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlInsertFields" }));
+    expect(sql.value).toBe("SELECT `totals`.`id` FROM {{source-1}} AS totals WHERE totals.id > 2");
+  });
+
+  it("uses the current SELECT branch's table aliases and requires a choice for a self-join", async () => {
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    const fieldsButton = await screen.findByRole("button", {
+      name: "dataCatalog.viewEditor.sqlFieldPicker orders",
+    });
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    const draft =
+      "SELECT <first> FROM {{source-1}} t1 JOIN {{source-1}} AS t2 ON t1.id = t2.id\n" +
+      "UNION ALL SELECT <second> FROM {{source-1}} AS archive";
+
+    fireEvent.change(sql, { target: { value: draft } });
+    sql.setSelectionRange(draft.indexOf("<first>"), draft.indexOf("<first>") + "<first>".length);
+    fireEvent.click(fieldsButton);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
+    const insert = screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlInsertFields" });
+    expect(insert).toBeDisabled();
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "dataCatalog.viewEditor.sqlChooseFieldAlias" }),
+      { target: { value: "t2" } },
+    );
+    fireEvent.click(insert);
+    expect(sql.value).toBe(draft.replace("<first>", "`t2`.`id`"));
+
+    await waitFor(() => expect(sql).toHaveFocus());
+    const second = sql.value.indexOf("<second>");
+    sql.setSelectionRange(second, second + "<second>".length);
+    fireEvent.click(fieldsButton);
+    expect(screen.getByLabelText("dataCatalog.viewEditor.sqlJoinAlias")).toHaveValue("archive");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlInsertFields" }));
+    expect(sql.value).toBe(
+      draft.replace("<first>", "`t2`.`id`").replace("<second>", "`archive`.`id`"),
+    );
+  });
+
+  it("reopens SQL for a view editor with direct modify permission and retains a rejected draft", async () => {
+    const sql = "SELECT 1 AS region FROM {{source-1}}";
+    const view = {
+      ...source,
+      id: "view",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      expectedUpdateTime: 45,
+      logicalViewDefinition: { queryFormat: "sql", query: sql },
+      sourceResources: [{ id: "source-1", name: "Saved orders" }, { id: "unavailable-source" }],
+      schema: [{ name: "region", type: "integer", displayName: "Saved region", filterable: false }],
+    };
+    const replacement = {
+      ...source,
+      id: "source-2",
+      sourceIdentifier: "public.customers",
+      name: "customers",
+    };
+    listResourcesMock.mockResolvedValue({ items: [replacement], total: 1 });
+    getCatalogMock.mockResolvedValue({ ...catalog, operations: [] });
+    getResourceMock.mockImplementation((id) =>
+      Promise.resolve(id === "view" ? view : id === replacement.id ? replacement : source),
+    );
+    renderEditor({ resourceId: "view" });
+    const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(sql);
+    const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
+    expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
+    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalog");
+    expect(within(sourceCatalog.closest("dl")!).getByText(catalog.name)).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "dataCatalog.viewEditor.sqlFieldPicker orders" }),
+    ).toBeEnabled();
+    expect(screen.getByText("{{unavailable-source}}")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }),
+    ).toBeEnabled();
+    await addSqlSourceTable("public.customers");
+    const insertSource = await screen.findByRole("button", {
+      name: "dataCatalog.viewEditor.insertSqlSource customers",
+    });
+    expect(editor.value).toBe(sql);
+    expect(screen.getByRole("button", { name: "UNION ALL customers" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "LEFT JOIN customers" })).toBeEnabled();
+    expect(insertSource).toBeEnabled();
+    fireEvent.change(editor, { target: { value: sql + " JOIN " } });
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    fireEvent.click(insertSource);
+    expect(editor.value).toBe(sql + " JOIN {{source-2}}");
+    const invalidSql = "SELECT COUNT(*) FROM {{source-2}}";
+    const newSql = "SELECT id AS region FROM {{source-2}}";
+    fireEvent.change(editor, { target: { value: invalidSql } });
+    previewSqlMock.mockRejectedValueOnce(new Error("Preview requires scalar expressions"));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    expect(await screen.findByText("Preview requires scalar expressions")).toBeTruthy();
+    expect(previewSqlMock).toHaveBeenCalledWith(
+      expect.objectContaining({ queryFormat: "sql", query: invalidSql }),
+      "view",
+    );
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.save"));
+    expect(updateQueryViewMock).not.toHaveBeenCalled();
+    fireEvent.change(editor, { target: { value: newSql } });
+    const confirmedPreview = {
+      schema: [{ name: "region", type: "integer", filterable: true }],
+      rows: [],
+    };
+    previewSqlMock.mockResolvedValue(confirmedPreview);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    const fieldName = await screen.findByRole("textbox", {
+      name: "dataCatalog.resource.fieldDisplayName region",
+    });
+    expect(fieldName).toHaveValue("Saved region");
+    expect(
+      screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterable region" }),
+    ).not.toBeChecked();
+    fireEvent.change(fieldName, { target: { value: "Edited region" } });
+    updateQueryViewMock.mockRejectedValueOnce({
+      response: { status: 409, data: { error_code: "VegaBackend.LogicalView.SchemaMismatch" } },
+    });
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.save"));
+    expect(await screen.findByText("dataCatalog.viewEditor.sqlSchemaChanged")).toBeTruthy();
+    expect(editor).toHaveProperty("value", newSql);
+    expect(updateQueryViewMock.mock.calls[0][1]).toMatchObject({
+      expectedUpdateTime: 45,
+      schema: [
+        { name: "region", type: "integer", displayName: "Edited region", filterable: false },
+      ],
+    });
+    fireEvent.click(screen.getByText("dataCatalog.viewEditor.save"));
+    expect(updateQueryViewMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    expect(
+      await screen.findByRole("textbox", { name: "dataCatalog.resource.fieldDisplayName region" }),
+    ).toHaveValue("Edited region");
+  });
+
+  it("labels the directory ID when a query view editor cannot read the catalog name", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{source-1}}" },
+    };
+    getResourceMock.mockResolvedValue(view);
+    getCatalogMock.mockRejectedValue({ isAxiosError: true, response: { status: 403 } });
+    previewSqlMock.mockResolvedValue({ schema: source.schema, rows: [] });
+    renderEditor({ resourceId: view.id });
+
+    const saveTarget = await screen.findByText("dataCatalog.viewEditor.saveCatalogId");
+    expect(within(saveTarget.parentElement!).getByText(view.catalogId)).toBeVisible();
+    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalogId");
+    expect(within(sourceCatalog.closest("dl")!).getByText(view.catalogId)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    expect(previewSqlMock).toHaveBeenCalledWith(
+      expect.objectContaining({ catalogId: view.catalogId }),
+      view.id,
+    );
+  });
+
+  it("blocks the SQL editor when a catalog manager lacks modify on the saved view", async () => {
+    const view = {
+      ...source,
+      category: "logical_view",
+      logicalType: "query",
+      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{source-1}}" },
+    };
+    getResourceMock.mockImplementation((id) => Promise.resolve(id === "view" ? view : source));
+    renderEditor({ resourceId: "view" });
+    expect(await screen.findByText("dataCatalog.viewEditor.noAccess")).toBeTruthy();
+    expect(screen.queryByText("dataCatalog.viewEditor.runSqlPreview")).toBeNull();
+    expect(screen.queryByText("dataCatalog.viewEditor.save")).toBeNull();
+  });
+
+  it("locks the SQL draft during a save and restores it when saving fails", async () => {
+    const query = "SELECT id FROM {{source-1}}";
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query },
+      sourceResources: [{ id: source.id, name: source.name }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    previewSqlMock.mockResolvedValue({ schema: source.schema, rows: [] });
+    let rejectSave!: (reason: Error) => void;
+    updateQueryViewMock.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    renderEditor({ resourceId: view.id });
+    const editor = await screen.findByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" });
+    const preview = screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" });
+    fireEvent.click(preview);
+    const description = await screen.findByRole("textbox", {
+      name: "dataCatalog.resource.fieldDescription id",
+    });
+    fireEvent.change(description, { target: { value: "Submitted description" } });
+    const save = screen.getByRole("button", { name: "dataCatalog.viewEditor.save" });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateQueryViewMock).toHaveBeenCalledTimes(1));
+    expect(save).toBeDisabled();
+    expect(description).toBeDisabled();
+    expect(editor.closest("[inert]")).toBeInTheDocument();
+    expect(updateQueryViewMock).toHaveBeenCalledWith(
+      view.id,
+      expect.objectContaining({
+        query,
+        schema: [expect.objectContaining({ description: "Submitted description" })],
+      }),
+    );
+
+    rejectSave(new Error("Save failed"));
+    expect(await screen.findByText("Save failed")).toBeVisible();
+    expect(save).toBeEnabled();
+    expect(editor.closest("[inert]")).toBeNull();
+    expect(editor).toHaveValue(query);
+    expect(description).toBeEnabled();
+    expect(description).toHaveValue("Submitted description");
+  });
+
+  it.each(["after unmounting", "while a lazy route is loading"] as const)(
+    "ignores a save completion %s",
+    async (navigationStage) => {
+      const view: CatalogResource = {
+        ...source,
+        id: "view-1",
+        category: "logical_view",
+        logicalType: "query",
+        operations: ["modify"],
+        logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{source-1}}" },
+      };
+      getResourceMock.mockResolvedValue(view);
+      previewSqlMock.mockResolvedValue({ schema: source.schema, rows: [] });
+      let completeSave!: (result: { id: string }) => void;
+      const pendingSave = new Promise<{ id: string }>((resolve) => {
+        completeSave = resolve;
+      });
+      updateQueryViewMock.mockReturnValueOnce(pendingSave);
+      render(
+        <MemoryRouter initialEntries={["/edit"]}>
+          <Link to="/home">Home</Link>
+          <Routes>
+            <Route path="/edit" element={<ViewEditorScene resourceId={view.id} />} />
+            <Route path="/home" element={<h1>Home page</h1>} />
+            <Route path="/data-catalog/resource/:id" element={<h1>Resource details</h1>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }),
+      );
+      await screen.findByRole("textbox", { name: "dataCatalog.resource.fieldDescription id" });
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+      await waitFor(() => expect(updateQueryViewMock).toHaveBeenCalledTimes(1));
+      const originalUrl = window.location.href;
+      const lazyNavigation = navigationStage === "while a lazy route is loading";
+      try {
+        if (lazyNavigation) {
+          // The browser URL has changed, but the editor has not unmounted yet.
+          window.history.replaceState(window.history.state, "", "/home");
+        } else {
+          fireEvent.click(screen.getByRole("link", { name: "Home" }));
+          await screen.findByRole("heading", { name: "Home page" });
+        }
+        await act(async () => {
+          completeSave({ id: view.id });
+          await pendingSave;
+        });
+        expect(screen.queryByRole("heading", { name: "Resource details" })).not.toBeInTheDocument();
+      } finally {
+        if (lazyNavigation) window.history.replaceState(window.history.state, "", originalUrl);
+      }
+    },
+  );
 
   it("shows the view wizard and searchable source and field identities", async () => {
     renderEditor({ catalogId: "cat-1" });
@@ -237,6 +943,10 @@ describe("ViewEditorScene", () => {
     const fieldPicker = screen.getByRole("combobox", {
       name: "dataCatalog.viewEditor.sourceField",
     });
+    expect(fieldPicker).toBeDisabled();
+    fireEvent.click(
+      within(outputFieldsTable).getByRole("button", { name: "dataCatalog.viewEditor.removeField" }),
+    );
     fireEvent.mouseDown(fieldPicker);
     fireEvent.change(fieldPicker, { target: { value: "Order ID" } });
     const fieldDropdown = document.querySelector(
@@ -303,7 +1013,9 @@ describe("ViewEditorScene", () => {
     fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.name"), {
       target: { value: "orders_view" },
     });
-    fireEvent.click(screen.getByRole("switch", { name: "common.status" }));
+    const status = screen.getByRole("switch", { name: "common.status" });
+    expect(status).toBeChecked();
+    expect(status).toBeDisabled();
     fireEvent.click(
       screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" }),
     );
@@ -317,7 +1029,7 @@ describe("ViewEditorScene", () => {
         expect.objectContaining({
           catalogId: "cat-1",
           name: "orders_view",
-          enabled: false,
+          enabled: true,
           sourceResourceId: "source-1",
           schema: [
             expect.objectContaining({
@@ -335,6 +1047,119 @@ describe("ViewEditorScene", () => {
     };
     expect(createPayload.schema[0]).not.toHaveProperty("features");
   }, 20_000);
+
+  it("adds every source field in order and offers only unbound fields for re-adding", async () => {
+    const sourceSchema = (names: string[]) =>
+      names.map((name) => ({
+        ...source.schema[0],
+        name,
+        originalName: `physical_${name}`,
+        displayName: name,
+      }));
+    const orders = {
+      ...source,
+      schema: sourceSchema(["id", "order_no", "amount", "currency"]),
+    };
+    const archive = {
+      ...source,
+      id: "archive",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+      schema: sourceSchema(["id", "order_no", "amount", "currency", "archived_at"]),
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === archive.id ? archive : orders),
+    );
+    listResourcesMock.mockImplementation(({ category }: { category: string }) =>
+      Promise.resolve({
+        items: category === "table" ? [orders, archive] : [],
+        total: category === "table" ? 2 : 0,
+      }),
+    );
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /dataCatalog.viewEditor.derivedType/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+    const sourcePicker = screen.getByRole("combobox", {
+      name: "dataCatalog.viewEditor.sourceSearch",
+    });
+    fireEvent.mouseDown(sourcePicker);
+    fireEvent.click(await screen.findByText("public.orders"));
+    const firstOutput = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+    const outputNames = () =>
+      screen
+        .getAllByRole<HTMLInputElement>("textbox", { name: /dataCatalog.viewEditor.outputName/ })
+        .map(({ value }) => value);
+    expect(outputNames()).toEqual(["id", "order_no", "amount", "currency"]);
+    const fieldPicker = screen.getByRole("combobox", {
+      name: "dataCatalog.viewEditor.sourceField",
+    });
+    expect(fieldPicker).toBeDisabled();
+
+    fireEvent.change(firstOutput, { target: { value: "order_id" } });
+    const lastRow = screen.getByLabelText("dataCatalog.viewEditor.outputName 4").closest("tr")!;
+    fireEvent.click(
+      within(lastRow).getByRole("button", { name: "dataCatalog.viewEditor.removeField" }),
+    );
+    expect(fieldPicker).toBeEnabled();
+    fireEvent.mouseDown(fieldPicker);
+    const dropdown = document.querySelector<HTMLElement>(
+      ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+    )!;
+    expect(within(dropdown).queryByText("physical_id")).not.toBeInTheDocument();
+    fireEvent.click(await within(dropdown).findByText("currency", { selector: "span" }));
+    const addField = screen.getByRole("button", { name: "dataCatalog.viewEditor.addField" });
+    fireEvent.click(addField);
+    expect(outputNames()).toEqual(["order_id", "order_no", "amount", "currency"]);
+    expect(addField).toBeDisabled();
+
+    fireEvent.mouseDown(sourcePicker);
+    fireEvent.click(await screen.findByText("public.archive"));
+    await waitFor(() => expect(outputNames()).toEqual(archive.schema.map(({ name }) => name)));
+  });
+
+  it("retains previously saved mappings of the same source field when editing", async () => {
+    const schema = [
+      { ...source.schema[0], originalName: undefined, displayName: "Primary ID" },
+      { ...source.schema[0], name: "secondary_id", displayName: "Secondary ID" },
+    ];
+    const view = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "derived",
+      name: "orders_view",
+      expectedUpdateTime: 42,
+      schema,
+      logicalViewDefinition: { sourceResourceId: source.id },
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    renderEditor({ resourceId: view.id });
+    expect(await screen.findByLabelText("dataCatalog.viewEditor.outputName 2")).toHaveValue(
+      "secondary_id",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "dataCatalog.viewEditor.sourceField" }),
+    ).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.outputName 1"), {
+      target: { value: "primary_id" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(updateViewMock).toHaveBeenCalledWith(
+        view.id,
+        expect.objectContaining({
+          schema: [
+            expect.objectContaining({ name: "primary_id", originalName: "id" }),
+            expect.objectContaining({ name: "secondary_id", originalName: "id" }),
+          ],
+        }),
+      ),
+    );
+  });
 
   it.each([false, true])(
     "guards unsupported view field filtering and permits repairing enabled=%s history",
@@ -462,6 +1287,43 @@ describe("ViewEditorScene", () => {
     );
     expect(await screen.findByText("public.orders")).toBeTruthy();
     expect(screen.queryByText("other_orders")).toBeNull();
+  });
+
+  it("dims unusable derived sources and keeps them unselectable", async () => {
+    const unavailable = [
+      { ...source, id: "no-access", name: "restricted_orders", operations: ["view_detail"] },
+      { ...source, id: "missing", name: "archived_orders", lastDiscoverStatus: "missing" },
+    ];
+    listResourcesMock.mockImplementation(({ category }: { category: string }) =>
+      Promise.resolve({
+        items: category === "table" ? [source, ...unavailable] : [],
+        total: category === "table" ? 3 : 0,
+      }),
+    );
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /dataCatalog.viewEditor.derivedType/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.viewEditor.sourceSearch" }),
+    );
+
+    for (const candidate of unavailable) {
+      const name = await screen.findByText(candidate.name, { selector: "strong" });
+      const option = name.closest<HTMLElement>(`.${styles.sourceOption}`)!;
+      expect(option).toHaveClass(styles.sourceOptionDisabled);
+      expect(within(option).getByText("dataCatalog.viewEditor.sourceBlocked")).toBeVisible();
+      fireEvent.click(name);
+      expect(getResourceMock).not.toHaveBeenCalledWith(candidate.id);
+    }
+
+    const validName = screen.getByText(source.name, { selector: "strong" });
+    expect(validName.closest(`.${styles.sourceOption}`)).not.toHaveClass(
+      styles.sourceOptionDisabled,
+    );
+    fireEvent.click(validName);
+    await waitFor(() => expect(getResourceMock).toHaveBeenCalledWith(source.id));
   });
 
   it("keeps the latest source when detail requests finish out of order", async () => {
@@ -711,7 +1573,7 @@ describe("ViewEditorScene", () => {
     expect(updateViewMock).not.toHaveBeenCalled();
   });
 
-  it("rejects editing a view whose saved source belongs to another Catalog", async () => {
+  it("rejects a foreign derived source but permits replacement from the current catalog", async () => {
     const view = {
       ...source,
       id: "view-1",
@@ -719,10 +1581,31 @@ describe("ViewEditorScene", () => {
       logicalType: "derived",
       name: "orders_view",
       expectedUpdateTime: 42,
-      logicalViewDefinition: { sourceResourceId: "source-1" },
+      logicalViewDefinition: {
+        sourceResourceId: "source-1",
+        filterCondition: { operation: "unrecognized" },
+      },
     } as CatalogResource;
+    const replacement = {
+      ...source,
+      id: "replacement",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+    };
+    listResourcesMock.mockImplementation(({ category }: { category: string }) =>
+      Promise.resolve({
+        items: category === "table" ? [replacement] : [],
+        total: category === "table" ? 1 : 0,
+      }),
+    );
     getResourceMock.mockImplementation((id: string) =>
-      Promise.resolve(id === "view-1" ? view : { ...source, catalogId: "cat-other" }),
+      Promise.resolve(
+        id === view.id
+          ? view
+          : id === replacement.id
+            ? replacement
+            : { ...source, catalogId: "cat-other" },
+      ),
     );
     renderEditor({ resourceId: "view-1" });
     await screen.findByDisplayValue("orders_view");
@@ -730,6 +1613,24 @@ describe("ViewEditorScene", () => {
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
     expect(await screen.findByText("dataCatalog.viewEditor.invalidSource")).toBeTruthy();
     expect(updateViewMock).not.toHaveBeenCalled();
+    const picker = screen.getByLabelText("dataCatalog.viewEditor.sourceSearch", {
+      selector: "input",
+    });
+    expect(picker).toBeEnabled();
+    fireEvent.mouseDown(picker);
+    fireEvent.click(await screen.findByText("public.archive"));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("dataCatalog.viewEditor.replaceSavedSource"),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(updateViewMock).toHaveBeenCalledWith(
+        view.id,
+        expect.objectContaining({ catalogId: view.catalogId, sourceResourceId: replacement.id }),
+      ),
+    );
   });
 
   it("blocks creation in a built-in Catalog even when it has resource_manage", async () => {

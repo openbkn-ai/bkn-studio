@@ -30,6 +30,11 @@ import i18n from "@/app/locales/i18n";
 import { postCatalogDiscover } from "@/shared/catalog";
 import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
 import { resourceCountForPagination } from "@/modules/data-catalog/lib/resource-count";
+import { analyzeSqlQuery } from "@/modules/data-catalog/lib/sql-query-context";
+import {
+  duplicateFieldNames,
+  queryViewFieldDisplayName,
+} from "@/modules/data-catalog/lib/view-field-names";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import {
   emitMockChange,
@@ -49,8 +54,11 @@ import {
 import type {
   CatalogResource,
   CatalogDiscoverRecord,
-  DerivedLogicalViewDefinition,
+  SqlViewPreview,
   DerivedViewInput,
+  QueryViewDraftInput,
+  QueryViewInput,
+  QueryViewUpdateInput,
   DerivedViewUpdateInput,
   ResourceCategory,
   ResourceCreateInput,
@@ -62,6 +70,7 @@ import type {
   ResourcePreviewQuery,
   ResourcePreviewResult,
   ResourceSchemaField,
+  ViewSourceResource,
   ResourceSourceMetadata,
   ResourceUpdateInput,
 } from "@/modules/data-catalog/types/data-catalog";
@@ -271,8 +280,11 @@ type BackendResourceDetailFields = {
   schema_definition?: BackendSchemaField[] | null;
   logical_view_definition?: {
     source_resource_id?: string;
+    query_format?: string;
+    query?: unknown;
     filter_condition?: Record<string, unknown> | null;
   } | null;
+  source_resources?: ViewSourceResource[];
   source_metadata?: {
     columns?: Array<{ name: string; num_precision?: number; num_scale?: number }>;
     description?: string;
@@ -437,15 +449,13 @@ function mapResource(
     localIndexName: item.index_name?.trim() || undefined,
     localIndexStatus: normalizeLocalIndexStatus(item.local_status),
     logicalType:
-      item.logical_type === "derived" || item.logical_type === "composite"
+      item.logical_type === "derived" ||
+      item.logical_type === "composite" ||
+      item.logical_type === "query"
         ? item.logical_type
         : undefined,
-    logicalViewDefinition: item.logical_view_definition?.source_resource_id
-      ? {
-          sourceResourceId: item.logical_view_definition.source_resource_id,
-          filterCondition: item.logical_view_definition.filter_condition,
-        }
-      : undefined,
+    logicalViewDefinition: mapLogicalViewDefinition(item),
+    sourceResources: item.source_resources,
     sourceMetadata: mapSourceMetadata(item.source_metadata),
     // Scale fields and schema_definition are detail-only; list resources map them to null and an empty schema.
     columnCount: item.column_count ?? item.schema_definition?.length ?? null,
@@ -460,6 +470,22 @@ function mapResource(
     updateTime: formatTimestamp(item.update_time),
     updaterName: item.updater?.name ?? item.updater?.id,
   };
+}
+
+function mapLogicalViewDefinition(item: BackendResource): CatalogResource["logicalViewDefinition"] {
+  const definition = item.logical_view_definition;
+  if (item.logical_type === "query") {
+    return definition?.query_format === "sql" && typeof definition.query === "string"
+      ? { queryFormat: definition.query_format, query: definition.query }
+      : undefined;
+  }
+  if (definition?.source_resource_id) {
+    return {
+      sourceResourceId: definition.source_resource_id,
+      filterCondition: definition.filter_condition,
+    };
+  }
+  return undefined;
 }
 
 function mapDerivedViewSchema(field: ResourceSchemaField): BackendSchemaField {
@@ -479,14 +505,136 @@ function mapDerivedViewSchema(field: ResourceSchemaField): BackendSchemaField {
   };
 }
 
-function mapDerivedDefinition(
-  sourceResourceId: string,
-  filterCondition?: DerivedLogicalViewDefinition["filterCondition"],
-) {
+function mapViewMetadata(input: DerivedViewInput | QueryViewDraftInput) {
   return {
-    source_resource_id: sourceResourceId,
-    ...(filterCondition == null ? {} : { filter_condition: filterCondition }),
+    catalog_id: input.catalogId,
+    category: "logical_view",
+    description: input.description,
+    enabled: input.enabled,
+    name: input.name,
+    tags: input.tags,
   };
+}
+
+function mapDerivedViewDraft(input: DerivedViewInput) {
+  return {
+    ...mapViewMetadata(input),
+    logical_type: "derived",
+    logical_view_definition: {
+      source_resource_id: input.sourceResourceId,
+      ...(input.filterCondition == null ? {} : { filter_condition: input.filterCondition }),
+    },
+    schema_definition: input.schema.map(mapDerivedViewSchema),
+  };
+}
+
+function mapQueryViewDraft(input: QueryViewDraftInput) {
+  return {
+    ...mapViewMetadata(input),
+    logical_type: "query",
+    logical_view_definition: { query_format: input.queryFormat, query: input.query },
+  };
+}
+
+function mapQueryViewSave(input: QueryViewInput) {
+  return {
+    ...mapQueryViewDraft(input),
+    schema_definition: input.schema.map((field) => ({
+      name: field.name,
+      type: field.type,
+      display_name: queryViewFieldDisplayName(field),
+      description: field.description?.trim() || "",
+      filterable: field.filterable,
+    })),
+  };
+}
+
+function sqlViewNeedsService(): never {
+  throwMockRequestError(
+    501,
+    "VegaBackend.LogicalView.SQLUnavailable",
+    i18n.t("dataCatalog.viewEditor.sqlNeedsService"),
+  );
+}
+
+function sqlQuerySourceIds(query: string) {
+  return [...new Set(analyzeSqlQuery(query).references.map(({ resourceId }) => resourceId))];
+}
+
+function mockViewSourceIds(resource: CatalogResource) {
+  const definition = resource.logicalViewDefinition;
+  if (definition?.sourceResourceId) return [definition.sourceResourceId];
+  return definition?.query ? sqlQuerySourceIds(definition.query) : [];
+}
+
+function validateMockViewSourceCatalog(
+  catalogId: string,
+  sourceIds: string[],
+  errorCode = "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+) {
+  const pending = [...sourceIds];
+  const visited = new Set<string>();
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const source = mockResources.find((item) => item.id === id);
+    if (!source) continue;
+    if (source.catalogId !== catalogId) {
+      throwMockRequestError(
+        400,
+        errorCode,
+        i18n.t("dataCatalog.viewEditor.viewSourceCatalogMismatch"),
+      );
+    }
+    if (source.category === "logical_view") pending.push(...mockViewSourceIds(source));
+  }
+}
+
+function validateMockViewCatalogUpdate(view: CatalogResource, requestedCatalogId: string) {
+  if (view.catalogId !== requestedCatalogId) {
+    throwMockRequestError(
+      400,
+      "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+      i18n.t("dataCatalog.viewEditor.viewSourceCatalogMismatch"),
+    );
+  }
+}
+
+export async function previewQueryView(
+  input: QueryViewDraftInput,
+  resourceId?: string,
+): Promise<SqlViewPreview> {
+  if (useMock) {
+    const resource = mockResources.find(
+      (item) => item.id === resourceId && item.logicalType === "query",
+    );
+    if (resource) validateMockViewCatalogUpdate(resource, input.catalogId);
+    validateMockViewSourceCatalog(input.catalogId, sqlQuerySourceIds(input.query));
+    if (!resource) sqlViewNeedsService();
+    // The mock fixture provides fixed columns and sample data without SQL execution.
+    const sampleQuery = { limit: 20, offset: 0 };
+    const length = Math.min(sampleQuery.limit, resourceCountForPagination(resource.rowCount));
+    const rows = Array.from({ length }, (_, index) =>
+      Object.fromEntries(
+        resource.schema.map((field) => [
+          field.name,
+          mockResourcePreviewCell(resource, field, index, sampleQuery, false),
+        ]),
+      ),
+    );
+    const schema = withMockFilterability(resource.schema.map(({ name, type }) => ({ name, type })));
+    return wait({ schema, rows }, 260);
+  }
+  const { data } = await http.post<{
+    schema_definition: BackendSchemaField[];
+    entries: Record<string, unknown>[];
+  }>(
+    "/vega-backend/v1/resources/preview",
+    { ...mapQueryViewDraft(input), ...(resourceId ? { id: resourceId } : {}) },
+    { skipErrorToast: true, transformResponse: transformPrecisionSafeJSONResponse },
+  );
+  return { schema: data.schema_definition.map(mapSchemaField), rows: data.entries ?? [] };
 }
 
 function mockResponseFilterCondition(condition?: Record<string, unknown> | null) {
@@ -538,6 +686,15 @@ function sortResources(items: CatalogResource[], query: ResourceListQuery) {
 
 function projectMockResource(resource: CatalogResource): CatalogResource {
   return { ...resource, operations: filterMockOperations(resource.operations ?? []) };
+}
+
+function projectMockSourceReference(
+  id: string,
+  source: CatalogResource | undefined,
+): ViewSourceResource {
+  return source?.name && hasCatalogResourceOperation(projectMockResource(source), "view_detail")
+    ? { id, name: source.name }
+    : { id };
 }
 
 export type CatalogResourcePage = {
@@ -614,7 +771,20 @@ export async function getCatalogResources(ids: string[]) {
       uniqueIds
         .map((id) => byId.get(id))
         .filter((resource): resource is CatalogResource => Boolean(resource))
-        .map(projectMockResource),
+        .map((resource) => {
+          const detail = projectMockResource(resource);
+          const derivedSourceId =
+            resource.logicalType === "derived"
+              ? resource.logicalViewDefinition?.sourceResourceId
+              : undefined;
+          const sources = derivedSourceId ? [{ id: derivedSourceId }] : resource.sourceResources;
+          if (sources) {
+            detail.sourceResources = sources.map(({ id }) =>
+              projectMockSourceReference(id, byId.get(id)),
+            );
+          }
+          return detail;
+        }),
     );
   }
 
@@ -800,8 +970,10 @@ export async function updateCatalogResource(
   return getCatalogResource(id);
 }
 
+type LogicalViewWriteResult = Pick<CatalogResource, "id">;
+
 /** Derived views use a dedicated write path so generic resource field mapping cannot lose source bindings. */
-export async function createDerivedView(input: DerivedViewInput): Promise<CatalogResource> {
+export async function createDerivedView(input: DerivedViewInput): Promise<LogicalViewWriteResult> {
   validateFieldFilterability(input.schema);
   if (useMock) {
     assertMockSearchValues(
@@ -816,6 +988,7 @@ export async function createDerivedView(input: DerivedViewInput): Promise<Catalo
         "Invalid source resource.",
       );
     }
+    validateMockViewSourceCatalog(input.catalogId, [source.id]);
     const schema = withMockFilterability(
       input.schema.map((field) => ({
         ...field,
@@ -833,7 +1006,7 @@ export async function createDerivedView(input: DerivedViewInput): Promise<Catalo
       category: "logical_view",
       columnCount: input.schema.length,
       description: input.description,
-      enabled: input.enabled,
+      enabled: true,
       expectedUpdateTime: timestamp,
       id: `res-${mockSlug(10)}`,
       localIndexStatus: "unavailable",
@@ -853,38 +1026,41 @@ export async function createDerivedView(input: DerivedViewInput): Promise<Catalo
     };
     mockResources.unshift(resource);
     emitMockChange();
-    return wait(projectMockResource(resource));
+    return wait({ id: resource.id });
   }
 
-  const response = await http.post<{ id?: string } & BackendResource>(
+  return postLogicalView(mapDerivedViewDraft(input));
+}
+
+export async function createQueryView(input: QueryViewInput): Promise<LogicalViewWriteResult> {
+  if (useMock) {
+    validateMockViewSourceCatalog(input.catalogId, sqlQuerySourceIds(input.query));
+    sqlViewNeedsService();
+  }
+  return postLogicalView(mapQueryViewSave(input));
+}
+
+async function postLogicalView(
+  draft: ReturnType<typeof mapDerivedViewDraft> | ReturnType<typeof mapQueryViewSave>,
+): Promise<LogicalViewWriteResult> {
+  const { data } = await http.post<LogicalViewWriteResult>(
     "/vega-backend/v1/resources",
-    {
-      catalog_id: input.catalogId,
-      category: "logical_view",
-      description: input.description,
-      enabled: input.enabled,
-      logical_type: "derived",
-      logical_view_definition: mapDerivedDefinition(input.sourceResourceId, input.filterCondition),
-      name: input.name,
-      schema_definition: input.schema.map(mapDerivedViewSchema),
-      tags: input.tags,
-    },
+    { ...draft, enabled: true },
     {
       headers: { "Content-Type": "application/json" },
       transformRequest: transformPrecisionSafeJSONRequest,
     },
   );
-  const created = response.data.id ? await getCatalogResource(response.data.id) : null;
-  if (!created) {
-    throw new Error("Created view detail is unavailable.");
+  if (!data?.id) {
+    throw new Error(i18n.t("dataCatalog.viewEditor.saveError"));
   }
-  return created;
+  return { id: data.id };
 }
 
 export async function updateDerivedView(
   id: string,
   input: DerivedViewUpdateInput,
-): Promise<CatalogResource | null> {
+): Promise<LogicalViewWriteResult> {
   validateFieldFilterability(input.schema);
   if (useMock) {
     assertMockSearchValues(
@@ -901,6 +1077,8 @@ export async function updateDerivedView(
     if (current.expectedUpdateTime !== input.expectedUpdateTime) {
       throwMockRequestError(409, "VegaBackend.Resource.UpdateConflict", "View has changed.");
     }
+    validateMockViewCatalogUpdate(current, input.catalogId);
+    validateMockViewSourceCatalog(current.catalogId, [input.sourceResourceId]);
     const timestamp = Date.now();
     const source = mockResources.find((item) => item.id === input.sourceResourceId);
     const next: CatalogResource = {
@@ -926,29 +1104,102 @@ export async function updateDerivedView(
     };
     mockResources[index] = next;
     emitMockChange();
-    return wait(projectMockResource(next));
+    return wait({ id });
   }
 
+  return putLogicalView(id, mapDerivedViewDraft(input), input.expectedUpdateTime);
+}
+
+export async function updateQueryView(
+  id: string,
+  input: QueryViewUpdateInput,
+): Promise<LogicalViewWriteResult> {
+  if (useMock) {
+    const index = mockResources.findIndex((item) => item.id === id);
+    const current = mockResources[index];
+    if (current?.category !== "logical_view" || current.logicalType !== "query") {
+      throwMockRequestError(404, "VegaBackend.Resource.NotFound", "View not found.");
+    }
+    if (!hasCatalogResourceOperation(projectMockResource(current), "modify")) {
+      throwMockRequestError(
+        403,
+        "VegaBackend.Resource.Forbidden",
+        "Resource modify permission is required.",
+      );
+    }
+    validateMockExpectedUpdateTime(input.expectedUpdateTime);
+    if (current.expectedUpdateTime !== input.expectedUpdateTime) {
+      throwMockRequestError(409, "VegaBackend.Resource.UpdateConflict", "View has changed.");
+    }
+    validateMockViewCatalogUpdate(current, input.catalogId);
+    const sourceIds = sqlQuerySourceIds(input.query);
+    validateMockViewSourceCatalog(current.catalogId, sourceIds);
+    if (
+      input.schema.length !== current.schema.length ||
+      input.schema.some(
+        (field, index) =>
+          field.name !== current.schema[index].name || field.type !== current.schema[index].type,
+      )
+    ) {
+      throwMockRequestError(
+        409,
+        "VegaBackend.LogicalView.SchemaMismatch",
+        i18n.t("dataCatalog.viewEditor.sqlSchemaChanged"),
+      );
+    }
+    validateFieldFilterability(input.schema);
+    const [duplicateDisplayName] = duplicateFieldNames(input.schema.map(queryViewFieldDisplayName));
+    if (duplicateDisplayName !== undefined) {
+      throwMockRequestError(
+        400,
+        "VegaBackend.LogicalView.Duplicated.FieldDisplayName",
+        i18n.t("dataCatalog.viewEditor.duplicateDisplayName", { name: duplicateDisplayName }),
+      );
+    }
+    const sourceResources = sourceIds.map((id) =>
+      projectMockSourceReference(
+        id,
+        mockResources.find((resource) => resource.id === id),
+      ),
+    );
+    const timestamp = Math.max(Date.now(), current.expectedUpdateTime + 1);
+    const updated: CatalogResource = {
+      ...current,
+      description: input.description,
+      expectedUpdateTime: timestamp,
+      logicalViewDefinition: { queryFormat: input.queryFormat, query: input.query },
+      name: input.name,
+      schema: current.schema.map((field, index) => ({
+        ...field,
+        displayName: queryViewFieldDisplayName(input.schema[index]),
+        description: input.schema[index].description?.trim() || undefined,
+        filterable: input.schema[index].filterable,
+      })),
+      sourceResources,
+      tags: input.tags,
+      updateTime: formatMockTimestamp(timestamp),
+    };
+    mockResources[index] = updated;
+    emitMockChange();
+    return wait({ id });
+  }
+  return putLogicalView(id, mapQueryViewSave(input), input.expectedUpdateTime);
+}
+
+async function putLogicalView(
+  id: string,
+  draft: ReturnType<typeof mapDerivedViewDraft> | ReturnType<typeof mapQueryViewSave>,
+  expectedUpdateTime: number,
+) {
   await http.put(
     `/vega-backend/v1/resources/${id}`,
-    {
-      catalog_id: input.catalogId,
-      category: "logical_view",
-      description: input.description,
-      enabled: input.enabled,
-      expected_update_time: input.expectedUpdateTime,
-      logical_type: "derived",
-      logical_view_definition: mapDerivedDefinition(input.sourceResourceId, input.filterCondition),
-      name: input.name,
-      schema_definition: input.schema.map(mapDerivedViewSchema),
-      tags: input.tags,
-    },
+    { ...draft, expected_update_time: expectedUpdateTime },
     {
       headers: { "Content-Type": "application/json" },
       transformRequest: transformPrecisionSafeJSONRequest,
     },
   );
-  return getCatalogResource(id);
+  return { id };
 }
 
 export async function deleteCatalogResource(
@@ -1315,6 +1566,13 @@ export async function previewCatalogResource(
     const resource = mockResources.find((item) => item.id === id);
     if (!resource) {
       return wait({ rows: [], total: 0 });
+    }
+    if (resource.category === "logical_view") {
+      validateMockViewSourceCatalog(
+        resource.catalogId,
+        mockViewSourceIds(resource),
+        "VegaBackend.LogicalView.DefinitionInvalid",
+      );
     }
 
     const source = resource.logicalViewDefinition?.sourceResourceId

@@ -140,6 +140,20 @@ describe("data-catalog permission points", () => {
     expect(canEnter(permissions, guardPermissionsOf("task-management"))).toBe(true);
   });
 
+  it("lets a directly granted view editor enter the edit route but not the creation route", () => {
+    const permissions = permissionsOf([
+      { resource: { type: "resource", id: "view-1" }, operations: ["view_detail", "modify"] },
+    ]);
+    const edit = guardPermissionsOf("data-catalog/resource/:resourceId/edit");
+    const create = guardPermissionsOf("data-catalog/catalog/:catalogId/views/new");
+
+    expect(canEnter(permissions, edit)).toBe(true);
+    expect(canEnter(permissions, create)).toBe(false);
+    expect(canEnter([], edit)).toBe(false);
+    expect(canEnter([dataCatalogResourceManagePermission], create)).toBe(true);
+    expect(canEnter([dataCatalogResourceManagePermission], edit)).toBe(true);
+  });
+
   it("an ungranted user can enter Vega list pages", () => {
     const permissions = permissionsOf([]);
 

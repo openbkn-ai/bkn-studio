@@ -15,9 +15,10 @@ import { Alert, Input, Space, Switch, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 
+import { ReadOnlyCode } from "@/framework/code-preview/ReadOnlyCode";
 import { writeTextToClipboard } from "@/framework/compat/clipboard";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { formatDateTime } from "@/framework/i18n/format";
@@ -36,6 +37,7 @@ import {
 import { parseFilterTree } from "@/modules/data-catalog/lib/filter-tree";
 import { resourceGateOf } from "@/modules/data-catalog/lib/index-state";
 import { isResourceIndexReadOnly } from "@/modules/data-catalog/lib/resource-index-access";
+import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import { canManageDerivedViews } from "@/modules/data-catalog/lib/view-access";
 import { sourceFilterQueryPath } from "@/modules/data-catalog/lib/view-query-source";
 import {
@@ -111,6 +113,21 @@ export function ResourceDetailPanel({
     () => parseFilterTree(resource.logicalViewDefinition?.filterCondition, filterQueryPath),
     [resource.logicalViewDefinition?.filterCondition, filterQueryPath],
   );
+  const legacySourceId = resource.logicalViewDefinition?.sourceResourceId;
+  const sourceResources =
+    resource.sourceResources ?? (legacySourceId ? [{ id: legacySourceId }] : []);
+  const viewDefinition = resource.logicalViewDefinition;
+  const queryDefinition =
+    resource.category === "logical_view" &&
+    resource.logicalType === "query" &&
+    viewDefinition &&
+    "queryFormat" in viewDefinition &&
+    viewDefinition.queryFormat === "sql"
+      ? viewDefinition
+      : undefined;
+  const isEditableView =
+    resource.category === "logical_view" &&
+    (resource.logicalType === "derived" || resource.logicalType === "query");
   const rowCountDisplay =
     rowCount === null || rowCount === undefined
       ? "-"
@@ -144,11 +161,10 @@ export function ResourceDetailPanel({
   }, [resource.id]);
 
   useEffect(() => {
-    const sourceId = resource.logicalViewDefinition?.sourceResourceId;
     let cancelled = false;
     setFilterSource(null);
-    if (resource.category === "logical_view" && sourceId) {
-      void getCatalogResource(sourceId)
+    if (resource.category === "logical_view" && legacySourceId) {
+      void getCatalogResource(legacySourceId)
         .then((source) => {
           if (!cancelled) setFilterSource(source);
         })
@@ -159,7 +175,7 @@ export function ResourceDetailPanel({
     return () => {
       cancelled = true;
     };
-  }, [resource.category, resource.logicalViewDefinition?.sourceResourceId]);
+  }, [resource.category, legacySourceId]);
 
   useEffect(() => {
     setEditing(null);
@@ -224,13 +240,13 @@ export function ResourceDetailPanel({
     }
   };
 
-  const renderCopyableValue = (label: string, value?: string) => {
+  const renderCopyableValue = (label: string, value?: string, content?: ReactNode) => {
     if (!value) {
       return "-";
     }
     return (
       <span className={styles.copyableValue}>
-        <code title={value}>{value}</code>
+        {content ?? <code title={value}>{value}</code>}
         <AppButton
           aria-label={t("dataCatalog.resource.copyValue", { label })}
           icon={<CopyOutlined />}
@@ -438,7 +454,7 @@ export function ResourceDetailPanel({
     {
       dataIndex: "description",
       title: t("dataCatalog.resource.fieldDescription"),
-      width: "18%",
+      width: "16%",
       render: (value: string | undefined, record, index) => {
         if (!editingFields || index === undefined) {
           return (
@@ -476,9 +492,10 @@ export function ResourceDetailPanel({
     },
     {
       dataIndex: "originalType",
+      ellipsis: true,
       render: (value: string | undefined) => value || "-",
       title: t("dataCatalog.resource.fieldOriginalType"),
-      width: "10%",
+      width: "17%",
     },
     {
       dataIndex: "originalDescription",
@@ -488,7 +505,7 @@ export function ResourceDetailPanel({
         </span>
       ),
       title: t("dataCatalog.resource.fieldOriginalDescription"),
-      width: "20%",
+      width: "15%",
     },
   ];
 
@@ -512,7 +529,7 @@ export function ResourceDetailPanel({
         </div>
       ) : null}
 
-      {resource.category === "logical_view" && resource.logicalType !== "derived" ? (
+      {resource.category === "logical_view" && !isEditableView ? (
         <Alert message={t("dataCatalog.resource.logicalViewReadOnly")} showIcon type="info" />
       ) : null}
 
@@ -524,12 +541,13 @@ export function ResourceDetailPanel({
               editingActions
             ) : onEdit && !readOnly ? (
               <AppButton onClick={onEdit}>{t("common.edit")}</AppButton>
-            ) : resource.category === "logical_view" &&
-              resource.logicalType === "derived" &&
+            ) : isEditableView &&
               !catalog?.builtin &&
-              canEdit &&
+              (resource.logicalType === "query"
+                ? hasCatalogResourceOperation(resource, "modify")
+                : canEdit) &&
               canManageDerivedViews(snapshot) &&
-              resource.logicalViewDefinition?.sourceResourceId ? (
+              resource.logicalViewDefinition ? (
               <AppButton
                 onClick={() => {
                   void navigate(`/data-catalog/resource/${resource.id}/edit`);
@@ -880,36 +898,55 @@ export function ResourceDetailPanel({
       </div>
 
       {resource.category !== "dataset" ? (
-        <div className={styles.sectionCard}>
-          <h3 className={styles.sectionTitle}>{t("dataCatalog.resource.sourceMetadata")}</h3>
+        <div
+          className={
+            resource.category === "logical_view"
+              ? `${styles.sectionCard} ${styles.viewSourcesCard}`
+              : styles.sectionCard
+          }
+        >
+          <h3 className={styles.sectionTitle}>
+            {resource.category === "logical_view"
+              ? t("dataCatalog.resource.viewDataSources")
+              : t("dataCatalog.resource.sourceMetadata")}
+          </h3>
           {sourceMetadataContent !== undefined ? (
             sourceMetadataContent
+          ) : resource.category === "logical_view" ? (
+            sourceResources.length ? (
+              <ul className={styles.viewSources} role="list">
+                {sourceResources.map(({ id, name }) => {
+                  const displayName = name || id;
+                  const sourceLink =
+                    name || !resource.sourceResources ? (
+                      <Link
+                        className={styles.textLink}
+                        to={`/data-catalog/resource/${encodeURIComponent(id)}`}
+                      >
+                        {name ? displayName : <code>{displayName}</code>}
+                      </Link>
+                    ) : null;
+                  return (
+                    <li className={styles.viewSource} key={id}>
+                      {name && sourceLink}
+                      {sourceLink ? (
+                        renderCopyableValue(
+                          t("dataCatalog.resource.resourceId"),
+                          id,
+                          name ? undefined : sourceLink,
+                        )
+                      ) : (
+                        <code>{displayName}</code>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className={styles.emptyHint}>{t("dataCatalog.resource.viewSourcesEmpty")}</p>
+            )
           ) : (
             <div className={styles.basicInfo}>
-              {resource.category === "logical_view" ? (
-                <div className={styles.basicInfoItem}>
-                  <span className={styles.basicInfoLabel}>
-                    {t("dataCatalog.resource.viewSource")}
-                  </span>
-                  <span className={styles.basicInfoValue}>
-                    {resource.logicalViewDefinition?.sourceResourceId ? (
-                      <button
-                        className={styles.textLink}
-                        onClick={() => {
-                          void navigate(
-                            `/data-catalog/resource/${resource.logicalViewDefinition?.sourceResourceId}`,
-                          );
-                        }}
-                        type="button"
-                      >
-                        {resource.logicalViewDefinition.sourceResourceId}
-                      </button>
-                    ) : (
-                      "-"
-                    )}
-                  </span>
-                </div>
-              ) : null}
               <div className={styles.basicInfoItem}>
                 <span className={styles.basicInfoLabel}>
                   {t("dataCatalog.resource.originalName")}
@@ -918,24 +955,20 @@ export function ResourceDetailPanel({
                   {resource.sourceMetadata?.originalName || "-"}
                 </span>
               </div>
-              {resource.category !== "logical_view" ? (
-                <div className={`${styles.basicInfoItem} ${styles.basicInfoSpanTwo}`}>
-                  <span className={styles.basicInfoLabel}>
-                    {t("dataCatalog.resource.originalDescription")}
+              <div className={`${styles.basicInfoItem} ${styles.basicInfoSpanTwo}`}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.originalDescription")}
+                </span>
+                <span className={styles.basicInfoValue}>
+                  <span
+                    className={styles.basicInfoDescription}
+                    title={resource.sourceMetadata?.originalDescription || undefined}
+                  >
+                    {resource.sourceMetadata?.originalDescription || "-"}
                   </span>
-                  <span className={styles.basicInfoValue}>
-                    <span
-                      className={styles.basicInfoDescription}
-                      title={resource.sourceMetadata?.originalDescription || undefined}
-                    >
-                      {resource.sourceMetadata?.originalDescription || "-"}
-                    </span>
-                  </span>
-                </div>
-              ) : null}
-              <div
-                className={`${styles.basicInfoItem} ${resource.category === "logical_view" ? "" : styles.basicInfoQuarter}`}
-              >
+                </span>
+              </div>
+              <div className={`${styles.basicInfoItem} ${styles.basicInfoQuarter}`}>
                 <span className={styles.basicInfoLabel}>
                   {t("dataCatalog.resource.sourceObjectType")}
                 </span>
@@ -948,84 +981,93 @@ export function ResourceDetailPanel({
                     : "-"}
                 </span>
               </div>
-              {resource.category !== "logical_view" ? (
-                <>
-                  <div className={`${styles.basicInfoItem} ${styles.basicInfoQuarter}`}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.schemaName")}
-                    </span>
-                    <span className={styles.basicInfoValue}>{resource.schemaName || "-"}</span>
-                  </div>
-                  <div className={`${styles.basicInfoItem} ${styles.basicInfoHalf}`}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.sourcePrimaryKeys")}
-                    </span>
-                    <span className={styles.basicInfoValue}>
-                      {resource.sourceMetadata?.primaryKeys?.length ? (
-                        <Space size={[8, 8]} wrap>
-                          {resource.sourceMetadata.primaryKeys.map((key) => (
-                            <Tag className={styles.resourceTag} key={key}>
-                              {key}
-                            </Tag>
-                          ))}
-                        </Space>
-                      ) : (
-                        "-"
-                      )}
-                    </span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.fieldCount")}
-                    </span>
-                    <span className={styles.basicInfoValue}>{resource.columnCount ?? "-"}</span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.sourceIndexCount")}
-                    </span>
-                    <span className={styles.basicInfoValue}>
-                      {resource.sourceMetadata?.indexCount ?? "-"}
-                    </span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.sourceForeignKeyCount")}
-                    </span>
-                    <span className={styles.basicInfoValue}>
-                      {resource.sourceMetadata?.foreignKeyCount ?? "-"}
-                    </span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.estimatedRowCountLabel")}
-                    </span>
-                    <span className={styles.basicInfoValue}>
-                      {resource.estimatedRowCount ?? "-"}
-                    </span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.rowCount")}
-                    </span>
-                    <span className={styles.basicInfoValue}>{rowCountDisplay}</span>
-                  </div>
-                  <div className={styles.basicInfoItem}>
-                    <span className={styles.basicInfoLabel}>
-                      {t("dataCatalog.resource.rowCountTime")}
-                    </span>
-                    <span className={styles.basicInfoValue}>
-                      {resource.rowCountTime
-                        ? formatDateTime(resource.rowCountTime)
-                        : t("dataCatalog.resource.unknownTime")}
-                    </span>
-                  </div>
-                </>
-              ) : null}
+              <div className={`${styles.basicInfoItem} ${styles.basicInfoQuarter}`}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.schemaName")}
+                </span>
+                <span className={styles.basicInfoValue}>{resource.schemaName || "-"}</span>
+              </div>
+              <div className={`${styles.basicInfoItem} ${styles.basicInfoHalf}`}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.sourcePrimaryKeys")}
+                </span>
+                <span className={styles.basicInfoValue}>
+                  {resource.sourceMetadata?.primaryKeys?.length ? (
+                    <Space size={[8, 8]} wrap>
+                      {resource.sourceMetadata.primaryKeys.map((key) => (
+                        <Tag className={styles.resourceTag} key={key}>
+                          {key}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ) : (
+                    "-"
+                  )}
+                </span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.fieldCount")}
+                </span>
+                <span className={styles.basicInfoValue}>{resource.columnCount ?? "-"}</span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.sourceIndexCount")}
+                </span>
+                <span className={styles.basicInfoValue}>
+                  {resource.sourceMetadata?.indexCount ?? "-"}
+                </span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.sourceForeignKeyCount")}
+                </span>
+                <span className={styles.basicInfoValue}>
+                  {resource.sourceMetadata?.foreignKeyCount ?? "-"}
+                </span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.estimatedRowCountLabel")}
+                </span>
+                <span className={styles.basicInfoValue}>{resource.estimatedRowCount ?? "-"}</span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>{t("dataCatalog.resource.rowCount")}</span>
+                <span className={styles.basicInfoValue}>{rowCountDisplay}</span>
+              </div>
+              <div className={styles.basicInfoItem}>
+                <span className={styles.basicInfoLabel}>
+                  {t("dataCatalog.resource.rowCountTime")}
+                </span>
+                <span className={styles.basicInfoValue}>
+                  {resource.rowCountTime
+                    ? formatDateTime(resource.rowCountTime)
+                    : t("dataCatalog.resource.unknownTime")}
+                </span>
+              </div>
             </div>
           )}
         </div>
       ) : null}
+
+      {queryDefinition?.query && (
+        <section className={styles.sectionCard}>
+          <div className={styles.sectionTitleRow}>
+            <h3 className={styles.sectionTitle}>{t("dataCatalog.viewEditor.sqlMode")}</h3>
+            <span className={styles.sectionCaption}>
+              {t("dataCatalog.viewEditor.queryFormat")} {queryDefinition.queryFormat.toUpperCase()}
+            </span>
+          </div>
+          <ReadOnlyCode
+            code={queryDefinition.query}
+            language={queryDefinition.queryFormat}
+            label={t("dataCatalog.viewEditor.sqlMode")}
+            wrap
+          />
+        </section>
+      )}
 
       <div className={styles.sectionCard}>
         <div className={styles.sectionTitleRow}>
@@ -1059,6 +1101,7 @@ export function ResourceDetailPanel({
             locale={{ emptyText: t("dataCatalog.resource.schemaEmpty") }}
             pagination={false}
             rowKey="name"
+            scroll={{ x: 960 }}
             tableLayout="fixed"
           />
         </TableSurface>
@@ -1077,7 +1120,7 @@ export function ResourceDetailPanel({
         ) : null}
       </div>
 
-      {resource.category === "logical_view" ? (
+      {resource.category === "logical_view" && resource.logicalType !== "query" ? (
         <div className={styles.sectionCard}>
           <h3 className={styles.sectionTitle}>{t("dataCatalog.resource.viewFixedFilter")}</h3>
           {fixedFilter?.children.length ? (
