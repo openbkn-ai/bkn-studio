@@ -337,6 +337,7 @@ export const dataCatalogZhCN = {
       queryFormat: "查询格式",
       queryFormatRequired: "请选择查询格式。",
       saveCatalog: "保存到",
+      saveCatalogId: "保存目录 ID",
       sqlMode: "SQL 定义",
       sqlKeyboardHint: "按 Ctrl+M（macOS 上按 Ctrl+Shift+M）切换编辑器中的 Tab 焦点导航。",
       sqlHint:
@@ -344,6 +345,7 @@ export const dataCatalogZhCN = {
       sqlSavedSources: "已保存的来源",
       sqlSourcePicker: "来源表",
       sqlSourceCatalog: "来源目录",
+      sqlSourceCatalogId: "来源目录 ID",
       sqlSourceSearch: "添加来源表",
       sqlFieldPicker: "选择字段",
       sqlSearchFields: "搜索字段名称",

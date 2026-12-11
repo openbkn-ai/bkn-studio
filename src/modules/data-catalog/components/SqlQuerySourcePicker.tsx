@@ -133,7 +133,7 @@ export function SqlQuerySourcePicker({
   onTableAdded,
   renderActions,
 }: {
-  catalog: { id: string; name: string };
+  catalog: { id: string; name?: string };
   tables: CatalogResource[];
   onTableAdded: (table: CatalogResource) => void;
   renderActions: (table: CatalogResource) => ReactNode;
@@ -195,8 +195,14 @@ export function SqlQuerySourcePicker({
       <h2>{t("dataCatalog.viewEditor.sqlSourcePicker")}</h2>
       <div className={styles.sqlSourceControls}>
         <dl className={styles.sqlSourceCatalog}>
-          <dt>{t("dataCatalog.viewEditor.sqlSourceCatalog")}</dt>
-          <dd>{catalog.name}</dd>
+          <dt>
+            {t(
+              catalog.name
+                ? "dataCatalog.viewEditor.sqlSourceCatalog"
+                : "dataCatalog.viewEditor.sqlSourceCatalogId",
+            )}
+          </dt>
+          <dd>{catalog.name || catalogId}</dd>
         </dl>
         <SourceSelect
           disabled={adding}

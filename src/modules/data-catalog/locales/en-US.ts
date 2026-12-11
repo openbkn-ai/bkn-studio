@@ -360,6 +360,7 @@ export const dataCatalogEnUS = {
       queryFormat: "Query format",
       queryFormatRequired: "Select a query format to continue.",
       saveCatalog: "Save to",
+      saveCatalogId: "Destination catalog ID",
       sqlMode: "SQL definition",
       sqlKeyboardHint:
         "Press Ctrl+M (Ctrl+Shift+M on macOS) to toggle Tab navigation in the editor.",
@@ -368,6 +369,7 @@ export const dataCatalogEnUS = {
       sqlSavedSources: "Saved sources",
       sqlSourcePicker: "Source tables",
       sqlSourceCatalog: "Source catalog",
+      sqlSourceCatalogId: "Source catalog ID",
       sqlSourceSearch: "Add a source table",
       sqlFieldPicker: "Select fields",
       sqlSearchFields: "Search field names",

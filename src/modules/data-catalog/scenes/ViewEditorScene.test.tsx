@@ -638,6 +638,10 @@ describe("ViewEditorScene", () => {
     );
     renderEditor({ resourceId: "view" });
     const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(sql);
+    const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
+    expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
+    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalog");
+    expect(within(sourceCatalog.closest("dl")!).getByText(catalog.name)).toBeVisible();
     expect(
       await screen.findByRole("button", { name: "dataCatalog.viewEditor.sqlFieldPicker orders" }),
     ).toBeEnabled();
@@ -702,6 +706,31 @@ describe("ViewEditorScene", () => {
     expect(
       await screen.findByRole("textbox", { name: "dataCatalog.resource.fieldDisplayName region" }),
     ).toHaveValue("Edited region");
+  });
+
+  it("labels the directory ID when a query view editor cannot read the catalog name", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "query",
+      operations: ["modify"],
+      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{source-1}}" },
+    };
+    getResourceMock.mockResolvedValue(view);
+    getCatalogMock.mockRejectedValue({ isAxiosError: true, response: { status: 403 } });
+    previewSqlMock.mockResolvedValue({ schema: source.schema, rows: [] });
+    renderEditor({ resourceId: view.id });
+
+    const saveTarget = await screen.findByText("dataCatalog.viewEditor.saveCatalogId");
+    expect(within(saveTarget.parentElement!).getByText(view.catalogId)).toBeVisible();
+    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalogId");
+    expect(within(sourceCatalog.closest("dl")!).getByText(view.catalogId)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
+    expect(previewSqlMock).toHaveBeenCalledWith(
+      expect.objectContaining({ catalogId: view.catalogId }),
+      view.id,
+    );
   });
 
   it("blocks the SQL editor when a catalog manager lacks modify on the saved view", async () => {

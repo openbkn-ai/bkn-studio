@@ -71,7 +71,7 @@ export function SqlQueryViewEditor({
   onPreview,
   onTableAdded,
 }: {
-  catalog: { id: string; name: string };
+  catalog: { id: string; name?: string };
   query: string;
   preview?: SqlViewPreview;
   previewError?: RequestErrorDetails;

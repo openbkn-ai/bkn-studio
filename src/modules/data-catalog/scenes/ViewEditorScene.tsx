@@ -119,7 +119,7 @@ async function loadEditorCatalog(catalogId: string, view: CatalogResource | null
   } catch (cause) {
     // A directly granted view can be edited even if its parent catalog is hidden.
     if (sqlView && canModify && isRequestForbidden(cause)) {
-      return { id: catalogId, name: catalogId, canEdit: true };
+      return { id: catalogId, canEdit: true };
     }
     throw cause;
   }
@@ -780,12 +780,14 @@ export function ViewEditorScene({
     );
   }
 
+  const catalogNameOrId = catalog.name || catalog.id;
+  const catalogLabel = sqlMode
+    ? "dataCatalog.viewEditor.saveCatalog"
+    : "dataCatalog.viewEditor.catalog";
   const catalogSummary = (
     <div className={styles.catalogSummary}>
-      <strong title={catalog.name}>{catalog.name}</strong>
-      <span>
-        {t(sqlMode ? "dataCatalog.viewEditor.saveCatalog" : "dataCatalog.viewEditor.catalog")}
-      </span>
+      <strong title={catalogNameOrId}>{catalogNameOrId}</strong>
+      <span>{t(catalog.name ? catalogLabel : "dataCatalog.viewEditor.saveCatalogId")}</span>
     </div>
   );
 
