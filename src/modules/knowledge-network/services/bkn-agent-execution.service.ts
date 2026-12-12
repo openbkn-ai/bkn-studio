@@ -12,6 +12,7 @@
  */
 
 import i18n from "@/app/locales/i18n";
+import { randomUUID } from "@/framework/compat/random-uuid";
 import {
   makeAuthedFetch,
   type AgentTokenProvider,
@@ -194,15 +195,9 @@ async function rejection(response: Response): Promise<BknAgentExecutionError> {
   return new BknAgentExecutionError(message, response.status, code, text || undefined);
 }
 
-/**
- * New idempotency key per send. randomUUID needs a secure context, and plain-HTTP
- * deployments exist, so fall back to getRandomValues.
- */
+/** New idempotency key per send. */
 export function newClientRequestId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  return randomUUID();
 }
 
 export type StartExecutionParams = {

@@ -24,6 +24,7 @@ import type {
   KnVersionView,
   KnVersioning,
 } from "@/modules/knowledge-network/types/kn-version";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 const ERROR_CODE_PREFIX = "BknBackend.KNVersion.";
 
@@ -36,7 +37,7 @@ function base(networkId: string) {
 }
 
 function idempotencyHeaders() {
-  return { "Idempotency-Key": crypto.randomUUID() };
+  return { "Idempotency-Key": randomUUID() };
 }
 
 function assertBackend() {
