@@ -41,6 +41,7 @@ import {
   wait,
 } from "@/modules/knowledge-network/services/shared/runtime";
 import { CONFIRM_CLEAR_DECLARATIONS_PARAM } from "@/modules/knowledge-network/services/shared/declaration-errors";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 const CONCEPT_GROUP_ICON = "icon-dip-fenzu";
 const KNOWLEDGE_NETWORK_BRANCH = "main";
@@ -195,7 +196,7 @@ export async function createKnowledgeNetworkConceptGroup(
 ) {
   if (useMock) {
     const nextItem: ConceptGroupDetail = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       name: input.name,
       description: input.description,
       color: input.color,
@@ -414,7 +415,7 @@ export async function importKnowledgeNetworkConceptGroup(
     const objectTypes = mapImportedMembers(payload.object_types);
     const relationTypes = mapImportedMembers(payload.relation_types);
     const actionTypes = mapImportedMembers(payload.action_types);
-    const nextId = id || crypto.randomUUID();
+    const nextId = id || randomUUID();
 
     const imported: ConceptGroupDetail = enrichConceptGroupDetail(networkId, {
       actionTypes,

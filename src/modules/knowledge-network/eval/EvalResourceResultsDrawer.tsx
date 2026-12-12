@@ -31,6 +31,7 @@ import {
   type ResourceResultRow,
 } from "./eval-overview-resources";
 import styles from "./EvalOverviewResourcesPanel.module.css";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type Props = {
   networkId: string;
@@ -145,7 +146,7 @@ export function EvalResourceResultsDrawer({
         onOk: async () => {
           if (!alive.current) return;
           try {
-            const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+            const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
             if (alive.current) onRunCreated(run);
           } catch (cause) {
             message.error(text("rerunFailed"));

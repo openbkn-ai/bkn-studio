@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import axios from "axios";
+
 import { readErrorCode, readErrorDetails } from "@/framework/request/error-message";
 import { http } from "@/framework/request/http";
 import {
@@ -24,6 +26,7 @@ import type {
   KnVersionView,
   KnVersioning,
 } from "@/modules/knowledge-network/types/kn-version";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 const ERROR_CODE_PREFIX = "BknBackend.KNVersion.";
 
@@ -35,8 +38,54 @@ function base(networkId: string) {
   return `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(networkId)}`;
 }
 
+// Enabling and publishing write the new version's concept index for the whole network before
+// they commit, which takes minutes on a large network. They ask bkn-backend to run apart from
+// the request (`Prefer: respond-async`): it answers 202 when the operation is still running, and
+// the operation's own address answers 202 until it ends, then what the request would have. A
+// bkn-backend without that answers when done, as long as its own 600s server timeout.
+const KN_VERSION_INDEXING_TIMEOUT_MS = 600_000;
+const KN_VERSION_OPERATION_POLL_MS = 2_000;
+// Polls that fail without an answer from bkn-backend (a dropped connection, a proxy that is
+// restarting) are tried again this many times in a row before the failure is reported.
+const KN_VERSION_OPERATION_POLL_RETRIES = 5;
+
 function idempotencyHeaders() {
-  return { "Idempotency-Key": crypto.randomUUID() };
+  return { "Idempotency-Key": randomUUID() };
+}
+
+function isTransientPollFailure(error: unknown) {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return status === undefined || status === 502 || status === 503 || status === 504;
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+async function runIndexingOperation<T>(networkId: string, path: string, body: unknown): Promise<T> {
+  const key = randomUUID();
+  const response = await http.post<T>(`${base(networkId)}${path}`, body, {
+    headers: { "Idempotency-Key": key, Prefer: "respond-async" },
+    skipErrorToast: true,
+    timeout: KN_VERSION_INDEXING_TIMEOUT_MS,
+  });
+  if (response.status !== 202) return response.data;
+  const operation = `${base(networkId)}/versioning/operations/${encodeURIComponent(key)}`;
+  let failures = 0;
+  for (;;) {
+    await wait(KN_VERSION_OPERATION_POLL_MS);
+    try {
+      const poll = await http.get<T>(operation, { skipErrorToast: true });
+      failures = 0;
+      if (poll.status !== 202) return poll.data;
+    } catch (error) {
+      failures += 1;
+      if (!isTransientPollFailure(error) || failures > KN_VERSION_OPERATION_POLL_RETRIES) {
+        throw error;
+      }
+    }
+  }
 }
 
 function assertBackend() {
@@ -84,15 +133,14 @@ export async function enableKnVersioning(
   input: { label?: string; notes?: string } = {},
 ): Promise<KnVersioning> {
   assertBackend();
-  const response = await http.post<KnVersioning>(
-    `${base(networkId)}/versioning`,
-    { label: input.label?.trim() || undefined, notes: input.notes?.trim() || undefined },
-    { headers: idempotencyHeaders(), skipErrorToast: true },
-  );
+  const versioning = await runIndexingOperation<KnVersioning>(networkId, "/versioning", {
+    label: input.label?.trim() || undefined,
+    notes: input.notes?.trim() || undefined,
+  });
   forgetKnVersionContext(networkId);
   // Enabling needs modify, so whoever got here can work on the draft.
-  recordKnVersioning(networkId, response.data, ["modify"]);
-  return response.data;
+  recordKnVersioning(networkId, versioning, ["modify"]);
+  return versioning;
 }
 
 export async function listKnVersions(
@@ -137,19 +185,15 @@ export async function publishKnVersion(
   input: KnPublishInput,
 ): Promise<KnPublishResult> {
   assertBackend();
-  const response = await http.post<KnPublishResult>(
-    `${base(networkId)}/versions`,
-    {
-      expected_running_version: input.expectedRunningVersion,
-      expected_draft_revision: input.expectedDraftRevision,
-      label: input.label?.trim() || undefined,
-      notes: input.notes?.trim() || undefined,
-      allow_outdated_base: input.allowOutdatedBase || undefined,
-    },
-    { headers: idempotencyHeaders(), skipErrorToast: true },
-  );
+  const result = await runIndexingOperation<KnPublishResult>(networkId, "/versions", {
+    expected_running_version: input.expectedRunningVersion,
+    expected_draft_revision: input.expectedDraftRevision,
+    label: input.label?.trim() || undefined,
+    notes: input.notes?.trim() || undefined,
+    allow_outdated_base: input.allowOutdatedBase || undefined,
+  });
   forgetKnVersionContext(networkId);
-  return response.data;
+  return result;
 }
 
 export async function activateKnVersion(

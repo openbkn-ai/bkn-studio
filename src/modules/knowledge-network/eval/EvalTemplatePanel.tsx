@@ -56,6 +56,7 @@ import { useEvalFeedback } from "./useEvalFeedback";
 import styles from "./EvalWorkspaceScene.module.css";
 import type { RuleApplicationSeed } from "./rule-application.service";
 import { definitionText } from "./eval-definition-view";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type Props = {
   networkId: string;
@@ -348,7 +349,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                         openRuleEditor("copy", {
                           ...rule,
                           check: savedCheck(rule),
-                          id: `custom-${crypto.randomUUID()}`,
+                          id: `custom-${randomUUID()}`,
                           origin: "custom" as const,
                           generationMode: "manual",
                           builtinVersion: undefined,
@@ -670,7 +671,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                   type="primary"
                   onClick={() =>
                     openRuleEditor("create", {
-                      id: `custom-${crypto.randomUUID()}`,
+                      id: `custom-${randomUUID()}`,
                       origin: "custom",
                       revision: 1,
                       kind,

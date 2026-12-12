@@ -49,6 +49,7 @@ import type {
   CatalogMutationOptions,
   CatalogRecord,
 } from "@/shared/catalog/types";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type ListResponse<T> = {
   entries: T[];
@@ -349,7 +350,7 @@ export async function createLogicalCatalog(input: { description?: string; name: 
   if (useMock) {
     const now = Date.now();
     prependMockCatalog({
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       builtin: false,
       name: input.name,
       description: input.description ?? "",
@@ -488,7 +489,7 @@ export async function createPhysicalCatalog(
   options: CatalogMutationOptions = {},
 ): Promise<string> {
   if (useMock) {
-    const id = crypto.randomUUID();
+    const id = randomUUID();
     const now = Date.now();
     mockHealthCheckSchedules.set(
       id,
