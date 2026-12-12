@@ -46,6 +46,7 @@ import {
   rowFilterFieldBusinessLabel,
   rowFilterFieldOptionLabel,
 } from "./row-filter.utils";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 const MAX_CONDITIONS = 5;
 
@@ -385,10 +386,7 @@ export function RowFilterAuthorizationPanel({
   };
 
   const addCondition = () =>
-    setConditions((current) => [
-      ...current,
-      { id: crypto.randomUUID(), operator: "in", valuesText: "" },
-    ]);
+    setConditions((current) => [...current, { id: randomUUID(), operator: "in", valuesText: "" }]);
   const updateCondition = (id: string, update: Partial<EditableCondition>) =>
     setConditions((current) =>
       current.map((condition) => (condition.id === id ? { ...condition, ...update } : condition)),

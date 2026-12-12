@@ -59,6 +59,7 @@ import {
 } from "./rule-application.service";
 import { EvalFieldLabel } from "./EvalFieldLabel";
 import styles from "./EvalRuleApplicationDrawer.module.css";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type Props = {
   title?: string;
@@ -1538,7 +1539,7 @@ export function EvalRuleApplicationDrawer({
                           }
                           const sample = {
                             ...(configs[row.key] ?? row.sample),
-                            sample_id: crypto.randomUUID(),
+                            sample_id: randomUUID(),
                             title: `${row.sample.title} · ${label("sample")}`,
                           };
                           const key = `${sample.target_key}:${sample.sample_id}`;

@@ -33,6 +33,7 @@ import {
   calculateNextHourlyCronRun,
   isHourlyCron,
 } from "@/modules/data-connect/utils/health-check-cron";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type BackendAccountInfo = {
   id?: string | null;
@@ -506,7 +507,7 @@ export async function createDataConnectDiscoverSchedule(input: DataConnectDiscov
     const nextRunValue = calculateNextHourlyCronRun(input.cronExpr, now, input.startTime);
     mockSchedules = [
       {
-        id: crypto.randomUUID(),
+        id: randomUUID(),
         name: input.name,
         catalogId: input.catalogId,
         cronExpr: input.cronExpr,
@@ -751,7 +752,7 @@ export async function triggerDataConnectDiscover(
   if (useMock) {
     const now = Date.now();
     const task: DataConnectDiscoverTask = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       catalogId,
       strategy: strategy ?? "full_sync",
       triggerType: "manual",

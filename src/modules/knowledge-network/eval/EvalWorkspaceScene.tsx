@@ -127,6 +127,7 @@ import type { EvalTab } from "./types";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { workspaceUi } from "./workspace-ui-text";
 import styles from "./EvalWorkspaceScene.module.css";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type Props = {
   networkId: string;
@@ -760,7 +761,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       onOk: async () => {
         setRunningCaseId(entry.id);
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+          const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
           message.success(workspaceUi("runSubmitted"));
           showRun(run);
           void refreshRuns();
@@ -810,7 +811,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       onOk: async () => {
         setBatchRunLoading(true);
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+          const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
           message.success(workspaceUi("submittedARunForCases", { value0: entries.length }));
           setSelectedCases({});
           showRun(run);
@@ -857,7 +858,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
       cancelText: workspaceUi("knowledgeNetwork.eval.m0.cancel"),
       onOk: async () => {
         try {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+          const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
           setRetestComparison({ candidateId: run.id, baselineId });
           showRun(run);
           void refreshRuns();
@@ -1566,7 +1567,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
     setOverviewResourceDetail(undefined);
     setRepairRequest({
       networkId,
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       target: { kind: resource.kind, id: resource.id, name: resource.name },
       cases,
       ...(!canManageCases
@@ -1596,7 +1597,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
           if (overviewNetwork.current !== networkId) return;
           setCoverageRunning(true);
           try {
-            const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+            const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
             if (overviewNetwork.current !== networkId) return;
             setOverviewResourceDetail(undefined);
             showRun(run);
@@ -2021,7 +2022,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
                               onRepair={(row) => {
                                 setRepairRequest({
                                   networkId,
-                                  id: crypto.randomUUID(),
+                                  id: randomUUID(),
                                   target: { kind: row.kind, id: row.id, name: row.name },
                                   cases: row.failures,
                                   ...(!canManageCases

@@ -71,6 +71,7 @@ import {
   throwIfDeclarationsWouldBeCleared,
   throwIfExportRefused,
 } from "@/modules/knowledge-network/services/shared/declaration-errors";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 // Whole-network import and export can outlast the client's 30s default while
 // the backend processes a large model. Keep both operations on an explicit
@@ -226,7 +227,7 @@ export async function getKnowledgeNetworkStatistics(
 export async function createKnowledgeNetwork(input: KnowledgeNetworkMutationPayload) {
   if (useMock) {
     const nextRecord: KnowledgeNetworkRecord = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       identifier: input.identifier,
       name: input.name,
       description: input.description,
@@ -483,10 +484,7 @@ export async function importKnowledgeNetwork(
   confirmClearDeclarations = false,
 ) {
   if (useMock) {
-    const identifier = stringFromUnknown(
-      payload.id,
-      stringFromUnknown(payload.code, crypto.randomUUID()),
-    );
+    const identifier = stringFromUnknown(payload.id, stringFromUnknown(payload.code, randomUUID()));
     await refuseMockOverwrite(identifier, importMode, confirmClearDeclarations);
     const exists = mockKnowledgeNetworks.some(
       (item) => item.id === identifier || item.identifier === identifier,

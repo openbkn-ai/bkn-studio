@@ -74,6 +74,27 @@ describe("kn-version.service", () => {
     expect(config.headers["Idempotency-Key"]).toMatch(/\S+/);
   });
 
+  it("still publishes on a plain-HTTP page, where crypto.randomUUID is missing", async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
+    postMock.mockResolvedValue({ data: { version: 4 } });
+
+    try {
+      await publishKnVersion("kn-1", { expectedDraftRevision: 1, expectedRunningVersion: 3 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const [, , config] = postMock.mock.calls[0] as [
+      string,
+      unknown,
+      { headers: Record<string, string> },
+    ];
+    expect(config.headers["Idempotency-Key"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
   it("does not send allow_outdated_base for an up-to-date draft", async () => {
     postMock.mockResolvedValue({ data: { version: 4 } });
 
