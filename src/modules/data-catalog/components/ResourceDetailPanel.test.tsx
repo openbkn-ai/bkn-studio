@@ -977,6 +977,110 @@ describe("ResourceDetailPanel", () => {
     expect(getCatalogResourceMock).not.toHaveBeenCalled();
   });
 
+  it("renders JOIN sources, keys, projections, and scoped filters without a definition text box", () => {
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "composite",
+            sourceResources: [{ id: "orders", name: "Orders" }, { id: "customers" }],
+            logicalViewDefinition: {
+              composite: {
+                id: "orders-join",
+                type: "left_join",
+                left: {
+                  id: "left",
+                  type: "resource",
+                  resource_id: "orders",
+                  columns: [{ source_field: "id", output_field: "order_id" }],
+                },
+                right: {
+                  id: "right",
+                  type: "resource",
+                  resource_id: "customers",
+                  columns: [{ source_field: "name", output_field: "customer_name" }],
+                  filter_condition: { field: "enabled", operation: "==", value: true },
+                },
+                on: [{ left_field: "buyer_id", right_field: "customer_id" }],
+                filter_condition: { field: "order_id", operation: ">", value: 7 },
+              },
+            },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const config = "dataCatalog.viewEditor.composite";
+    const detail = within(screen.getByRole("region", { name: `${config}.definition` }));
+    expect(detail.getByText("LEFT JOIN")).toBeVisible();
+    expect(detail.queryByRole("textbox")).not.toBeInTheDocument();
+    const sources = within(
+      detail.getByRole("list", { name: "dataCatalog.resource.viewDataSources" }),
+    );
+    const [left, right] = sources.getAllByRole("listitem");
+    expect(within(left).getByRole("link", { name: "Orders" })).toHaveAttribute(
+      "href",
+      "/data-catalog/resource/orders",
+    );
+    fireEvent.click(within(left).getByRole("button", { name: "dataCatalog.resource.copyValue" }));
+    expect(writeTextToClipboardMock).toHaveBeenCalledWith("orders");
+    expect(within(right).getByText("customers", { selector: "code" })).toBeVisible();
+    expect(within(right).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(within(right).getByText(`${config}.sourceFilter`));
+    expect(within(right).getAllByText("enabled")[0]).toBeVisible();
+
+    const keys = within(detail.getByRole("table", { name: `${config}.joinKeys` }));
+    expect(keys.getByRole("row", { name: "buyer_id = customer_id" })).toBeVisible();
+    const mapping = within(detail.getByRole("table", { name: `${config}.outputMappings` }));
+    expect(mapping.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual([
+      "order_id",
+      "customer_name",
+    ]);
+    fireEvent.click(detail.getByText(`${config}.resultFilter`));
+    expect(detail.getByText("7")).toBeVisible();
+  });
+
+  it("aligns UNION fields by position across multiple source branches", () => {
+    const inputs = ["orders", "archive", "recent"].map((resourceId, index) => ({
+      id: `node-${index + 1}`,
+      type: "resource" as const,
+      resource_id: resourceId,
+      columns: [{ source_field: `${resourceId}_id`, output_field: "order_id" }],
+    }));
+
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "composite",
+            logicalViewDefinition: { composite: { id: "union", type: "union_all", inputs } },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const config = "dataCatalog.viewEditor.composite";
+    const detail = within(screen.getByRole("region", { name: `${config}.definition` }));
+    expect(detail.getByText("UNION ALL")).toBeVisible();
+    const table = within(detail.getByRole("table", { name: `${config}.outputMappings` }));
+    expect(table.getAllByRole("columnheader")).toHaveLength(4);
+    const row = table.getByRole("row", { name: "order_id orders_id archive_id recent_id" });
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["orders_id", "archive_id", "recent_id"]);
+    expect(detail.queryByRole("table", { name: `${config}.joinKeys` })).not.toBeInTheDocument();
+  });
+
   it("shows the saved query format and SQL verbatim to a reader who cannot edit", () => {
     const sql = "-- saved order query\nSELECT o.id\n  FROM {{orders}} AS o\nWHERE o.total > 0;\n";
     render(

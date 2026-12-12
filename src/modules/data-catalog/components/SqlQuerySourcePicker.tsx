@@ -20,29 +20,31 @@ import {
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
 
 import styles from "../scenes/ViewEditorScene.module.css";
+import { ViewSourceOption } from "./ViewSourceOption";
 
 const PAGE_SIZE = 30;
 
-type SourceOption = { value: string; label: string };
-type LoadSourceOptions = (
-  keyword: string,
-  page: number,
-) => Promise<{ options: SourceOption[]; total: number }>;
+type SourceSelection = { value: string; label: string };
+type SourceOption = SourceSelection & {
+  name: string;
+  resource: CatalogResource;
+  disabled: boolean;
+};
 
-function SourceSelect({
+export function SourceSelect({
+  catalogId,
   label,
-  loadOptions,
-  moreLabel,
   disabled,
   exclude = [],
+  selected,
   onSelect,
 }: {
+  catalogId: string;
   label: string;
-  loadOptions: LoadSourceOptions;
-  moreLabel: string;
   disabled?: boolean;
   exclude?: string[];
-  onSelect: (option: SourceOption) => void;
+  selected?: SourceSelection;
+  onSelect: (option: SourceSelection) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -53,6 +55,36 @@ function SourceSelect({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+
+  const loadOptions = useCallback(
+    async (keyword: string, page: number) => {
+      const { items, total } = await listCatalogResourcePage({
+        catalogId,
+        category: "table",
+        keyword,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+      });
+      const options = items
+        .filter((resource) => resource.catalogId === catalogId && resource.category === "table")
+        .map((resource) => {
+          const name = resource.name || resource.id;
+          const identifier = resource.sourceIdentifier === name ? "" : resource.sourceIdentifier;
+          const disabled = !isQueryableTable(resource, catalogId);
+          return {
+            value: resource.id,
+            name,
+            label: [name, identifier, disabled ? t("dataCatalog.viewEditor.sourceBlocked") : ""]
+              .filter(Boolean)
+              .join(" · "),
+            resource,
+            disabled,
+          };
+        });
+      return { options, total };
+    },
+    [catalogId, t],
+  );
 
   useEffect(() => {
     let active = true;
@@ -85,17 +117,21 @@ function SourceSelect({
   return (
     <div className={styles.sqlSourceControl}>
       <label htmlFor={id}>{label}</label>
-      <Select<SourceOption, SourceOption>
+      <Select<SourceSelection, SourceOption>
         id={id}
         disabled={disabled}
         filterOption={false}
         labelInValue
         loading={loading}
         notFoundContent={t("dataCatalog.viewEditor.sourceEmpty")}
+        optionLabelProp="name"
+        optionRender={(option) => (
+          <ViewSourceOption source={option.data.resource} disabled={option.data.disabled} />
+        )}
         options={options.filter((option) => !exclude.includes(option.value))}
         searchValue={keyword}
         showSearch
-        value={null}
+        value={selected ?? null}
         onChange={onSelect}
         onSearch={(value) => {
           if (value === keyword) return;
@@ -119,7 +155,7 @@ function SourceSelect({
             else setPage((current) => current + 1);
           }}
         >
-          {error ? t("common.retry") : moreLabel}
+          {t(error ? "common.retry" : "dataCatalog.viewEditor.sourceMore")}
         </AppButton>
       )}
       {error && <Alert role="alert" type="error" message={error} />}
@@ -128,40 +164,20 @@ function SourceSelect({
 }
 
 export function SqlQuerySourcePicker({
-  catalog,
+  catalogId,
   tables,
   onTableAdded,
   renderActions,
 }: {
-  catalog: { id: string; name?: string };
+  catalogId: string;
   tables: CatalogResource[];
   onTableAdded: (table: CatalogResource) => void;
   renderActions: (table: CatalogResource) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const catalogId = catalog.id;
   const request = useRef(0);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string>();
-  const loadTables = useCallback<LoadSourceOptions>(
-    async (keyword, page) => {
-      const { items, total } = await listCatalogResourcePage({
-        catalogId,
-        category: "table",
-        enabled: true,
-        keyword,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      });
-      return {
-        options: items
-          .filter((table) => isQueryableTable(table, catalogId))
-          .map((table) => ({ value: table.id, label: table.sourceIdentifier || table.name })),
-        total,
-      };
-    },
-    [catalogId],
-  );
 
   useEffect(() => {
     return () => {
@@ -169,7 +185,7 @@ export function SqlQuerySourcePicker({
     };
   }, []);
 
-  async function addTable(option: SourceOption) {
+  async function addTable(option: SourceSelection) {
     if (adding || tables.some((table) => table.id === option.value)) return;
     request.current += 1;
     const currentRequest = request.current;
@@ -193,26 +209,13 @@ export function SqlQuerySourcePicker({
   return (
     <section className={`${styles.configSection} ${styles.configGroup}`}>
       <h2>{t("dataCatalog.viewEditor.sqlSourcePicker")}</h2>
-      <div className={styles.sqlSourceControls}>
-        <dl className={styles.sqlSourceCatalog}>
-          <dt>
-            {t(
-              catalog.name
-                ? "dataCatalog.viewEditor.sqlSourceCatalog"
-                : "dataCatalog.viewEditor.sqlSourceCatalogId",
-            )}
-          </dt>
-          <dd>{catalog.name || catalogId}</dd>
-        </dl>
-        <SourceSelect
-          disabled={adding}
-          exclude={tables.map((table) => table.id)}
-          label={t("dataCatalog.viewEditor.sqlSourceSearch")}
-          loadOptions={loadTables}
-          moreLabel={t("dataCatalog.viewEditor.sourceMore")}
-          onSelect={(option) => void addTable(option)}
-        />
-      </div>
+      <SourceSelect
+        catalogId={catalogId}
+        disabled={adding}
+        exclude={tables.map((table) => table.id)}
+        label={t("dataCatalog.viewEditor.sqlSourceSearch")}
+        onSelect={(option) => void addTable(option)}
+      />
       {error && <Alert role="alert" type="error" message={error} />}
       {tables.length > 0 && (
         <ul className={styles.sqlSourceTables} role="list">

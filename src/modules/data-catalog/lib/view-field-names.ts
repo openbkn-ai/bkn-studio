@@ -11,6 +11,7 @@ export function queryViewFieldDisplayName({
   displayName,
   name,
 }: Pick<QueryViewSchemaField, "displayName" | "name">) {
+  if (displayName === name) return name;
   return displayName?.trim() || name;
 }
 

@@ -138,6 +138,9 @@ it("distinguishes property violations from records and explains finding truncati
   expect(screen.getByText("22 propertyViolationUnit")).toBeVisible();
   expect(screen.getByText("Showing 20 of 22 findings")).toBeVisible();
   expect(screen.getAllByRole("button", { name: "viewRecord" })).toHaveLength(5);
+  expect(screen.getByText("field-0").closest("tr")).toHaveAttribute("data-row-key", "0");
+  fireEvent.click(screen.getByRole("listitem", { name: "2" }));
+  expect(screen.getByText("field-5").closest("tr")).toHaveAttribute("data-row-key", "5");
 });
 
 it("rejects incomplete declaration material instead of rendering a legacy result", () => {

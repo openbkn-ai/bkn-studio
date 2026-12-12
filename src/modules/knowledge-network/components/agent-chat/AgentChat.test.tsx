@@ -40,30 +40,25 @@ vi.mock("@/modules/knowledge-network/experience/useSampleExperience", () => ({
 }));
 vi.mock("./AgentConfigDrawer", () => ({ AgentConfigDrawer: () => null }));
 // The pane owns the conversation; this test is about what the container hands it.
-vi.mock("./ChatPane", async () => {
-  const { forwardRef } = await import("react");
-  return {
-    ChatPane: forwardRef(function ChatPaneStub(props: {
-      knSummary: { objectTypes: number; relations: number } | null;
-      suggestions: string[];
-    }) {
-      return (
-        <div>
-          <p data-testid="summary">
-            {props.knSummary
-              ? `${props.knSummary.objectTypes}/${props.knSummary.relations}`
-              : "none"}
-          </p>
-          <ul>
-            {props.suggestions.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
-        </div>
-      );
-    }),
-  };
-});
+vi.mock("./ChatPane", () => ({
+  ChatPane: function ChatPaneStub(props: {
+    knSummary: { objectTypes: number; relations: number } | null;
+    suggestions: string[];
+  }) {
+    return (
+      <div>
+        <p data-testid="summary">
+          {props.knSummary ? `${props.knSummary.objectTypes}/${props.knSummary.relations}` : "none"}
+        </p>
+        <ul>
+          {props.suggestions.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  },
+}));
 
 const largeOutline = (): NetworkOutline => ({
   id: "net-1",

@@ -421,6 +421,36 @@
   margin-block-start: 16px;
 }
 
+.queryFormat .queryFormatGroup {
+  display: grid;
+  gap: 8px;
+}
+
+.queryFormatGroup .queryFormatOption {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.queryFormatGroup .queryFormatOption:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-hover);
+}
+
+.queryFormatGroup .queryFormatOption:has(input:checked) {
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-50);
+}
+
+.queryFormatGroup .queryFormatOption:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
 .queryFormat > legend,
 .sqlFieldPicker > legend {
   float: none;
@@ -444,18 +474,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   align-items: start;
-}
-
-.sqlSourceCatalog {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-}
-
-.sqlSourceCatalog dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .sqlSourceTables {
@@ -516,9 +534,57 @@
   color: var(--color-text-primary);
 }
 
+.configGroup.sqlDefinition {
+  gap: 12px;
+  background: var(--color-bg-surface);
+}
+
+.sqlDefinitionHeader {
+  display: grid;
+  gap: 4px;
+}
+
+.sqlDefinitionHeader h2 {
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+.sqlDefinitionHeader small,
+.sqlDefinitionContext,
+.sqlDefinitionHints {
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+.sqlDefinitionFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.sqlDefinitionHints {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 4px;
+}
+
+.sqlDefinitionFooter > :global(.ant-btn) {
+  margin-inline-start: auto;
+}
+
 .sqlEditor {
   min-width: 0;
   border: 1px solid var(--color-border);
+}
+
+.sqlEditor:focus-within {
+  border-color: var(--color-primary-border);
+}
+
+.sqlEditor :global(.monaco-editor .margin) {
+  background-color: var(--color-fill-secondary);
+  box-shadow: inset -1px 0 var(--color-border);
 }
 
 .sqlAliasSelect {
@@ -535,7 +601,7 @@
   min-height: 245px;
   padding: 8px;
   color: var(--color-text-primary);
-  background: var(--color-interface-panel-bg);
+  background: var(--color-bg-page);
   border: 0;
   font-family: monospace;
 }
@@ -637,6 +703,17 @@
   border-top: 1px solid var(--color-divider);
 }
 
+.compositePreview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 35rem), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.compositePreview > * {
+  min-width: 0;
+}
+
 .tableScroll {
   overflow-x: auto;
 }
@@ -649,6 +726,14 @@
 
 .sqlOutputFieldTable {
   min-width: 660px;
+}
+
+.outputFieldDragHandle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--color-text-secondary);
+  cursor: grab;
 }
 
 .sqlOutputFieldTable tbody th {

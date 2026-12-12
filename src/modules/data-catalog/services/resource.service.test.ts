@@ -1000,6 +1000,83 @@ describe("resource.service · logical view contract", () => {
     }
   });
 
+  it.each([
+    { id: "res-query-source-left-join", type: "left_join", total: 6 },
+    { id: "res-query-source-union", type: "union", total: 6 },
+    { id: "res-query-source-union-all", type: "union_all", total: 12 },
+  ])(
+    "lists and edits the saved $type composite fixture in mock mode",
+    async ({ id, type, total }) => {
+      vi.stubEnv("VITE_USE_MOCK", "true");
+      vi.stubEnv("VITE_MOCK_USER", "admin");
+      const {
+        getCatalogResource,
+        listCatalogResourcePage,
+        previewCatalogResource,
+        previewCompositeView,
+        updateCompositeView,
+      } = await import("./resource.service");
+      const list = await listCatalogResourcePage({
+        catalogId: "cat-001",
+        category: "logical_view",
+      });
+      expect(list.items.find((resource) => resource.id === id)?.operations).toContain("modify");
+
+      const saved = await getCatalogResource(id);
+      const definition = saved.logicalViewDefinition?.composite;
+      if (!definition) throw new Error("Composite fixture is missing its definition");
+      expect(definition.type).toBe(type);
+      expect(saved.operations).toEqual(
+        expect.arrayContaining(["view_detail", "query_data", "modify"]),
+      );
+      expect(saved.sourceResources).toEqual([
+        { id: "res-query-source-table", name: "query_source_demo" },
+        { id: "res-query-source-unindexed-table", name: "query_source_no_index_demo" },
+      ]);
+
+      const initial = await previewCatalogResource(id, { limit: 20, offset: 0 });
+      expect(initial.total).toBe(total);
+      if (type === "left_join") {
+        expect(initial.rows.filter(({ matched_id }) => matched_id === null)).toHaveLength(3);
+        const unmatched = await previewCatalogResource(id, {
+          limit: 20,
+          offset: 0,
+          filterCondition: { field: "matched_id", operation: "null" },
+        });
+        expect(unmatched.rows).toEqual(
+          initial.rows.filter(({ matched_id }) => matched_id === null),
+        );
+      }
+      const draft = {
+        catalogId: saved.catalogId,
+        name: saved.name,
+        description: "Edited fixture",
+        tags: saved.tags ?? [],
+        enabled: saved.enabled !== false,
+        definition,
+      };
+      const preview = await previewCompositeView(draft, id);
+      expect(preview.rows).toEqual(initial.rows);
+      expect(preview.schema.map(({ name, type }) => ({ name, type }))).toEqual(
+        saved.schema.map(({ name, type }) => ({ name, type })),
+      );
+      const schema = saved.schema.map((field) => ({
+        ...field,
+        displayName: `Edited ${field.name}`,
+        filterable: field.filterable === true,
+      }));
+      await updateCompositeView(id, {
+        ...draft,
+        schema,
+        expectedUpdateTime: saved.expectedUpdateTime,
+      });
+      const edited = await getCatalogResource(id);
+      expect(edited.description).toBe("Edited fixture");
+      expect(edited.schema).toEqual(schema);
+      expect(edited.logicalViewDefinition?.composite).toEqual(definition);
+    },
+  );
+
   it("lists the MariaDB SQL view fixture and reopens edits saved in mock mode", async () => {
     vi.stubEnv("VITE_USE_MOCK", "true");
     vi.stubEnv("VITE_MOCK_USER", "admin");
@@ -1143,6 +1220,542 @@ describe("resource.service · logical view contract", () => {
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("id");
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("expected_update_time");
     expect(preview.rows).toEqual([{ amount: "9007199254740993" }, { amount: null }]);
+  });
+
+  it("round-trips the composite definition and preserves numeric literals in both filter scopes", async () => {
+    const { parsePrecisionPreservingJSON } =
+      await import("@/framework/request/precision-safe-json");
+    const { previewCompositeView, createCompositeView, updateCompositeView, getCatalogResource } =
+      await import("./resource.service");
+    const filter = parsePrecisionPreservingJSON(
+      '{"field":"id","operation":">","value_from":"const","value":9007199254740993}',
+    ) as Record<string, unknown>;
+    const definition = {
+      id: "joined",
+      type: "left_join" as const,
+      on: [{ left_field: "id", right_field: "id" }],
+      left: {
+        id: "orders",
+        type: "resource" as const,
+        resource_id: "res-orders",
+        columns: [{ source_field: "id", output_field: "id" }],
+        filter_condition: filter,
+      },
+      right: {
+        id: "customers",
+        type: "resource" as const,
+        resource_id: "res-customers",
+        columns: [],
+      },
+      filter_condition: filter,
+    };
+    const draft = {
+      catalogId: "cat",
+      name: "Joined orders",
+      description: "",
+      tags: [],
+      enabled: true,
+      definition,
+    };
+    const schema = [{ name: "id", type: "integer", displayName: "Order ID", filterable: true }];
+    const backendSchema = [
+      { name: "id", type: "integer", display_name: "Order ID", description: "", filterable: true },
+    ];
+    postMock.mockResolvedValueOnce({ data: { schema_definition: backendSchema, entries: [] } });
+    postMock.mockResolvedValueOnce({ data: { id: "saved" } });
+    putMock.mockResolvedValueOnce({ data: {} });
+
+    await expect(previewCompositeView(draft, "saved")).resolves.toMatchObject({ schema, rows: [] });
+    await expect(createCompositeView({ ...draft, schema })).resolves.toEqual({ id: "saved" });
+    await expect(
+      updateCompositeView("saved", { ...draft, schema, expectedUpdateTime: 123 }),
+    ).resolves.toEqual({ id: "saved" });
+
+    expect(postMock.mock.calls[0][1]).toMatchObject({
+      id: "saved",
+      category: "logical_view",
+      logical_type: "composite",
+      catalog_id: "cat",
+      logical_view_definition: definition,
+    });
+    expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
+    expect(postMock.mock.calls[1][1]).toMatchObject({ schema_definition: backendSchema });
+    expect(putMock.mock.calls[0][1]).toMatchObject({
+      expected_update_time: 123,
+      schema_definition: backendSchema,
+    });
+    const [, body, config] = postMock.mock.calls[1] as [
+      string,
+      unknown,
+      { transformRequest: (data: unknown) => string },
+    ];
+    const payload = config.transformRequest(body);
+    expect(payload.match(/"value":9007199254740993/g)).toHaveLength(2);
+
+    const raw = `{"entries":[{"id":"saved","logical_type":"composite","category":"logical_view","catalog_id":"cat","logical_view_definition":${JSON.stringify(definition, (key, value: unknown) => (key === "value" ? "__number__" : value)).replaceAll('"__number__"', "9007199254740993")}}]}`;
+    getMock.mockImplementationOnce(
+      (_url: string, config: { transformResponse: (data: unknown) => unknown }) =>
+        Promise.resolve({ data: config.transformResponse(raw) }),
+    );
+    const saved = await getCatalogResource("saved");
+    expect(saved.logicalViewDefinition?.composite).toEqual(definition);
+  });
+
+  it("keeps exact aliases as default field display names when saving composite schema", async () => {
+    const { createCompositeView } = await import("./resource.service");
+    postMock.mockResolvedValueOnce({ data: { id: "saved" } });
+    const source = (id: string, alias: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: id,
+      columns: [{ source_field: "id", output_field: alias }],
+    });
+    await createCompositeView({
+      catalogId: "cat",
+      name: "Orders",
+      description: "",
+      tags: [],
+      enabled: true,
+      definition: {
+        id: "joined",
+        type: "inner_join",
+        on: [{ left_field: "id", right_field: "id" }],
+        left: source("orders", " order_id"),
+        right: source("customers", "order_id"),
+      },
+      schema: [" order_id", "order_id"].map((name) => ({
+        name,
+        displayName: name,
+        type: "integer",
+        filterable: true,
+      })),
+    });
+    expect(postMock.mock.lastCall?.[1]).toMatchObject({
+      schema_definition: [
+        { name: " order_id", display_name: "" },
+        { name: "order_id", display_name: "order_id" },
+      ],
+    });
+  });
+
+  it("applies fixed filters before limiting rows in a mock derived draft preview", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewDerivedView, previewCatalogResource } = await import("./resource.service");
+    const filterCondition = { field: "order_id", operation: ">=", value: 100280 };
+    const source = await previewCatalogResource("res-orders", {
+      limit: 20,
+      offset: 0,
+      filterCondition,
+    });
+    const draft = await previewDerivedView({
+      catalogId: "cat-001",
+      description: "",
+      enabled: true,
+      name: "later_orders",
+      sourceResourceId: "res-orders",
+      tags: [],
+      schema: [{ name: "id", originalName: "order_id", type: "integer" }],
+      filterCondition,
+    });
+    expect(draft.rows).toHaveLength(20);
+    expect(draft.rows).toEqual(source.rows.map(({ order_id }) => ({ id: order_id })));
+  });
+
+  it("matches mock JOIN keys beyond the first source page", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCompositeView } = await import("./resource.service");
+    const input = (id: string, outputField: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: "res-orders",
+      columns: [{ source_field: "order_id", output_field: outputField }],
+    });
+    const result = await previewCompositeView({
+      catalogId: "cat-001",
+      enabled: true,
+      name: "later_orders",
+      description: "",
+      tags: [],
+      definition: {
+        id: "joined",
+        type: "inner_join",
+        left: {
+          ...input("left", "order_id"),
+          filter_condition: { field: "order_id", operation: ">=", value: 100280 },
+        },
+        right: input("right", "matched_id"),
+        on: [{ left_field: "order_id", right_field: "order_id" }],
+      },
+    });
+    expect(result.rows).toHaveLength(20);
+    expect(result.rows[0]).toEqual({ order_id: 100280, matched_id: 100280 });
+  });
+
+  it("previews the saved mock fulltext definition with its indexed hits", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { getCatalogResource, previewDerivedView } = await import("./resource.service");
+    const view = await getCatalogResource("res-query-source-fulltext-view");
+    const sourceResourceId = view.logicalViewDefinition?.sourceResourceId;
+    if (!sourceResourceId) throw new Error("Expected a derived view source.");
+    const input = {
+      catalogId: view.catalogId,
+      name: view.name,
+      description: view.description,
+      enabled: view.enabled !== false,
+      tags: view.tags ?? [],
+      sourceResourceId,
+      schema: view.schema,
+      filterCondition: view.logicalViewDefinition?.filterCondition,
+    };
+    await expect(previewDerivedView(input, view.id)).resolves.toMatchObject({
+      rows: [{ record_id: 5, content: "alpha searchable", label: "e" }],
+    });
+    await expect(
+      previewDerivedView(
+        { ...input, filterCondition: { field: "content", operation: "match", value: "beta" } },
+        view.id,
+      ),
+    ).rejects.toMatchObject({
+      response: { data: { error_code: "VegaBackend.Query.UnsupportedOperation" } },
+    });
+  });
+
+  for (const type of ["inner_join", "union"] as const) {
+    it(
+      `applies temporary filters to a saved ${type} before counting and selecting its result page`,
+      { timeout: 20_000 },
+      async () => {
+        vi.resetModules();
+        vi.stubEnv("VITE_USE_MOCK", "true");
+        const { previewCatalogResource } = await import("./resource.service");
+        const { mockResources } = await import("./mock-db");
+        const source = mockResources.find(({ id }) => id === "res-orders")!;
+        const input = (id: string, outputField: string) => ({
+          id,
+          type: "resource" as const,
+          resource_id: source.id,
+          columns: [{ source_field: "order_id", output_field: outputField }],
+        });
+        const viewId = "res-query-source-left-join";
+        const index = mockResources.findIndex(({ id }) => id === viewId);
+        const original = mockResources[index];
+        mockResources[index] = {
+          ...original,
+          logicalViewDefinition: {
+            composite:
+              type === "inner_join"
+                ? {
+                    id: "joined",
+                    type: "inner_join",
+                    left: input("left", "order_id"),
+                    right: input("right", "matched_id"),
+                    on: [{ left_field: "order_id", right_field: "order_id" }],
+                  }
+                : {
+                    id: "union",
+                    type: "union",
+                    inputs: [input("left", "order_id"), input("right", "order_id")],
+                  },
+          },
+        };
+        try {
+          expect(await previewCatalogResource(viewId, { limit: 1, offset: 1600 })).toMatchObject({
+            total: 96120,
+            rows: [
+              type === "inner_join"
+                ? { order_id: 111200, matched_id: 111200 }
+                : { order_id: 111200 },
+            ],
+          });
+          expect(
+            await previewCatalogResource(viewId, {
+              filterCondition: { field: "order_id", operation: "in", value: [111200, 111207] },
+              limit: 1,
+              offset: 1,
+            }),
+          ).toMatchObject({
+            total: 2,
+            rows: [
+              type === "inner_join"
+                ? { order_id: 111207, matched_id: 111207 }
+                : { order_id: 111207 },
+            ],
+          });
+        } finally {
+          mockResources[index] = original;
+        }
+      },
+    );
+  }
+
+  it("joins on binary content without exposing the content in preview cells", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCompositeView } = await import("./resource.service");
+    const input = (id: string, outputField: string, ids: number[]) => ({
+      id,
+      type: "resource" as const,
+      resource_id: "res-customers",
+      columns: [{ source_field: "customer_id", output_field: outputField }],
+      filter_condition: { field: "customer_id", operation: "in", value: ids },
+    });
+    const result = await previewCompositeView({
+      catalogId: "cat-001",
+      name: "attachments",
+      description: "",
+      enabled: true,
+      tags: [],
+      definition: {
+        id: "joined",
+        type: "inner_join",
+        left: {
+          ...input("left", "id", [100007]),
+          columns: [
+            { source_field: "customer_id", output_field: "id" },
+            { source_field: "attachment_blob", output_field: "attachment" },
+          ],
+        },
+        right: input("right", "matched_id", [100007, 100364]),
+        on: [{ left_field: "attachment_blob", right_field: "attachment_blob" }],
+      },
+    });
+    expect(result.rows).toEqual([
+      { id: 100007, matched_id: 100007, attachment: { mode: "metadata", byte_length: 11 } },
+    ]);
+  }, 20_000);
+
+  it("counts a many-to-many mock JOIN and only materializes the requested page", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCatalogResource } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
+    const sourceIndex = mockResources.findIndex(({ id }) => id === "res-orders");
+    const source = mockResources[sourceIndex];
+    const viewIndex = mockResources.findIndex(({ id }) => id === "res-query-source-left-join");
+    const view = mockResources[viewIndex];
+    const input = (id: string, outputField: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: source.id,
+      columns: [{ source_field: "order_id", output_field: outputField }],
+    });
+    mockResources[sourceIndex] = { ...source, rowCount: 200 };
+    mockResources[viewIndex] = {
+      ...view,
+      logicalViewDefinition: {
+        composite: {
+          id: "joined",
+          type: "inner_join",
+          left: input("left", "order_id"),
+          right: input("right", "matched_id"),
+          on: [{ left_field: "customer_id", right_field: "customer_id" }],
+        },
+      },
+    };
+    try {
+      expect(await previewCatalogResource(view.id, { limit: 1, offset: 19_999 })).toMatchObject({
+        total: 20_000,
+        rows: [{ order_id: 101393, matched_id: 101393 }],
+      });
+    } finally {
+      mockResources[sourceIndex] = source;
+      mockResources[viewIndex] = view;
+    }
+  });
+
+  it("evaluates a single-side result filter before expanding mock JOIN matches", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCompositeView } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
+    const { default: BigNumber } = await import("bignumber.js");
+    const sourceIndex = mockResources.findIndex(({ id }) => id === "res-orders");
+    const source = mockResources[sourceIndex];
+    const input = (id: string, outputField: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: source.id,
+      columns: [{ source_field: "order_id", output_field: outputField }],
+    });
+    mockResources[sourceIndex] = { ...source, rowCount: 200 };
+    const comparisons = vi.spyOn(BigNumber.prototype, "comparedTo");
+    try {
+      const result = await previewCompositeView({
+        catalogId: source.catalogId,
+        name: "joined",
+        description: "",
+        enabled: true,
+        tags: [],
+        definition: {
+          id: "root",
+          type: "inner_join",
+          left: input("left", "order_id"),
+          right: input("right", "matched_id"),
+          on: [{ left_field: "customer_id", right_field: "customer_id" }],
+          filter_condition: { field: "order_id", operation: ">", value: 99999999 },
+        },
+      });
+      expect(result.rows).toEqual([]);
+      expect(comparisons).toHaveBeenCalledTimes(200);
+    } finally {
+      comparisons.mockRestore();
+      mockResources[sourceIndex] = source;
+    }
+  });
+
+  it("keeps completed mock JOIN pages when counting hits the pair comparison limit", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCatalogResource, previewCompositeView } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
+    const sourceIndex = mockResources.findIndex(({ id }) => id === "res-orders");
+    const source = mockResources[sourceIndex];
+    const viewIndex = mockResources.findIndex(({ id }) => id === "res-query-source-left-join");
+    const view = mockResources[viewIndex];
+    const input = (id: string, alias: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: source.id,
+      columns: [{ source_field: "order_id", output_field: alias }],
+    });
+    const definition = {
+      id: "joined",
+      type: "inner_join" as const,
+      left: input("left", "order_id"),
+      right: input("right", "matched_id"),
+      on: [{ left_field: "customer_id", right_field: "customer_id" }],
+      filter_condition: {
+        field: "order_id",
+        operation: "<=",
+        value_from: "field",
+        value: "matched_id",
+      },
+    };
+    mockResources[sourceIndex] = { ...source, rowCount: 800 };
+    mockResources[viewIndex] = { ...view, logicalViewDefinition: { composite: definition } };
+    try {
+      const draft = await previewCompositeView(
+        {
+          catalogId: view.catalogId,
+          enabled: true,
+          name: view.name,
+          description: "",
+          tags: [],
+          definition,
+        },
+        view.id,
+      );
+      expect(draft.rows).toHaveLength(20);
+      const first = await previewCatalogResource(view.id, { limit: 20, offset: 0 });
+      expect(first.rows).toEqual(draft.rows);
+      expect(first.total).toBeUndefined();
+      const next = await previewCatalogResource(view.id, { limit: 20, offset: 20 });
+      expect(next.rows).toHaveLength(20);
+      expect(next.rows[0]).toEqual({ order_id: 100000, matched_id: 100280 });
+      expect(next.total).toBeUndefined();
+      await expect(
+        previewCatalogResource(view.id, { limit: 20, offset: 250000 }),
+      ).rejects.toMatchObject({
+        response: { data: { error_code: "VegaBackend.Query.UnsupportedOperation" } },
+      });
+    } finally {
+      mockResources[sourceIndex] = source;
+      mockResources[viewIndex] = view;
+    }
+  });
+
+  it("reports when a mock JOIN result filter requires too many pair comparisons", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { previewCompositeView } = await import("./resource.service");
+    const { mockResources } = await import("./mock-db");
+    const index = mockResources.findIndex(({ id }) => id === "res-orders");
+    const source = mockResources[index];
+    const input = (id: string, outputField: string, operation: string) => ({
+      id,
+      type: "resource" as const,
+      resource_id: source.id,
+      columns: [{ source_field: "order_id", output_field: outputField }],
+      filter_condition: { field: "order_id", operation, value: 105250 },
+    });
+    mockResources[index] = { ...source, rowCount: 1500 };
+    try {
+      await expect(
+        previewCompositeView({
+          catalogId: source.catalogId,
+          name: "joined",
+          description: "",
+          enabled: true,
+          tags: [],
+          definition: {
+            id: "root",
+            type: "inner_join",
+            left: input("left", "order_id", "<"),
+            right: input("right", "matched_id", ">="),
+            on: [{ left_field: "customer_id", right_field: "customer_id" }],
+            filter_condition: {
+              field: "order_id",
+              operation: ">",
+              value_from: "field",
+              value: "matched_id",
+            },
+          },
+        }),
+      ).rejects.toMatchObject({
+        response: { data: { error_code: "VegaBackend.Query.UnsupportedOperation" } },
+      });
+    } finally {
+      mockResources[index] = source;
+    }
+  });
+
+  it("runs derived draft preview with the ordered field mappings and no version field", async () => {
+    const { previewDerivedView } = await import("./resource.service");
+    postMock.mockResolvedValueOnce({
+      data: {
+        schema_definition: [{ name: "order_id", type: "integer", filterable: true }],
+        entries: [],
+      },
+    });
+    const schema = [
+      { name: "order_id", type: "integer", originalName: "id", displayName: "Order ID" },
+    ];
+    const result = await previewDerivedView(
+      {
+        catalogId: "cat",
+        name: "Orders",
+        description: "",
+        tags: [],
+        enabled: true,
+        sourceResourceId: "res-orders",
+        schema,
+      },
+      "view-id",
+    );
+    expect(postMock.mock.calls[0]?.slice(0, 2)).toEqual([
+      "/vega-backend/v1/resources/preview",
+      expect.objectContaining({
+        id: "view-id",
+        logical_type: "derived",
+        logical_view_definition: { source_resource_id: "res-orders" },
+        schema_definition: [
+          expect.objectContaining({
+            name: "order_id",
+            type: "integer",
+            original_name: "id",
+            display_name: "Order ID",
+          }),
+        ],
+      }),
+    ]);
+    expect(postMock.mock.calls[0][1]).not.toHaveProperty("expected_update_time");
+    expect(result).toMatchObject({
+      schema: [{ name: "order_id", type: "integer", filterable: true }],
+      rows: [],
+    });
   });
 
   it("previews SQL without a schema and saves the confirmed ordered metadata", async () => {

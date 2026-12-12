@@ -19,6 +19,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 
 import { ReadOnlyCode } from "@/framework/code-preview/ReadOnlyCode";
+import { compositeSources } from "@/modules/data-catalog/lib/composite-view";
 import { writeTextToClipboard } from "@/framework/compat/clipboard";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { formatDateTime } from "@/framework/i18n/format";
@@ -28,6 +29,7 @@ import { AppTable } from "@/framework/ui/common/AppTable";
 import { LimitedTagsSelect } from "@/framework/ui/common/LimitedTagsSelect";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
+import { CompositeViewDetail } from "@/modules/data-catalog/components/CompositeViewDetail";
 import { FilterTreeEditor } from "@/modules/data-catalog/components/FilterTreeEditor";
 import { ResourceStatusMessage } from "@/modules/data-catalog/components/ResourceStatusMessage";
 import {
@@ -47,6 +49,7 @@ import {
 import type {
   CatalogResource,
   ResourceSchemaField,
+  ViewSourceResource,
 } from "@/modules/data-catalog/types/data-catalog";
 import type { CatalogRecord } from "@/shared/catalog";
 import {
@@ -113,10 +116,19 @@ export function ResourceDetailPanel({
     () => parseFilterTree(resource.logicalViewDefinition?.filterCondition, filterQueryPath),
     [resource.logicalViewDefinition?.filterCondition, filterQueryPath],
   );
-  const legacySourceId = resource.logicalViewDefinition?.sourceResourceId;
-  const sourceResources =
-    resource.sourceResources ?? (legacySourceId ? [{ id: legacySourceId }] : []);
   const viewDefinition = resource.logicalViewDefinition;
+  const composite = viewDefinition?.composite;
+  const legacySourceId = viewDefinition?.sourceResourceId;
+  const sourceResources =
+    resource.sourceResources ??
+    (composite
+      ? [...new Set(compositeSources(composite).map((input) => input.resource_id))].map((id) => ({
+          id,
+          name: undefined,
+        }))
+      : legacySourceId
+        ? [{ id: legacySourceId }]
+        : []);
   const queryDefinition =
     resource.category === "logical_view" &&
     resource.logicalType === "query" &&
@@ -127,7 +139,9 @@ export function ResourceDetailPanel({
       : undefined;
   const isEditableView =
     resource.category === "logical_view" &&
-    (resource.logicalType === "derived" || resource.logicalType === "query");
+    (resource.logicalType === "derived" ||
+      resource.logicalType === "query" ||
+      resource.logicalType === "composite");
   const rowCountDisplay =
     rowCount === null || rowCount === undefined
       ? "-"
@@ -256,6 +270,29 @@ export function ResourceDetailPanel({
           type="link"
         />
       </span>
+    );
+  };
+
+  const renderViewSource = ({ id, name }: ViewSourceResource) => {
+    const sourceLink =
+      name || !resource.sourceResources ? (
+        <Link className={styles.textLink} to={`/data-catalog/resource/${encodeURIComponent(id)}`}>
+          {name || <code>{id}</code>}
+        </Link>
+      ) : null;
+    return (
+      <>
+        {name && sourceLink}
+        {sourceLink ? (
+          renderCopyableValue(
+            t("dataCatalog.resource.resourceId"),
+            id,
+            name ? undefined : sourceLink,
+          )
+        ) : (
+          <code>{id}</code>
+        )}
+      </>
     );
   };
 
@@ -543,7 +580,7 @@ export function ResourceDetailPanel({
               <AppButton onClick={onEdit}>{t("common.edit")}</AppButton>
             ) : isEditableView &&
               !catalog?.builtin &&
-              (resource.logicalType === "query"
+              (resource.logicalType === "query" || resource.logicalType === "composite"
                 ? hasCatalogResourceOperation(resource, "modify")
                 : canEdit) &&
               canManageDerivedViews(snapshot) &&
@@ -897,7 +934,7 @@ export function ResourceDetailPanel({
         </div>
       </div>
 
-      {resource.category !== "dataset" ? (
+      {resource.category !== "dataset" && (!composite || sourceMetadataContent !== undefined) ? (
         <div
           className={
             resource.category === "logical_view"
@@ -915,32 +952,11 @@ export function ResourceDetailPanel({
           ) : resource.category === "logical_view" ? (
             sourceResources.length ? (
               <ul className={styles.viewSources} role="list">
-                {sourceResources.map(({ id, name }) => {
-                  const displayName = name || id;
-                  const sourceLink =
-                    name || !resource.sourceResources ? (
-                      <Link
-                        className={styles.textLink}
-                        to={`/data-catalog/resource/${encodeURIComponent(id)}`}
-                      >
-                        {name ? displayName : <code>{displayName}</code>}
-                      </Link>
-                    ) : null;
-                  return (
-                    <li className={styles.viewSource} key={id}>
-                      {name && sourceLink}
-                      {sourceLink ? (
-                        renderCopyableValue(
-                          t("dataCatalog.resource.resourceId"),
-                          id,
-                          name ? undefined : sourceLink,
-                        )
-                      ) : (
-                        <code>{displayName}</code>
-                      )}
-                    </li>
-                  );
-                })}
+                {sourceResources.map((source) => (
+                  <li className={styles.viewSource} key={source.id}>
+                    {renderViewSource(source)}
+                  </li>
+                ))}
               </ul>
             ) : (
               <p className={styles.emptyHint}>{t("dataCatalog.resource.viewSourcesEmpty")}</p>
@@ -1052,6 +1068,15 @@ export function ResourceDetailPanel({
         </div>
       ) : null}
 
+      {composite && (
+        <CompositeViewDetail
+          definition={composite}
+          sourceResources={sourceResources}
+          schema={resource.schema}
+          renderSource={renderViewSource}
+        />
+      )}
+
       {queryDefinition?.query && (
         <section className={styles.sectionCard}>
           <div className={styles.sectionTitleRow}>
@@ -1120,7 +1145,7 @@ export function ResourceDetailPanel({
         ) : null}
       </div>
 
-      {resource.category === "logical_view" && resource.logicalType !== "query" ? (
+      {resource.category === "logical_view" && resource.logicalType === "derived" ? (
         <div className={styles.sectionCard}>
           <h3 className={styles.sectionTitle}>{t("dataCatalog.resource.viewFixedFilter")}</h3>
           {fixedFilter?.children.length ? (

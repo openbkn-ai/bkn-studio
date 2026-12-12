@@ -30,11 +30,14 @@ import i18n from "@/app/locales/i18n";
 import { postCatalogDiscover } from "@/shared/catalog";
 import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
 import { resourceCountForPagination } from "@/modules/data-catalog/lib/resource-count";
+import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-query-availability";
 import { analyzeSqlQuery } from "@/modules/data-catalog/lib/sql-query-context";
 import {
   duplicateFieldNames,
   queryViewFieldDisplayName,
 } from "@/modules/data-catalog/lib/view-field-names";
+import { compositeSources } from "@/modules/data-catalog/lib/composite-view";
+import { isUsableSource } from "@/modules/data-catalog/lib/view-query-source";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import {
   emitMockChange,
@@ -54,6 +57,10 @@ import {
 import type {
   CatalogResource,
   CatalogDiscoverRecord,
+  CompositeSource,
+  CompositeViewDefinition,
+  CompositeViewDraftInput,
+  CompositeViewInput,
   SqlViewPreview,
   DerivedViewInput,
   QueryViewDraftInput,
@@ -278,12 +285,14 @@ type BackendResourceDetailFields = {
   row_count?: number | string;
   estimated_row_count?: number | string;
   schema_definition?: BackendSchemaField[] | null;
-  logical_view_definition?: {
-    source_resource_id?: string;
-    query_format?: string;
-    query?: unknown;
-    filter_condition?: Record<string, unknown> | null;
-  } | null;
+  logical_view_definition?:
+    | ({
+        source_resource_id?: string;
+        query_format?: string;
+        query?: unknown;
+        filter_condition?: Record<string, unknown> | null;
+      } & Partial<CompositeViewDefinition>)
+    | null;
   source_resources?: ViewSourceResource[];
   source_metadata?: {
     columns?: Array<{ name: string; num_precision?: number; num_scale?: number }>;
@@ -310,7 +319,12 @@ function transformResourceDetailResponse(data: unknown): unknown {
   if (typeof data !== "string" || !response || typeof response !== "object") return response;
 
   const safeEntries = (response as { entries?: BackendResource[] }).entries;
-  if (!safeEntries?.some((entry) => entry.logical_view_definition?.filter_condition))
+  if (
+    !safeEntries?.some(
+      (entry) =>
+        entry.logical_type === "composite" || entry.logical_view_definition?.filter_condition,
+    )
+  )
     return response;
 
   // Keep stored condition literals precise regardless of the editor's capabilities.
@@ -318,11 +332,12 @@ function transformResourceDetailResponse(data: unknown): unknown {
   const preciseEntries = (parsePrecisionPreservingJSON(data) as { entries?: BackendResource[] })
     .entries;
   safeEntries.forEach((entry, index) => {
-    const condition = entry.logical_view_definition?.filter_condition;
-    if (!condition) return;
-    const preciseCondition = preciseEntries?.[index]?.logical_view_definition?.filter_condition;
-    if (!preciseCondition || !entry.logical_view_definition) return;
-    entry.logical_view_definition.filter_condition = preciseCondition;
+    const definition = preciseEntries?.[index]?.logical_view_definition;
+    if (entry.logical_type === "composite" && definition) {
+      entry.logical_view_definition = definition;
+    } else if (definition?.filter_condition && entry.logical_view_definition) {
+      entry.logical_view_definition.filter_condition = definition.filter_condition;
+    }
   });
   return response;
 }
@@ -474,6 +489,21 @@ function mapResource(
 
 function mapLogicalViewDefinition(item: BackendResource): CatalogResource["logicalViewDefinition"] {
   const definition = item.logical_view_definition;
+  if (item.logical_type === "composite") {
+    if (
+      definition?.id &&
+      (("inputs" in definition &&
+        Array.isArray(definition.inputs) &&
+        (definition.type === "union" || definition.type === "union_all")) ||
+        ("left" in definition &&
+          definition.left &&
+          definition.right &&
+          Array.isArray(definition.on) &&
+          (definition.type === "inner_join" || definition.type === "left_join")))
+    )
+      return { composite: definition as CompositeViewDefinition };
+    return undefined;
+  }
   if (item.logical_type === "query") {
     return definition?.query_format === "sql" && typeof definition.query === "string"
       ? { queryFormat: definition.query_format, query: definition.query }
@@ -505,7 +535,9 @@ function mapDerivedViewSchema(field: ResourceSchemaField): BackendSchemaField {
   };
 }
 
-function mapViewMetadata(input: DerivedViewInput | QueryViewDraftInput) {
+function mapViewMetadata(
+  input: Pick<DerivedViewInput, "catalogId" | "name" | "description" | "tags" | "enabled">,
+) {
   return {
     catalog_id: input.catalogId,
     category: "logical_view",
@@ -536,16 +568,37 @@ function mapQueryViewDraft(input: QueryViewDraftInput) {
   };
 }
 
-function mapQueryViewSave(input: QueryViewInput) {
+function mapCompositeViewDraft(input: CompositeViewDraftInput) {
   return {
-    ...mapQueryViewDraft(input),
-    schema_definition: input.schema.map((field) => ({
+    ...mapViewMetadata(input),
+    logical_type: "composite",
+    logical_view_definition: input.definition,
+  };
+}
+
+function mapCombinedViewFields(schema: QueryViewInput["schema"]) {
+  return schema.map((field) => {
+    const displayName = queryViewFieldDisplayName(field);
+    // An empty display name lets EE use the exact output alias.
+    const usesSpacedAlias = displayName === field.name && displayName !== displayName.trim();
+    return {
       name: field.name,
       type: field.type,
-      display_name: queryViewFieldDisplayName(field),
+      display_name: usesSpacedAlias ? "" : displayName,
       description: field.description?.trim() || "",
       filterable: field.filterable,
-    })),
+    };
+  });
+}
+
+function mapQueryViewSave(input: QueryViewInput) {
+  return { ...mapQueryViewDraft(input), schema_definition: mapCombinedViewFields(input.schema) };
+}
+
+function mapCompositeViewSave(input: CompositeViewInput) {
+  return {
+    ...mapCompositeViewDraft(input),
+    schema_definition: mapCombinedViewFields(input.schema),
   };
 }
 
@@ -563,6 +616,9 @@ function sqlQuerySourceIds(query: string) {
 
 function mockViewSourceIds(resource: CatalogResource) {
   const definition = resource.logicalViewDefinition;
+  if (definition?.composite) {
+    return [...new Set(compositeSources(definition.composite).map((input) => input.resource_id))];
+  }
   if (definition?.sourceResourceId) return [definition.sourceResourceId];
   return definition?.query ? sqlQuerySourceIds(definition.query) : [];
 }
@@ -619,22 +675,92 @@ export async function previewQueryView(
       Object.fromEntries(
         resource.schema.map((field) => [
           field.name,
-          mockResourcePreviewCell(resource, field, index, sampleQuery, false),
+          mockResourcePreviewCell(resource, field, index, {}, false),
         ]),
       ),
     );
     const schema = withMockFilterability(resource.schema.map(({ name, type }) => ({ name, type })));
     return wait({ schema, rows }, 260);
   }
+  return previewLogicalView(mapQueryViewDraft(input), resourceId);
+}
+
+async function previewLogicalView(
+  draft: ReturnType<
+    typeof mapQueryViewDraft | typeof mapDerivedViewDraft | typeof mapCompositeViewDraft
+  >,
+  resourceId?: string,
+): Promise<SqlViewPreview> {
   const { data } = await http.post<{
     schema_definition: BackendSchemaField[];
     entries: Record<string, unknown>[];
   }>(
     "/vega-backend/v1/resources/preview",
-    { ...mapQueryViewDraft(input), ...(resourceId ? { id: resourceId } : {}) },
-    { skipErrorToast: true, transformResponse: transformPrecisionSafeJSONResponse },
+    { ...draft, ...(resourceId ? { id: resourceId } : {}) },
+    {
+      headers: { "Content-Type": "application/json" },
+      skipErrorToast: true,
+      transformRequest: transformPrecisionSafeJSONRequest,
+      transformResponse: transformPrecisionSafeJSONResponse,
+    },
   );
   return { schema: data.schema_definition.map(mapSchemaField), rows: data.entries ?? [] };
+}
+
+export async function previewCompositeView(input: CompositeViewDraftInput, resourceId?: string) {
+  if (useMock) {
+    if (resourceId) mockEditableCompositeView(resourceId, input.catalogId);
+    const { rows, schema } = mockCompositePreview(input);
+    return wait({ rows, schema });
+  }
+  return previewLogicalView(mapCompositeViewDraft(input), resourceId);
+}
+
+export async function previewDerivedView(input: DerivedViewInput, resourceId?: string) {
+  if (useMock) {
+    const source = mockResources.find((item) => item.id === input.sourceResourceId);
+    if (
+      !source ||
+      !isUsableSource(projectMockResource(source)) ||
+      source.catalogId !== input.catalogId
+    ) {
+      throwMockRequestError(
+        400,
+        "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+        i18n.t("dataCatalog.viewEditor.invalidSource"),
+      );
+    }
+    const usesLocalIndex = mockUsesLocalIndex(source);
+    const fulltextDemo = isMockFulltextDemo(
+      resourceId,
+      source,
+      input.filterCondition,
+      usesLocalIndex,
+    );
+    const rows = mockFilteredSourceRows(
+      source,
+      input.filterCondition,
+      20,
+      usesLocalIndex,
+      fulltextDemo,
+    );
+    const schema = withMockFilterability(input.schema);
+    const bindings = new Map(
+      source.schema.map((field) => [field.originalName || field.name, field.name]),
+    );
+    return wait({
+      schema,
+      rows: rows.map((row) =>
+        Object.fromEntries(
+          schema.map((field) => [
+            field.name,
+            row[bindings.get(field.originalName || field.name) ?? ""] ?? null,
+          ]),
+        ),
+      ),
+    });
+  }
+  return previewLogicalView(mapDerivedViewDraft(input), resourceId);
 }
 
 function mockResponseFilterCondition(condition?: Record<string, unknown> | null) {
@@ -1040,8 +1166,102 @@ export async function createQueryView(input: QueryViewInput): Promise<LogicalVie
   return postLogicalView(mapQueryViewSave(input));
 }
 
+export async function createCompositeView(
+  input: CompositeViewInput,
+): Promise<LogicalViewWriteResult> {
+  if (useMock) return writeMockCompositeView(input);
+  return postLogicalView(mapCompositeViewSave(input));
+}
+
+export async function updateCompositeView(
+  id: string,
+  input: CompositeViewInput & { expectedUpdateTime: number },
+): Promise<LogicalViewWriteResult> {
+  if (useMock) {
+    const current = mockEditableCompositeView(id, input.catalogId);
+    validateMockExpectedUpdateTime(input.expectedUpdateTime);
+    if (current.expectedUpdateTime !== input.expectedUpdateTime) {
+      throwMockRequestError(409, "VegaBackend.Resource.UpdateConflict", "View has changed.");
+    }
+    return writeMockCompositeView(input, current);
+  }
+  return putLogicalView(id, mapCompositeViewSave(input), input.expectedUpdateTime);
+}
+
+function mockEditableCompositeView(id: string, catalogId: string) {
+  const view = mockResources.find((item) => item.id === id);
+  if (view?.logicalType !== "composite") {
+    throwMockRequestError(404, "VegaBackend.Resource.NotFound", "View not found.");
+  }
+  if (!hasCatalogResourceOperation(projectMockResource(view), "modify")) {
+    throwMockRequestError(
+      403,
+      "VegaBackend.Resource.Forbidden",
+      "Resource modify permission is required.",
+    );
+  }
+  validateMockViewCatalogUpdate(view, catalogId);
+  return view;
+}
+
+function writeMockCompositeView(input: CompositeViewInput, current?: CatalogResource) {
+  const preview = mockCompositePreview(input, { schemaOnly: true });
+  if (
+    input.schema.length !== preview.schema.length ||
+    input.schema.some(
+      (field, index) =>
+        field.name !== preview.schema[index].name || field.type !== preview.schema[index].type,
+    )
+  ) {
+    throwMockRequestError(
+      409,
+      "VegaBackend.LogicalView.SchemaMismatch",
+      i18n.t("dataCatalog.viewEditor.composite.schemaChanged"),
+    );
+  }
+  const timestamp = Math.max(Date.now(), (current?.expectedUpdateTime ?? 0) + 1);
+  const id = current?.id ?? `res-composite-${mockSlug(10)}-${timestamp}`;
+  const definition = mockResponseFilterCondition(input.definition) as CompositeViewDefinition;
+  const sourceResources = [
+    ...new Set(compositeSources(definition).map((source) => source.resource_id)),
+  ].map((sourceId) =>
+    projectMockSourceReference(
+      sourceId,
+      mockResources.find((resource) => resource.id === sourceId),
+    ),
+  );
+  const view: CatalogResource = {
+    ...current,
+    id,
+    name: input.name,
+    catalogId: input.catalogId,
+    description: input.description,
+    enabled: current?.enabled ?? true,
+    tags: input.tags,
+    category: "logical_view",
+    logicalType: "composite",
+    logicalViewDefinition: { composite: definition },
+    localIndexStatus: "unavailable",
+    operations: current?.operations ?? ["view_detail", "query_data", "modify", "delete"],
+    sourceIdentifier: id,
+    sourceResources,
+    schema: input.schema,
+    columnCount: input.schema.length,
+    rowCount: null,
+    expectedUpdateTime: timestamp,
+    createTime: current?.createTime ?? formatMockTimestamp(timestamp),
+    updateTime: formatMockTimestamp(timestamp),
+  };
+  if (current) mockResources[mockResources.indexOf(current)] = view;
+  else mockResources.unshift(view);
+  emitMockChange();
+  return wait({ id });
+}
+
 async function postLogicalView(
-  draft: ReturnType<typeof mapDerivedViewDraft> | ReturnType<typeof mapQueryViewSave>,
+  draft: ReturnType<
+    typeof mapDerivedViewDraft | typeof mapQueryViewSave | typeof mapCompositeViewSave
+  >,
 ): Promise<LogicalViewWriteResult> {
   const { data } = await http.post<LogicalViewWriteResult>(
     "/vega-backend/v1/resources",
@@ -1188,7 +1408,9 @@ export async function updateQueryView(
 
 async function putLogicalView(
   id: string,
-  draft: ReturnType<typeof mapDerivedViewDraft> | ReturnType<typeof mapQueryViewSave>,
+  draft: ReturnType<
+    typeof mapDerivedViewDraft | typeof mapQueryViewSave | typeof mapCompositeViewSave
+  >,
   expectedUpdateTime: number,
 ) {
   await http.put(
@@ -1350,7 +1572,7 @@ function mockCell(field: ResourceSchemaField, row: number) {
 function mockPreviewCell(
   field: ResourceSchemaField,
   row: number,
-  query: ResourcePreviewQuery,
+  query: Pick<ResourcePreviewQuery, "binaryMode">,
   usesLocalIndex: boolean,
 ) {
   const type = field.type.toLowerCase();
@@ -1382,7 +1604,7 @@ function mockResourcePreviewCell(
   resource: CatalogResource,
   field: ResourceSchemaField,
   row: number,
-  query: ResourcePreviewQuery,
+  query: Pick<ResourcePreviewQuery, "binaryMode">,
   usesLocalIndex: boolean,
 ) {
   if (
@@ -1395,6 +1617,295 @@ function mockResourcePreviewCell(
     return 101 + (row % 2);
   }
   return mockPreviewCell(field, row, query, usesLocalIndex);
+}
+
+function mockUsesLocalIndex(source: CatalogResource) {
+  return (
+    source.category === "table" &&
+    isLocalIndexReadable(source.localIndexStatus) &&
+    Boolean(source.localIndexName)
+  );
+}
+
+function isMockFulltextDemo(
+  id: string | undefined,
+  source: CatalogResource | null | undefined,
+  filter: unknown,
+  usesLocalIndex: boolean,
+) {
+  return (
+    id === "res-query-source-fulltext-view" &&
+    source?.id === "res-query-source-table" &&
+    usesLocalIndex &&
+    JSON.stringify(parseFilterCondition(filter, "local_index")) ===
+      JSON.stringify(
+        parseFilterCondition(
+          parsePrecisionPreservingJSON(mockQuerySourceFulltext.fixedFilterJSON),
+          "local_index",
+        ),
+      )
+  );
+}
+
+function* mockMatchingSourceRows(
+  source: CatalogResource,
+  filter: Record<string, unknown> | null | undefined,
+  usesLocalIndex: boolean,
+  fulltextDemo = false,
+  includeBinaryContent = false,
+) {
+  if (!fulltextDemo) assertMockFilterSupported(filter);
+  const total = resourceCountForPagination(source.rowCount);
+  const usesIndexFilters = usesLocalIndex || source.category === "index";
+  const binaryFields = includeBinaryContent
+    ? source.schema.filter(({ type }) => type.toLowerCase() === "binary")
+    : [];
+  for (let index = 0; index < total; index++) {
+    const row = Object.fromEntries(
+      source.schema.map((field) => [
+        field.name,
+        mockResourcePreviewCell(source, field, index, {}, usesLocalIndex),
+      ]),
+    );
+    if (
+      fulltextDemo
+        ? mockQuerySourceFulltext.rowIds.includes(Number(row.id))
+        : mockFilterMatches(filter, row, source.schema, usesIndexFilters)
+    ) {
+      for (const field of binaryFields) {
+        row[field.name] = mockResourcePreviewCell(
+          source,
+          field,
+          index,
+          { binaryMode: "content" },
+          usesLocalIndex,
+        );
+      }
+      yield row;
+    }
+  }
+}
+
+function mockFilteredSourceRows(
+  source: CatalogResource,
+  filter: Record<string, unknown> | null | undefined,
+  limit: number,
+  usesLocalIndex = false,
+  fulltextDemo = false,
+) {
+  const rows = [];
+  for (const row of mockMatchingSourceRows(source, filter, usesLocalIndex, fulltextDemo)) {
+    rows.push(row);
+    if (rows.length === limit) break;
+  }
+  return rows;
+}
+
+const MOCK_JOIN_FILTER_PAIR_LIMIT = 250_000;
+
+function mockFilterConjuncts(condition: unknown): unknown[] {
+  if (condition == null) return [];
+  const node = condition as Record<string, unknown>;
+  return node.operation === "and" && Array.isArray(node.sub_conditions)
+    ? node.sub_conditions.flatMap(mockFilterConjuncts)
+    : [condition];
+}
+
+function mockFilterFields(condition: unknown): string[] {
+  if (condition == null) return [];
+  const node = condition as Record<string, unknown>;
+  if (["and", "or"].includes(String(node.operation)) && Array.isArray(node.sub_conditions)) {
+    return node.sub_conditions.flatMap(mockFilterFields);
+  }
+  if (typeof node.field !== "string") return [];
+  return node.value_from === "field" && typeof node.value === "string"
+    ? [node.field, node.value]
+    : [node.field];
+}
+
+function mockCompositePreview(
+  input: Pick<CompositeViewDraftInput, "catalogId" | "definition">,
+  { page, schemaOnly }: { page?: ResourcePreviewQuery; schemaOnly?: boolean } = {},
+): SqlViewPreview & { total?: number } {
+  const { definition, catalogId } = input;
+  const inputs = compositeSources(definition).map((node) => {
+    const source = mockResources.find((resource) => resource.id === node.resource_id);
+    if (
+      !source ||
+      source.category !== "table" ||
+      source.catalogId !== catalogId ||
+      resourceQueryBlockReason(source) ||
+      (!page && !hasCatalogResourceOperation(projectMockResource(source), "query_data"))
+    ) {
+      throwMockRequestError(
+        400,
+        "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+        i18n.t("dataCatalog.viewEditor.invalidSource"),
+      );
+    }
+    const schema = node.columns.map(({ source_field, output_field }) => {
+      const field = source.schema.find(({ name }) => name === source_field);
+      if (!field)
+        throwMockRequestError(
+          400,
+          "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+          i18n.t("dataCatalog.viewEditor.composite.invalidColumns"),
+        );
+      return { name: output_field, type: field.type };
+    });
+    assertMockFilterSupported(node.filter_condition);
+    return { node, source, schema };
+  });
+  const project = (node: CompositeSource, row: Record<string, unknown> | undefined) =>
+    Object.fromEntries(
+      node.columns.map((column) => [column.output_field, row?.[column.source_field] ?? null]),
+    );
+  const join = "on" in definition;
+  const schema = withMockFilterability(
+    join ? inputs.flatMap((input) => input.schema) : inputs[0].schema,
+  );
+  assertMockFilterSupported(definition.filter_condition);
+  assertMockFilterSupported(page?.filterCondition);
+  const filters = [definition.filter_condition, page?.filterCondition];
+  const offset = page?.offset ?? 0;
+  const limit = page?.limit ?? 20;
+  const rows: Record<string, unknown>[] = [];
+  let total = 0;
+  if (schemaOnly) return { schema, rows, total };
+  const binaryOutputs = schema.filter(({ type }) => type.toLowerCase() === "binary");
+  const wantsBinaryContent = page?.binaryMode === "content";
+  const append = (row: Record<string, unknown>) => {
+    if (!wantsBinaryContent) {
+      for (const { name } of binaryOutputs) {
+        const value = row[name] as { mode?: string; byte_length?: number } | undefined;
+        if (value?.mode === "content") {
+          row[name] = { mode: "metadata", byte_length: value.byte_length };
+        }
+      }
+    }
+    rows.push(row);
+  };
+  const matches = (conditions: unknown[], row: Record<string, unknown>) =>
+    conditions.every((condition) => mockFilterMatches(condition, row, schema, false));
+  if (join) {
+    const [left, right] = inputs;
+    const leftNames = new Set(left.schema.map(({ name }) => name));
+    const rightNames = new Set(right.schema.map(({ name }) => name));
+    const leftFilters = [];
+    const rightFilters = [];
+    const pairFilters = [];
+    for (const filter of filters.flatMap(mockFilterConjuncts)) {
+      const fields = mockFilterFields(filter);
+      if (
+        fields.length &&
+        fields.every((field) => leftNames.has(field) && !rightNames.has(field))
+      ) {
+        leftFilters.push(filter);
+      } else if (
+        fields.length &&
+        fields.every((field) => rightNames.has(field) && !leftNames.has(field))
+      ) {
+        rightFilters.push(filter);
+      } else {
+        pairFilters.push(filter);
+      }
+    }
+    const leftKeys = definition.on.map(({ left_field }) => left_field);
+    const rightKeys = definition.on.map(({ right_field }) => right_field);
+    const hasBinaryKey = (source: CatalogResource, keys: string[]) =>
+      source.schema.some(
+        ({ name, type }) => keys.includes(name) && type.toLowerCase() === "binary",
+      );
+    const joinKey = (row: Record<string, unknown>, fields: string[]) => {
+      const values = fields.map((field) => row[field]);
+      return values.some((value) => value == null) ? undefined : JSON.stringify(values);
+    };
+    const rightMatches = new Map<string, Record<string, unknown>[]>();
+    for (const row of mockMatchingSourceRows(
+      right.source,
+      right.node.filter_condition,
+      false,
+      false,
+      wantsBinaryContent || hasBinaryKey(right.source, rightKeys),
+    )) {
+      const key = joinKey(row, rightKeys);
+      if (key === undefined) continue;
+      let group = rightMatches.get(key);
+      if (!group) {
+        // A matched right row that fails the result filter must still suppress a LEFT JOIN null row.
+        group = [];
+        rightMatches.set(key, group);
+      }
+      const projected = project(right.node, row);
+      if (matches(rightFilters, projected)) group.push(projected);
+    }
+    const nullRight = project(right.node, undefined);
+    const noMatch =
+      definition.type === "left_join" && matches(rightFilters, nullRight) ? [nullRight] : [];
+    let comparedPairs = 0;
+    for (const row of mockMatchingSourceRows(
+      left.source,
+      left.node.filter_condition,
+      false,
+      false,
+      wantsBinaryContent || hasBinaryKey(left.source, leftKeys),
+    )) {
+      const projected = project(left.node, row);
+      if (!matches(leftFilters, projected)) continue;
+      const key = joinKey(row, leftKeys);
+      const matching = (key === undefined ? undefined : rightMatches.get(key)) ?? noMatch;
+      if (!pairFilters.length) {
+        // Every row in this group matches. Count the group and only build rows on the requested page.
+        const first = Math.max(0, offset - total);
+        const end = Math.min(matching.length, offset + limit - total);
+        for (let i = first; i < end; i++) append({ ...projected, ...matching[i] });
+        total += matching.length;
+        if (!page && rows.length === limit) break;
+        continue;
+      }
+      for (const rightRow of matching) {
+        if (++comparedPairs > MOCK_JOIN_FILTER_PAIR_LIMIT) {
+          // A complete page remains usable even when its total cannot be computed.
+          if (page && rows.length === limit) return { schema, rows };
+          throwMockRequestError(
+            400,
+            "VegaBackend.Query.UnsupportedOperation",
+            i18n.t("dataCatalog.viewEditor.composite.mockJoinFilterLimit"),
+          );
+        }
+        const joined = { ...projected, ...rightRow };
+        if (!matches(pairFilters, joined)) continue;
+        if (total >= offset && rows.length < limit) append(joined);
+        total++;
+        if (!page && rows.length === limit) return { schema, rows, total };
+      }
+    }
+    return { schema, rows, total };
+  }
+  const distinct = definition.type === "union" ? new Set<string>() : undefined;
+  const includeBinaryContent =
+    wantsBinaryContent || (distinct !== undefined && binaryOutputs.length > 0);
+  for (const { node, source } of inputs) {
+    for (const row of mockMatchingSourceRows(
+      source,
+      node.filter_condition,
+      false,
+      false,
+      includeBinaryContent,
+    )) {
+      const projected = project(node, row);
+      if (!matches(filters, projected)) continue;
+      if (distinct) {
+        const key = transformPrecisionSafeJSONRequest(schema.map(({ name }) => projected[name]));
+        if (distinct.has(key)) continue;
+        distinct.add(key);
+      }
+      if (total >= offset && rows.length < limit) append(projected);
+      total++;
+      if (!page && rows.length === limit) return { schema, rows, total };
+    }
+  }
+  return { schema, rows, total };
 }
 
 function mockOtherContent(field: ResourceSchemaField, row: number) {
@@ -1575,15 +2086,26 @@ export async function previewCatalogResource(
       );
     }
 
+    const composite = resource.logicalViewDefinition?.composite;
+    if (composite) {
+      const { rows, total } = mockCompositePreview(
+        {
+          catalogId: resource.catalogId,
+          definition: composite,
+        },
+        { page: query },
+      );
+      return wait({
+        rows,
+        total,
+        querySource: "source",
+      });
+    }
     const source = resource.logicalViewDefinition?.sourceResourceId
       ? mockResources.find((item) => item.id === resource.logicalViewDefinition?.sourceResourceId)
       : null;
     const physicalResource = source ?? resource;
-    const usesLocalIndex =
-      !query.ignoreLocalIndex &&
-      physicalResource.category === "table" &&
-      isLocalIndexReadable(physicalResource.localIndexStatus) &&
-      Boolean(physicalResource.localIndexName);
+    const usesLocalIndex = !query.ignoreLocalIndex && mockUsesLocalIndex(physicalResource);
     const usesIndexFilters =
       physicalResource.category === "dataset" ||
       physicalResource.category === "index" ||
@@ -1597,17 +2119,7 @@ export async function previewCatalogResource(
         ? "VegaBackend.Query.InvalidParameter"
         : "VegaBackend.Resource.InvalidParameter",
     );
-    const fulltextDemo =
-      resource.id === "res-query-source-fulltext-view" &&
-      source?.id === "res-query-source-table" &&
-      usesLocalIndex &&
-      JSON.stringify(parseFilterCondition(fixed, "local_index")) ===
-        JSON.stringify(
-          parseFilterCondition(
-            parsePrecisionPreservingJSON(mockQuerySourceFulltext.fixedFilterJSON),
-            "local_index",
-          ),
-        );
+    const fulltextDemo = isMockFulltextDemo(resource.id, source, fixed, usesLocalIndex);
     if (!fulltextDemo) assertMockFilterSupported(fixed);
     assertMockFilterSupported(dynamic);
     const total = resourceCountForPagination(source?.rowCount ?? resource.rowCount);

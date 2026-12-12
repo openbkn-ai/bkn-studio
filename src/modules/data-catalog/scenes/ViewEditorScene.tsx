@@ -10,7 +10,6 @@ import {
   CheckOutlined,
   CodeOutlined,
   PartitionOutlined,
-  PlusOutlined,
 } from "@ant-design/icons";
 import { Alert, Form, Input, Radio, Select, Spin, Steps, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -25,13 +24,22 @@ import {
   isRequestForbidden,
   isRequestNotFound,
   readErrorCode,
+  readErrorDetails,
   type RequestErrorDetails,
 } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { SceneBackButton } from "@/framework/ui/common/SceneBackButton";
 import { LimitedTagsSelect } from "@/framework/ui/common/LimitedTagsSelect";
+import { CompositeViewEditor } from "@/modules/data-catalog/components/CompositeViewEditor";
+import { LogicalViewPreviewRows } from "@/modules/data-catalog/components/LogicalViewPreviewRows";
+import { compositeDraftFromDefinition } from "@/modules/data-catalog/lib/composite-view";
+import { SourceFieldAdder } from "@/modules/data-catalog/components/SourceFieldAdder";
 import { SqlQueryOutputFields } from "@/modules/data-catalog/components/SqlQueryOutputFields";
 import { SqlQueryViewEditor } from "@/modules/data-catalog/components/SqlQueryViewEditor";
+import {
+  ViewSourceIdentity,
+  ViewSourceOption,
+} from "@/modules/data-catalog/components/ViewSourceOption";
 import { FilterTreeEditor } from "@/modules/data-catalog/components/FilterTreeEditor";
 import { FieldIdentity } from "@/modules/data-catalog/components/FieldIdentity";
 import { OutputFieldActions } from "@/modules/data-catalog/components/OutputFieldActions";
@@ -48,16 +56,22 @@ import {
   type FilterGroup,
 } from "@/modules/data-catalog/lib/filter-tree";
 import {
+  createCompositeView,
   createDerivedView,
   createQueryView,
   getCatalogResource,
   listCatalogResourcePage,
+  previewCompositeView,
+  previewDerivedView,
   previewQueryView,
+  updateCompositeView,
   updateDerivedView,
   updateQueryView,
 } from "@/modules/data-catalog/services/resource.service";
 import type {
   CatalogResource,
+  CompositeViewDefinition,
+  DerivedViewInput,
   QueryViewDraftInput,
   QueryViewSchemaField,
   ResourceSchemaField,
@@ -101,7 +115,7 @@ const descriptionCount = {
 };
 
 async function loadEditorCatalog(catalogId: string, view: CatalogResource | null) {
-  const sqlView = view?.logicalType === "query";
+  const canEditDefinition = view?.logicalType === "query" || view?.logicalType === "composite";
   const canModify = hasCatalogResourceOperation(view, "modify");
   try {
     const target = await getCatalog(catalogId, { skipErrorToast: true });
@@ -114,11 +128,11 @@ async function loadEditorCatalog(catalogId: string, view: CatalogResource | null
         !target.builtin &&
         target.enabled &&
         target.status === "enabled" &&
-        (sqlView ? canModify : hasCatalogOperation(target, "resource_manage")),
+        (canEditDefinition ? canModify : hasCatalogOperation(target, "resource_manage")),
     };
   } catch (cause) {
     // A directly granted view can be edited even if its parent catalog is hidden.
-    if (sqlView && canModify && isRequestForbidden(cause)) {
+    if (canEditDefinition && canModify && isRequestForbidden(cause)) {
       return { id: catalogId, canEdit: true };
     }
     throw cause;
@@ -180,10 +194,14 @@ export function ViewEditorScene({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(resourceId ? 1 : 0);
-  const [selectedType, setSelectedType] = useState<"derived" | "query" | null>(null);
+  const [selectedType, setSelectedType] = useState<CatalogResource["logicalType"] | null>(null);
+  const [compositeDraft, setCompositeDraft] = useState(() => compositeDraftFromDefinition());
   const enabled = view?.enabled !== false;
-  const sqlMode = (view?.logicalType ?? selectedType) === "query";
-  const canCreateSqlView = catalog?.category === "table";
+  const viewType = view?.logicalType ?? selectedType;
+  const sqlMode = viewType === "query";
+  const compositeMode = viewType === "composite";
+  const derivedMode = !sqlMode && !compositeMode;
+  const isTableCatalog = catalog?.category === "table";
   const viewDefinition = view?.logicalViewDefinition;
   const queryFormat =
     view && viewDefinition && "queryFormat" in viewDefinition
@@ -217,7 +235,26 @@ export function ViewEditorScene({
   }>();
   const currentSqlPreview =
     sqlPreviewRequest?.definition === sqlDefinition ? sqlPreviewRequest : undefined;
-  const previewSchema = currentSqlPreview?.preview?.schema;
+  const [compositePreviewRequest, setCompositePreviewRequest] = useState<{
+    draft: typeof compositeDraft;
+    definition: CompositeViewDefinition;
+    preview?: SqlViewPreview;
+    error?: RequestErrorDetails & { nodeId?: string };
+    loading: boolean;
+  }>();
+  const currentCompositePreview =
+    compositePreviewRequest?.draft === compositeDraft ? compositePreviewRequest : undefined;
+  const derivedPreviewKey = useMemo(() => ({ source, fields, filter }), [source, fields, filter]);
+  const [derivedPreviewRequest, setDerivedPreviewRequest] = useState<{
+    key: typeof derivedPreviewKey;
+    preview?: SqlViewPreview;
+    error?: RequestErrorDetails;
+    loading: boolean;
+  }>();
+  const currentDerivedPreview =
+    derivedPreviewRequest?.key === derivedPreviewKey ? derivedPreviewRequest : undefined;
+  const previewSchema = (compositeMode ? currentCompositePreview : currentSqlPreview)?.preview
+    ?.schema;
   const sqlFields: QueryViewSchemaField[] = (previewSchema ?? fields).map((field) => {
     const previous =
       sqlFieldEdits.find((item) => sameQueryField(item, field)) ??
@@ -237,7 +274,7 @@ export function ViewEditorScene({
 
   const savedSourceId = view?.logicalViewDefinition?.sourceResourceId;
   const sourceNeedsReplacement = savedSourceId && (!source || source.catalogId !== catalog?.id);
-  const sourceLocked = !sqlMode && unsupportedFilter && !sourceNeedsReplacement;
+  const sourceLocked = derivedMode && unsupportedFilter && !sourceNeedsReplacement;
   const sourceFields = useMemo(() => source?.schema ?? [], [source]);
   const availableSourceFields = useMemo(() => {
     const boundFields = new Set(fields.map(sourceFieldName));
@@ -246,15 +283,9 @@ export function ViewEditorScene({
   const selectedFieldToAdd = availableSourceFields.find(
     (field) => sourceFieldName(field) === fieldToAdd,
   );
-  const sourceIdentity = (resource: CatalogResource) => (
-    <span className={styles.sourceIdentity}>
-      <strong>{resource.name}</strong>
-      <small>{resource.sourceIdentifier}</small>
-    </span>
-  );
   const sourceSelectionLabel = (resource: CatalogResource) => (
     <span className={styles.sourceSelection}>
-      {sourceIdentity(resource)}
+      <ViewSourceIdentity source={resource} />
       <Tag>{t(`dataCatalog.categories.${resource.category}`)}</Tag>
     </span>
   );
@@ -285,11 +316,12 @@ export function ViewEditorScene({
       description,
       enabled,
       tags,
-      sourceId: sqlMode ? undefined : source?.id,
+      sourceId: derivedMode ? source?.id : undefined,
       fields,
       sqlFieldEdits,
       filter,
       sqlMode,
+      compositeDraft: compositeMode ? compositeDraft : undefined,
       queryFormat: sqlMode ? queryFormat : undefined,
       sql,
     });
@@ -336,6 +368,11 @@ export function ViewEditorScene({
         setFields(viewFields);
         setSqlFieldEdits([]);
         setSqlPreviewRequest(undefined);
+        setCompositePreviewRequest(undefined);
+        setDerivedPreviewRequest(undefined);
+        const existingComposite = currentView?.logicalViewDefinition?.composite;
+        const nextCompositeDraft = compositeDraftFromDefinition(existingComposite);
+        setCompositeDraft(nextCompositeDraft);
         const existingDefinition = currentView?.logicalViewDefinition;
         const existingSql = existingDefinition?.query;
         const existingFormat =
@@ -371,6 +408,7 @@ export function ViewEditorScene({
           sqlFieldEdits: [],
           filter: parsed,
           sqlMode: currentView?.logicalType === "query",
+          compositeDraft: existingComposite ? nextCompositeDraft : undefined,
           queryFormat: existingFormat,
           sql: existingSql ?? "",
         });
@@ -387,7 +425,7 @@ export function ViewEditorScene({
 
   useEffect(() => {
     const generation = ++searchGeneration.current;
-    if (!catalog?.id || sqlMode || (!resourceId && currentStep === 0)) return;
+    if (!catalog?.id || !derivedMode || (!resourceId && currentStep === 0)) return;
     const currentCatalogId = catalog.id;
     const timer = window.setTimeout(
       () => {
@@ -434,7 +472,7 @@ export function ViewEditorScene({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [catalog?.id, currentStep, keyword, resourceId, sourcePage, sqlMode]);
+  }, [catalog?.id, currentStep, derivedMode, keyword, resourceId, sourcePage]);
 
   const changeSource = useCallback(
     async (candidate: CatalogResource) => {
@@ -481,7 +519,7 @@ export function ViewEditorScene({
     [catalog?.id, fields.length, modal, source, sourceLocked, sourceNeedsReplacement, t],
   );
 
-  const selectViewType = (type: "derived" | "query") => {
+  const selectViewType = (type: NonNullable<CatalogResource["logicalType"]>) => {
     if (selectedType === type) return;
     ++sourceGeneration.current;
     setSelectedType(type);
@@ -491,6 +529,9 @@ export function ViewEditorScene({
     setFields([]);
     setSqlFieldEdits([]);
     setSqlPreviewRequest(undefined);
+    setCompositeDraft(compositeDraftFromDefinition());
+    setCompositePreviewRequest(undefined);
+    setDerivedPreviewRequest(undefined);
     setFilter(emptyFilterGroup());
     setFilterNeedsReview(false);
     setFieldToAdd("");
@@ -541,7 +582,7 @@ export function ViewEditorScene({
 
   const runSqlPreview = async () => {
     if (!sqlDraft?.query.trim()) return;
-    if (!resourceId && !canCreateSqlView) {
+    if (!resourceId && !isTableCatalog) {
       setError(t("dataCatalog.viewEditor.sqlRequiresTableCatalog"));
       return;
     }
@@ -556,6 +597,71 @@ export function ViewEditorScene({
     } catch (cause) {
       const error = extractRequestErrorDetails(cause);
       setSqlPreviewRequest((latest) =>
+        latest === pending ? { ...pending, loading: false, error } : latest,
+      );
+    }
+  };
+
+  const runCompositePreview = async (definition: CompositeViewDefinition) => {
+    setError(null);
+    const pending = { draft: compositeDraft, definition, loading: true };
+    setCompositePreviewRequest(pending);
+    try {
+      const preview = await previewCompositeView({ ...draftMetadata, definition }, resourceId);
+      setCompositePreviewRequest((latest) =>
+        latest === pending ? { ...pending, loading: false, preview } : latest,
+      );
+    } catch (cause) {
+      const error = extractRequestErrorDetails(cause);
+      const details = readErrorDetails(cause) as
+        { node_id?: unknown; field?: unknown; message?: unknown } | null | undefined;
+      const nodeId = typeof details?.node_id === "string" ? details.node_id : undefined;
+      if (typeof details?.message === "string") {
+        const field = typeof details.field === "string" ? details.field : undefined;
+        error.details = [field, details.message].filter(Boolean).join(" · ");
+      }
+      setCompositePreviewRequest((latest) =>
+        latest === pending ? { ...pending, loading: false, error: { ...error, nodeId } } : latest,
+      );
+    }
+  };
+
+  const derivedInput = (selectedSource: CatalogResource): DerivedViewInput => ({
+    ...draftMetadata,
+    sourceResourceId: selectedSource.id,
+    schema: fields.map((field) => ({
+      name: field.name.trim(),
+      originalName: field.originalName,
+      type: field.type,
+      filterable: field.filterable,
+      displayName: field.displayName?.trim(),
+    })),
+    filterCondition: filterToBackend(
+      filter,
+      selectedSource.schema,
+      sourceFilterQueryPath(selectedSource),
+    ),
+  });
+
+  const runDerivedPreview = async () => {
+    if (!source || source.catalogId !== catalog?.id || !isUsableSource(source) || !fields.length)
+      return;
+    const filterError = filterValidationError(filter, source.schema, sourceFilterQueryPath(source));
+    if (filterError) {
+      setError(t(`dataCatalog.filter.errors.${filterError}`));
+      return;
+    }
+    setError(null);
+    const pending = { key: derivedPreviewKey, loading: true };
+    setDerivedPreviewRequest(pending);
+    try {
+      const preview = await previewDerivedView(derivedInput(source), resourceId);
+      setDerivedPreviewRequest((latest) =>
+        latest === pending ? { ...pending, loading: false, preview } : latest,
+      );
+    } catch (cause) {
+      const error = extractRequestErrorDetails(cause);
+      setDerivedPreviewRequest((latest) =>
         latest === pending ? { ...pending, loading: false, error } : latest,
       );
     }
@@ -593,7 +699,7 @@ export function ViewEditorScene({
       return;
     }
     if (!catalog) return;
-    if (!sqlMode && (!source || source.catalogId !== catalog.id || !isUsableSource(source))) {
+    if (derivedMode && (!source || source.catalogId !== catalog.id || !isUsableSource(source))) {
       setError(t("dataCatalog.viewEditor.invalidSource"));
       return;
     }
@@ -606,15 +712,21 @@ export function ViewEditorScene({
       setError(t("dataCatalog.viewEditor.sqlRequired"));
       return;
     }
-    if (sqlMode && !previewSchema?.length) {
-      setError(t("dataCatalog.viewEditor.sqlPreviewRequired"));
+    if (!derivedMode && !previewSchema?.length) {
+      setError(
+        t(
+          compositeMode
+            ? "dataCatalog.viewEditor.composite.previewRequired"
+            : "dataCatalog.viewEditor.sqlPreviewRequired",
+        ),
+      );
       return;
     }
-    if (sqlMode && duplicateSqlDisplayNames.size > 0) {
+    if (!derivedMode && duplicateSqlDisplayNames.size > 0) {
       setError(t("dataCatalog.viewEditor.invalidFields"));
       return;
     }
-    if (!sqlMode) {
+    if (derivedMode) {
       const unsupported = findUnsupportedFilterableField(fields);
       if (unsupported) {
         setError(
@@ -667,7 +779,24 @@ export function ViewEditorScene({
         return;
       }
       let saved: Pick<CatalogResource, "id">;
-      if (sqlMode && sqlDraft) {
+      if (compositeMode && currentCompositePreview?.preview) {
+        if (!view && target.category !== "table") {
+          setError(t("dataCatalog.viewEditor.composite.tableCatalogOnly"));
+          return;
+        }
+        const input = {
+          ...draftMetadata,
+          definition: currentCompositePreview.definition,
+          schema: sqlFields,
+        };
+        saved =
+          view && resourceId
+            ? await updateCompositeView(resourceId, {
+                ...input,
+                expectedUpdateTime: view.expectedUpdateTime,
+              })
+            : await createCompositeView(input);
+      } else if (sqlMode && sqlDraft) {
         if (!view && target.category !== "table") {
           setError(t("dataCatalog.viewEditor.sqlRequiresTableCatalog"));
           return;
@@ -710,22 +839,7 @@ export function ViewEditorScene({
           setError(t("dataCatalog.viewEditor.sourceSchemaChanged"));
           return;
         }
-        const input = {
-          ...draftMetadata,
-          sourceResourceId: latestSource.id,
-          schema: fields.map((field) => ({
-            name: field.name.trim(),
-            originalName: field.originalName,
-            type: field.type,
-            filterable: field.filterable,
-            displayName: field.displayName?.trim(),
-          })),
-          filterCondition: filterToBackend(
-            filter,
-            latestSource.schema,
-            sourceFilterQueryPath(latestSource),
-          ),
-        };
+        const input = derivedInput(latestSource);
         saved =
           view && resourceId
             ? await updateDerivedView(resourceId, {
@@ -739,9 +853,18 @@ export function ViewEditorScene({
       void navigate(`/data-catalog/resource/${saved.id}`);
     } catch (cause) {
       if (!isActiveSave()) return;
-      if (sqlMode && readErrorCode(cause) === "VegaBackend.LogicalView.SchemaMismatch") {
+      if (!derivedMode && readErrorCode(cause) === "VegaBackend.LogicalView.SchemaMismatch") {
+        setCompositePreviewRequest((latest) =>
+          latest === currentCompositePreview ? undefined : latest,
+        );
         setSqlPreviewRequest((latest) => (latest === currentSqlPreview ? undefined : latest));
-        setError(t("dataCatalog.viewEditor.sqlSchemaChanged"));
+        setError(
+          t(
+            compositeMode
+              ? "dataCatalog.viewEditor.composite.schemaChanged"
+              : "dataCatalog.viewEditor.sqlSchemaChanged",
+          ),
+        );
       } else {
         setError(extractRequestErrorMessage(cause));
       }
@@ -770,7 +893,9 @@ export function ViewEditorScene({
     resourceId &&
     (!view ||
       view.category !== "logical_view" ||
-      (view.logicalType !== "derived" && view.logicalType !== "query") ||
+      (view.logicalType !== "derived" &&
+        view.logicalType !== "query" &&
+        view.logicalType !== "composite") ||
       !view.logicalViewDefinition)
   ) {
     return (
@@ -781,7 +906,7 @@ export function ViewEditorScene({
   }
 
   const catalogNameOrId = catalog.name || catalog.id;
-  const catalogLabel = sqlMode
+  const catalogLabel = !derivedMode
     ? "dataCatalog.viewEditor.saveCatalog"
     : "dataCatalog.viewEditor.catalog";
   const catalogSummary = (
@@ -858,7 +983,7 @@ export function ViewEditorScene({
                 <button
                   aria-pressed={selectedType === "query"}
                   className={`${styles.typeChoice} ${selectedType === "query" ? styles.typeChoiceSelected : ""}`}
-                  disabled={!canCreateSqlView}
+                  disabled={!isTableCatalog}
                   onClick={() => selectViewType("query")}
                   type="button"
                 >
@@ -869,7 +994,7 @@ export function ViewEditorScene({
                     <strong>{t("dataCatalog.viewEditor.queryType")}</strong>
                     <span>
                       {t(
-                        canCreateSqlView
+                        isTableCatalog
                           ? "dataCatalog.viewEditor.queryTypeDescription"
                           : "dataCatalog.viewEditor.sqlRequiresTableCatalog",
                       )}
@@ -879,16 +1004,28 @@ export function ViewEditorScene({
                     {selectedType === "query" ? <CheckOutlined /> : null}
                   </span>
                 </button>
-                <button className={styles.typeChoice} disabled type="button">
+                <button
+                  aria-pressed={selectedType === "composite"}
+                  className={`${styles.typeChoice} ${selectedType === "composite" ? styles.typeChoiceSelected : ""}`}
+                  disabled={!isTableCatalog}
+                  onClick={() => selectViewType("composite")}
+                  type="button"
+                >
                   <span className={styles.typeChoiceIcon}>
                     <ApartmentOutlined />
                   </span>
                   <span className={styles.typeChoiceCopy}>
                     <strong>{t("dataCatalog.viewEditor.compositeType")}</strong>
-                    <span>{t("dataCatalog.viewEditor.compositeTypeDescription")}</span>
+                    <span>
+                      {t(
+                        isTableCatalog
+                          ? "dataCatalog.viewEditor.compositeTypeDescription"
+                          : "dataCatalog.viewEditor.composite.tableCatalogOnly",
+                      )}
+                    </span>
                   </span>
-                  <span className={styles.typeChoiceUnavailable}>
-                    {t("dataCatalog.viewEditor.typeUnavailable")}
+                  <span aria-hidden="true" className={styles.typeChoiceCheck}>
+                    {selectedType === "composite" ? <CheckOutlined /> : null}
                   </span>
                 </button>
               </div>
@@ -897,13 +1034,16 @@ export function ViewEditorScene({
                   <legend>{t("dataCatalog.viewEditor.queryFormat")}</legend>
                   <Radio.Group
                     aria-label={t("dataCatalog.viewEditor.queryFormat")}
+                    className={styles.queryFormatGroup}
                     value={queryFormat}
                     onChange={() => {
                       setSelectedQueryFormat("sql");
                       setError(null);
                     }}
                   >
-                    <Radio value="sql">SQL</Radio>
+                    <Radio className={styles.queryFormatOption} value="sql">
+                      SQL
+                    </Radio>
                   </Radio.Group>
                 </fieldset>
               )}
@@ -995,7 +1135,7 @@ export function ViewEditorScene({
                       </label>
                     </div>
                   </section>
-                  {!sqlMode && (
+                  {derivedMode && (
                     <section className={`${styles.configSection} ${styles.configGroup}`}>
                       <h2>{t("dataCatalog.viewEditor.source")}</h2>
                       {sourceNeedsReplacement && (
@@ -1050,21 +1190,8 @@ export function ViewEditorScene({
                             (item) => item.id === option.value,
                           );
                           if (!candidate) return option.label;
-                          const disabled = option.data.disabled;
                           return (
-                            <div
-                              className={
-                                disabled
-                                  ? `${styles.sourceOption} ${styles.sourceOptionDisabled}`
-                                  : styles.sourceOption
-                              }
-                            >
-                              {sourceIdentity(candidate)}
-                              <Tag>{t(`dataCatalog.categories.${candidate.category}`)}</Tag>
-                              {disabled ? (
-                                <small>{t("dataCatalog.viewEditor.sourceBlocked")}</small>
-                              ) : null}
-                            </div>
+                            <ViewSourceOption source={candidate} disabled={option.data.disabled} />
                           );
                         }}
                         options={visibleCandidates.map((candidate) => ({
@@ -1104,12 +1231,41 @@ export function ViewEditorScene({
                       />
                     </section>
                   )}
-                  {sqlMode ? (
+                  {compositeMode ? (
+                    <>
+                      <CompositeViewEditor
+                        key={catalog.id + "/" + (resourceId ?? "")}
+                        catalogId={catalog.id}
+                        draft={compositeDraft}
+                        savedDefinition={viewDefinition?.composite}
+                        savedSchema={view?.schema}
+                        savedSources={view?.sourceResources}
+                        outputMetadata={{
+                          fields: sqlFields,
+                          previewSchema,
+                          duplicateDisplayNames: duplicateSqlDisplayNames,
+                          onChange: updateSqlField,
+                        }}
+                        onChange={setCompositeDraft}
+                        onPreview={(definition) => void runCompositePreview(definition)}
+                        previewError={currentCompositePreview?.error}
+                        previewLoading={currentCompositePreview?.loading}
+                        previewStale={Boolean(
+                          compositePreviewRequest?.preview && !currentCompositePreview,
+                        )}
+                      />
+                      <div className={styles.compositePreview}>
+                        {currentCompositePreview?.preview && (
+                          <LogicalViewPreviewRows preview={currentCompositePreview.preview} />
+                        )}
+                      </div>
+                    </>
+                  ) : sqlMode ? (
                     sqlDraft && (
                       <>
                         <SqlQueryViewEditor
                           key={catalog.id + "/" + (resourceId ?? "")}
-                          catalog={catalog}
+                          catalogId={catalog.id}
                           query={sqlDraft.query}
                           preview={currentSqlPreview?.preview}
                           previewError={currentSqlPreview?.error}
@@ -1273,40 +1429,18 @@ export function ViewEditorScene({
                             </tbody>
                           </table>
                         </div>
-                        <div className={styles.addField}>
-                          <Select
-                            aria-label={t("dataCatalog.viewEditor.sourceField")}
-                            disabled={!availableSourceFields.length}
-                            onChange={setFieldToAdd}
-                            options={availableSourceFields.map((field) => ({
-                              label: (
-                                <FieldIdentity
-                                  field={field}
-                                  layout="inline"
-                                  name={field.name}
-                                  showNameWhenSame
-                                />
-                              ),
-                              searchText: `${field.displayName ?? ""} ${field.name} ${field.originalName ?? ""} ${field.type}`,
-                              value: sourceFieldName(field),
-                            }))}
-                            optionFilterProp="searchText"
-                            placeholder={t(
-                              sourceFields.length && !availableSourceFields.length
-                                ? "dataCatalog.viewEditor.allSourceFieldsAdded"
-                                : "dataCatalog.viewEditor.sourceField",
-                            )}
-                            showSearch
-                            value={selectedFieldToAdd ? fieldToAdd : undefined}
-                          />
-                          <AppButton
-                            disabled={!selectedFieldToAdd}
-                            icon={<PlusOutlined aria-hidden="true" />}
-                            onClick={addField}
-                          >
-                            {t("dataCatalog.viewEditor.addField")}
-                          </AppButton>
-                        </div>
+                        <SourceFieldAdder
+                          fields={availableSourceFields}
+                          fieldValue={sourceFieldName}
+                          onChange={setFieldToAdd}
+                          onAdd={addField}
+                          placeholder={t(
+                            sourceFields.length && !availableSourceFields.length
+                              ? "dataCatalog.viewEditor.allSourceFieldsAdded"
+                              : "dataCatalog.viewEditor.sourceField",
+                          )}
+                          value={selectedFieldToAdd ? fieldToAdd : undefined}
+                        />
                       </section>
                       <section className={`${styles.configSection} ${styles.configGroup}`}>
                         <h2>{t("dataCatalog.viewEditor.fixedFilter")}</h2>
@@ -1333,6 +1467,38 @@ export function ViewEditorScene({
                           queryPath={sourceFilterQueryPath(source)}
                           value={filter}
                         />
+                      </section>
+                      <section className={`${styles.configSection} ${styles.configGroup}`}>
+                        <AppButton
+                          htmlType="button"
+                          disabled={
+                            !source ||
+                            !isUsableSource(source) ||
+                            source.catalogId !== catalog.id ||
+                            !fields.length
+                          }
+                          loading={currentDerivedPreview?.loading}
+                          onClick={() => void runDerivedPreview()}
+                        >
+                          {t("dataCatalog.viewEditor.composite.preview")}
+                        </AppButton>
+                        {currentDerivedPreview?.error && (
+                          <Alert
+                            role="alert"
+                            type="error"
+                            showIcon
+                            message={currentDerivedPreview.error.description}
+                          />
+                        )}
+                        {derivedPreviewRequest?.preview && !currentDerivedPreview && (
+                          <Alert
+                            type="info"
+                            message={t("dataCatalog.viewEditor.composite.previewStale")}
+                          />
+                        )}
+                        {currentDerivedPreview?.preview && (
+                          <LogicalViewPreviewRows preview={currentDerivedPreview.preview} />
+                        )}
                       </section>
                     </>
                   )}
@@ -1365,7 +1531,7 @@ export function ViewEditorScene({
           onClick={() => {
             if (!resourceId && currentStep === 0) {
               if (selectedType === "query") {
-                if (!canCreateSqlView) {
+                if (!isTableCatalog) {
                   setError(t("dataCatalog.viewEditor.sqlRequiresTableCatalog"));
                   return;
                 }
