@@ -229,14 +229,25 @@ const querySourceDemoViews = [
 const [querySourceDemo, querySourceNoIndexDemo] = querySourceDemoTables;
 const querySourceUnionSchema = querySourceDemoSchema
   .filter(({ name }) => name !== "eligible")
-  .map(({ name, type, displayName, description, originalName, originalType }) => ({
-    name,
-    type,
-    displayName,
-    description,
-    originalName,
-    originalType,
-  }));
+  .map(
+    ({
+      name,
+      type,
+      displayName,
+      description,
+      originalName,
+      originalType,
+      originalDescription,
+    }) => ({
+      name,
+      type,
+      displayName,
+      description,
+      originalName,
+      originalType,
+      originalDescription,
+    }),
+  );
 const querySourceCompositeViews = [
   makeResource({
     id: "res-query-source-left-join",
@@ -284,29 +295,37 @@ const querySourceCompositeViews = [
         name: "record_id",
         type: "integer",
         displayName: "记录 ID",
+        description: "左侧记录编号",
         originalName: "id",
         originalType: "integer",
+        originalDescription: "源记录编号",
       },
       {
         name: "source_content",
         type: "text",
         displayName: "来源内容",
+        description: "左侧记录内容",
         originalName: "content",
         originalType: "text",
+        originalDescription: "含 NULL 和全文检索样例内容",
       },
       {
         name: "matched_id",
         type: "integer",
         displayName: "匹配记录 ID",
+        description: "匹配的右侧记录编号",
         originalName: "id",
         originalType: "integer",
+        originalDescription: "源记录编号",
       },
       {
         name: "matched_label",
         type: "string",
         displayName: "匹配标签",
+        description: "匹配的右侧记录标签",
         originalName: "label",
         originalType: "string",
+        originalDescription: "记录标签",
       },
     ],
     rowCount: mockQuerySourceRows.length,

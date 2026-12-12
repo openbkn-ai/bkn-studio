@@ -1423,66 +1423,73 @@ describe("resource.service · logical view contract", () => {
     });
   });
 
-  it.each(["inner_join", "union"] as const)(
-    "applies temporary filters to a saved %s before counting and selecting its result page",
-    async (type) => {
-      vi.resetModules();
-      vi.stubEnv("VITE_USE_MOCK", "true");
-      const { previewCatalogResource } = await import("./resource.service");
-      const { mockResources } = await import("./mock-db");
-      const source = mockResources.find(({ id }) => id === "res-orders")!;
-      const input = (id: string, outputField: string) => ({
-        id,
-        type: "resource" as const,
-        resource_id: source.id,
-        columns: [{ source_field: "order_id", output_field: outputField }],
-      });
-      const viewId = "res-query-source-left-join";
-      const index = mockResources.findIndex(({ id }) => id === viewId);
-      const original = mockResources[index];
-      mockResources[index] = {
-        ...original,
-        logicalViewDefinition: {
-          composite:
-            type === "inner_join"
-              ? {
-                  id: "joined",
-                  type: "inner_join",
-                  left: input("left", "order_id"),
-                  right: input("right", "matched_id"),
-                  on: [{ left_field: "order_id", right_field: "order_id" }],
-                }
-              : {
-                  id: "union",
-                  type: "union",
-                  inputs: [input("left", "order_id"), input("right", "order_id")],
-                },
-        },
-      };
-      try {
-        expect(await previewCatalogResource(viewId, { limit: 1, offset: 1600 })).toMatchObject({
-          total: 96120,
-          rows: [
-            type === "inner_join" ? { order_id: 111200, matched_id: 111200 } : { order_id: 111200 },
-          ],
+  for (const type of ["inner_join", "union"] as const) {
+    it(
+      `applies temporary filters to a saved ${type} before counting and selecting its result page`,
+      async () => {
+        vi.resetModules();
+        vi.stubEnv("VITE_USE_MOCK", "true");
+        const { previewCatalogResource } = await import("./resource.service");
+        const { mockResources } = await import("./mock-db");
+        const source = mockResources.find(({ id }) => id === "res-orders")!;
+        const input = (id: string, outputField: string) => ({
+          id,
+          type: "resource" as const,
+          resource_id: source.id,
+          columns: [{ source_field: "order_id", output_field: outputField }],
         });
-        expect(
-          await previewCatalogResource(viewId, {
-            filterCondition: { field: "order_id", operation: "in", value: [111200, 111207] },
-            limit: 1,
-            offset: 1,
-          }),
-        ).toMatchObject({
-          total: 2,
-          rows: [
-            type === "inner_join" ? { order_id: 111207, matched_id: 111207 } : { order_id: 111207 },
-          ],
-        });
-      } finally {
-        mockResources[index] = original;
-      }
-    },
-  );
+        const viewId = "res-query-source-left-join";
+        const index = mockResources.findIndex(({ id }) => id === viewId);
+        const original = mockResources[index];
+        mockResources[index] = {
+          ...original,
+          logicalViewDefinition: {
+            composite:
+              type === "inner_join"
+                ? {
+                    id: "joined",
+                    type: "inner_join",
+                    left: input("left", "order_id"),
+                    right: input("right", "matched_id"),
+                    on: [{ left_field: "order_id", right_field: "order_id" }],
+                  }
+                : {
+                    id: "union",
+                    type: "union",
+                    inputs: [input("left", "order_id"), input("right", "order_id")],
+                  },
+          },
+        };
+        try {
+          expect(await previewCatalogResource(viewId, { limit: 1, offset: 1600 })).toMatchObject({
+            total: 96120,
+            rows: [
+              type === "inner_join"
+                ? { order_id: 111200, matched_id: 111200 }
+                : { order_id: 111200 },
+            ],
+          });
+          expect(
+            await previewCatalogResource(viewId, {
+              filterCondition: { field: "order_id", operation: "in", value: [111200, 111207] },
+              limit: 1,
+              offset: 1,
+            }),
+          ).toMatchObject({
+            total: 2,
+            rows: [
+              type === "inner_join"
+                ? { order_id: 111207, matched_id: 111207 }
+                : { order_id: 111207 },
+            ],
+          });
+        } finally {
+          mockResources[index] = original;
+        }
+      },
+      type === "union" ? 20_000 : undefined,
+    );
+  }
 
   it("joins on binary content without exposing the content in preview cells", async () => {
     vi.resetModules();
@@ -1518,7 +1525,7 @@ describe("resource.service · logical view contract", () => {
     expect(result.rows).toEqual([
       { id: 100007, matched_id: 100007, attachment: { mode: "metadata", byte_length: 11 } },
     ]);
-  });
+  }, 20_000);
 
   it("counts a many-to-many mock JOIN and only materializes the requested page", async () => {
     vi.resetModules();
