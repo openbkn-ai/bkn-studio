@@ -48,6 +48,23 @@ export type ApiResourceQuery = {
 /** Transient candidate verification; never persisted as part of the Resource definition. */
 export type ApiResourceValidation = Pick<ApiResourceQuery, "filter_condition" | "paging">;
 
+export type ApiResourcePreview = {
+  schema_definition: ApiResourceField[];
+  entries: Record<string, unknown>[];
+  api_definition?: {
+    response: {
+      content_type: string;
+      statuses: Record<string, Record<string, unknown>>;
+    };
+  };
+  api_preview: {
+    status_code: number;
+    content_type: string;
+    state: "ready" | "choose_result_rows" | "provide_schema";
+    result_rows_candidates?: string[];
+  };
+};
+
 export type ApiResourceResult = {
   entries: Record<string, unknown>[];
   query_source?: string;

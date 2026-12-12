@@ -11,7 +11,7 @@ import {
   parsePrecisionPreservingJSON,
   transformPrecisionSafeJSONRequest,
 } from "@/framework/request/precision-safe-json";
-import { validateApiResourceInput } from "../lib/api-resource";
+import { createApiResourceInput, validateApiResourceInput } from "../lib/api-resource";
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock("@/framework/request/http", () => ({ http: { get, post, put } }));
@@ -81,6 +81,21 @@ describe("API Resource demo mocks", () => {
       (await api.queryApiResource(listId, { paging: { mode: "single", offset: 3, limit: 1 } }))
         .entries,
     ).toEqual([]);
+  });
+
+  it("previews an unsaved draft without changing stored resources", async () => {
+    const api = await services();
+    const input = createApiResourceInput("cat-api-demo");
+    input.api_definition.request = { method: "GET", path: "orders" };
+    const result = await api.previewApiResource(input);
+    expect(result.api_preview).toMatchObject({ status_code: 200, state: "ready" });
+    expect(result.api_definition?.response.statuses["200"].result_rows).toBe("data.items");
+    expect(result.entries[0]).toMatchObject({ id: "9007199254740993" });
+    expect(result.schema_definition.length).toBeGreaterThan(0);
+    expect(input.schema_definition).toEqual([]);
+    expect(
+      (await api.listCatalogResourcePage({ catalogId: "cat-api-demo", category: "api" })).total,
+    ).toBe(2);
   });
 
   it("rejects nonzero paging on an unpaged resource and accepts explicit zeros", async () => {

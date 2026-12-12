@@ -11,9 +11,29 @@ export const apiResourceEnUS = {
     noFilterableFields:
       "In Output fields, turn on Allow filtering for at least one supported field.",
     noPagingRule: "Configure a paging rule in API information first.",
-    validation: "Save-time validation inputs",
+    validation: "Preview and validation",
     validationHint:
-      "Used only for this validation when creating a resource or changing its API definition or field mapping. These inputs are never saved.",
+      "These inputs are used for preview and save-time validation and are never saved.",
+  },
+  draftPreview: {
+    action: "Preview draft",
+    observedStatus: "HTTP {{status}}",
+    choose_result_rows: "Select where the result rows are in the response, then preview again.",
+    provide_schema:
+      "No output fields could be inferred. Configure the response schema and output fields, then preview again.",
+    noResponseBody:
+      "The response body is empty. Configure the request to return JSON, then preview again.",
+    candidateResponse: "Candidate response contract",
+    sampleRows: "Sample rows",
+    noRows: "The preview returned no rows.",
+    rootPath: "response root",
+    usePath: "Use {{path}}",
+    applyResponse: "Apply response contract",
+    responseApplied: "Response contract applied",
+    applyFields: "Apply output fields",
+    fieldsApplied: "Output fields applied",
+    successStatusHint:
+      "Applying the response contract sets the default success status to HTTP {{status}}.",
   },
   table: {
     field: "Field",
