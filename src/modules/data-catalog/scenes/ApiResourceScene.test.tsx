@@ -10,23 +10,34 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiResourceDefinitionEditor } from "../components/ApiResourceDefinitionEditor";
 import type { ApiResourceSceneProps } from "../contracts/api-resource";
-import { createApiResourceInput } from "../lib/api-resource";
+import { applyApiResourcePreviewResponse, createApiResourceInput } from "../lib/api-resource";
 import { ApiResourcePage } from "../pages/ApiResourcePage";
-import type { ApiResource } from "../types/api-resource";
+import type { ApiResource, ApiResourceInput, ApiResourcePreview } from "../types/api-resource";
 import type { CatalogRecord } from "@/shared/catalog";
 
-const { get, save, getCatalog, getConnector, toggle, remove, translate, confirm, messageError } =
-  vi.hoisted(() => ({
-    get: vi.fn(),
-    save: vi.fn(),
-    getCatalog: vi.fn(),
-    getConnector: vi.fn(),
-    toggle: vi.fn(),
-    remove: vi.fn(),
-    translate: (key: string) => key,
-    confirm: vi.fn(),
-    messageError: vi.fn(),
-  }));
+const {
+  get,
+  save,
+  preview,
+  getCatalog,
+  getConnector,
+  toggle,
+  remove,
+  translate,
+  confirm,
+  messageError,
+} = vi.hoisted(() => ({
+  get: vi.fn(),
+  save: vi.fn(),
+  preview: vi.fn<typeof import("../services/api-resource.service").previewApiResource>(),
+  getCatalog: vi.fn(),
+  getConnector: vi.fn(),
+  toggle: vi.fn(),
+  remove: vi.fn(),
+  translate: vi.fn((key: string) => key),
+  confirm: vi.fn(),
+  messageError: vi.fn(),
+}));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({ t: translate }),
@@ -45,6 +56,7 @@ vi.mock("@/shared/catalog", () => ({
 vi.mock("../services/api-resource.service", () => ({
   getApiResource: get,
   saveApiResource: save,
+  previewApiResource: preview,
   getApiResourceConnector: getConnector,
 }));
 vi.mock("../services/resource.service", () => ({
@@ -160,6 +172,22 @@ const catalog = {
   builtin: false,
 };
 const key = (name: string) => `dataCatalog.apiResource.${name}`;
+const candidatePreview: ApiResourcePreview = {
+  api_preview: { status_code: 200, content_type: "application/json", state: "ready" },
+  api_definition: {
+    response: {
+      content_type: "application/json",
+      statuses: {
+        "200": { description: "OK", schema: { type: "object" }, result_rows: "data.items" },
+      },
+    },
+  },
+  schema_definition: [
+    { name: "id", original_name: "ID", display_name: "Suggested ID", type: "integer" },
+    { name: "amount", original_name: "AMOUNT", type: "integer" },
+  ],
+  entries: [{ id: 12, amount: 35 }],
+};
 
 async function openEditor() {
   fireEvent.click(await screen.findByRole("button", { name: "edit resource" }));
@@ -322,6 +350,297 @@ describe("API Resource management", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("resource"));
     expect(save.mock.calls[0]?.[0]).not.toHaveProperty("source_identifier");
     expect(screen.getByText(key("savedValidated"))).toBeVisible();
+  });
+
+  it("applies only confirmed response and field candidates to the existing draft before save", async () => {
+    const existingField = { ...resource.schema_definition[0], display_name: "Custom ID" };
+    const current: ApiResource = {
+      ...resource,
+      schema_definition: [existingField],
+      api_definition: {
+        request: { method: "GET", path: "orders", parameters: [{ name: "mode", value: "orders" }] },
+        variables: { credential: { value: "demo-value", sensitive: true } },
+        paging_rule: { mode: "offset" },
+        success_rule: { http_status: [200] },
+        response: {
+          content_type: "application/json",
+          statuses: {
+            "200": {
+              description: "Orders",
+              schema: { type: "object", properties: {} },
+              result_total: "data.total",
+            },
+            "401": { description: "Authentication needed", schema: true },
+          },
+        },
+      },
+    };
+    get.mockResolvedValue(current);
+    preview.mockResolvedValueOnce(candidatePreview);
+    render(<ApiResourceScene resourceId="resource" startInEditMode />);
+    fireEvent.click(await screen.findByRole("button", { name: key("draftPreview.action") }));
+    const applyResponse = await screen.findByRole("button", {
+      name: key("draftPreview.applyResponse"),
+    });
+    expect(preview).toHaveBeenCalledWith(current, current, {}, expect.any(AbortSignal));
+    expect(screen.getByText("35")).toBeVisible();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "common.save" })).toBeDisabled();
+
+    fireEvent.click(applyResponse);
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.applyFields") }));
+    fireEvent.click(screen.getByRole("button", { name: key("saveValidate") }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          api_definition: {
+            ...current.api_definition,
+            response: {
+              content_type: "application/json",
+              statuses: {
+                "200": {
+                  description: "Orders",
+                  result_total: "data.total",
+                  schema: { type: "object" },
+                  result_rows: "data.items",
+                },
+                "401": { description: "Authentication needed", schema: true },
+              },
+            },
+          },
+          schema_definition: [
+            existingField,
+            { name: "amount", original_name: "AMOUNT", type: "integer", display_name: "amount" },
+          ],
+        }),
+        current,
+      ),
+    );
+  });
+
+  it("replaces the default success status when applying a 201 response after choosing rows", async () => {
+    const createdResponse = { description: "Created", schema: { type: "object" } };
+    const observation = { ...candidatePreview.api_preview, status_code: 201 };
+    const resolvedResponse = { ...createdResponse, result_rows: "data.items" };
+    preview
+      .mockResolvedValueOnce({
+        api_definition: {
+          response: { content_type: "application/json", statuses: { "201": createdResponse } },
+        },
+        api_preview: {
+          ...observation,
+          state: "choose_result_rows",
+          result_rows_candidates: ["data.items"],
+        },
+        schema_definition: [],
+        entries: [],
+      })
+      .mockResolvedValueOnce({
+        ...candidatePreview,
+        api_definition: {
+          response: { content_type: "application/json", statuses: { "201": resolvedResponse } },
+        },
+        api_preview: observation,
+      });
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.change(await screen.findByLabelText(key("name")), {
+      target: { value: "Orders" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+    fireEvent.click(await screen.findByRole("button", { name: key("draftPreview.usePath") }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+    expect(preview.mock.calls[1][0].api_definition.success_rule).toEqual({ http_status: [200] });
+
+    fireEvent.click(await screen.findByRole("button", { name: key("draftPreview.applyResponse") }));
+    expect(screen.queryByText(key("draftPreview.successStatusHint"))).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: key("saveValidate") }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const submitted = save.mock.calls[0]?.[0] as ApiResourceInput | undefined;
+    expect(submitted?.api_definition.success_rule).toEqual({ http_status: [201] });
+    expect(submitted?.api_definition.response).toEqual({
+      content_type: "application/json",
+      statuses: { "201": resolvedResponse },
+    });
+  });
+
+  it("retains the success rule and its existing response contract when the author allows both statuses", () => {
+    const input = createApiResourceInput("catalog");
+    const successRule = { http_status: [200, 201] };
+    input.api_definition.success_rule = successRule;
+    const response = { description: "Created", schema: { type: "array" }, result_rows: "" };
+
+    const draft = applyApiResourcePreviewResponse(
+      input,
+      {
+        ...candidatePreview,
+        api_preview: { ...candidatePreview.api_preview, status_code: 201 },
+        api_definition: {
+          response: { content_type: "application/json", statuses: { "201": response } },
+        },
+      },
+      true,
+    );
+
+    expect(draft.api_definition.success_rule).toEqual(successRule);
+    expect(draft.api_definition.response).toMatchObject({
+      statuses: { "200": { result_rows: "" }, "201": response },
+    });
+  });
+
+  it("uses the chosen rows path for the next preview and discards results for an edited draft", async () => {
+    const unresolved: ApiResourcePreview = {
+      api_definition: {
+        response: {
+          content_type: "application/json",
+          statuses: { "200": { description: "OK", schema: { type: "object" } } },
+        },
+      },
+      api_preview: {
+        ...candidatePreview.api_preview,
+        state: "choose_result_rows",
+        result_rows_candidates: ["data.items"],
+      },
+      schema_definition: [],
+      entries: [],
+    };
+    let resolvePreview!: (result: ApiResourcePreview) => void;
+    const pendingPreview = new Promise<ApiResourcePreview>((resolve) => {
+      resolvePreview = resolve;
+    });
+    preview.mockResolvedValueOnce(unresolved).mockReturnValueOnce(pendingPreview);
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.click(await screen.findByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+    fireEvent.click(await screen.findByRole("button", { name: key("draftPreview.usePath") }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+    expect(preview.mock.calls[1][0].api_definition.response).toEqual({
+      content_type: "application/json",
+      statuses: { "200": { result_rows: "data.items" } },
+    });
+    const signal = preview.mock.calls[1][3];
+
+    fireEvent.click(screen.getByRole("button", { name: "edit output labels" }));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      resolvePreview(candidatePreview);
+      await pendingPreview;
+    });
+    expect(
+      screen.queryByRole("button", { name: key("draftPreview.applyResponse") }),
+    ).not.toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("explains an empty API response without showing candidate application actions", async () => {
+    preview.mockResolvedValueOnce({
+      api_preview: { status_code: 204, content_type: "", state: "provide_schema" },
+      schema_definition: [],
+      entries: [],
+    });
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.click(await screen.findByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+
+    expect(await screen.findByText(key("draftPreview.noResponseBody"))).toBeVisible();
+    expect(screen.queryByText(key("draftPreview.successStatusHint"))).not.toBeInTheDocument();
+    for (const action of ["applyResponse", "applyFields"]) {
+      expect(
+        screen.queryByRole("button", { name: key(`draftPreview.${action}`) }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows the Vega reason when the result rows path cannot be resolved", async () => {
+    const reason = "result_rows must identify an object or array in the observed response";
+    preview.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          error_code: "VegaBackend.Resource.InvalidParameter",
+          description: "Invalid resource parameters",
+          error_details: reason,
+        },
+      },
+    });
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.click(await screen.findByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+
+    const summary = await screen.findByText(/Invalid resource parameters/);
+    const alert = summary.closest('[role="alert"]');
+    expect(alert).toHaveTextContent(reason);
+    expect(translate).not.toHaveBeenCalledWith(
+      key("draftPreview.observedStatus"),
+      expect.anything(),
+    );
+  });
+
+  it("shows the observed HTTP status without exposing the upstream response", async () => {
+    const code = "VegaBackend.Query.ExecuteFailed";
+    preview.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 502,
+        data: {
+          error_code: code,
+          error_details: "The upstream response is not JSON",
+          metadata: { upstream_status: 415, response_body: "opaque upstream payload" },
+        },
+      },
+    });
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.click(await screen.findByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+
+    const summary = await screen.findByText(/VegaBackend\.Query\.ExecuteFailed/);
+    const alert = summary.closest('[role="alert"]');
+    expect(summary).toHaveTextContent(code);
+    expect(summary).not.toHaveTextContent(`${code} · ${code}`);
+    expect(alert).toHaveTextContent("The upstream response is not JSON");
+    expect(alert).toHaveTextContent(key("draftPreview.observedStatus"));
+    expect(translate).toHaveBeenCalledWith(key("draftPreview.observedStatus"), { status: 415 });
+    expect(alert).not.toHaveTextContent("opaque upstream payload");
+  });
+
+  it("ignores structured preview details and the status sentinel for an unobserved response", async () => {
+    preview.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 502,
+        data: {
+          error_code: "VegaBackend.Query.ExecuteFailed",
+          description: "Could not reach the upstream API",
+          error_details: { internal: "opaque diagnostic" },
+          metadata: { upstream_status: 0 },
+        },
+      },
+    });
+    render(<ApiResourceScene catalogId="catalog" />);
+    fireEvent.click(await screen.findByRole("button", { name: "edit definition" }));
+    fireEvent.click(screen.getByRole("button", { name: key("draftPreview.action") }));
+
+    const summary = await screen.findByText(/Could not reach the upstream API/);
+    const alert = summary.closest('[role="alert"]');
+    expect(alert).not.toHaveTextContent("opaque diagnostic");
+    expect(alert).not.toHaveTextContent(key("draftPreview.observedStatus"));
+  });
+
+  it("previews a saved draft with resource-level grants even without catalog detail access", async () => {
+    const current = {
+      ...resource,
+      api_definition: { ...resource.api_definition, request: { method: "GET", path: "orders" } },
+    };
+    get.mockResolvedValue(current);
+    getCatalog.mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } });
+    preview.mockResolvedValueOnce(candidatePreview);
+    render(<ApiResourceScene resourceId="resource" startInEditMode />);
+
+    fireEvent.click(await screen.findByRole("button", { name: key("draftPreview.action") }));
+    await screen.findByRole("button", { name: key("draftPreview.applyResponse") });
+    expect(preview).toHaveBeenCalledWith(current, current, {}, expect.any(AbortSignal));
   });
 
   it.each(["create", "update"])(

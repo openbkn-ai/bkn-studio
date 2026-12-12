@@ -18,6 +18,7 @@ type RequestOptions = {
   transformResponse: (data: unknown) => unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  timeout?: number;
 };
 const { get, post, put } = vi.hoisted(() => ({
   get: vi.fn<(url: string, options: RequestOptions) => Promise<{ data: unknown }>>(),
@@ -30,6 +31,7 @@ vi.mock("@/framework/request/http", () => ({ http: { get, post, put } }));
 import {
   apiResourcePayload,
   getApiResource,
+  previewApiResource,
   queryApiResource,
   saveApiResource,
 } from "./api-resource.service";
@@ -101,6 +103,7 @@ describe("API Resource service", () => {
     expect(put.mock.calls[0][1]).not.toHaveProperty("api_definition");
     expect(put.mock.calls[0][1]).not.toHaveProperty("schema_definition");
     expect(put.mock.calls[0][1]).not.toHaveProperty("source_identifier");
+    expect(put.mock.calls[0][2].timeout).toBeUndefined();
     await saveApiResource(
       {
         ...previous,
@@ -117,6 +120,7 @@ describe("API Resource service", () => {
       expected_update_time: 100,
     });
     expect(put.mock.calls[1][1]).not.toHaveProperty("schema_definition");
+    expect(put.mock.calls[1][2].timeout).toBe(150_000);
     expect(put.mock.calls[1][2].transformRequest(put.mock.calls[1][1])).toContain(
       "1234567890.123456789",
     );
@@ -168,9 +172,87 @@ describe("API Resource service", () => {
     expect(post.mock.calls[0][1]).toMatchObject({ category: "api", api_effect_type: "read" });
     expect(post.mock.calls[0][1]).not.toHaveProperty("source_identifier");
     expect(post.mock.calls[0][2].headers).toEqual({ "Content-Type": "application/json" });
+    expect(post.mock.calls[0][2].timeout).toBe(150_000);
     post.mockRejectedValueOnce(new Error("validation failed"));
     await expect(saveApiResource(saved())).rejects.toThrow("validation failed");
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("previews a new draft with exact numeric input and omits untouched response and success defaults", async () => {
+    const input = createApiResourceInput("catalog");
+    input.api_definition.request = {
+      method: "POST",
+      path: "orders",
+      body: parsePrecisionPreservingJSON('{"amount":9007199254740993.25}'),
+    };
+    const signal = new AbortController().signal;
+    post.mockImplementationOnce((_url, _body, options) =>
+      Promise.resolve({
+        data: options.transformResponse(
+          '{"schema_definition":[],"entries":[{"id":9007199254740993}],"api_preview":{"status_code":201,"content_type":"application/json","state":"ready"}}',
+        ),
+      }),
+    );
+
+    const result = await previewApiResource(
+      input,
+      undefined,
+      {
+        paging: { mode: "single", offset: 0, limit: 10 },
+        need_total: true,
+      } as never,
+      signal,
+    );
+
+    const [url, body, options] = post.mock.calls[0];
+    expect(url).toBe("/vega-backend/v1/resources/preview");
+    expect(body).toMatchObject({
+      catalog_id: "catalog",
+      category: "api",
+      api_effect_type: "read",
+      api_definition: { request: input.api_definition.request },
+      validation: { paging: { mode: "single", offset: 0, limit: 10 } },
+    });
+    expect(body).not.toHaveProperty("api_definition.response");
+    expect(body).not.toHaveProperty("api_definition.success_rule");
+    expect(body).not.toHaveProperty("validation.need_total");
+    expect(body).not.toHaveProperty("schema_definition");
+    expect(body).not.toHaveProperty("expected_update_time");
+    expect(options).toMatchObject({
+      signal,
+      timeout: 150_000,
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(options.transformRequest(body)).toContain('"amount":9007199254740993.25');
+    expect(result.api_preview.status_code).toBe(201);
+    expect(options.transformRequest(result.entries[0])).toBe('{"id":9007199254740993}');
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("reuses the stored definition for edit preview and sends an author's explicit row path", async () => {
+    const previous = saved();
+    previous.api_definition.variables = { credential: { sensitive: true } };
+    await previewApiResource({ ...previous, name: "Renamed" }, previous);
+    expect(post.mock.calls[0][1]).toMatchObject({
+      id: previous.id,
+      schema_definition: previous.schema_definition,
+    });
+    expect(post.mock.calls[0][1]).not.toHaveProperty("api_definition");
+    expect(post.mock.calls[0][1]).not.toHaveProperty("validation");
+
+    const response = { statuses: { "200": { result_rows: "" } } };
+    await previewApiResource(
+      { ...previous, api_definition: { ...previous.api_definition, response } },
+      previous,
+    );
+    expect(post.mock.calls[1][1]).toMatchObject({
+      id: previous.id,
+      api_definition: { response, success_rule: { http_status: [200] } },
+    });
+
+    await previewApiResource({ ...previous, schema_definition: [] }, previous);
+    expect(post.mock.calls[2][1]).toHaveProperty("schema_definition", []);
+    expect(post.mock.calls[2][1]).not.toHaveProperty("api_definition");
   });
 
   it("uses ResourceData GET override, preserves explicit zero/conditions and never adds destination or credential inputs", async () => {
@@ -361,19 +443,22 @@ describe("API Resource service", () => {
     expect(metadata).not.toHaveProperty("validation");
   });
 
-  it("sends validation for output mapping changes and omits it for field labels and descriptions", () => {
+  it("adds timeout and validation for output mapping changes and uses defaults for field labels and descriptions", async () => {
     const previous = saved();
     const validation = { paging: { mode: "single" as const, limit: 10 } };
     const field = { ...previous.schema_definition[0], display_name: "Cost", description: "Total" };
     const labels = { ...previous, schema_definition: [field] };
-    const payload = apiResourcePayload(labels, previous, validation);
-    expect(payload.schema_definition).toEqual([field]);
-    expect(payload).not.toHaveProperty("validation");
+    await saveApiResource(labels, previous, validation);
+    expect(put.mock.calls[0][1]).toMatchObject({ schema_definition: [field] });
+    expect(put.mock.calls[0][1]).not.toHaveProperty("validation");
+    expect(put.mock.calls[0][2].timeout).toBeUndefined();
 
     const mapping = { ...labels, schema_definition: [{ ...field, original_name: "COST" }] };
-    expect(apiResourcePayload(mapping, previous, validation)).toMatchObject({
+    await saveApiResource(mapping, previous, validation);
+    expect(put.mock.calls[1][1]).toMatchObject({
       schema_definition: mapping.schema_definition,
       validation,
     });
+    expect(put.mock.calls[1][2].timeout).toBe(150_000);
   });
 });

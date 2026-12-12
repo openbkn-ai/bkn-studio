@@ -14,6 +14,7 @@ import {
   extractRequestErrorMessage,
   isRequestConflict,
   isRequestForbidden,
+  readErrorDetails,
 } from "@/framework/request/error-message";
 import { getCatalog, hasCatalogOperation, type CatalogRecord } from "@/shared/catalog";
 import { transformNumberLiteralJSONRequest } from "@/framework/request/precision-safe-json";
@@ -28,26 +29,40 @@ import {
 import { SceneBackButton } from "@/framework/ui/common/SceneBackButton";
 import { objectValue } from "@/shared/api-definition/model";
 import { ApiResourceWorkspaceView } from "../components/ApiResourceWorkspaceView";
+import { ApiResourceDraftPreview } from "../components/ApiResourceDraftPreview";
 import { ApiResourceInvocationEditor } from "../components/ApiResourceInvocationEditor";
 import { ApiResourceDefinitionEditor } from "../components/ApiResourceDefinitionEditor";
 import {
   createApiResourceInput,
   apiResourceChanges,
+  applyApiResourcePreviewFields,
+  applyApiResourcePreviewResponse,
+  isInitialApiResourceDefinitionPart,
   validateApiResourceInput,
 } from "../lib/api-resource";
 import {
   getApiResource,
   getApiResourceConnector,
+  previewApiResource,
   saveApiResource,
 } from "../services/api-resource.service";
 import { deleteCatalogResource, setCatalogResourceEnabled } from "../services/resource.service";
-import type { ApiResource, ApiResourceInput, ApiResourceQuery } from "../types/api-resource";
+import type {
+  ApiResource,
+  ApiResourceInput,
+  ApiResourcePreview,
+  ApiResourceQuery,
+} from "../types/api-resource";
 import type { ApiResourceSceneProps } from "../contracts/api-resource";
 import { hasCatalogResourceOperation } from "../utils/resource-operations";
 import styles from "../components/ApiResourceEditor.module.css";
 import viewStyles from "./ViewEditorScene.module.css";
 
 type SavedResourceReadback = { id: string; noticeKey: string };
+type DraftPreviewState =
+  | { loading: true }
+  | { error: { message: string; reason?: string; upstreamStatus?: number } }
+  | { result: ApiResourcePreview; responseApplied?: boolean; fieldsApplied?: boolean };
 
 export function ApiResourceScene({
   resourceId,
@@ -83,6 +98,8 @@ export function ApiResourceScene({
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [pendingReadback, setPendingReadback] = useState<SavedResourceReadback>();
+  const [preview, setPreview] = useState<DraftPreviewState>();
+  const previewController = useRef<AbortController | undefined>(undefined);
   const initialDraft = useRef<ApiResourceInput | undefined>(undefined);
   const generation = useRef(0);
   const errorSummary = useRef<HTMLDivElement>(null);
@@ -94,8 +111,35 @@ export function ApiResourceScene({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      previewController.current?.abort();
     };
   }, []);
+  const clearPreview = useCallback(() => {
+    previewController.current?.abort();
+    previewController.current = undefined;
+    setPreview(undefined);
+  }, []);
+  const onEditorValidityChange = useCallback(
+    (valid: boolean) => {
+      setEditorValid(valid);
+      if (!valid) clearPreview();
+    },
+    [clearPreview],
+  );
+  const onValidationChange = useCallback(
+    (input: ApiResourceQuery) => {
+      setValidationInput(input);
+      clearPreview();
+    },
+    [clearPreview],
+  );
+  const onValidationValidityChange = useCallback(
+    (valid: boolean) => {
+      setValidationInputValid(valid);
+      if (!valid) clearPreview();
+    },
+    [clearPreview],
+  );
   const showError = (failure: unknown) => {
     const details = extractRequestErrorDetails(failure);
     if (isRequestConflict(failure) && details.code === "VegaBackend.Resource.UpdateConflict") {
@@ -106,6 +150,7 @@ export function ApiResourceScene({
   };
   const load = useCallback(async () => {
     const current = ++generation.current;
+    clearPreview();
     setLoading(true);
     setError(undefined);
     setShowOutputFieldErrors(false);
@@ -149,13 +194,14 @@ export function ApiResourceScene({
     } finally {
       if (mounted.current && current === generation.current) setLoading(false);
     }
-  }, [resourceId, catalogId, startInEditMode]);
+  }, [resourceId, catalogId, startInEditMode, clearPreview]);
   useEffect(() => {
     void load();
   }, [load]);
   const change = (next: ApiResourceInput) => {
     setDraft(next);
     setNotice(undefined);
+    clearPreview();
   };
   const canEdit = saved
     ? hasCatalogResourceOperation(saved, "modify")
@@ -231,6 +277,7 @@ export function ApiResourceScene({
     }
     const current = generation.current;
     setBusy(true);
+    clearPreview();
     let handedOff = false;
     try {
       const id =
@@ -259,6 +306,7 @@ export function ApiResourceScene({
   const leaveEditor = () => {
     if (busy) return;
     const leave = () => {
+      clearPreview();
       if (saved && (!startInEditMode || !onBack)) {
         setValidationInput({});
         setValidationInputValid(true);
@@ -351,6 +399,46 @@ export function ApiResourceScene({
       />
     );
   const disabled = !canEdit || available === false || busy || conflict;
+  const requestPath = objectValue(draft.api_definition.request).path;
+  const canPreview =
+    !disabled &&
+    enabled !== false &&
+    (!saved || canQuery) &&
+    editorValid &&
+    validationInputValid &&
+    typeof requestPath === "string" &&
+    !!requestPath.trim();
+  const runPreview = async () => {
+    if (!canPreview) return;
+    previewController.current?.abort();
+    const controller = new AbortController();
+    previewController.current = controller;
+    setPreview({ loading: true });
+    try {
+      const result = await previewApiResource(draft, saved, validationInput, controller.signal);
+      if (mounted.current && !controller.signal.aborted) setPreview({ result });
+    } catch (failure) {
+      if (mounted.current && !controller.signal.aborted) {
+        const { code, description, metadata } = extractRequestErrorDetails(failure);
+        const summary = t(description);
+        const details = readErrorDetails(failure);
+        const status = metadata?.upstream_status;
+        const upstreamStatus =
+          typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+            ? status
+            : undefined;
+        setPreview({
+          error: {
+            message: code && code !== summary ? `${code} · ${summary}` : summary,
+            reason: typeof details === "string" ? details.trim() : undefined,
+            upstreamStatus,
+          },
+        });
+      }
+    } finally {
+      if (previewController.current === controller) previewController.current = undefined;
+    }
+  };
   const headerActions = (
     <Space wrap>
       {saved && canEdit ? (
@@ -538,7 +626,7 @@ export function ApiResourceScene({
             onChange={change}
             disabled={disabled}
             showOutputFieldErrors={changes.schema && showOutputFieldErrors}
-            onValidityChange={setEditorValid}
+            onValidityChange={onEditorValidityChange}
           />
         </article>
         <article
@@ -555,10 +643,67 @@ export function ApiResourceScene({
             key={saved ? `${saved.id}:${saved.update_time}` : "new"}
             resource={draft}
             value={validationInput}
-            onChange={setValidationInput}
-            onValidityChange={setValidationInputValid}
+            onChange={onValidationChange}
+            onValidityChange={onValidationValidityChange}
             disabled={disabled}
           />
+          <div>
+            <Button
+              disabled={!canPreview}
+              loading={!!preview && "loading" in preview}
+              onClick={() => void runPreview()}
+            >
+              {t("dataCatalog.apiResource.draftPreview.action")}
+            </Button>
+          </div>
+          {preview && "error" in preview ? (
+            <Alert
+              type="error"
+              showIcon
+              message={preview.error.message}
+              description={
+                (preview.error.reason || preview.error.upstreamStatus !== undefined) && (
+                  <>
+                    {preview.error.reason ? <div>{preview.error.reason}</div> : null}
+                    {preview.error.upstreamStatus !== undefined ? (
+                      <div>
+                        {t("dataCatalog.apiResource.draftPreview.observedStatus", {
+                          status: preview.error.upstreamStatus,
+                        })}
+                      </div>
+                    ) : null}
+                  </>
+                )
+              }
+            />
+          ) : null}
+          {preview && "result" in preview ? (
+            <ApiResourceDraftPreview
+              preview={preview.result}
+              disabled={!canPreview}
+              responseApplied={preview.responseApplied}
+              fieldsApplied={preview.fieldsApplied}
+              willApplySuccessStatus={
+                !saved &&
+                !!preview.result.api_definition &&
+                preview.result.api_preview.status_code !== 200 &&
+                isInitialApiResourceDefinitionPart(draft, "success_rule")
+              }
+              onChooseRows={(result_rows) => {
+                change(
+                  applyApiResourcePreviewResponse(draft, preview.result, !saved, { result_rows }),
+                );
+              }}
+              onApplyResponse={() => {
+                setDraft(applyApiResourcePreviewResponse(draft, preview.result, !saved));
+                setPreview({ ...preview, responseApplied: true });
+              }}
+              onApplyFields={() => {
+                setDraft(applyApiResourcePreviewFields(draft, preview.result.schema_definition));
+                setPreview({ ...preview, fieldsApplied: true });
+              }}
+            />
+          ) : null}
           {!mockMode && changes.requiresValidation ? (
             <Alert type="info" showIcon message={t("dataCatalog.apiResource.saveHint")} />
           ) : null}
