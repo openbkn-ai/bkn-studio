@@ -105,6 +105,19 @@ describe("kn-version.service", () => {
     ).toBeUndefined();
   });
 
+  it("waits past the 30s default for enabling and publishing, which index the whole network", async () => {
+    postMock.mockResolvedValue({ data: { enabled: true, running_version: 1, version: 2 } });
+
+    await enableKnVersioning("kn-1");
+    await publishKnVersion("kn-1", { expectedDraftRevision: 1, expectedRunningVersion: 1 });
+
+    for (const call of postMock.mock.calls) {
+      const [, , config] = call as [string, unknown, { timeout?: number }];
+      expect(config.timeout).toBe(600_000);
+    }
+    expect(postMock).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the draft after enabling, since enabling already needed modify", async () => {
     // Before versioning the network was read without a draft, so nothing granted canDraft yet.
     recordKnVersioning("kn-1", {
