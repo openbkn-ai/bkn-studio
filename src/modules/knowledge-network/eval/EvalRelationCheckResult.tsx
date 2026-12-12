@@ -38,6 +38,7 @@ export function EvalRelationCheckResult({ summary }: { summary?: EvalResourceQue
   if (!check) return null;
   const snapshot = check.declaration_snapshot;
   const selectedFinding = selected && check.findings?.includes(selected) ? selected : undefined;
+  const findingRows = check.findings?.map((finding, key) => ({ key, finding }));
   const unit =
     check.violation_unit === "record_properties"
       ? text("propertyViolationUnit")
@@ -108,16 +109,16 @@ export function EvalRelationCheckResult({ summary }: { summary?: EvalResourceQue
           })}
         </Typography.Paragraph>
       )}
-      {!!check.findings?.length && (
+      {!!findingRows?.length && (
         <EvalPaginatedTable
-          rowKey={(_, i) => String(i)}
-          dataSource={check.findings}
+          rowKey="key"
+          dataSource={findingRows}
           pagination={{ pageSize: 5 }}
           scroll={{ x: 920 }}
           columns={[
             {
               title: text("field"),
-              dataIndex: "field",
+              dataIndex: ["finding", "field"],
               width: 150,
               ellipsis: true,
               render: (field: unknown) => (typeof field === "string" ? field : "—"),
@@ -125,15 +126,15 @@ export function EvalRelationCheckResult({ summary }: { summary?: EvalResourceQue
             {
               title: text("actual"),
               width: 250,
-              render: (_, row) => (
-                <EvalResultValue value={actualValue(row)} label={text("actual")} />
+              render: (_, { finding }) => (
+                <EvalResultValue value={actualValue(finding)} label={text("actual")} />
               ),
             },
-            { title: text("reason"), dataIndex: "reason", width: 220 },
+            { title: text("reason"), dataIndex: ["finding", "reason"], width: 220 },
             {
               title: text("record"),
               width: 280,
-              render: (_, row) => {
+              render: (_, { finding: row }) => {
                 const range = asRecord(
                   asRecord(asRecord(row.property_snapshot)?.constraints)?.range,
                 );

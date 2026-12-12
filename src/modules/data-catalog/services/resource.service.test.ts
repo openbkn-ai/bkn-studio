@@ -1426,6 +1426,7 @@ describe("resource.service · logical view contract", () => {
   for (const type of ["inner_join", "union"] as const) {
     it(
       `applies temporary filters to a saved ${type} before counting and selecting its result page`,
+      { timeout: 20_000 },
       async () => {
         vi.resetModules();
         vi.stubEnv("VITE_USE_MOCK", "true");
@@ -1487,7 +1488,6 @@ describe("resource.service · logical view contract", () => {
           mockResources[index] = original;
         }
       },
-      type === "union" ? 20_000 : undefined,
     );
   }
 
