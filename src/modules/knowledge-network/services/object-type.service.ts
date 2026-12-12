@@ -50,6 +50,7 @@ import {
 } from "@/modules/knowledge-network/services/shared/runtime";
 import { listKnowledgeNetworkConceptGroups } from "@/modules/knowledge-network/services/concept-group.service";
 import { resolveKnReadParams } from "@/modules/knowledge-network/services/shared/kn-version-context";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 function resolveObjectTypeMutationResultId(value: unknown, fallbackId?: string): string | null {
   if (typeof fallbackId === "string" && fallbackId.trim()) {
@@ -483,7 +484,7 @@ export async function createKnowledgeNetworkObjectType(
     const relatedGroups = (mockConceptGroups[networkId] ?? []).filter((group) =>
       input.conceptGroupIds.includes(group.id),
     );
-    const objectTypeId = input.id?.trim() || crypto.randomUUID();
+    const objectTypeId = input.id?.trim() || randomUUID();
     const dataProperties = cloneDataProperties(input.dataProperties ?? []);
     const logicProperties = (input.logicProperties ?? []).map((item) => ({ ...item }));
     const nextItem: KnowledgeNetworkObjectTypeRecord = {
