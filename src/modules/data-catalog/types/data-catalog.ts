@@ -95,7 +95,8 @@ export type CatalogResource = {
   /** Authoritative query availability of the Resource's local index. */
   localIndexStatus: ResourceLocalIndexStatus;
   /** Present on a logic view detail response. List results may only carry logicalType. */
-  logicalViewDefinition?: DerivedLogicalViewDefinition | QueryLogicalViewDefinition;
+  logicalViewDefinition?:
+    DerivedLogicalViewDefinition | QueryLogicalViewDefinition | CompositeLogicalViewDefinition;
   logicalType?: "derived" | "composite" | "query";
   sourceResources?: ViewSourceResource[];
   name: string;
@@ -158,6 +159,7 @@ export type DerivedLogicalViewDefinition = {
   sourceResourceId: string;
   filterCondition?: Record<string, unknown> | null;
   query?: never;
+  composite?: never;
 };
 
 export type QueryLogicalViewDefinition = {
@@ -165,6 +167,37 @@ export type QueryLogicalViewDefinition = {
   query: string;
   sourceResourceId?: never;
   filterCondition?: never;
+  composite?: never;
+};
+
+export type CompositeColumn = { source_field: string; output_field: string };
+export type CompositeJoinKey = { left_field: string; right_field: string };
+export type CompositeSource = {
+  id: string;
+  type: "resource";
+  resource_id: string;
+  columns: CompositeColumn[];
+  filter_condition?: Record<string, unknown> | null;
+};
+
+export type CompositeViewDefinition = {
+  id: string;
+  filter_condition?: Record<string, unknown> | null;
+} & (
+  | {
+      type: "inner_join" | "left_join";
+      left: CompositeSource;
+      right: CompositeSource;
+      on: CompositeJoinKey[];
+    }
+  | { type: "union" | "union_all"; inputs: CompositeSource[] }
+);
+
+export type CompositeLogicalViewDefinition = {
+  composite: CompositeViewDefinition;
+  sourceResourceId?: never;
+  filterCondition?: never;
+  query?: never;
 };
 
 export type ViewSourceResource = {
@@ -187,6 +220,9 @@ export type DerivedViewInput = LogicalViewMetadataInput & {
 };
 
 export type QueryViewDraftInput = LogicalViewMetadataInput & QueryLogicalViewDefinition;
+export type CompositeViewDraftInput = LogicalViewMetadataInput & {
+  definition: CompositeViewDefinition;
+};
 
 export type QueryViewSchemaField = Pick<
   ResourceSchemaField,
@@ -196,6 +232,8 @@ export type QueryViewSchemaField = Pick<
 export type QueryViewInput = QueryViewDraftInput & {
   schema: QueryViewSchemaField[];
 };
+
+export type CompositeViewInput = CompositeViewDraftInput & { schema: QueryViewSchemaField[] };
 
 export type DerivedViewUpdateInput = DerivedViewInput & {
   expectedUpdateTime: number;

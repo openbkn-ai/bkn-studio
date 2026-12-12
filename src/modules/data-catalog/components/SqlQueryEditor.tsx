@@ -267,6 +267,7 @@ export function SqlQueryEditor({
           ariaLabel: label,
           automaticLayout: true,
           minimap: { enabled: false },
+          padding: { top: 10, bottom: 10 },
           scrollBeyondLastLine: false,
           wordBasedSuggestions: "off",
         }}

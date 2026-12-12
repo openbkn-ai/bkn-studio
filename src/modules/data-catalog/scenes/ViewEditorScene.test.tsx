@@ -17,12 +17,16 @@ const getCatalogMock = vi.hoisted(() => vi.fn());
 const getResourceMock = vi.hoisted(() => vi.fn());
 const listResourcesMock = vi.hoisted(() => vi.fn());
 const previewSqlMock = vi.hoisted(() => vi.fn());
+const previewCompositeMock = vi.hoisted(() => vi.fn());
+const previewDerivedMock = vi.hoisted(() => vi.fn());
+const updateCompositeMock = vi.hoisted(() => vi.fn());
 const createViewMock = vi.hoisted(() => vi.fn());
 const updateViewMock = vi.hoisted(() => vi.fn());
 const createQueryViewMock = vi.hoisted(() => vi.fn());
 const updateQueryViewMock = vi.hoisted(() => vi.fn());
 const writeClipboardMock = vi.hoisted(() => vi.fn());
 const showMessageErrorMock = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn(({ onOk }: { onOk: () => void }) => onOk()));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
 
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
@@ -40,13 +44,18 @@ vi.mock("@/framework/entitlement/use-entitlement", () => ({
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { number?: number; source?: string }) =>
+      key.startsWith("dataCatalog.viewEditor.composite.")
+        ? [key, options?.source?.split(".").at(-1), options?.number].filter(Boolean).join(" ")
+        : key,
+  }),
 }));
 
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
     message: { success: vi.fn(), error: showMessageErrorMock },
-    modal: { confirm: ({ onOk }: { onOk: () => void }) => onOk() },
+    modal: { confirm: confirmMock },
   }),
 }));
 
@@ -69,6 +78,9 @@ vi.mock("@/modules/data-catalog/services/resource.service", () => ({
   listCatalogResourcePage: listResourcesMock,
   createDerivedView: createViewMock,
   previewQueryView: previewSqlMock,
+  previewDerivedView: previewDerivedMock,
+  previewCompositeView: previewCompositeMock,
+  updateCompositeView: updateCompositeMock,
   updateDerivedView: updateViewMock,
   createQueryView: createQueryViewMock,
   updateQueryView: updateQueryViewMock,
@@ -197,6 +209,515 @@ describe("ViewEditorScene", () => {
     ).toBeEnabled();
   });
 
+  it("reopens a three-source UNION, preserves mappings on reorder and saves the preview schema", async () => {
+    const archive = {
+      ...source,
+      id: "source-2",
+      name: "archive",
+      schema: [
+        { ...source.schema[0], name: "archive_id", displayName: "Archive ID" },
+        { name: "extra_id", type: "integer", displayName: "Archive Extra ID" },
+      ],
+    };
+    const recent = {
+      ...source,
+      id: "source-3",
+      name: "recent",
+      schema: [
+        { ...source.schema[0], name: "recent_id", displayName: "Recent ID" },
+        { name: "extra_id", type: "integer", displayName: "Recent Extra ID" },
+      ],
+    };
+    const inputs = [source, archive, recent].map(({ id, schema }, index) => ({
+      type: "resource" as const,
+      id: index === 1 ? "constructor" : `input-${index + 1}`,
+      resource_id: id,
+      columns: [{ source_field: schema[0].name, output_field: "order_id" }],
+    }));
+    const savedFilter = { field: "order_id", operation: ">", value_from: "const", value: 7 };
+    const definition = {
+      id: "union-root",
+      type: "union_all" as const,
+      inputs,
+      filter_condition: savedFilter,
+    };
+    const view = {
+      ...source,
+      id: "union-view",
+      category: "logical_view" as const,
+      logicalType: "composite" as const,
+      logicalViewDefinition: { composite: definition },
+      sourceResources: [source, archive, recent].map(({ id, name }) => ({ id, name })),
+      operations: ["modify"],
+      expectedUpdateTime: 123,
+      schema: [{ name: "order_id", type: "integer", displayName: "Business ID", filterable: true }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve([source, archive, recent, view].find((item) => item.id === id)),
+    );
+    getCatalogMock.mockResolvedValue({ ...catalog, operations: [] });
+    updateCompositeMock.mockResolvedValue({ id: view.id });
+    previewCompositeMock.mockResolvedValue({
+      schema: [{ name: "order_id", type: "integer", filterable: true }],
+      rows: [],
+    });
+
+    renderEditor({ resourceId: view.id });
+    const configKey = "dataCatalog.viewEditor.composite";
+    const outputs = await screen.findByRole("region", { name: `${configKey}.unionOutputs` });
+    expect(screen.getByRole("radio", { name: "UNION ALL" })).toBeChecked();
+    expect(within(outputs).queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText(`${configKey}.resultFilter`)).not.toBeInTheDocument();
+    expect(screen.getByText(`${configKey}.savedUnionFilter`)).toBeVisible();
+    const recentCard = screen.getByRole("group", { name: `${configKey}.input 3` });
+    expect(await within(recentCard).findByText("Recent ID")).toBeVisible();
+    confirmMock.mockImplementationOnce(() => undefined);
+    fireEvent.click(screen.getByRole("radio", { name: "INNER JOIN" }));
+    expect(confirmMock).toHaveBeenCalledOnce();
+    expect(screen.getByRole("radio", { name: "UNION ALL" })).toBeChecked();
+    expect(within(recentCard).getByText("Recent ID")).toBeVisible();
+    const archiveCard = screen.getByRole("group", { name: `${configKey}.input 2` });
+    fireEvent.click(
+      within(archiveCard).getByRole("button", { name: "dataCatalog.viewEditor.removeField" }),
+    );
+    fireEvent.mouseDown(
+      within(archiveCard).getByRole("combobox", { name: `${configKey}.chooseSourceField input 2` }),
+    );
+    fireEvent.click(await screen.findByText("Archive ID", { exact: true }));
+    fireEvent.click(
+      within(archiveCard).getByRole("button", { name: "dataCatalog.viewEditor.addField" }),
+    );
+    expect(within(archiveCard).getByRole("cell", { name: /Archive ID/ })).toBeVisible();
+    for (const [card, label, field] of [
+      [recentCard, "input 3", "Recent Extra ID"],
+      [archiveCard, "input 2", "Archive Extra ID"],
+    ] as const) {
+      fireEvent.mouseDown(
+        within(card).getByRole("combobox", { name: `${configKey}.chooseSourceField ${label}` }),
+      );
+      fireEvent.click(await screen.findByText(field, { exact: true }));
+      fireEvent.click(
+        within(card).getByRole("button", { name: "dataCatalog.viewEditor.addField" }),
+      );
+    }
+    expect(within(outputs).getAllByRole("textbox")).toHaveLength(2);
+    fireEvent.click(
+      within(outputs).getAllByRole("button", { name: "dataCatalog.viewEditor.removeField" })[1],
+    );
+
+    const preview = screen.getByRole("button", { name: `${configKey}.preview` });
+    const save = screen.getByRole("button", { name: "dataCatalog.viewEditor.save" });
+    fireEvent.click(preview);
+    const businessName = await screen.findByRole("textbox", {
+      name: "dataCatalog.resource.fieldDisplayName order_id",
+    });
+    expect(businessName).toHaveValue("Business ID");
+    expect(screen.getByText("dataCatalog.viewEditor.sqlNoRows")).toBeVisible();
+
+    const move = screen.getAllByRole("button", { name: `${configKey}.moveSourceUp` })[2];
+    fireEvent.click(move);
+    expect(
+      within(screen.getByRole("group", { name: `${configKey}.input 2` })).getByText("Recent ID"),
+    ).toBeVisible();
+    expect(within(outputs).getByRole("textbox")).toHaveValue("order_id");
+    expect(screen.getByText(`${configKey}.previewStale`)).toBeVisible();
+    fireEvent.click(save);
+    expect(updateCompositeMock).not.toHaveBeenCalled();
+
+    fireEvent.click(preview);
+    await screen.findByRole("columnheader", { name: "order_id (integer)" });
+    expect(previewCompositeMock.mock.lastCall?.[0]).toMatchObject({
+      definition: {
+        id: "union-root",
+        filter_condition: { operation: "and", sub_conditions: [savedFilter] },
+        inputs: [inputs[0], inputs[2], inputs[1]].map((input) => ({
+          ...input,
+          filter_condition: null,
+        })),
+      },
+    });
+    expect(previewCompositeMock.mock.lastCall?.[1]).toBe(view.id);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() => {
+      expect(updateCompositeMock).toHaveBeenCalledWith(
+        view.id,
+        expect.objectContaining({
+          expectedUpdateTime: 123,
+          schema: [expect.objectContaining({ name: "order_id", displayName: "Business ID" })],
+        }),
+      );
+    });
+  });
+
+  it("previews and saves a composite view with a saved source whose details are forbidden", async () => {
+    const left = {
+      type: "resource" as const,
+      id: "left",
+      resource_id: "restricted-source",
+      columns: [{ source_field: "private_id", output_field: "id" }],
+      filter_condition: { field: "private_id", operation: ">", value: 3 },
+    };
+    const filter = { field: "id", operation: "<", value: 50 };
+    const definition = {
+      id: "join",
+      type: "inner_join" as const,
+      left,
+      right: { type: "resource" as const, id: "right", resource_id: source.id, columns: [] },
+      on: [{ left_field: "private_id", right_field: "id" }],
+      filter_condition: filter,
+    };
+    const schema = [{ name: "id", type: "integer", displayName: "ID" }];
+    const view: CatalogResource = {
+      ...source,
+      id: "restricted-view",
+      category: "logical_view",
+      logicalType: "composite",
+      logicalViewDefinition: { composite: definition },
+      sourceResources: [{ id: left.resource_id }, { id: source.id, name: source.name }],
+      operations: ["modify"],
+      schema,
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      id === left.resource_id
+        ? Promise.reject(
+            Object.assign(new Error("Forbidden"), {
+              isAxiosError: true,
+              response: { status: 403 },
+            }),
+          )
+        : Promise.resolve(id === view.id ? view : source),
+    );
+    previewCompositeMock.mockResolvedValue({ schema, rows: [{ id: 4 }] });
+    updateCompositeMock.mockResolvedValue({ id: view.id });
+
+    renderEditor({ resourceId: view.id });
+    expect(
+      await screen.findByText("dataCatalog.viewEditor.composite.sourceDetailsForbidden"),
+    ).toBeVisible();
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.name"), {
+      target: { value: "Renamed view" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    await screen.findByRole("columnheader", { name: "id (integer)" });
+    expect(previewCompositeMock.mock.lastCall?.[0]).toMatchObject({
+      definition: { left, on: definition.on, filter_condition: filter },
+    });
+    expect(previewCompositeMock.mock.lastCall?.[1]).toBe(view.id);
+    fireEvent.change(
+      screen.getByRole("textbox", {
+        name: "dataCatalog.viewEditor.composite.outputAt 1",
+      }),
+      { target: { value: "renamed_id" } },
+    );
+    const resultFilter = screen
+      .getByText("dataCatalog.viewEditor.composite.resultFilter")
+      .closest("details")!;
+    fireEvent.click(
+      within(resultFilter).getByRole("button", { name: "dataCatalog.filter.removeRule" }),
+    );
+    previewCompositeMock.mockResolvedValue({
+      schema: [{ ...schema[0], name: "renamed_id" }],
+      rows: [],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    await screen.findByRole("columnheader", { name: "renamed_id (integer)" });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() => {
+      expect(updateCompositeMock.mock.lastCall?.[0]).toBe(view.id);
+      expect(updateCompositeMock.mock.lastCall?.[1]).toMatchObject({
+        name: "Renamed view",
+        definition: {
+          left: { ...left, columns: [{ source_field: "private_id", output_field: "renamed_id" }] },
+          filter_condition: null,
+        },
+      });
+    });
+  });
+
+  it("edits JOIN fields in source order and resolves duplicate names in the shared output table", async () => {
+    const orders = {
+      ...source,
+      schema: [
+        ...source.schema,
+        { name: "amount", type: "decimal", displayName: "Order amount" },
+        { name: "join_id", type: "integer" },
+      ],
+    };
+    const customers = {
+      ...source,
+      id: "source-2",
+      name: "customers",
+      schema: [
+        { name: "id", type: "integer", displayName: "Customer ID" },
+        { name: "join_id", type: "integer" },
+      ],
+    };
+    const definition = {
+      id: "orders-join",
+      type: "left_join" as const,
+      left: {
+        type: "resource" as const,
+        id: "left",
+        resource_id: orders.id,
+        columns: [{ source_field: "id", output_field: "id" }],
+      },
+      right: {
+        type: "resource" as const,
+        id: "right",
+        resource_id: customers.id,
+        columns: [],
+      },
+      on: [{ left_field: "join_id", right_field: "join_id" }],
+    };
+    const view = {
+      ...source,
+      id: "join-view",
+      category: "logical_view" as const,
+      logicalType: "composite" as const,
+      logicalViewDefinition: { composite: definition },
+      operations: ["modify"],
+      expectedUpdateTime: 123,
+      schema: [],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve([orders, customers, view].find((item) => item.id === id)),
+    );
+    previewCompositeMock.mockResolvedValue({
+      schema: [
+        { name: "amount", type: "decimal" },
+        { name: "id", type: "integer" },
+        { name: "customer_id", type: "integer" },
+      ],
+      rows: [],
+    });
+    updateCompositeMock.mockResolvedValue({ id: view.id });
+    renderEditor({ resourceId: view.id });
+
+    const config = "dataCatalog.viewEditor.composite";
+    const addField = async (side: "left" | "right", field: string) => {
+      const card = await screen.findByRole("group", { name: `${config}.${side}` });
+      const picker = await within(card).findByRole("combobox", {
+        name: `${config}.chooseSourceField ${side}`,
+      });
+      await waitFor(() => expect(picker).toBeEnabled());
+      fireEvent.mouseDown(picker);
+      fireEvent.click(await screen.findByText(field, { exact: true }));
+      fireEvent.click(
+        within(card).getByRole("button", { name: "dataCatalog.viewEditor.addField" }),
+      );
+      return card;
+    };
+    const left = await addField("left", "Order amount");
+    const amount = within(left).getByRole("row", { name: /Order amount/ });
+    fireEvent.click(within(amount).getByRole("button", { name: "dataCatalog.viewEditor.moveUp" }));
+    await addField("right", "Customer ID");
+
+    const outputs = screen.getByRole("table", { name: "dataCatalog.viewEditor.fields" });
+    const columnNames = within(outputs).getAllByRole<HTMLInputElement>("textbox");
+    expect(columnNames.map((column) => column.value)).toEqual(["amount", "id", "id"]);
+    expect(within(outputs).getAllByText("dataCatalog.viewEditor.duplicateOutputName")).toHaveLength(
+      2,
+    );
+    expect(
+      within(outputs).queryByRole("button", { name: "dataCatalog.viewEditor.moveUp" }),
+    ).toBeNull();
+    const preview = screen.getByRole("button", { name: `${config}.preview` });
+    fireEvent.click(preview);
+    expect(previewCompositeMock).not.toHaveBeenCalled();
+
+    fireEvent.change(columnNames[2], { target: { value: "customer_id" } });
+    fireEvent.click(preview);
+    await within(outputs).findByRole("textbox", {
+      name: "dataCatalog.resource.fieldDisplayName customer_id",
+    });
+    expect(previewCompositeMock.mock.lastCall?.[0]).toMatchObject({
+      definition: {
+        left: {
+          columns: [
+            { source_field: "amount", output_field: "amount" },
+            { source_field: "id", output_field: "id" },
+          ],
+        },
+        right: { columns: [{ source_field: "id", output_field: "customer_id" }] },
+        on: definition.on,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() => expect(updateCompositeMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("retries a transient source detail failure without replacing its saved configuration", async () => {
+    const orders = {
+      id: "left",
+      type: "resource" as const,
+      resource_id: source.id,
+      columns: [{ source_field: "id", output_field: "order_id" }],
+      filter_condition: { field: "id", operation: ">", value: 3 },
+    };
+    const customers = {
+      ...source,
+      id: "source-2",
+      name: "customers",
+      sourceIdentifier: "public.customers",
+    };
+    const definition = {
+      id: "join",
+      type: "inner_join" as const,
+      left: orders,
+      right: { id: "right", type: "resource" as const, resource_id: customers.id, columns: [] },
+      on: [{ left_field: "id", right_field: "id" }],
+    };
+    const view: CatalogResource = {
+      ...source,
+      id: "retry-view",
+      category: "logical_view",
+      logicalType: "composite",
+      logicalViewDefinition: { composite: definition },
+      operations: ["modify"],
+      schema: [{ name: "order_id", type: "integer" }],
+    };
+    let attempts = 0;
+    getResourceMock.mockImplementation((id: string) => {
+      if (id === source.id && ++attempts <= 2) {
+        return Promise.reject(
+          Object.assign(new Error("Temporary failure"), {
+            isAxiosError: true,
+            response: { status: 500 },
+          }),
+        );
+      }
+      return Promise.resolve([view, source, customers].find((item) => item.id === id));
+    });
+    listResourcesMock.mockResolvedValue({ items: [source, customers], total: 2 });
+    previewCompositeMock.mockResolvedValue({ schema: view.schema, rows: [] });
+
+    renderEditor({ resourceId: view.id });
+    const config = "dataCatalog.viewEditor.composite";
+    const card = await screen.findByRole("group", { name: `${config}.left` });
+    expect(await within(card).findByText(`${config}.sourceDetailsLoadFailed`)).toBeVisible();
+    fireEvent.mouseDown(within(card).getByRole("combobox", { name: `${config}.chooseTable left` }));
+    fireEvent.click(await screen.findByText("public.orders", { selector: "small" }));
+    await waitFor(() => expect(attempts).toBe(2));
+    fireEvent.click(await within(card).findByRole("button", { name: "common.retry" }));
+    await waitFor(() =>
+      expect(within(card).queryByText(`${config}.sourceDetailsLoadFailed`)).not.toBeInTheDocument(),
+    );
+    await within(card).findByRole("cell", { name: /Order ID/ });
+    fireEvent.click(screen.getByRole("button", { name: `${config}.preview` }));
+    await screen.findByRole("columnheader", { name: "order_id (integer)" });
+    expect(previewCompositeMock.mock.lastCall?.[0]).toMatchObject({
+      definition: {
+        left: {
+          ...orders,
+          filter_condition: {
+            operation: "and",
+            sub_conditions: [{ ...orders.filter_condition, value_from: "const" }],
+          },
+        },
+        on: definition.on,
+      },
+    });
+    expect(getResourceMock.mock.calls.filter(([id]) => id === customers.id)).toHaveLength(1);
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("only offers tables from the view catalog and rejects an out-of-catalog saved source", async () => {
+    const foreign = {
+      ...source,
+      id: "outside",
+      name: "external_orders",
+      sourceIdentifier: "other.orders",
+      catalogId: "cat-2",
+    };
+    const definition = {
+      id: "join",
+      type: "inner_join" as const,
+      left: {
+        id: "left",
+        type: "resource" as const,
+        resource_id: source.id,
+        columns: [{ source_field: "id", output_field: "order_id" }],
+      },
+      right: {
+        id: "right",
+        type: "resource" as const,
+        resource_id: foreign.id,
+        columns: [],
+      },
+      on: [{ left_field: "id", right_field: "id" }],
+    };
+    const view = {
+      ...source,
+      id: "join-view",
+      category: "logical_view" as const,
+      logicalType: "composite" as const,
+      logicalViewDefinition: { composite: definition },
+      sourceResources: [source, foreign].map(({ id, name }) => ({ id, name })),
+      operations: ["modify"],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve([source, foreign, view].find((item) => item.id === id)),
+    );
+    listResourcesMock.mockResolvedValue({ items: [source, foreign], total: 2 });
+
+    renderEditor({ resourceId: view.id });
+    const config = "dataCatalog.viewEditor.composite";
+    const right = await screen.findByRole("group", { name: `${config}.right` });
+    expect(await within(right).findByText(`${config}.sourceOutsideCatalog`)).toBeVisible();
+    expect(within(right).queryByText(foreign.name)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: `${config}.preview` }));
+    expect(previewCompositeMock).not.toHaveBeenCalled();
+    fireEvent.mouseDown(
+      within(right).getByRole("combobox", { name: `${config}.chooseTable right` }),
+    );
+    const sourceIdentifier = await screen.findByText("public.orders", { selector: "small" });
+    const identity = sourceIdentifier.parentElement;
+    expect(identity?.querySelector("strong")?.textContent).toBe("orders");
+    expect(identity?.nextElementSibling).toHaveTextContent("dataCatalog.categories.table");
+    expect(screen.queryByText(/other\.orders/)).not.toBeInTheDocument();
+    expect(listResourcesMock).toHaveBeenCalledWith(
+      expect.objectContaining({ catalogId: "cat-1", category: "table" }),
+    );
+    fireEvent.click(sourceIdentifier);
+    expect(await within(right).findByText(source.name, { exact: true })).toBeVisible();
+    expect(within(right).queryByText(`${config}.sourceOutsideCatalog`)).not.toBeInTheDocument();
+  });
+
+  it("previews the current derived projection and invalidates it after the fields change", async () => {
+    previewDerivedMock.mockResolvedValue({
+      schema: [{ name: "id", type: "integer" }],
+      rows: [],
+    });
+    await openDerivedEditorWithTwoFields();
+    const label = "dataCatalog.viewEditor.composite.preview";
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(await screen.findByText("dataCatalog.viewEditor.sqlNoRows")).toBeVisible();
+    expect(previewDerivedMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceResourceId: "source-1",
+        schema: [
+          expect.objectContaining({ name: "id", originalName: "id", displayName: "Order ID" }),
+          expect.objectContaining({
+            name: "order_no",
+            originalName: "order_no",
+            displayName: "Order Number",
+          }),
+        ],
+      }),
+      undefined,
+    );
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.displayName 2"), {
+      target: { value: "Updated label" },
+    });
+    expect(screen.queryByText("dataCatalog.viewEditor.sqlNoRows")).toBeNull();
+    expect(screen.getByText("dataCatalog.viewEditor.composite.previewStale")).toBeVisible();
+  });
+
   it("creates a SQL view and ignores stale previews after the SQL changes", async () => {
     renderEditor({ catalogId: "cat-1" });
     fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
@@ -210,9 +731,11 @@ describe("ViewEditorScene", () => {
     const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(
       /SELECT t1\.`id`\s+FROM \{\{source-1\}\} AS t1/,
     );
-    expect(screen.getByText("orders", { selector: "strong" })).toBeVisible();
-    expect(screen.getByText("public.orders", { selector: "small" })).toBeVisible();
-    expect(screen.getByText("{{source-1}}", { selector: "code" })).toBeVisible();
+    const reference = screen.getByText("{{source-1}}", { selector: "code" });
+    expect(reference).toBeVisible();
+    const selectedSource = within(reference.closest("li")!);
+    expect(selectedSource.getByText("orders", { selector: "strong" })).toBeVisible();
+    expect(selectedSource.getByText("public.orders", { selector: "small" })).toBeVisible();
     const copyReference = screen.getByRole("button", {
       name: "dataCatalog.viewEditor.sqlCopyReference",
     });
@@ -342,20 +865,30 @@ describe("ViewEditorScene", () => {
     fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
     fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
     fireEvent.click(screen.getByText("common.next"));
-    expect(screen.getByText("dataCatalog.viewEditor.sqlSourceCatalog")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("combobox", { name: "dataCatalog.viewEditor.sqlSourceCatalog" }),
-    ).not.toBeInTheDocument();
+    const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
+    expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
+    expect(screen.queryByText("dataCatalog.viewEditor.sqlSourceCatalog")).not.toBeInTheDocument();
 
     fireEvent.mouseDown(
       screen.getByLabelText("dataCatalog.viewEditor.sqlSourceSearch", { selector: "input" }),
     );
-    const ordersTable = await screen.findByText("public.orders");
+    const ordersTable = await screen.findByText("public.orders", { selector: "small" });
+    expect(ordersTable.parentElement?.querySelector("strong")).toHaveTextContent("orders");
+    expect(ordersTable.parentElement?.nextElementSibling).toHaveTextContent(
+      "dataCatalog.categories.table",
+    );
     expect(screen.queryByText("foreign.orders")).toBeNull();
-    expect(screen.queryByText("private.orders")).toBeNull();
+    const blocked = await screen.findByText("private.orders", { selector: "small" });
+    const blockedOption = blocked.closest(".ant-select-item-option");
+    expect(blockedOption).toHaveClass("ant-select-item-option-disabled");
+    expect(
+      within(blockedOption as HTMLElement).getByText("dataCatalog.viewEditor.sourceBlocked"),
+    ).toBeVisible();
+    fireEvent.click(blocked);
+    expect(getResourceMock).not.toHaveBeenCalledWith("private");
     fireEvent.click(ordersTable);
     expect(listResourcesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ catalogId: "cat-1", category: "table", enabled: true }),
+      expect.objectContaining({ catalogId: "cat-1", category: "table" }),
     );
     await addSqlSourceTable("public.archive");
     expect(await screen.findByRole("button", { name: "UNION archive" })).toBeTruthy();
@@ -640,8 +1173,7 @@ describe("ViewEditorScene", () => {
     const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(sql);
     const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
     expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
-    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalog");
-    expect(within(sourceCatalog.closest("dl")!).getByText(catalog.name)).toBeVisible();
+    expect(screen.queryByText("dataCatalog.viewEditor.sqlSourceCatalog")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "dataCatalog.viewEditor.sqlFieldPicker orders" }),
     ).toBeEnabled();
@@ -724,8 +1256,7 @@ describe("ViewEditorScene", () => {
 
     const saveTarget = await screen.findByText("dataCatalog.viewEditor.saveCatalogId");
     expect(within(saveTarget.parentElement!).getByText(view.catalogId)).toBeVisible();
-    const sourceCatalog = screen.getByText("dataCatalog.viewEditor.sqlSourceCatalogId");
-    expect(within(sourceCatalog.closest("dl")!).getByText(view.catalogId)).toBeVisible();
+    expect(screen.queryByText("dataCatalog.viewEditor.sqlSourceCatalogId")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
     expect(previewSqlMock).toHaveBeenCalledWith(
       expect.objectContaining({ catalogId: view.catalogId }),
@@ -878,7 +1409,7 @@ describe("ViewEditorScene", () => {
     expect(next).toBeDisabled();
     expect(
       screen.getByRole("button", { name: /dataCatalog.viewEditor.compositeType/ }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /dataCatalog.viewEditor.derivedType/ }));
     expect(next).not.toBeDisabled();
     fireEvent.click(next);

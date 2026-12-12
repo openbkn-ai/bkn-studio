@@ -18,7 +18,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import type { RequestErrorDetails } from "@/framework/request/error-message";
-import { transformNumberLiteralJSONRequest } from "@/framework/request/precision-safe-json";
+import { LogicalViewPreviewRows } from "./LogicalViewPreviewRows";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import {
   SqlQueryEditor,
@@ -60,7 +60,7 @@ function starterQuery(table: CatalogResource) {
 }
 
 export function SqlQueryViewEditor({
-  catalog,
+  catalogId,
   query: draftQuery,
   preview,
   previewError,
@@ -71,7 +71,7 @@ export function SqlQueryViewEditor({
   onPreview,
   onTableAdded,
 }: {
-  catalog: { id: string; name?: string };
+  catalogId: string;
   query: string;
   preview?: SqlViewPreview;
   previewError?: RequestErrorDetails;
@@ -96,7 +96,6 @@ export function SqlQueryViewEditor({
   const starterProjection = fieldTable !== undefined && query === starterQuery(fieldTable);
   const queryContext = useMemo(() => analyzeSqlQuery(query), [query]);
   const end = queryContext.statementEnd;
-  const catalogId = catalog.id;
   const referencedIds = useMemo(
     () => new Set(queryContext.references.map(({ resourceId }) => resourceId)),
     [queryContext],
@@ -222,7 +221,7 @@ export function SqlQueryViewEditor({
   return (
     <>
       <SqlQuerySourcePicker
-        catalog={catalog}
+        catalogId={catalogId}
         tables={tables}
         onTableAdded={(table) => {
           onTableAdded(table);
@@ -279,7 +278,7 @@ export function SqlQueryViewEditor({
           </div>
         )}
       />
-      <section className={`${styles.configSection} ${styles.configGroup}`}>
+      <section className={`${styles.configSection} ${styles.configGroup} ${styles.sqlDefinition}`}>
         {fieldTable && (
           <SqlQueryFieldPicker
             key={fieldTable.id}
@@ -294,18 +293,20 @@ export function SqlQueryViewEditor({
             }}
           />
         )}
-        <h2 id={sqlId}>{t("dataCatalog.viewEditor.sqlMode")}</h2>
-        <small id={sqlId + "-hint"}>{t("dataCatalog.viewEditor.sqlHint")}</small>
+        <header className={styles.sqlDefinitionHeader}>
+          <h2 id={sqlId}>{t("dataCatalog.viewEditor.sqlMode")}</h2>
+          <small id={sqlId + "-hint"}>{t("dataCatalog.viewEditor.sqlHint")}</small>
+        </header>
         {catalogHint && (
-          <small id={catalogHintId} role="status">
+          <small id={catalogHintId} className={styles.sqlDefinitionContext} role="status">
             {catalogHint}
           </small>
         )}
         {showJoinHint && (
-          <small id={joinHintId}>{t("dataCatalog.viewEditor.sqlJoinNeedsSource")}</small>
+          <small id={joinHintId} className={styles.sqlDefinitionContext}>
+            {t("dataCatalog.viewEditor.sqlJoinNeedsSource")}
+          </small>
         )}
-        <small id={sqlId + "-union-hint"}>{t("dataCatalog.viewEditor.sqlUnionHint")}</small>
-        <small id={sqlId + "-keyboard-hint"}>{t("dataCatalog.viewEditor.sqlKeyboardHint")}</small>
         <SqlQueryEditor
           editorRef={editorRef}
           label={t("dataCatalog.viewEditor.sqlMode")}
@@ -338,7 +339,13 @@ export function SqlQueryViewEditor({
             </ul>
           </details>
         ) : null}
-        <div>
+        <footer className={styles.sqlDefinitionFooter}>
+          <div className={styles.sqlDefinitionHints}>
+            <small id={sqlId + "-union-hint"}>{t("dataCatalog.viewEditor.sqlUnionHint")}</small>
+            <small id={sqlId + "-keyboard-hint"}>
+              {t("dataCatalog.viewEditor.sqlKeyboardHint")}
+            </small>
+          </div>
           <AppButton
             htmlType="button"
             loading={previewLoading}
@@ -347,7 +354,7 @@ export function SqlQueryViewEditor({
           >
             {t("dataCatalog.viewEditor.runSqlPreview")}
           </AppButton>
-        </div>
+        </footer>
         {previewError && (
           <Alert
             id={sqlId + "-error"}
@@ -363,45 +370,7 @@ export function SqlQueryViewEditor({
             }
           />
         )}
-        {preview && (
-          <div
-            className={styles.tableScroll}
-            role="region"
-            aria-label={t("dataCatalog.viewEditor.sqlResult")}
-            tabIndex={0}
-          >
-            <table className={styles.sqlPreviewTable}>
-              <caption>{t("dataCatalog.viewEditor.sqlResult")}</caption>
-              <thead>
-                <tr>
-                  {preview.schema.map((field) => (
-                    <th scope="col" key={field.name}>
-                      {field.name} ({field.type})
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {preview.rows.map((row, index) => (
-                  <tr key={index}>
-                    {preview.schema.map((field) => (
-                      <td key={field.name}>
-                        {!Object.hasOwn(row, field.name)
-                          ? t("dataCatalog.preview.fieldNotReturned")
-                          : row[field.name] === null
-                            ? "NULL"
-                            : transformNumberLiteralJSONRequest(row[field.name])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {preview.rows.length === 0 && (
-              <p role="status">{t("dataCatalog.viewEditor.sqlNoRows")}</p>
-            )}
-          </div>
-        )}
+        {preview && <LogicalViewPreviewRows preview={preview} />}
       </section>
     </>
   );

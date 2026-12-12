@@ -226,6 +226,135 @@ const querySourceDemoViews = [
   }),
 );
 
+const [querySourceDemo, querySourceNoIndexDemo] = querySourceDemoTables;
+const querySourceUnionSchema = querySourceDemoSchema
+  .filter(({ name }) => name !== "eligible")
+  .map(({ name, type, displayName, description, originalName, originalType }) => ({
+    name,
+    type,
+    displayName,
+    description,
+    originalName,
+    originalType,
+  }));
+const querySourceCompositeViews = [
+  makeResource({
+    id: "res-query-source-left-join",
+    name: "query_source_left_join",
+    catalogId: querySourceDemo.catalogId,
+    category: "logical_view",
+    logicalType: "composite",
+    sourceIdentifier: "res-query-source-left-join",
+    logicalViewDefinition: {
+      composite: {
+        id: "query_source_left_join",
+        type: "left_join",
+        left: {
+          id: "left_source",
+          type: "resource",
+          resource_id: querySourceDemo.id,
+          columns: [
+            { source_field: "id", output_field: "record_id" },
+            { source_field: "content", output_field: "source_content" },
+          ],
+        },
+        right: {
+          id: "right_source",
+          type: "resource",
+          resource_id: querySourceNoIndexDemo.id,
+          columns: [
+            { source_field: "id", output_field: "matched_id" },
+            { source_field: "label", output_field: "matched_label" },
+          ],
+          filter_condition: querySourceFixedFilter,
+        },
+        on: [{ left_field: "id", right_field: "id" }],
+      },
+    },
+    sourceResources: [querySourceDemo, querySourceNoIndexDemo].map(({ id, name }) => ({
+      id,
+      name,
+    })),
+    description: "左连接样例。右侧仅保留 eligible=true 的记录，左侧 6 条记录中有 3 条未匹配。",
+    tags: ["demo", "composite"],
+    status: "active",
+    operations: ["view_detail", "query_data", "modify", "delete"],
+    schema: [
+      {
+        name: "record_id",
+        type: "integer",
+        displayName: "记录 ID",
+        originalName: "id",
+        originalType: "integer",
+      },
+      {
+        name: "source_content",
+        type: "text",
+        displayName: "来源内容",
+        originalName: "content",
+        originalType: "text",
+      },
+      {
+        name: "matched_id",
+        type: "integer",
+        displayName: "匹配记录 ID",
+        originalName: "id",
+        originalType: "integer",
+      },
+      {
+        name: "matched_label",
+        type: "string",
+        displayName: "匹配标签",
+        originalName: "label",
+        originalType: "string",
+      },
+    ],
+    rowCount: mockQuerySourceRows.length,
+    expectedUpdateTime: minutesAgo(1),
+  }),
+  ...(["union", "union_all"] as const).map((type) => {
+    const id = `res-query-source-${type.replace("_", "-")}`;
+    const name = `query_source_${type}`;
+    return makeResource({
+      id,
+      name,
+      catalogId: querySourceDemo.catalogId,
+      category: "logical_view",
+      logicalType: "composite",
+      sourceIdentifier: id,
+      logicalViewDefinition: {
+        composite: {
+          id: name,
+          type,
+          inputs: [querySourceDemo, querySourceNoIndexDemo].map((source, index) => ({
+            id: `source_${index + 1}`,
+            type: "resource",
+            resource_id: source.id,
+            columns: querySourceUnionSchema.map(({ name }) => ({
+              source_field: name,
+              output_field: name,
+            })),
+          })),
+        },
+      },
+      sourceResources: [querySourceDemo, querySourceNoIndexDemo].map(({ id, name }) => ({
+        id,
+        name,
+      })),
+      description:
+        type === "union"
+          ? "合并去重样例。两张来源表各有 6 条相同记录，合并后保留 6 条。"
+          : "保留重复行的合并样例。两张来源表各有 6 条相同记录，合并后返回 12 条。",
+      tags: ["demo", "composite"],
+      status: "active",
+      operations: ["view_detail", "query_data", "modify", "delete"],
+      schema: querySourceUnionSchema,
+      rowCount: mockQuerySourceRows.length * (type === "union_all" ? 2 : 1),
+      expectedUpdateTime: minutesAgo(1),
+    });
+  }),
+];
+
 const filterDemoSchema: ResourceSchemaField[] = [
   { name: "id", displayName: "订单ID", type: "integer" },
   { name: "order_code", displayName: "订单编号", type: "string" },
@@ -621,6 +750,7 @@ export const mockResources: CatalogResource[] = [
   }),
   ...querySourceDemoTables,
   ...querySourceDemoViews,
+  ...querySourceCompositeViews,
   makeResource({
     id: "res-permission-limited-orders",
     catalogId: "cat-008",
