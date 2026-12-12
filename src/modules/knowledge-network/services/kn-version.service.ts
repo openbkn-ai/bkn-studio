@@ -36,6 +36,11 @@ function base(networkId: string) {
   return `/bkn-backend/v1/knowledge-networks/${encodeURIComponent(networkId)}`;
 }
 
+// Enabling and publishing write the new version's concept index for the whole network in the
+// same request, which outlasts the client's 30s default on a large network. Wait as long as
+// bkn-backend's own 600s server timeout.
+const KN_VERSION_INDEXING_TIMEOUT_MS = 600_000;
+
 function idempotencyHeaders() {
   return { "Idempotency-Key": randomUUID() };
 }
@@ -88,7 +93,11 @@ export async function enableKnVersioning(
   const response = await http.post<KnVersioning>(
     `${base(networkId)}/versioning`,
     { label: input.label?.trim() || undefined, notes: input.notes?.trim() || undefined },
-    { headers: idempotencyHeaders(), skipErrorToast: true },
+    {
+      headers: idempotencyHeaders(),
+      skipErrorToast: true,
+      timeout: KN_VERSION_INDEXING_TIMEOUT_MS,
+    },
   );
   forgetKnVersionContext(networkId);
   // Enabling needs modify, so whoever got here can work on the draft.
@@ -147,7 +156,11 @@ export async function publishKnVersion(
       notes: input.notes?.trim() || undefined,
       allow_outdated_base: input.allowOutdatedBase || undefined,
     },
-    { headers: idempotencyHeaders(), skipErrorToast: true },
+    {
+      headers: idempotencyHeaders(),
+      skipErrorToast: true,
+      timeout: KN_VERSION_INDEXING_TIMEOUT_MS,
+    },
   );
   forgetKnVersionContext(networkId);
   return response.data;
