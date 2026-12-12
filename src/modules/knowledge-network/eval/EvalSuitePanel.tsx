@@ -50,6 +50,7 @@ import { REGRESSION_SUITE_TAG } from "./types";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { workspaceUi } from "./workspace-ui-text";
 import { definitionText } from "./eval-definition-view";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type Props = {
   networkId: string;
@@ -258,7 +259,7 @@ export function EvalSuitePanel({ networkId, canManage, onCountChange, onRunCreat
         okText: workspaceUi("run"),
         cancelText: workspaceUi("knowledgeNetwork.eval.m0.cancel"),
         onOk: async () => {
-          const run = await createM1Run(networkId, scope, crypto.randomUUID(), modal.confirm);
+          const run = await createM1Run(networkId, scope, randomUUID(), modal.confirm);
           message.success(workspaceUi("testSuiteRunSubmitted"));
           onRunCreated(run);
         },

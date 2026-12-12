@@ -41,7 +41,7 @@ describe("API key handoff", () => {
     const handoffId = saveApiKeyHandoff("/studio/knowledge-network", "bak_sensitive-key");
 
     expect(getRandomValues).toHaveBeenCalledOnce();
-    expect(handoffId).toBe("000102030405060708090a0b0c0d0e0f");
+    expect(handoffId).toBe("00010203-0405-4607-8809-0a0b0c0d0e0f");
   });
 
   it("fails closed when Web Crypto is unavailable", () => {
