@@ -29,6 +29,7 @@ import {
   type M0Run,
 } from "./m0-run.service";
 import type { OverviewResource, OverviewResourceCase } from "./eval-overview-resources";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 export type EvalRepairRequest = {
   networkId: string;
@@ -103,7 +104,7 @@ export function buildRunRepairRequest(
             : undefined;
   return {
     networkId,
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     target: scenario
       ? {
           kind: "scenario",

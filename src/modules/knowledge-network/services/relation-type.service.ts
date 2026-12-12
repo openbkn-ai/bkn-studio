@@ -48,6 +48,7 @@ import {
   wait,
 } from "@/modules/knowledge-network/services/shared/runtime";
 import { normalizeRelationDeclarations } from "@/modules/knowledge-network/utils/relation-declarations";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 /** What a mock save stores: the declarations it edits, or the ones the relation had. */
 function withMockDeclarations(
@@ -326,7 +327,7 @@ export async function createKnowledgeNetworkRelationType(
       (item) => item.id === input.targetObjectTypeId,
     );
     const nextItem: KnowledgeNetworkRelationTypeRecord = {
-      id: input.id?.trim() || crypto.randomUUID(),
+      id: input.id?.trim() || randomUUID(),
       name: input.name,
       description: input.description,
       color: input.color,

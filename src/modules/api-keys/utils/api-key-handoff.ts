@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { randomUUID } from "@/framework/compat/random-uuid";
+
 const HANDOFF_TTL_MS = 60_000;
 
 type ApiKeyHandoff = {
@@ -34,14 +36,9 @@ function isSafeReturnTo(value: string | null | undefined): value is string {
 }
 
 function createHandoffId(): string | null {
-  const webCrypto = globalThis.crypto;
-  if (!webCrypto) return null;
-  if (typeof webCrypto.randomUUID === "function") return webCrypto.randomUUID();
-  if (typeof webCrypto.getRandomValues !== "function") return null;
-
-  const bytes = new Uint8Array(16);
-  webCrypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const webCrypto = globalThis.crypto as Crypto | undefined;
+  if (typeof webCrypto?.getRandomValues !== "function") return null;
+  return randomUUID();
 }
 
 export function buildApiKeyPagePath(returnTo: string): string {
