@@ -5,7 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AxiosError, type AxiosResponse } from "axios";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
@@ -116,6 +117,109 @@ describe("kn-version.service", () => {
       expect(config.timeout).toBe(600_000);
     }
     expect(postMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks to run enabling and publishing apart from the request", async () => {
+    postMock.mockResolvedValue({ data: { enabled: true, running_version: 1, version: 2 } });
+
+    await enableKnVersioning("kn-1");
+    await publishKnVersion("kn-1", { expectedDraftRevision: 1, expectedRunningVersion: 1 });
+
+    for (const call of postMock.mock.calls) {
+      const [, , config] = call as [string, unknown, { headers: Record<string, string> }];
+      expect(config.headers.Prefer).toBe("respond-async");
+      expect(config.headers["Idempotency-Key"]).toMatch(/\S+/);
+    }
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  describe("an operation still running when the request answers", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function operationPath() {
+      const [, , config] = postMock.mock.calls[0] as [
+        string,
+        unknown,
+        { headers: Record<string, string> },
+      ];
+      return `${BASE}/versioning/operations/${config.headers["Idempotency-Key"]}`;
+    }
+
+    it("polls the operation until it answers what the request would have", async () => {
+      postMock.mockResolvedValue({ status: 202, data: { status: "running" } });
+      getMock
+        .mockResolvedValueOnce({ status: 202, data: { status: "running" } })
+        .mockResolvedValueOnce({ status: 201, data: { version: 4 } });
+
+      const published = publishKnVersion("kn-1", {
+        expectedDraftRevision: 1,
+        expectedRunningVersion: 3,
+      });
+      await vi.advanceTimersByTimeAsync(4_000);
+
+      await expect(published).resolves.toEqual({ version: 4 });
+      expect(getMock).toHaveBeenCalledTimes(2);
+      expect(getMock.mock.calls[0][0]).toBe(operationPath());
+    });
+
+    it("records the versioning that enabling ended with", async () => {
+      postMock.mockResolvedValue({ status: 202, data: { status: "running" } });
+      getMock.mockResolvedValueOnce({
+        status: 201,
+        data: { enabled: true, full_history: true, previous_version: 0, running_version: 1 },
+      });
+
+      const enabled = enableKnVersioning("kn-1");
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await expect(enabled).resolves.toMatchObject({ enabled: true, running_version: 1 });
+      expect(getKnVersionContext("kn-1")?.versioning?.running_version).toBe(1);
+    });
+
+    it("rejects with the operation's own refusal", async () => {
+      postMock.mockResolvedValue({ status: 202, data: { status: "running" } });
+      const refusal = new AxiosError("conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        status: 409,
+        data: { error_code: "BknBackend.KNVersion.DraftRevisionMismatch" },
+      } as AxiosResponse);
+      getMock.mockRejectedValueOnce(refusal);
+
+      const published = publishKnVersion("kn-1", {
+        expectedDraftRevision: 1,
+        expectedRunningVersion: 3,
+      });
+      const outcome = expect(published).rejects.toBe(refusal);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await outcome;
+      expect(readKnVersionErrorCode(refusal)).toBe("DraftRevisionMismatch");
+    });
+
+    it("keeps polling through a dropped connection or a restarting proxy", async () => {
+      postMock.mockResolvedValue({ status: 202, data: { status: "running" } });
+      getMock
+        .mockRejectedValueOnce(new AxiosError("Network Error", "ERR_NETWORK"))
+        .mockRejectedValueOnce(
+          new AxiosError("bad gateway", "ERR_BAD_RESPONSE", undefined, undefined, {
+            status: 502,
+            data: "",
+          } as AxiosResponse),
+        )
+        .mockResolvedValueOnce({ status: 201, data: { version: 4 } });
+
+      const published = publishKnVersion("kn-1", {
+        expectedDraftRevision: 1,
+        expectedRunningVersion: 3,
+      });
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      await expect(published).resolves.toEqual({ version: 4 });
+    });
   });
 
   it("opens the draft after enabling, since enabling already needed modify", async () => {
