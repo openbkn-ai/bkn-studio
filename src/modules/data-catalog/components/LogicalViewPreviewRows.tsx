@@ -10,17 +10,21 @@ import { transformNumberLiteralJSONRequest } from "@/framework/request/precision
 import type { SqlViewPreview } from "../types/data-catalog";
 import styles from "../scenes/ViewEditorScene.module.css";
 
-export function LogicalViewPreviewRows({ preview }: { preview: SqlViewPreview }) {
+export function LogicalViewPreviewRows({
+  preview,
+  label,
+  emptyMessage,
+}: {
+  preview: SqlViewPreview;
+  label?: string;
+  emptyMessage?: string;
+}) {
   const { t } = useTranslation();
+  const title = label ?? t("dataCatalog.viewEditor.sqlResult");
   return (
-    <div
-      className={styles.tableScroll}
-      role="region"
-      aria-label={t("dataCatalog.viewEditor.sqlResult")}
-      tabIndex={0}
-    >
+    <div className={styles.tableScroll} role="region" aria-label={title} tabIndex={0}>
       <table className={styles.sqlPreviewTable}>
-        <caption>{t("dataCatalog.viewEditor.sqlResult")}</caption>
+        <caption>{title}</caption>
         <thead>
           <tr>
             {preview.schema.map((field) => (
@@ -46,7 +50,9 @@ export function LogicalViewPreviewRows({ preview }: { preview: SqlViewPreview })
           ))}
         </tbody>
       </table>
-      {preview.rows.length === 0 && <p role="status">{t("dataCatalog.viewEditor.sqlNoRows")}</p>}
+      {preview.rows.length === 0 && (
+        <p role="status">{emptyMessage ?? t("dataCatalog.viewEditor.sqlNoRows")}</p>
+      )}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { isDefinitionObject, objectValue } from "@/shared/api-definition/model";
 import BigNumber from "bignumber.js";
 import type { CatalogResource } from "../types/data-catalog";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
-import type { ApiResource, ApiResourceInput } from "../types/api-resource";
+import type { ApiResource, ApiResourceInput, ApiResourcePreview } from "../types/api-resource";
 
 export function createApiResourceInput(catalogId: string): ApiResourceInput {
   return {
@@ -36,6 +36,17 @@ export function createApiResourceInput(catalogId: string): ApiResourceInput {
       success_rule: { http_status: [200] },
     },
   };
+}
+
+export function isInitialApiResourceDefinitionPart(
+  input: ApiResourceInput,
+  key: "response" | "success_rule",
+) {
+  const defaults = createApiResourceInput(input.catalog_id).api_definition;
+  return (
+    transformNumberLiteralJSONRequest(input.api_definition[key]) ===
+    transformNumberLiteralJSONRequest(defaults[key])
+  );
 }
 
 function outputMapping(fields: ApiResourceInput["schema_definition"]) {
@@ -74,6 +85,72 @@ export function apiResourcePagingRule(
   return mode === "offset" || mode === "page" ? { ...rule, mode } : undefined;
 }
 
+function statusResponse(responses: Record<string, unknown>, status: number) {
+  const exact = String(status);
+  const statusClass = `${Math.floor(status / 100)}XX`;
+  if (Object.hasOwn(responses, exact)) return objectValue(responses[exact]);
+  if (Object.hasOwn(responses, statusClass)) return objectValue(responses[statusClass]);
+  return objectValue(responses.default);
+}
+
+export function applyApiResourcePreviewResponse(
+  input: ApiResourceInput,
+  preview: ApiResourcePreview,
+  creating: boolean,
+  selection?: { result_rows: string },
+): ApiResourceInput {
+  const definition = input.api_definition;
+  const usesDefaultSuccessRule =
+    creating && isInitialApiResourceDefinitionPart(input, "success_rule");
+  const response =
+    usesDefaultSuccessRule && isInitialApiResourceDefinitionPart(input, "response")
+      ? {}
+      : objectValue(definition.response);
+  const statuses = objectValue(response.statuses);
+  const status = preview.api_preview.status_code;
+  const candidate = preview.api_definition?.response;
+  const current = statusResponse(statuses, status);
+  const suggested = candidate?.statuses[status];
+  if (!selection && !suggested) return input;
+
+  const { description, schema, result_rows } = suggested ?? {};
+  const patch = selection ?? {
+    ...(description !== undefined && !current.description ? { description } : {}),
+    ...(schema === undefined ? {} : { schema }),
+    ...(result_rows === undefined ? {} : { result_rows }),
+  };
+  return {
+    ...input,
+    api_definition: {
+      ...definition,
+      ...(!selection && usesDefaultSuccessRule && status !== 200
+        ? { success_rule: { http_status: [status] } }
+        : {}),
+      response: {
+        ...response,
+        content_type: candidate?.content_type || response.content_type,
+        statuses: { ...statuses, [status]: { ...current, ...patch } },
+      },
+    },
+  };
+}
+
+export function applyApiResourcePreviewFields(
+  input: ApiResourceInput,
+  fields: ApiResourcePreview["schema_definition"],
+): ApiResourceInput {
+  const nameInUse = new Set(input.schema_definition.map((field) => field.name));
+  const originalNameInUse = new Set(input.schema_definition.map((field) => field.original_name));
+  const additions = [];
+  for (const field of fields) {
+    if (nameInUse.has(field.name) || originalNameInUse.has(field.original_name)) continue;
+    nameInUse.add(field.name);
+    originalNameInUse.add(field.original_name);
+    additions.push({ ...field, display_name: field.display_name || field.name });
+  }
+  return { ...input, schema_definition: [...input.schema_definition, ...additions] };
+}
+
 export function apiResourceSupportsTotal(definition: ApiResourceInput["api_definition"]): boolean {
   if (!apiResourcePagingRule(definition)) return false;
 
@@ -86,13 +163,7 @@ export function apiResourceSupportsTotal(definition: ApiResourceInput["api_defin
       return false;
 
     // Match the server's exact, class, and default precedence, including explicitly empty entries.
-    const exact = String(status);
-    const statusClass = `${Math.floor(status / 100)}XX`;
-    let response = responses.default;
-    if (Object.hasOwn(responses, exact)) response = responses[exact];
-    else if (Object.hasOwn(responses, statusClass)) response = responses[statusClass];
-
-    const { schema, result_total: totalPath } = objectValue(response);
+    const { schema, result_total: totalPath } = statusResponse(responses, status);
     return (schema === true || isDefinitionObject(schema)) && typeof totalPath === "string";
   });
 }
