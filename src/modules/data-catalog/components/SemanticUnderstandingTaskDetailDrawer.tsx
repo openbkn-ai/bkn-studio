@@ -161,7 +161,8 @@ export function SemanticUnderstandingTaskDetailDrawer({
       setLoadError(null);
       setTask(null);
       try {
-        const nextTask = await getSemanticUnderstandingTask(taskId);
+        // The drawer shows a failed load itself, so no toast repeats it.
+        const nextTask = await getSemanticUnderstandingTask(taskId, { skipErrorToast: true });
         if (!active) return;
         setTask(nextTask);
         if (canApply !== undefined) {

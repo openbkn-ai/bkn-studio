@@ -1,0 +1,211 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  color: var(--color-text-primary);
+  font-size: 15px;
+}
+
+.todo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.todoPending {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
+}
+
+.todo:hover {
+  background: var(--color-hover);
+}
+
+.todo:focus-visible,
+.itemBody:focus-visible,
+.groupToggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.filters {
+  flex: 0 0 auto;
+}
+
+.body {
+  max-height: min(480px, calc(100vh - 220px));
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.list,
+.groupItems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.nested {
+  padding-left: 18px;
+}
+
+.itemBody {
+  display: flex;
+  flex: 1 1 0%;
+  gap: 10px;
+  min-width: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.itemBody:hover .title,
+.itemBody:hover .titleUnread {
+  color: var(--color-link-hover);
+}
+
+.unreadDot,
+.readDot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+}
+
+.unreadDot {
+  background: var(--color-action-primary);
+}
+
+.readDot {
+  background: transparent;
+}
+
+.itemMain {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title,
+.titleUnread {
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.titleUnread {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.meta,
+.expiry {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.handled {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.itemTools {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.group {
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.group:last-child {
+  border-bottom: none;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px;
+}
+
+.groupToggle {
+  display: flex;
+  flex: 1 1 0%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 32px 0;
+  color: var(--color-text-tertiary);
+  font-size: 13px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}

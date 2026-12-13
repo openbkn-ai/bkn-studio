@@ -725,12 +725,17 @@ export async function listDataConnectDiscoverTasks(
   };
 }
 
-export async function getDataConnectDiscoverTask(id: string) {
+export async function getDataConnectDiscoverTask(
+  id: string,
+  options: { skipErrorToast?: boolean } = {},
+) {
   if (useMock) {
     return wait(mockTasks.find((item) => item.id === id) ?? null);
   }
 
-  const response = await http.get<BackendDiscoverTask>(`/vega-backend/v1/discover-tasks/${id}`);
+  const response = await http.get<BackendDiscoverTask>(`/vega-backend/v1/discover-tasks/${id}`, {
+    skipErrorToast: options.skipErrorToast,
+  });
 
   return mapTask(response.data);
 }

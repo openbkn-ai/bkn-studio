@@ -72,9 +72,6 @@ export const shellEnUS = {
       apiKeys: "API keys",
       account: "Account",
       aboutOpenBkn: "About OpenBKN",
-      permissionReviews: "My work orders",
-      pendingPermissionRequests_one: "{{count}} work order awaiting processing",
-      pendingPermissionRequests_other: "{{count}} work orders awaiting processing",
       installStatus: "Backend service status",
     },
     aboutOpenBkn: {

@@ -72,9 +72,6 @@ export const shellZhCN = {
       apiKeys: "API Key",
       account: "个人中心",
       aboutOpenBkn: "关于 OpenBKN",
-      permissionReviews: "我的工单",
-      pendingPermissionRequests_one: "有 {{count}} 项待处理工单",
-      pendingPermissionRequests_other: "有 {{count}} 项待处理工单",
       installStatus: "后端服务状态",
     },
     aboutOpenBkn: {
