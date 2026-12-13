@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,8 @@ type SetSearchParams = (
 ) => void;
 
 const mocks = vi.hoisted(() => ({
+  extensions: { current: ["perm_object_level"] },
+  getPermissionRequestProposalPreview: vi.fn(),
   getKnowledgeNetwork: vi.fn(),
   getKnowledgeNetworkObjectTypeDetail: vi.fn(),
   getKnowledgeNetworkRelationTypeDetail: vi.fn(),
@@ -104,7 +106,7 @@ vi.mock("@/framework/entitlement/use-entitlement", async (importOriginal) => ({
   useEntitlement: () => ({
     capabilities: ["perm_object_level"],
     edition: "enterprise",
-    extensions: ["perm_object_level"],
+    extensions: mocks.extensions.current,
     licensed: true,
     limits: {},
     state: "valid",
@@ -117,6 +119,13 @@ vi.mock("@/framework/context/use-app-services", () => ({
     modal: { confirm: mocks.modalConfirm },
     runtimeConfig: { currentUser: { permissions: [] } },
   }),
+}));
+
+vi.mock("@/modules/account/services/permission-requests.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/modules/account/services/permission-requests.service")
+  >()),
+  getPermissionRequestProposalPreview: mocks.getPermissionRequestProposalPreview,
 }));
 
 vi.mock("@/modules/knowledge-network/hooks/useAccountDirectory", () => ({
@@ -205,6 +214,8 @@ beforeEach(() => {
   mocks.locationState.current = null;
   mocks.searchParams.current = "";
   mocks.setSearchParams.mockReset();
+  mocks.extensions.current = ["perm_object_level"];
+  mocks.getPermissionRequestProposalPreview.mockResolvedValue({});
 });
 
 describe("knowledge network detail scene headers", () => {
@@ -386,6 +397,85 @@ describe("knowledge network detail scene headers", () => {
     const action = await screen.findByTestId("permission-request-action");
     await vi.waitFor(() => expect(action.dataset.open).toBe("true"));
     expect(action.dataset.proposalKind).toBe(proposalKind);
+  });
+
+  it.each([
+    [
+      "says the permissions are already held when nothing is left to request",
+      ["perm_object_level"],
+      "knowledgeNetwork.objectTypePermissionRequestAlreadyGranted",
+    ],
+    [
+      "says this edition offers no permission requests",
+      [],
+      "knowledgeNetwork.objectTypePermissionRequestUnavailable",
+    ],
+  ])("%s when a requestPermission link cannot open the dialog", async (_name, extensions, text) => {
+    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
+    mocks.searchParams.current = "requestPermission=1&operations=query_data";
+    mocks.extensions.current = extensions;
+    mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
+      color: "#126ee3",
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+      dataProperties: [],
+      description: "Object description",
+      displayKey: "",
+      hasIndex: false,
+      id: "object-1",
+      incrementalKey: "",
+      logicProperties: [],
+      name: "Order",
+      operations: ["view_detail", "modify", "delete", "query_data"],
+      primaryKeys: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      updaterName: "admin",
+    });
+
+    render(<ObjectTypeDetailScene />);
+
+    const notice = await screen.findByText(text);
+    expect(screen.queryByTestId("permission-request-action")).toBeNull();
+    fireEvent.click(within(notice.closest(".ant-alert") as HTMLElement).getByRole("button"));
+    const [update, options] = mocks.setSearchParams.mock.calls.at(-1) ?? [];
+    expect(options).toEqual({ replace: true });
+    const nextParams = (update as (current: URLSearchParams) => URLSearchParams)(
+      new URLSearchParams("tab=overview&requestPermission=1&operations=query_data"),
+    );
+    expect(nextParams.toString()).toBe("tab=overview");
+  });
+
+  it("does not say anything while the request scope is still loading", async () => {
+    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
+    mocks.searchParams.current = "requestPermission=3&properties=phone";
+    mocks.getPermissionRequestProposalPreview.mockReturnValue(new Promise(() => {}));
+    mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
+      color: "#126ee3",
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+      dataProperties: [],
+      description: "Object description",
+      displayKey: "",
+      hasIndex: false,
+      id: "object-1",
+      incrementalKey: "",
+      logicProperties: [],
+      name: "Order",
+      operations: ["view_detail", "modify", "delete", "query_data"],
+      primaryKeys: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      updaterName: "admin",
+    });
+
+    render(<ObjectTypeDetailScene />);
+
+    expect(await screen.findByText("Order")).not.toBeNull();
+    await vi.waitFor(() => expect(mocks.getPermissionRequestProposalPreview).toHaveBeenCalled());
+    expect(
+      screen.queryByText("knowledgeNetwork.objectTypePermissionRequestAlreadyGranted"),
+    ).toBeNull();
   });
 
   it("prefills agent-provided operations, properties, and reason", async () => {
