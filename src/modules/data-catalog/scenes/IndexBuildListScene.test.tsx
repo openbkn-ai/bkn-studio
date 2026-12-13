@@ -157,6 +157,17 @@ describe("IndexBuildListScene", () => {
     expect(screen.queryByText("task not found")).not.toBeInTheDocument();
   });
 
+  it("leaves the index build list alone when the link names another tab", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
+    render(
+      <MemoryRouter initialEntries={["/?tab=discover&task_id=discover-task"]}>
+        <IndexBuildListScene />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(listBuildTaskPageMock).toHaveBeenCalled());
+    expect(getBuildTask).not.toHaveBeenCalled();
+  });
+
   it("displays and forwards a key-scoped task filter", async () => {
     listBuildTaskPageMock.mockResolvedValue({
       items: [{ ...runningTask, executeType: "keys", status: "pending" }],

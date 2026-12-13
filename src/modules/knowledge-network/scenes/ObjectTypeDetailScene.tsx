@@ -419,13 +419,14 @@ export function ObjectTypeDetailScene() {
     setPolicyScopeChecked(false);
     void getPermissionRequestProposalPreview(`${networkId}/${detail.id}`)
       .then((preview) => {
-        if (active) setPolicyScopeRequestable(hasRequestableObjectTypePolicyScope(preview));
+        if (!active) return;
+        setPolicyScopeRequestable(hasRequestableObjectTypePolicyScope(preview));
+        setPolicyScopeChecked(true);
       })
       .catch(() => {
+        // A failed check proves nothing, so a linked request says nothing rather than claim the
+        // permissions are already held.
         if (active) setPolicyScopeRequestable(false);
-      })
-      .finally(() => {
-        if (active) setPolicyScopeChecked(true);
       });
     return () => {
       active = false;

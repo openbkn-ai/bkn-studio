@@ -203,6 +203,28 @@ describe("TaskManagementTaskPanels", () => {
     },
   );
 
+  it.each([
+    ["discover", DiscoverTaskListPanel, listDataConnectDiscoverTasksMock, getDiscoverTaskMock],
+    [
+      "semantic",
+      SemanticUnderstandingTaskListPanel,
+      listSemanticUnderstandingTasksMock,
+      getSemanticTaskMock,
+    ],
+  ])(
+    "leaves the %s panel alone when the link names another tab",
+    async (_kind, Panel, listTasks, getTask) => {
+      render(
+        <MemoryRouter initialEntries={["/?tab=index-build&task_id=build-task"]}>
+          <Panel />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(listTasks).toHaveBeenCalled());
+      expect(getTask).not.toHaveBeenCalled();
+      expect(document.querySelector(".ant-drawer")).toBeNull();
+    },
+  );
+
   it("shows the discover-task empty-state title only once", async () => {
     render(
       <MemoryRouter>

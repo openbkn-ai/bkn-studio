@@ -93,7 +93,7 @@ export function IndexBuildListScene() {
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [total, setTotal] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId();
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("index-build");
   const shownTaskId = detailTaskId ?? linkedTaskId;
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const taskRequestIdRef = useRef(0);

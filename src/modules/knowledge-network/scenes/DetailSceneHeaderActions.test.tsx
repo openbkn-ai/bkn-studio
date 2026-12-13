@@ -446,6 +446,39 @@ describe("knowledge network detail scene headers", () => {
     expect(nextParams.toString()).toBe("tab=overview");
   });
 
+  it("does not claim the permissions are held when the request scope check fails", async () => {
+    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
+    mocks.searchParams.current = "requestPermission=3&properties=phone";
+    mocks.getPermissionRequestProposalPreview.mockRejectedValue(new Error("preview failed"));
+    mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
+      color: "#126ee3",
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+      dataProperties: [],
+      description: "Object description",
+      displayKey: "",
+      hasIndex: false,
+      id: "object-1",
+      incrementalKey: "",
+      logicProperties: [],
+      name: "Order",
+      operations: ["view_detail", "modify", "delete", "query_data"],
+      primaryKeys: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      updaterName: "admin",
+    });
+
+    render(<ObjectTypeDetailScene />);
+
+    expect(await screen.findByText("Order")).not.toBeNull();
+    await vi.waitFor(() => expect(mocks.getPermissionRequestProposalPreview).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(
+      screen.queryByText("knowledgeNetwork.objectTypePermissionRequestAlreadyGranted"),
+    ).toBeNull();
+  });
+
   it("does not say anything while the request scope is still loading", async () => {
     mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
     mocks.searchParams.current = "requestPermission=3&properties=phone";

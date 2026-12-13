@@ -158,7 +158,7 @@ export function DiscoverTaskListPanel() {
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId();
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("discover");
   const shownTaskId = detailTaskId ?? linkedTaskId;
   const closeDetail = () => {
     setDetailTaskId(null);
@@ -549,7 +549,7 @@ export function SemanticUnderstandingTaskListPanel() {
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId();
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("semantic-understanding");
   const shownTaskId = detailTaskId ?? linkedTaskId;
   const closeDetail = () => {
     setDetailTaskId(null);
