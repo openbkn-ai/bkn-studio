@@ -115,6 +115,29 @@ it("restores a linked tab and supports browser history without dropping other qu
   expect(screen.getByTestId("query")).toHaveTextContent("?context=keep");
 });
 
+it.each([
+  [
+    "/bkn-project/construction/project/validation?validationResult=definition&validationCase=case-1",
+    true,
+  ],
+  ["//other.example/bkn-project/construction/project/validation", false],
+])("only restores a supported project validation route (%s)", (returnTo, allowed) => {
+  const params = new URLSearchParams({ return_to: returnTo });
+  const route = `/knowledge-network/workspace/supply/evals?${params.toString()}`;
+  render(
+    <MemoryRouter initialEntries={[route]}>
+      <Routes>
+        <Route path="/knowledge-network/workspace/:networkId/evals" element={<EvalRoutePage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const link = screen.queryByRole("link", {
+    name: "knowledgeNetwork.eval.access.backToProjectValidation",
+  });
+  if (allowed) expect(link).toHaveAttribute("href", returnTo);
+  else expect(link).not.toBeInTheDocument();
+});
+
 it("falls back to overview for an unsupported tab", () => {
   render(
     <MemoryRouter initialEntries={["/knowledge-network/workspace/supply/evals?tab=unknown"]}>

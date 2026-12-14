@@ -11,7 +11,14 @@ import { Alert, Button, Empty, Input, Segmented, Spin, Table, Tabs, Tag, Tooltip
 import type { TableProps } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  createSearchParams,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+  type SetURLSearchParams,
+} from "react-router-dom";
 
 import type { ObjectTypeDetailStat } from "@/framework/extension/slots/object-type";
 import { useAppServices } from "@/framework/context/use-app-services";
@@ -56,6 +63,7 @@ import {
   clearKnowledgeNetworkGraphSelectionFromPath,
   knowledgeNetworkReturnPath,
   knowledgeNetworkReturnState,
+  type EmbeddedDefinitionDetail,
 } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import {
   deleteKnowledgeNetworkObjectType,
@@ -162,7 +170,7 @@ function parsePermissionRequestValues(value: string | null) {
   ];
 }
 
-export function ObjectTypeDetailScene() {
+export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinitionDetail } = {}) {
   const entitlement = useEntitlement();
   const policyScopeCapability = useCapability(CAPABILITIES.PERM_OBJECT_LEVEL);
   const permissionRequestsEnabled = !isCommunityBuild(entitlement);
@@ -173,11 +181,22 @@ export function ObjectTypeDetailScene() {
   const navigate = useNavigate();
   const location = useLocation();
   const { message, modal } = useAppServices();
-  const { networkId = "", objectTypeId = "" } = useParams<{
+  const route = useParams<{
     networkId: string;
     objectTypeId: string;
   }>();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const networkId = embedded?.networkId ?? route.networkId ?? "";
+  const objectTypeId = embedded?.definitionId ?? route.objectTypeId ?? "";
+  const [routeParams, setRouteParams] = useSearchParams();
+  const [localParams, setLocalParams] = useState(() => new URLSearchParams());
+  const setEmbeddedParams: SetURLSearchParams = useCallback((next) => {
+    setLocalParams((previous) =>
+      createSearchParams(typeof next === "function" ? next(previous) : next),
+    );
+  }, []);
+  const [searchParams, setSearchParams] = embedded
+    ? [localParams, setEmbeddedParams]
+    : [routeParams, setRouteParams];
   const requestPermissionTarget = searchParams.get("requestPermission");
   const requestPermissionFromURL = ["1", "2", "3"].includes(requestPermissionTarget ?? "");
   const initialPermissionRequestKind =
@@ -244,7 +263,14 @@ export function ObjectTypeDetailScene() {
   const loadedObjectTypeKeyRef = useRef<string | null>(null);
   const listPath = `/knowledge-network/workspace/${networkId}/object-types`;
   const detailPath = `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/detail`;
-  const returnPath = knowledgeNetworkReturnPath(networkId, location.state, listPath);
+  const returnPath =
+    embedded?.returnTo ?? knowledgeNetworkReturnPath(networkId, location.state, listPath);
+  const definitionReturnState = knowledgeNetworkReturnState(returnPath, embedded?.networkId);
+  const goBack = () => (embedded ? embedded.onBack() : void navigate(returnPath));
+  const onDeleted = () =>
+    embedded
+      ? embedded.onDeleted()
+      : void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
 
   const openLogicPropertyTrial = useCallback(
     (logicPropertyName: string, sampleRowKey?: string | null) => {
@@ -373,11 +399,7 @@ export function ObjectTypeDetailScene() {
     }
 
     // An event class goes with its event type.
-    if (
-      dynamicModel.deleteEventClass(() => {
-        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
-      })
-    ) {
+    if (dynamicModel.deleteEventClass(onDeleted)) {
       return;
     }
 
@@ -396,7 +418,7 @@ export function ObjectTypeDetailScene() {
           return;
         }
         void message.success(t("common.success"));
-        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
+        onDeleted();
       },
       title: t("knowledgeNetwork.objectTypeDeleteTitle"),
       width: 520,
@@ -873,6 +895,10 @@ export function ObjectTypeDetailScene() {
         <button
           className={styles.tableLink}
           onClick={() => {
+            if (embedded) {
+              embedded.onOpenRelated("relation", record.id);
+              return;
+            }
             void navigate(
               `/knowledge-network/workspace/${networkId}/relation-types/${record.id}/detail`,
               {
@@ -909,6 +935,10 @@ export function ObjectTypeDetailScene() {
           <button
             className={styles.tableLink}
             onClick={() => {
+              if (embedded && record.oppositeObjectTypeId) {
+                embedded.onOpenRelated("object", record.oppositeObjectTypeId);
+                return;
+              }
               void navigate(
                 `/knowledge-network/workspace/${networkId}/object-types/${record.oppositeObjectTypeId}/detail`,
                 {
@@ -950,9 +980,7 @@ export function ObjectTypeDetailScene() {
     return (
       <KnowledgeNetworkResourceConfigShell
         loading
-        onBack={() => {
-          void navigate(returnPath);
-        }}
+        onBack={goBack}
         subtitle={t("knowledgeNetwork.objectTypeDetailDescription")}
         title={t("knowledgeNetwork.objectTypeDetailTitle")}
       />
@@ -1730,10 +1758,12 @@ export function ObjectTypeDetailScene() {
                 trigger="button"
               />
             ) : null}
-            {dynamicModel.headerAction}
+            {!embedded?.readOnly && dynamicModel.headerAction}
             <KnowledgeNetworkResourceDetailActions
               actions={[
-                ...(dynamicModel.definitionWritable && !dynamicModel.isEventClass
+                ...(!embedded?.readOnly &&
+                dynamicModel.definitionWritable &&
+                !dynamicModel.isEventClass
                   ? [
                       {
                         key: "edit",
@@ -1741,7 +1771,7 @@ export function ObjectTypeDetailScene() {
                         onClick: () => {
                           void navigate(
                             `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/edit`,
-                            { state: knowledgeNetworkReturnState(returnPath) },
+                            { state: definitionReturnState },
                           );
                         },
                         operation: "modify",
@@ -1755,12 +1785,12 @@ export function ObjectTypeDetailScene() {
                   onClick: () => {
                     void navigate(
                       `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/authorization`,
-                      { state: knowledgeNetworkReturnState(returnPath) },
+                      { state: definitionReturnState },
                     );
                   },
                   operation: "authorize",
                 },
-                ...(dynamicModel.definitionWritable
+                ...(!embedded?.readOnly && dynamicModel.definitionWritable
                   ? [
                       {
                         danger: true,
@@ -1776,9 +1806,7 @@ export function ObjectTypeDetailScene() {
             />
           </>
         }
-        onBack={() => {
-          void navigate(returnPath);
-        }}
+        onBack={goBack}
         subtitle={detail.id}
         title={detail.name}
       >

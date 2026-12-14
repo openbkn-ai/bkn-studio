@@ -132,6 +132,7 @@ describe("object-type-resource.service", () => {
       await import("@/modules/knowledge-network/services/object-type-resource.service");
 
     await queryObjectTypeResources("kn-1", {
+      category: "table",
       dataSourceId: "catalog-1",
       name: "  Supply_DEMO  ",
       page: 2,
@@ -141,11 +142,65 @@ describe("object-type-resource.service", () => {
     expect(getMock).toHaveBeenCalledWith("/vega-backend/v1/resources", {
       params: {
         catalog_id: "catalog-1",
+        category: "table",
         limit: 20,
         name: "Supply_DEMO",
         offset: 20,
         sort: "update_time",
       },
     });
+  });
+});
+
+describe("API resource preview paging", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it.each([
+    { rule: undefined, limit: undefined },
+    { rule: null, limit: undefined },
+    { rule: { mode: "offset", default_limit: 5, max_limit: 5 }, limit: 5 },
+    { rule: { mode: "page", page_base: 1, default_limit: 10, max_limit: 100 }, limit: 20 },
+  ])("uses the API paging contract: $rule", async ({ rule, limit }) => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "false");
+    getMock.mockReset();
+    postMock.mockReset();
+    getMock.mockResolvedValue({
+      data: {
+        entries: [
+          {
+            id: "api-1",
+            name: "supplier",
+            category: "api",
+            operations: ["query_data"],
+            api_definition: { paging_rule: rule },
+            schema_definition: [{ name: "id" }],
+          },
+        ],
+      },
+    });
+    postMock.mockImplementation((_url: string, body: { paging?: { limit: number } }) => {
+      // Vega rejects client paging when an API has no paging rule or exceeds its limit.
+      if (
+        (rule == null && body.paging !== undefined) ||
+        (limit !== undefined && body.paging?.limit !== limit)
+      ) {
+        return Promise.reject(new Error("VegaBackend.Query.InvalidParameter"));
+      }
+      return Promise.resolve({
+        data: { entries: Array.from({ length: 25 }, (_, id) => ({ id })), total_count: 500 },
+      });
+    });
+    const { getObjectTypeResourcePreview } =
+      await import("@/modules/knowledge-network/services/object-type-resource.service");
+    const result = await getObjectTypeResourcePreview("kn-1", "api-1");
+    expect(postMock).toHaveBeenCalledOnce();
+    expect(postMock.mock.calls[0][1]).toEqual({
+      need_total: true,
+      ...(limit ? { paging: { limit, mode: "single", offset: 0 } } : {}),
+    });
+    expect(result?.rows).toHaveLength(limit ?? 20);
+    expect(result?.rowTotalCount).toBe(500);
   });
 });

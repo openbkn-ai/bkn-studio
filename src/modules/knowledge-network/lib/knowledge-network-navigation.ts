@@ -11,6 +11,16 @@ export type KnowledgeNetworkGraphSelection = {
   version?: number;
 };
 
+export type EmbeddedDefinitionDetail = {
+  networkId: string;
+  definitionId: string;
+  returnTo: string;
+  readOnly: boolean;
+  onBack: () => void;
+  onDeleted: () => void;
+  onOpenRelated: (kind: "object" | "relation", id: string) => void;
+};
+
 const GRAPH_RESOURCE_ID = "graphResourceId";
 const GRAPH_RESOURCE_KIND = "graphResourceKind";
 const GRAPH_RESOURCE_VERSION = "graphResourceVersion";
@@ -52,8 +62,11 @@ export function knowledgeNetworkReturnPath(
   locationState: unknown,
   fallbackPath: string,
 ) {
-  const candidate = (locationState as { knowledgeNetworkReturnTo?: unknown } | null)
-    ?.knowledgeNetworkReturnTo;
+  const state = locationState as {
+    knowledgeNetworkReturnTo?: unknown;
+    knowledgeNetworkReturnHost?: unknown;
+  } | null;
+  const candidate = state?.knowledgeNetworkReturnTo;
   if (typeof candidate !== "string" || !candidate.startsWith("/") || candidate.startsWith("//")) {
     return fallbackPath;
   }
@@ -62,7 +75,9 @@ export function knowledgeNetworkReturnPath(
     const workspacePath = `/knowledge-network/workspace/${encodeURIComponent(networkId)}`;
     if (
       url.origin !== "http://knowledge-network-navigation.local" ||
-      (url.pathname !== workspacePath && !url.pathname.startsWith(`${workspacePath}/`))
+      (state?.knowledgeNetworkReturnHost !== networkId &&
+        url.pathname !== workspacePath &&
+        !url.pathname.startsWith(`${workspacePath}/`))
     ) {
       return fallbackPath;
     }
@@ -72,8 +87,11 @@ export function knowledgeNetworkReturnPath(
   }
 }
 
-export function knowledgeNetworkReturnState(returnTo: string) {
-  return { knowledgeNetworkReturnTo: returnTo };
+export function knowledgeNetworkReturnState(returnTo: string, hostNetworkId?: string) {
+  return {
+    knowledgeNetworkReturnTo: returnTo,
+    ...(hostNetworkId && { knowledgeNetworkReturnHost: hostNetworkId }),
+  };
 }
 
 export function clearKnowledgeNetworkGraphSelectionFromPath(path: string) {

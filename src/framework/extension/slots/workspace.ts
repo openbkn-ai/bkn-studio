@@ -16,6 +16,7 @@ import type {
   McpAuth,
 } from "@/modules/knowledge-network/services/context-loader.service";
 import type { KnowledgeNetworkStatistics } from "@/modules/knowledge-network/types/network";
+import type { KnVersionSource } from "@/modules/knowledge-network/types/kn-version";
 
 /**
  * Extension slots (workspace). Community leaves every slot empty and renders without the feature; a build
@@ -52,6 +53,10 @@ export type WorkspaceEventClassesEntryProps = {
   networkId: string;
 };
 
+export type WorkspaceVersionSourceLinkProps = { networkId: string } & (
+  { runningVersion: number; source?: never } | { source: KnVersionSource; runningVersion?: never }
+);
+
 /** What the App development page shows beside the Community examples. undefined hides the example. */
 export type WorkspaceAppDevelopmentExtras = {
   /** undefined when the edition has no object metrics: the example is not shown at all. */
@@ -84,6 +89,8 @@ export type WorkspaceSlots = {
   WorkspaceCreateActionTypeEntry: ComponentType<WorkspaceCreateActionTypeEntryProps>;
   /** The overview's link to the event classes; the event class card shows only with it. */
   WorkspaceEventClassesEntry: ComponentType<WorkspaceEventClassesEntryProps>;
+  /** Link to a release source the viewer may access. */
+  WorkspaceVersionSourceLink: ComponentType<WorkspaceVersionSourceLinkProps>;
   /** Loads the examples of actions, metrics and mounted functions for the App development page. */
   workspaceLoadAppDevelopmentExtras: (
     context: WorkspaceAppDevelopmentContext,

@@ -414,6 +414,7 @@ export const evalPart = {
       noFindings: "本次检查范围内未发现违规。",
     },
     access: {
+      backToProjectValidation: "返回项目验证",
       loading: "正在验证质量评测访问权限…",
       denied: "仅知识网络创建者或拥有该知识网络全部权限的用户可以使用质量评测。",
       failed: "无法验证质量评测访问权限，请稍后重试。",

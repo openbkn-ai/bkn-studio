@@ -50,6 +50,7 @@ const created: {
   layerRender: ReturnType<typeof vi.fn>;
   resize: ReturnType<typeof vi.fn>;
   fitView: ReturnType<typeof vi.fn>;
+  fitCenter: ReturnType<typeof vi.fn>;
   setData: ReturnType<typeof vi.fn>;
   addEdgeData: ReturnType<typeof vi.fn>;
   removeEdgeData: ReturnType<typeof vi.fn>;
@@ -71,6 +72,7 @@ vi.mock("@antv/g6", () => {
         layerRender: this.layerRender,
         resize: this.resize,
         fitView: this.fitView,
+        fitCenter: this.fitCenter,
         setData: this.setData,
         addEdgeData: this.addEdgeData,
         removeEdgeData: this.removeEdgeData,
@@ -89,7 +91,7 @@ vi.mock("@antv/g6", () => {
     render = () => Promise.resolve();
     draw = () => Promise.resolve();
     setElementState = () => Promise.resolve();
-    fitCenter = () => Promise.resolve();
+    fitCenter = vi.fn(() => Promise.resolve());
     zoomBy = () => Promise.resolve();
     getZoom = () => 1;
     destroy() {
@@ -109,11 +111,17 @@ const STRUCTURE = { nodes: [], edges: [], combos: [] };
 const DECORATIONS = { nodes: [], edges: [], states: {} };
 const TOKENS = readGraphTokens();
 
-function canvasElement(onNodeClick = vi.fn(), maximized = false, structure: GraphData = STRUCTURE) {
+function canvasElement(
+  onNodeClick = vi.fn(),
+  maximized = false,
+  structure: GraphData = STRUCTURE,
+  responsiveFit = false,
+) {
   return (
     <OntologyG6Canvas
       ariaLabel="graph"
       maximized={maximized}
+      responsiveFit={responsiveFit}
       decorations={DECORATIONS}
       onBlankClick={vi.fn()}
       onNodeClick={onNodeClick}
@@ -209,6 +217,17 @@ describe("OntologyG6Canvas", () => {
     rerender(canvasElement(onNodeClick, true));
     reportSize(1400, 900);
     await waitFor(() => expect(graph.fitView).toHaveBeenCalledTimes(2));
+  });
+
+  it("refits and centers a project graph when the assistant changes the viewport", async () => {
+    render(canvasElement(vi.fn(), false, STRUCTURE, true));
+    const graph = created[created.length - 1];
+    await waitFor(() => expect(graph.fitCenter).toHaveBeenCalled());
+    reportSize(800, 520);
+    await waitFor(() => expect(graph.resize).toHaveBeenCalledWith(800, 520));
+    const fits = graph.fitCenter.mock.calls.length;
+    reportSize(580, 520);
+    await waitFor(() => expect(graph.fitCenter.mock.calls.length).toBeGreaterThan(fits));
   });
 
   it("adds and removes edges in place when only edges change, keeping the user's view", async () => {

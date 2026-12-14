@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   clearKnowledgeNetworkGraphSelectionFromPath,
   knowledgeNetworkReturnPath,
+  knowledgeNetworkReturnState,
   readKnowledgeNetworkGraphSelection,
   writeKnowledgeNetworkGraphSelection,
 } from "./knowledge-network-navigation";
@@ -65,5 +66,31 @@ describe("knowledge network navigation", () => {
         "/knowledge-network/workspace/network-1/action-types?objectTypeId=order&graphResourceKind=action&graphResourceId=action-1&page=2",
       ),
     ).toBe("/knowledge-network/workspace/network-1/action-types?objectTypeId=order&page=2");
+  });
+
+  it("returns to an embedded detail host only for the matching network and local origin", () => {
+    const project = "/bkn-project/construction/project-1/network?definitionId=object-1";
+    const fallback = "/knowledge-network/workspace/network-1/object-types";
+    expect(
+      knowledgeNetworkReturnPath(
+        "network-1",
+        knowledgeNetworkReturnState(project, "network-1"),
+        fallback,
+      ),
+    ).toBe(project);
+    expect(
+      knowledgeNetworkReturnPath(
+        "network-2",
+        knowledgeNetworkReturnState(project, "network-1"),
+        fallback,
+      ),
+    ).toBe(fallback);
+    expect(
+      knowledgeNetworkReturnPath(
+        "network-1",
+        knowledgeNetworkReturnState("//external.example/path", "network-1"),
+        fallback,
+      ),
+    ).toBe(fallback);
   });
 });

@@ -26,6 +26,7 @@ import {
   clearKnowledgeNetworkGraphSelectionFromPath,
   knowledgeNetworkReturnPath,
   knowledgeNetworkReturnState,
+  type EmbeddedDefinitionDetail,
 } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import {
   deleteKnowledgeNetworkRelationType,
@@ -40,15 +41,19 @@ import { fallbackPathsFor } from "@/modules/knowledge-network/utils/relation-dec
 
 import styles from "./RelationTypeDetailScene.module.css";
 
-export function RelationTypeDetailScene() {
+export function RelationTypeDetailScene({
+  embedded,
+}: { embedded?: EmbeddedDefinitionDetail } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const { message, modal } = useAppServices();
-  const { networkId = "", relationTypeId = "" } = useParams<{
+  const route = useParams<{
     networkId: string;
     relationTypeId: string;
   }>();
+  const networkId = embedded?.networkId ?? route.networkId ?? "";
+  const relationTypeId = embedded?.definitionId ?? route.relationTypeId ?? "";
   const [detail, setDetail] = useState<RelationTypeDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +66,10 @@ export function RelationTypeDetailScene() {
 
   const listPath = `/knowledge-network/workspace/${networkId}/relation-types`;
   const detailPath = `/knowledge-network/workspace/${networkId}/relation-types/${relationTypeId}/detail`;
-  const returnPath = knowledgeNetworkReturnPath(networkId, location.state, listPath);
+  const returnPath =
+    embedded?.returnTo ?? knowledgeNetworkReturnPath(networkId, location.state, listPath);
+  const definitionReturnState = knowledgeNetworkReturnState(returnPath, embedded?.networkId);
+  const goBack = () => (embedded ? embedded.onBack() : void navigate(returnPath));
 
   const confirmDelete = () => {
     if (!detail) {
@@ -83,7 +91,8 @@ export function RelationTypeDetailScene() {
           return;
         }
         void message.success(t("common.success"));
-        void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
+        if (embedded) embedded.onDeleted();
+        else void navigate(clearKnowledgeNetworkGraphSelectionFromPath(returnPath));
       },
       title: t("knowledgeNetwork.relationTypeDeleteTitle"),
       width: 520,
@@ -128,9 +137,7 @@ export function RelationTypeDetailScene() {
     return (
       <KnowledgeNetworkResourceConfigShell
         loading
-        onBack={() => {
-          void navigate(returnPath);
-        }}
+        onBack={goBack}
         subtitle={t("knowledgeNetwork.relationTypeDetailDescription")}
         title={t("knowledgeNetwork.relationTypeDetailTitle")}
       />
@@ -147,49 +154,55 @@ export function RelationTypeDetailScene() {
         actions={
           <KnowledgeNetworkResourceDetailActions
             actions={[
-              {
-                key: "edit",
-                label: t("common.edit"),
-                onClick: () => {
-                  void navigate(
-                    `/knowledge-network/workspace/${networkId}/relation-types/${relationTypeId}/edit`,
-                    { state: knowledgeNetworkReturnState(returnPath) },
-                  );
-                },
-                operation: "modify",
-                type: "primary",
-              },
-              {
-                key: "mapping",
-                label: t("knowledgeNetwork.relationTypeMappingEntry"),
-                onClick: () => {
-                  void navigate(
-                    `/knowledge-network/workspace/${networkId}/relation-types/${relationTypeId}/mapping`,
-                    { state: knowledgeNetworkReturnState(returnPath) },
-                  );
-                },
-                operation: "modify",
-              },
+              ...(!embedded?.readOnly
+                ? [
+                    {
+                      key: "edit",
+                      label: t("common.edit"),
+                      onClick: () => {
+                        void navigate(
+                          `/knowledge-network/workspace/${networkId}/relation-types/${relationTypeId}/edit`,
+                          { state: definitionReturnState },
+                        );
+                      },
+                      operation: "modify",
+                      type: "primary" as const,
+                    },
+                    {
+                      key: "mapping",
+                      label: t("knowledgeNetwork.relationTypeMappingEntry"),
+                      onClick: () => {
+                        void navigate(
+                          `/knowledge-network/workspace/${networkId}/relation-types/${relationTypeId}/mapping`,
+                          { state: definitionReturnState },
+                        );
+                      },
+                      operation: "modify",
+                    },
+                  ]
+                : []),
               {
                 key: "authorize",
                 label: t("knowledgeNetwork.authorizeAction"),
                 onClick: () => setAuthorizeOpen(true),
                 operation: "authorize",
               },
-              {
-                danger: true,
-                key: "delete",
-                label: t("common.delete"),
-                onClick: confirmDelete,
-                operation: "delete",
-              },
+              ...(!embedded?.readOnly
+                ? [
+                    {
+                      danger: true,
+                      key: "delete",
+                      label: t("common.delete"),
+                      onClick: confirmDelete,
+                      operation: "delete",
+                    },
+                  ]
+                : []),
             ]}
             record={detail}
           />
         }
-        onBack={() => {
-          void navigate(returnPath);
-        }}
+        onBack={goBack}
         subtitle={t("knowledgeNetwork.relationTypeDetailDescription")}
         title={detail.name}
       >
@@ -247,6 +260,10 @@ export function RelationTypeDetailScene() {
                 declarations={detail.declarations}
                 ends={detail}
                 onOpenRelationType={(id) => {
+                  if (embedded) {
+                    embedded.onOpenRelated("relation", id);
+                    return;
+                  }
                   void navigate(
                     `/knowledge-network/workspace/${networkId}/relation-types/${id}/detail`,
                     {
@@ -268,6 +285,10 @@ export function RelationTypeDetailScene() {
               detail={detail}
               networkId={networkId}
               onOpenObjectType={(objectTypeId) => {
+                if (embedded) {
+                  embedded.onOpenRelated("object", objectTypeId);
+                  return;
+                }
                 void navigate(
                   `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/detail`,
                   {

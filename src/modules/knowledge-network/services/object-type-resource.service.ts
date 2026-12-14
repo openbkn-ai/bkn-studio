@@ -43,6 +43,8 @@ type BackendResourceField = {
 };
 
 type BackendResourceDetail = {
+  category?: string;
+  api_definition?: { paging_rule?: { max_limit: number } | null } | null;
   id: string;
   name?: string;
   operations?: string[];
@@ -255,6 +257,7 @@ export async function queryObjectTypeResources(
   const response = await http.get<BackendResourceListResponse>("/vega-backend/v1/resources", {
     params: {
       catalog_id: query.dataSourceId || undefined,
+      category: query.category,
       limit: pageSize,
       name: trimmedName || undefined,
       offset: (page - 1) * pageSize,
@@ -325,15 +328,18 @@ export async function getObjectTypeResourcePreview(
     };
   }
 
+  // APIs without a paging rule reject explicit paging. A paged API may also
+  // configure a maximum below the usual twenty-row resource preview.
+  const isAPI = detail.category === "api";
+  const rule = detail.api_definition?.paging_rule;
+  const previewLimit = isAPI && rule ? Math.min(20, rule.max_limit) : 20;
+  const paging = isAPI && !rule ? undefined : { limit: previewLimit, mode: "single", offset: 0 };
+
   const previewResponse = await http.post<BackendResourcePreviewResponse>(
     `/vega-backend/v1/resources/${resourceId}/data`,
     {
       need_total: true,
-      paging: {
-        limit: 20,
-        mode: "single",
-        offset: 0,
-      },
+      ...(paging ? { paging } : {}),
     },
     {
       headers: {
@@ -344,7 +350,8 @@ export async function getObjectTypeResourcePreview(
     },
   );
 
-  const rows = normalizeResourcePreviewRows(previewResponse.data.entries);
+  const entries = previewResponse.data.entries;
+  const rows = normalizeResourcePreviewRows(isAPI ? entries?.slice(0, previewLimit) : entries);
   const columns =
     fields.length > 0
       ? fields.map((item) => ({

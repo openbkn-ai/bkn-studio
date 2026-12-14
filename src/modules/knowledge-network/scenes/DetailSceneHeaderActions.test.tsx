@@ -629,4 +629,43 @@ describe("knowledge network detail scene headers", () => {
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(mocks.navigate).toHaveBeenCalledWith(graphReturnTo);
   });
+
+  it("reuses relation details in a read-only host with the host's close action", async () => {
+    const onBack = vi.fn();
+    mocks.getKnowledgeNetworkRelationTypeDetail.mockResolvedValue({
+      id: "embedded-relation",
+      name: "Contains",
+      operations: ["view_detail", "modify", "delete", "authorize"],
+      mappingMode: "direct",
+      propertyMappings: [],
+      resourceMappings: [],
+      sourceObjectTypeName: "Order",
+      targetObjectTypeName: "Item",
+      tags: [],
+    });
+    render(
+      <RelationTypeDetailScene
+        embedded={{
+          networkId: "host-network",
+          definitionId: "embedded-relation",
+          readOnly: true,
+          returnTo: "/host",
+          onBack,
+          onDeleted: vi.fn(),
+          onOpenRelated: vi.fn(),
+        }}
+      />,
+    );
+    expect(await screen.findByText("Contains")).not.toBeNull();
+    expect(mocks.getKnowledgeNetworkRelationTypeDetail).toHaveBeenCalledWith(
+      "host-network",
+      "embedded-relation",
+    );
+    expect(screen.queryByText("common.edit")).toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.relationTypeMappingEntry")).toBeNull();
+    expect(screen.queryByText("common.delete")).toBeNull();
+    expect(screen.getByText("knowledgeNetwork.authorizeAction")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "back" }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
 });

@@ -439,6 +439,7 @@ export const evalPart = {
       noFindings: "No violations found in this scope.",
     },
     access: {
+      backToProjectValidation: "Back to project validation",
       loading: "Checking quality evaluation access…",
       denied:
         "Quality evaluation requires the knowledge network creator or a user with all permissions on this network.",

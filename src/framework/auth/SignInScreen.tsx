@@ -35,7 +35,9 @@ export function SignInScreen({ onDevTokenSaved }: SignInScreenProps) {
   const [redirecting, setRedirecting] = useState(true);
   const [redirectError, setRedirectError] = useState<string | null>(null);
   const [deferredToOtherTab, setDeferredToOtherTab] = useState(false);
-  const [showDevTokenForm, setShowDevTokenForm] = useState(false);
+  const [showDevTokenForm, setShowDevTokenForm] = useState(
+    () => import.meta.env.DEV && import.meta.env.VITE_DEV_TOKEN_SIGN_IN === "true",
+  );
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Read once: the flag is cleared when the redirect to the login page starts.
   const [sessionExpired] = useState(hasSessionExpiredNotice);

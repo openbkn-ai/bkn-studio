@@ -100,6 +100,8 @@ export type KnowledgeNetworkPreviewNode = {
 };
 
 export type KnowledgeNetworkPreviewEdge = {
+  /** Optional semantic stroke for graphs whose relationships carry a status. */
+  color?: string;
   /**
    * How far the line bows to one side, for relations between the same two types drawn apart;
    * absent or 0 draws it straight.

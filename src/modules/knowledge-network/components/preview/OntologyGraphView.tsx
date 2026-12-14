@@ -46,13 +46,18 @@ const OntologyG6Canvas = lazy(async () => ({
 
 type OntologyGraphViewProps = {
   graph: KnowledgeNetworkPreviewGraph;
+  responsiveFit?: boolean;
   indexedIds: Set<string>;
   /** Node ID to concept-group ID for logical-group clustering. */
   groupOf?: Map<string, string>;
   /** Group ID to name for boundary labels in logical-group mode. */
   groupNames?: Map<string, string>;
   selectedId: string | null;
+  selectedEdgeId?: string;
+  selectedNodeIds?: ReadonlySet<string>;
+  selectedEdgeIds?: ReadonlySet<string>;
   onSelect: (id: string | null) => void;
+  toggleSelectionOnClick?: boolean;
   /** A relation clicked; relations take no clicks without it. */
   onSelectEdge?: (id: string) => void;
   /**
@@ -74,10 +79,15 @@ function backgroundBehind(element: HTMLElement | null): string | undefined {
 export function OntologyGraphView({
   graph,
   indexedIds,
+  responsiveFit = false,
   groupOf,
   groupNames,
   selectedId,
+  selectedEdgeId,
+  selectedNodeIds,
+  selectedEdgeIds,
   onSelect,
+  toggleSelectionOnClick = true,
   onSelectEdge,
   leaveMaximizedOnSelect = false,
 }: OntologyGraphViewProps) {
@@ -151,6 +161,9 @@ export function OntologyGraphView({
         hubId: layout.hubId,
         positions: layout.positions,
         selectedId,
+        selectedEdgeId,
+        selectedNodeIds,
+        selectedEdgeIds,
         indexedIds,
         markColor: tokens.primary,
         edgeLabelsVisible,
@@ -168,6 +181,9 @@ export function OntologyGraphView({
       layout.hubId,
       layout.positions,
       selectedId,
+      selectedEdgeId,
+      selectedNodeIds,
+      selectedEdgeIds,
       zoom,
     ],
   );
@@ -243,11 +259,12 @@ export function OntologyGraphView({
           ariaLabel={t("knowledgeNetwork.previewCanvas")}
           decorations={decorations}
           maximized={maximized}
+          responsiveFit={responsiveFit}
           onBlankClick={() => onSelect(null)}
           onNodeClick={(id) => {
             if (leaveMaximizedOnSelect) setMaximized(false);
             const modelId = id.slice("node:".length);
-            onSelect(modelId === selectedId ? null : modelId);
+            onSelect(toggleSelectionOnClick && modelId === selectedId ? null : modelId);
           }}
           onEdgeClick={
             onSelectEdge
