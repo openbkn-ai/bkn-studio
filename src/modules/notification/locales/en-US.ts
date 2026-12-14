@@ -12,6 +12,18 @@
 */
 export const notificationEnUS = {
   notification: {
+    "agent-retrieval": {
+      object_type: {
+        access_denied: {
+          name: "Missing agent permissions",
+          title: "The agent lacks permission to query “{{object_type_name}}”",
+          actions: {
+            request_permission: "Request access",
+            request_property_permission: "Request field access",
+          },
+        },
+      },
+    },
     "bkn-safe": {
       permission_request: {
         created: {
