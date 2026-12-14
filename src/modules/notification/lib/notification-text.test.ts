@@ -14,6 +14,7 @@ import { foldNotifications } from "./fold";
 import {
   notificationActionLabel,
   notificationKindName,
+  notificationSources,
   notificationTitle,
 } from "./notification-text";
 
@@ -26,6 +27,7 @@ beforeAll(async () => {
     resources: {
       "en-US": {
         translation: {
+          notificationSource: { "demo-source": "Demo", "ee-source": "Enterprise only" },
           notification: {
             "demo-source": {
               thing: {
@@ -41,6 +43,7 @@ beforeAll(async () => {
       },
       "zh-CN": {
         translation: {
+          notificationSource: { "demo-source": "演示" },
           notification: {
             "demo-source": { thing: { done: { title: "{{who}} 完成了 {{count}} 项" } } },
           },
@@ -93,6 +96,13 @@ describe("notification text", () => {
     expect(notificationTitle(i18n, note({ params: { count: "3", who: " " } }))).toBe(
       "fallback title",
     );
+  });
+
+  it("lists the sources of every language in the chain, named in the nearest one", () => {
+    expect(notificationSources(i18n)).toEqual([
+      { label: "演示", value: "demo-source" },
+      { label: "Enterprise only", value: "ee-source" },
+    ]);
   });
 
   it("keeps params as plain text", () => {

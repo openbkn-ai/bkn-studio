@@ -81,3 +81,19 @@ export function notificationActionLabel(
 export function notificationKindName(i18n: I18n, kind: string) {
   return template(i18n, `${kindKey(kind)}.name`);
 }
+
+/**
+ * The publishing services the panel can filter by, named in the interface language. Each is a
+ * notificationSource.<chart name> key; enterprise sources add theirs through the extension's locales.
+ */
+export function notificationSources(i18n: I18n): { label: string; value: string }[] {
+  const names = new Map<string, string>();
+  for (const language of [...(i18n.languages ?? [i18n.language])].reverse()) {
+    const value: unknown = i18n.getResource(language, "translation", "notificationSource");
+    if (!value || typeof value !== "object") continue;
+    for (const [source, name] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof name === "string") names.set(source, name);
+    }
+  }
+  return [...names].map(([value, label]) => ({ label, value }));
+}

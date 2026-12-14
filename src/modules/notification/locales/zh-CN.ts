@@ -75,6 +75,11 @@ export const notificationZhCN = {
       },
     },
   },
+  notificationSource: {
+    "vega-backend": "数据任务",
+    "bkn-safe": "权限申请",
+    "agent-retrieval": "智能体权限",
+  },
   notificationCenter: {
     title: "通知",
     bell: "通知",
@@ -119,6 +124,11 @@ export const notificationZhCN = {
     collapse: "收起",
     groupDelete: "整组删除",
     unavailable: "通知服务暂不可用",
+    search: "搜索通知",
+    searchPlaceholder: "搜索名称",
+    source: "来源",
+    allSources: "全部来源",
+    noMatches: "没有找到匹配的通知",
     more: "更多操作",
   },
 };

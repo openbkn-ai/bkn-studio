@@ -12,6 +12,7 @@ import { http } from "@/framework/request/http";
 import type {
   NotificationFilter,
   NotificationPage,
+  NotificationSearch,
   NotificationSummary,
 } from "@/modules/notification/types/notification";
 
@@ -102,13 +103,22 @@ export function listNotifications(
   filter: NotificationFilter,
   cursor?: string | null,
   limit = 50,
+  search: NotificationSearch = {},
 ): Promise<NotificationPage> {
-  if (useMock) return mockNotificationApi.list(filter, cursor ?? null, limit);
+  const keyword = search.keyword?.trim() ?? "";
+  const source = search.source ?? "";
+  if (useMock) return mockNotificationApi.list(filter, cursor ?? null, limit, { keyword, source });
   return call<NotificationPage>(
     () =>
       http.get(base, {
         ...quiet,
-        params: { filter, limit, ...(cursor ? { cursor } : {}) },
+        params: {
+          filter,
+          limit,
+          ...(cursor ? { cursor } : {}),
+          ...(keyword ? { q: keyword } : {}),
+          ...(source ? { source } : {}),
+        },
       }),
     (data) => Array.isArray(data.entries),
   );

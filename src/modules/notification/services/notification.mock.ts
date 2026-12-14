@@ -9,6 +9,7 @@ import type {
   AppNotification,
   NotificationFilter,
   NotificationPage,
+  NotificationSearch,
   NotificationSummary,
 } from "@/modules/notification/types/notification";
 
@@ -195,6 +196,16 @@ function apply(action: string, item: AppNotification) {
   }
 }
 
+/** The service's search: the keyword ignores case and is looked for in param values and the fallback title. */
+function found({ keyword, source }: NotificationSearch, item: AppNotification) {
+  if (source && item.source !== source) return false;
+  const wanted = keyword?.trim().toLowerCase();
+  if (!wanted) return true;
+  return [item.fallback_title, ...Object.values(item.params ?? {})].some((text) =>
+    text.toLowerCase().includes(wanted),
+  );
+}
+
 export const mockNotificationApi = {
   summary(): Promise<NotificationSummary> {
     const live = store.filter((item) => item.deleted_at === null);
@@ -207,8 +218,11 @@ export const mockNotificationApi = {
     filter: NotificationFilter,
     cursor: string | null,
     limit: number,
+    search: NotificationSearch = {},
   ): Promise<NotificationPage> {
-    const matching = store.filter((item) => visible(filter, item)).sort(byIdDesc);
+    const matching = store
+      .filter((item) => visible(filter, item) && found(search, item))
+      .sort(byIdDesc);
     const start = cursor ? Number(cursor) : 0;
     const entries = matching.slice(start, start + limit).map((item) => ({ ...item }));
     const next = start + limit < matching.length ? String(start + limit) : null;

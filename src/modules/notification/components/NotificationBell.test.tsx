@@ -92,6 +92,15 @@ function page(entries: AppNotification[]): NotificationPage {
   return { entries, next_cursor: null, total: entries.length };
 }
 
+/** A promise the test settles when it chooses, to look at the panel while a page loads. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 function Where() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname + location.search}</output>;
@@ -206,6 +215,88 @@ describe("NotificationBell", () => {
     expect(screen.getByTestId("location").textContent).toBe(
       "/task-management?tab=index-build&task_id=t1",
     );
+  });
+
+  it("searches without marking the list seen or offering batch actions", async () => {
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    await screen.findByText("全部标为已读");
+    await waitFor(() => expect(api.markNotificationsSeen).toHaveBeenCalledTimes(1));
+    api.listNotifications.mockResolvedValue(page([]));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索通知" }), {
+      target: { value: " orders " },
+    });
+    expect(await screen.findByText("没有找到匹配的通知")).toBeTruthy();
+    expect(api.listNotifications).toHaveBeenLastCalledWith("all", null, undefined, {
+      keyword: "orders",
+      source: undefined,
+    });
+    expect(screen.queryByText("全部标为已读")).toBeNull();
+
+    api.listNotifications.mockResolvedValue(page([unknownKind]));
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索通知" }), {
+      target: { value: "new" },
+    });
+    expect(await screen.findByText("Something new happened")).toBeTruthy();
+    expect(api.markNotificationsSeen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("全部标为已读")).toBeNull();
+  });
+
+  it("offers mark all read again only once the page of a cleared search has arrived", async () => {
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    await screen.findByText("全部标为已读");
+    const match = note({ fallback_title: "Orders sync stopped", id: "5", kind: "ee-thing.x.y" });
+    api.listNotifications.mockResolvedValue(page([match]));
+    const box = screen.getByRole("textbox", { name: "搜索通知" });
+    fireEvent.change(box, { target: { value: "orders" } });
+    expect(await screen.findByText("Orders sync stopped")).toBeTruthy();
+    expect(screen.queryByText("全部标为已读")).toBeNull();
+
+    const pending = deferred<NotificationPage>();
+    api.listNotifications.mockReturnValue(pending.promise);
+    fireEvent.change(box, { target: { value: "" } });
+    await waitFor(() =>
+      expect(api.listNotifications).toHaveBeenLastCalledWith("all", null, undefined, {
+        keyword: "",
+        source: undefined,
+      }),
+    );
+    expect(screen.queryByText("全部标为已读")).toBeNull();
+
+    await act(async () => pending.resolve(page([failedBuild, closedRequest, unknownKind])));
+    fireEvent.click(await screen.findByText("全部标为已读"));
+    await waitFor(() => expect(api.markAllNotificationsRead).toHaveBeenCalledWith("12"));
+    expect(api.markAllNotificationsRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers emptying the trash only once the trash has loaded", async () => {
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    await screen.findByText("全部标为已读");
+
+    const pending = deferred<NotificationPage>();
+    api.listNotifications.mockReturnValue(pending.promise);
+    fireEvent.click(screen.getByText("回收站"));
+    await waitFor(() =>
+      expect(api.listNotifications).toHaveBeenLastCalledWith("trash", null, undefined, {
+        keyword: "",
+        source: undefined,
+      }),
+    );
+    expect(screen.queryByText("清空回收站")).toBeNull();
+    expect(screen.queryByText("全部标为已读")).toBeNull();
+
+    const trashed = note({
+      deleted_at: "2026-12-12T00:00:00Z",
+      fallback_title: "Deleted thing",
+      id: "8",
+      kind: "ee-thing.x.y",
+    });
+    await act(async () => pending.resolve(page([trashed])));
+    expect(await screen.findByText("Deleted thing")).toBeTruthy();
+    expect(screen.getByText("清空回收站")).toBeTruthy();
   });
 
   it("does not follow a link that leaves Studio", async () => {

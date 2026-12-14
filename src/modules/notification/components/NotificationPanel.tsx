@@ -5,8 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { DownOutlined, MoreOutlined, RightOutlined } from "@ant-design/icons";
-import { Button, Dropdown, Popconfirm, Segmented, Spin, Tag } from "antd";
+import { DownOutlined, MoreOutlined, RightOutlined, SearchOutlined } from "@ant-design/icons";
+import { Button, Dropdown, Input, Popconfirm, Segmented, Select, Spin, Tag } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ import { foldNotifications } from "@/modules/notification/lib/fold";
 import {
   notificationActionLabel,
   notificationKindName,
+  notificationSources,
   notificationTitle,
 } from "@/modules/notification/lib/notification-text";
 import { daysLeft, timeAgo } from "@/modules/notification/lib/time";
@@ -35,6 +36,7 @@ import type {
   AppNotification,
   NotificationAction,
   NotificationFilter,
+  NotificationSearch,
 } from "@/modules/notification/types/notification";
 
 import styles from "./NotificationPanel.module.css";
@@ -59,6 +61,9 @@ function inAppPath(link: string | null | undefined): link is string {
   return typeof link === "string" && link.startsWith("/") && !link.startsWith("//");
 }
 
+/** How long typing pauses before the list is searched. */
+const searchDelayMs = 300;
+
 function olderThan(id: string, other: string) {
   return BigInt(id) < BigInt(other);
 }
@@ -82,6 +87,22 @@ export function NotificationPanel({
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [keywordInput, setKeywordInput] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [source, setSource] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(keywordInput.trim()), searchDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [keywordInput]);
+  const search = useMemo<NotificationSearch>(() => ({ keyword, source }), [keyword, source]);
+  /*
+    The service applies a search to the list only: marking seen, "mark all read" and emptying the
+    trash act on every notification up to an id, so they would reach notifications the search hides.
+    While searching, the list is not marked seen and those two buttons are hidden; they come back
+    only once the page of the cleared search has replaced the matches.
+  */
+  const searching = keyword !== "" || source !== undefined;
+  const [listedFromSearch, setListedFromSearch] = useState(false);
   const entriesRef = useRef(entries);
   useEffect(() => {
     entriesRef.current = entries;
@@ -106,7 +127,7 @@ export function NotificationPanel({
       const request = ++requestRef.current;
       if (!keepOlder) setLoading(true);
       try {
-        const page = await listNotifications(view);
+        const page = await listNotifications(view, null, undefined, search);
         if (request !== requestRef.current) return;
         const oldestListed = page.entries.at(-1)?.id;
         const older =
@@ -114,9 +135,10 @@ export function NotificationPanel({
             ? entriesRef.current.filter((item) => olderThan(item.id, oldestListed))
             : [];
         setEntries([...page.entries, ...older]);
+        setListedFromSearch(searching);
         if (older.length === 0) setNextCursor(page.next_cursor);
         setFailed(false);
-        if (view === "all") markSeen(page.entries);
+        if (view === "all" && !searching) markSeen(page.entries);
       } catch {
         if (request !== requestRef.current) return;
         if (!keepOlder) {
@@ -128,7 +150,7 @@ export function NotificationPanel({
         if (request === requestRef.current) setLoading(false);
       }
     },
-    [markSeen],
+    [markSeen, search, searching],
   );
 
   useEffect(() => {
@@ -150,7 +172,7 @@ export function NotificationPanel({
     setLoadingMore(true);
     const request = requestRef.current;
     try {
-      const page = await listNotifications(filter, nextCursor);
+      const page = await listNotifications(filter, nextCursor, undefined, search);
       if (request !== requestRef.current) return;
       setEntries((current) => [...current, ...page.entries]);
       setNextCursor(page.next_cursor);
@@ -432,7 +454,11 @@ export function NotificationPanel({
       );
     }
     if (entries.length === 0) {
-      return <div className={styles.state}>{t(`notificationCenter.empty.${filter}`)}</div>;
+      return (
+        <div className={styles.state}>
+          {searching ? t("notificationCenter.noMatches") : t(`notificationCenter.empty.${filter}`)}
+        </div>
+      );
     }
     return (
       <>
@@ -454,18 +480,19 @@ export function NotificationPanel({
     );
   };
 
+  /** The batch buttons act up to the newest listed id: only on a whole view, loaded. */
+  const batchActions = notificationsAvailable && !loading && !searching && !listedFromSearch;
+
   return (
     <div className={styles.panel}>
       <div className={styles.header}>
         <strong>{t("notificationCenter.title")}</strong>
-        {notificationsAvailable &&
-        filter !== "trash" &&
-        entries.some((item) => item.read_at === null) ? (
+        {batchActions && filter !== "trash" && entries.some((item) => item.read_at === null) ? (
           <Button onClick={markAllRead} size="small" type="link">
             {t("notificationCenter.markAllRead")}
           </Button>
         ) : null}
-        {notificationsAvailable && filter === "trash" && entries.length > 0 ? (
+        {batchActions && filter === "trash" && entries.length > 0 ? (
           <Popconfirm
             cancelText={t("notificationCenter.cancel")}
             description={t("notificationCenter.emptyTrashConfirmContent")}
@@ -514,6 +541,30 @@ export function NotificationPanel({
             ]}
             value={filter}
           />
+          <div className={styles.search}>
+            <Input
+              allowClear
+              aria-label={t("notificationCenter.search")}
+              className={styles.keyword}
+              maxLength={100}
+              onChange={(event) => setKeywordInput(event.target.value)}
+              placeholder={t("notificationCenter.searchPlaceholder")}
+              prefix={<SearchOutlined aria-hidden />}
+              size="small"
+              value={keywordInput}
+            />
+            <Select<string>
+              allowClear
+              aria-label={t("notificationCenter.source")}
+              className={styles.source}
+              onChange={(value) => setSource(value ?? undefined)}
+              options={notificationSources(i18n)}
+              placeholder={t("notificationCenter.allSources")}
+              popupMatchSelectWidth={false}
+              size="small"
+              value={source}
+            />
+          </div>
           <div className={styles.body}>{renderList()}</div>
         </>
       ) : null}

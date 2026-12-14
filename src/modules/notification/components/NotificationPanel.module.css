@@ -58,6 +58,21 @@
   flex: 0 0 auto;
 }
 
+.search {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.keyword {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.source {
+  flex: 0 0 112px;
+}
+
 .body {
   max-height: min(480px, calc(100vh - 220px));
   overflow-y: auto;
