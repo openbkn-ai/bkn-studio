@@ -75,6 +75,11 @@ export const notificationEnUS = {
       },
     },
   },
+  notificationSource: {
+    "vega-backend": "Data tasks",
+    "bkn-safe": "Permission requests",
+    "agent-retrieval": "Agent permissions",
+  },
   notificationCenter: {
     title: "Notifications",
     bell: "Notifications",
@@ -120,6 +125,11 @@ export const notificationEnUS = {
     collapse: "Collapse",
     groupDelete: "Delete group",
     unavailable: "Notifications are unavailable",
+    search: "Search notifications",
+    searchPlaceholder: "Search names",
+    source: "Source",
+    allSources: "All sources",
+    noMatches: "No matching notifications",
     more: "More actions",
   },
 };

@@ -12,13 +12,16 @@ type Reply = (method: string, url: string) => Promise<unknown>;
 
 const httpState = vi.hoisted(() => {
   const reply: Reply = () => Promise.resolve({ data: { unseen_count: 1, unread_count: 2 } });
-  return { calls: [] as { method: string; url: string; body?: unknown }[], reply };
+  return {
+    calls: [] as { method: string; url: string; body?: unknown; params?: unknown }[],
+    reply,
+  };
 });
 
 vi.mock("@/framework/request/http", () => ({
   http: {
-    get: (url: string) => {
-      httpState.calls.push({ method: "GET", url });
+    get: (url: string, config?: { params?: unknown }) => {
+      httpState.calls.push({ method: "GET", url, params: config?.params });
       return httpState.reply("GET", url);
     },
     post: (url: string, body: unknown) => {
@@ -51,6 +54,17 @@ describe("notification service", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("sends a search only when there is one", async () => {
+    const { listNotifications } = await service();
+    httpState.reply = () => Promise.resolve({ data: { entries: [], next_cursor: null, total: 0 } });
+    await listNotifications("all", null, 20, { keyword: "  订单 ", source: "vega-backend" });
+    await listNotifications("trash", "c1", 20, { keyword: "   " });
+    expect(httpState.calls.map((call) => call.params)).toEqual([
+      { filter: "all", limit: 20, q: "订单", source: "vega-backend" },
+      { cursor: "c1", filter: "trash", limit: 20 },
+    ]);
   });
 
   it("reads the counts", async () => {

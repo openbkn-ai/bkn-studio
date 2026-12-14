@@ -33,6 +33,12 @@ export type AppNotification = {
   expire_at: string | null;
 };
 
+/** Narrows a list: a keyword over the names a notification carries, and one publishing service. */
+export type NotificationSearch = {
+  keyword?: string;
+  source?: string;
+};
+
 export type NotificationPage = {
   entries: AppNotification[];
   total: number;
