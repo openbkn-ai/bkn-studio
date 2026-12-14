@@ -14,7 +14,10 @@ const { listBuildTaskPageMock } = vi.hoisted(() => ({ listBuildTaskPageMock: vi.
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
-    t: (key: string, values?: { id?: string }) => (values?.id ? `${key}: ${values.id}` : key),
+    t: (key: string, values?: { field?: string; id?: string }) => {
+      const value = values?.id ?? values?.field;
+      return value ? `${key}: ${value}` : key;
+    },
   }),
 }));
 vi.mock("@/framework/context/use-app-services", () => ({
@@ -39,6 +42,8 @@ vi.mock("@/modules/data-catalog/services/mock-db", () => ({
 vi.mock("@/modules/data-catalog/hooks/use-build-task-actions", () => ({
   useBuildTaskActions: () => ({ pauseOrResume: vi.fn(), remove: vi.fn(), retry: vi.fn() }),
 }));
+
+import { getBuildTask } from "@/modules/data-catalog/services/build-task.service";
 
 import { IndexBuildListScene } from "./IndexBuildListScene";
 
@@ -137,6 +142,35 @@ describe("IndexBuildListScene", () => {
     );
   });
 
+  it("opens the task a link points at and forgets it when the detail closes", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(getBuildTask).mockRejectedValue(new Error("task not found"));
+    render(
+      <MemoryRouter initialEntries={["/?tab=index-build&task_id=gone-task"]}>
+        <IndexBuildListScene />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("task not found")).toBeVisible();
+    expect(getBuildTask).toHaveBeenCalledWith("gone-task", { skipErrorToast: true });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\?tab=index-build$/),
+    );
+    expect(screen.queryByText("task not found")).not.toBeInTheDocument();
+  });
+
+  it("leaves the index build list alone when the link names another tab", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
+    render(
+      <MemoryRouter initialEntries={["/?tab=discover&task_id=discover-task"]}>
+        <IndexBuildListScene />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(listBuildTaskPageMock).toHaveBeenCalled());
+    expect(getBuildTask).not.toHaveBeenCalled();
+  });
+
   it("displays and forwards a key-scoped task filter", async () => {
     listBuildTaskPageMock.mockResolvedValue({
       items: [{ ...runningTask, executeType: "keys", status: "pending" }],
@@ -203,14 +237,8 @@ describe("IndexBuildListScene", () => {
       ),
     ).toBeInTheDocument();
 
-    fireEvent.click(
-      within(screen.getByRole("columnheader", { name: /dataCatalog.build.executeType/ })).getByRole(
-        "button",
-        { name: "filter" },
-      ),
-    );
-    fireEvent.click(await screen.findByText("dataCatalog.build.executeFull"));
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "dataCatalog.build.executeType" }));
+    fireEvent.click(await screen.findByRole("option", { name: "dataCatalog.build.executeFull" }));
     await waitFor(() =>
       expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -224,7 +252,7 @@ describe("IndexBuildListScene", () => {
     );
   });
 
-  it("filters source from the header, resets pagination and keeps the linked plan scope", async () => {
+  it("filters source from the toolbar, resets pagination and keeps the linked plan scope", async () => {
     listBuildTaskPageMock.mockResolvedValue({ items: [runningTask], total: 25 });
     render(
       <MemoryRouter
@@ -237,9 +265,12 @@ describe("IndexBuildListScene", () => {
       </MemoryRouter>,
     );
     await screen.findByText("running-task");
-    expect(
-      screen.queryByRole("combobox", { name: "dataCatalog.buildSchedule.taskSource" }),
-    ).not.toBeInTheDocument();
+    const toolbarSource = screen.getByRole("combobox", {
+      name: "dataCatalog.buildSchedule.taskSource",
+    });
+    expect(toolbarSource.closest(".ant-select")).toHaveTextContent(
+      "dataCatalog.buildSchedule.scheduled",
+    );
     expect(
       screen.queryByRole("textbox", { name: "dataCatalog.buildSchedule.scheduleId" }),
     ).not.toBeInTheDocument();
@@ -253,14 +284,10 @@ describe("IndexBuildListScene", () => {
         expect.anything(),
       ),
     );
-    const header = screen.getByRole("columnheader", {
-      name: /dataCatalog.buildSchedule.taskSource/,
-    });
-    fireEvent.click(within(header).getByRole("button", { name: "filter" }));
+    fireEvent.mouseDown(toolbarSource);
     fireEvent.click(
-      await screen.findByRole("menuitem", { name: "dataCatalog.buildSchedule.manual" }),
+      await screen.findByRole("option", { name: "dataCatalog.buildSchedule.manual" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await waitFor(() =>
       expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -278,9 +305,68 @@ describe("IndexBuildListScene", () => {
     expect(params.get("schedule_id")).toBe("deleted-schedule");
     expect(params.get("trigger_type")).toBe("manual");
     expect(params.get("tab")).toBe("build");
+    expect(toolbarSource.closest(".ant-select")).toHaveTextContent(
+      "dataCatalog.buildSchedule.manual",
+    );
   });
 
-  it("selects and resets the source header filter without changing the linked plan", async () => {
+  it("updates server filters and sorting from the toolbar while keeping the plan scope", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [runningTask], total: 25 });
+    render(
+      <MemoryRouter initialEntries={["/?schedule_id=deleted-schedule"]}>
+        <IndexBuildListScene />
+      </MemoryRouter>,
+    );
+    await screen.findByText("running-task");
+
+    const table = screen.getByRole("table");
+    expect(within(table).queryAllByRole("button", { name: "filter" })).toHaveLength(0);
+    const createdAt = within(table).getByRole("columnheader", { name: "dataConnect.createTime" });
+    expect(createdAt).not.toHaveAttribute("tabindex");
+    expect(createdAt).toHaveAttribute("aria-sort", "descending");
+
+    const source = screen.getByRole("combobox", { name: "dataCatalog.buildSchedule.taskSource" });
+    fireEvent.mouseDown(source);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "dataCatalog.buildSchedule.scheduled" }),
+    );
+    await waitFor(() =>
+      expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scheduleId: "deleted-schedule", triggerType: "scheduled" }),
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.click(screen.getByTitle("2"));
+    await waitFor(() =>
+      expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+        expect.anything(),
+      ),
+    );
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "dataCatalog.taskManagement.sort.asc: dataCatalog.task.fields.lastProgressTime",
+      }),
+    );
+    await waitFor(() =>
+      expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          direction: "asc",
+          page: 1,
+          scheduleId: "deleted-schedule",
+          sort: "last_progress_time",
+          triggerType: "scheduled",
+        }),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("selects and clears the source toolbar filter without changing the linked plan", async () => {
     listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
     render(
       <MemoryRouter initialEntries={["/?schedule_id=deleted-schedule"]}>
@@ -289,14 +375,11 @@ describe("IndexBuildListScene", () => {
       </MemoryRouter>,
     );
     await screen.findByText("dataCatalog.task.empty");
-    const header = screen.getByRole("columnheader", {
-      name: /dataCatalog.buildSchedule.taskSource/,
-    });
-    fireEvent.click(within(header).getByRole("button", { name: "filter" }));
+    const source = screen.getByRole("combobox", { name: "dataCatalog.buildSchedule.taskSource" });
+    fireEvent.mouseDown(source);
     fireEvent.click(
-      await screen.findByRole("menuitem", { name: "dataCatalog.buildSchedule.scheduled" }),
+      await screen.findByRole("option", { name: "dataCatalog.buildSchedule.scheduled" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await waitFor(() =>
       expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -307,9 +390,8 @@ describe("IndexBuildListScene", () => {
         expect.anything(),
       ),
     );
-    fireEvent.click(within(header).getByRole("button", { name: "filter" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Reset" }));
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    fireEvent.mouseDown(source);
+    fireEvent.click(await screen.findByRole("option", { name: "common.all" }));
     await waitFor(() =>
       expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -323,6 +405,31 @@ describe("IndexBuildListScene", () => {
     const params = new URLSearchParams(screen.getByTestId("location").textContent ?? "");
     expect(params.has("trigger_type")).toBe(false);
     expect(params.get("schedule_id")).toBe("deleted-schedule");
+  });
+
+  it("reloads the last valid build task page and preserves the schedule scope", async () => {
+    const lastTask = { ...runningTask, id: "last-page-task" };
+    listBuildTaskPageMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({ items: [page === 1 ? runningTask : lastTask], total: 11 }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/?schedule_id=review-schedule"]}>
+        <IndexBuildListScene />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTitle("2"));
+    await screen.findByText(lastTask.id);
+    listBuildTaskPageMock
+      .mockResolvedValueOnce({ items: [], total: 10 })
+      .mockResolvedValue({ items: [runningTask], total: 10 });
+
+    fireEvent.click(screen.getByRole("button", { name: /common\.refresh/ }));
+
+    expect(await screen.findByText(runningTask.id)).toBeVisible();
+    expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 10, scheduleId: "review-schedule" }),
+      { skipErrorToast: true },
+    );
   });
 
   it("ignores an older failed request after a successful refresh", async () => {

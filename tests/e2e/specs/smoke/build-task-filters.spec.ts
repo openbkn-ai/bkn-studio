@@ -7,8 +7,47 @@
 
 import { expect, test } from "@playwright/test";
 
+for (const width of [390, 1440]) {
+  test(`resource build cards keep their alerts inset and history header aligned at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("bkn-studio:locale", "zh-CN"));
+    await page.goto("/studio/data-catalog/resource/res-orders?tab=index&view=tasks");
+
+    const statusHeader = page.getByText("线上索引状态", { exact: true }).locator("../..");
+    const launchCard = statusHeader.locator("..");
+    const warning = launchCard.getByRole("alert").filter({ hasText: "该资源已有进行中的构建任务" });
+    await expect(warning).toBeVisible();
+    const [launchBounds, warningBounds] = await Promise.all([
+      launchCard.boundingBox(),
+      warning.boundingBox(),
+    ]);
+    expect(
+      launchBounds!.y + launchBounds!.height - warningBounds!.y - warningBounds!.height,
+    ).toBeGreaterThanOrEqual(16);
+
+    const historyTitle = page.getByRole("heading", { name: /^构建历史/ });
+    await expect(historyTitle).toHaveText(/构建历史\s*\(\d+\)/);
+    const historyHeader = historyTitle.locator("..");
+    const [historyBounds, headerBounds, statusBackground, historyBackground] = await Promise.all([
+      historyHeader.locator("..").boundingBox(),
+      historyHeader.boundingBox(),
+      statusHeader.evaluate((node) => getComputedStyle(node).backgroundColor),
+      historyHeader.evaluate((node) => getComputedStyle(node).backgroundColor),
+    ]);
+    expect(headerBounds!.x - historyBounds!.x).toBeCloseTo(1, 0);
+    expect(headerBounds!.y - historyBounds!.y).toBeCloseTo(1, 0);
+    expect(historyBounds!.width - headerBounds!.width).toBeCloseTo(2, 0);
+    expect(historyBackground).toBe(statusBackground);
+  });
+}
+
 // Run against a local Studio dev server in mock mode (VITE_USE_MOCK=true).
-for (const path of ["/studio/task-management?tab=index-build"]) {
+for (const path of [
+  "/studio/task-management?tab=index-build",
+  "/studio/data-catalog/resource/res-customers?tab=index&view=tasks",
+]) {
   for (const locale of ["en-US", "zh-CN"]) {
     for (const width of [720, 1280, 1920]) {
       test(`build task filter hit targets: ${path}, ${locale}, ${width}px`, async ({ page }) => {
@@ -20,51 +59,57 @@ for (const path of ["/studio/task-management?tab=index-build"]) {
         await page.goto(path);
         const table = page.locator(".ant-table-content").first();
         await expect(table.locator("tbody tr[data-row-key]").first()).toBeVisible();
-        const headers = table
-          .locator("th")
-          .filter({ has: page.locator(".ant-table-filter-trigger") });
         const english = locale === "en-US";
-        for (const index of [0, 1]) {
-          const header = headers.nth(index);
-          const trigger = header.locator(".ant-table-filter-trigger");
-          await trigger.scrollIntoViewIfNeeded();
-          const title = header.locator(".ant-table-column-title");
-          const geometry = await title.evaluate((element) => {
-            const range = document.createRange();
-            range.selectNodeContents(element);
-            const filter = element
-              .parentElement!.querySelector(".ant-table-filter-trigger")!
-              .getBoundingClientRect();
-            return {
-              filterLeft: filter.left,
-              rights: Array.from(range.getClientRects(), (rect) => rect.right),
-            };
-          });
-          for (const right of geometry.rights)
-            expect(right).toBeLessThanOrEqual(geometry.filterLeft + 1);
-          // A normal pointer click must hit the filter, without forced events.
-          await trigger.click();
-          const dropdown = page.locator(".ant-table-filter-dropdown:visible");
-          await expect(dropdown).toBeVisible();
-          const options = dropdown.locator(".ant-dropdown-menu-item");
-          await (index === 0 ? options.last() : options.first()).click();
-          await dropdown.getByRole("button", { name: english ? "OK" : /^确\s*定$/ }).click();
-          await expect(dropdown).not.toBeVisible();
-          await expect(trigger).toHaveClass(/active/);
-          await trigger.click();
-          await dropdown.getByRole("button", { name: english ? "Reset" : /^重\s*置$/ }).click();
-          await dropdown.getByRole("button", { name: english ? "OK" : /^确\s*定$/ }).click();
-          await expect(dropdown).not.toBeVisible();
-          await expect(trigger).not.toHaveClass(/active/);
+        await expect(
+          table.locator(".ant-table-filter-trigger, .ant-table-column-sorter"),
+        ).toHaveCount(0);
+        const filters = english
+          ? [
+              ["Build mode", "Streaming"],
+              ["Execution", "Full"],
+            ]
+          : [
+              ["构建模式", "流式"],
+              ["执行方式", "全量"],
+            ];
+        for (const [name, value] of filters) {
+          const filter = page.getByRole("combobox", { name, exact: true });
+          const control = page.locator(".ant-select").filter({ has: filter });
+          await control.click();
+          await page.getByRole("option", { name: value, exact: true }).click();
+          await expect(control).toContainText(value);
+          await control.click();
+          const all = english ? "All" : "全部";
+          await page.getByRole("option", { name: all, exact: true }).click();
+          await expect(control).toContainText(all);
           await expect(table.locator("tbody tr[data-row-key]").first()).toBeVisible();
         }
-        const fixed = table.locator("th.ant-table-cell-fix-right").last();
-        const before = await fixed.boundingBox();
-        await table.evaluate((element) => {
-          element.scrollLeft = element.scrollWidth;
+        const sort = page.getByRole("combobox", {
+          name: english ? "Sort by" : "排序",
+          exact: true,
         });
-        const after = await fixed.boundingBox();
-        expect(after!.x).toBeCloseTo(before!.x, 0);
+        await page.locator(".ant-select").filter({ has: sort }).click();
+        await page
+          .getByRole("option", {
+            name: english ? "Created at, ascending" : "创建时间升序",
+            exact: true,
+          })
+          .click();
+        await expect(
+          table.getByRole("columnheader", {
+            name: english ? "Created at" : "创建时间",
+            exact: true,
+          }),
+        ).toHaveAttribute("aria-sort", "ascending");
+        if (path.startsWith("/studio/task-management")) {
+          const fixed = table.locator("th.ant-table-cell-fix-right").last();
+          const before = await fixed.boundingBox();
+          await table.evaluate((element) => {
+            element.scrollLeft = element.scrollWidth;
+          });
+          const after = await fixed.boundingBox();
+          expect(after!.x).toBeCloseTo(before!.x, 0);
+        }
       });
     }
   }

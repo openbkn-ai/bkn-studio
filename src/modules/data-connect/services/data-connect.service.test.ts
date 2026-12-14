@@ -138,6 +138,7 @@ describe("data-connect.service · test connection", () => {
       keyword: "orders",
       page: 2,
       pageSize: 10,
+      searchDescription: false,
       type: "physical",
     });
   });
@@ -173,6 +174,7 @@ describe("data-connect.service · test connection", () => {
       keyword: "",
       page: 1,
       pageSize: 10,
+      searchDescription: false,
       type: "physical",
     });
   });

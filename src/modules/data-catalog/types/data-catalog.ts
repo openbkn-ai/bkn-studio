@@ -132,7 +132,7 @@ export type ResourceListQuery = {
   limit?: number;
   offset?: number;
   schema?: string;
-  sort?: "name";
+  sort?: "name" | "create_time" | "update_time";
   status?: ResourceStatus;
 };
 

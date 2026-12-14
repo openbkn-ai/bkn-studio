@@ -5,14 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  DeleteOutlined,
-  EllipsisOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-} from "@ant-design/icons";
-import { Alert, Dropdown, Input, Select, Switch, Tabs, type MenuProps } from "antd";
-import type { ColumnsType, TableProps } from "antd/es/table";
+import { EllipsisOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import { Alert, Dropdown, Input, Select, Switch, Tabs, Tooltip, type MenuProps } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -36,6 +31,7 @@ import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
 import { LightStatusTag, type LightStatusTone } from "@/framework/ui/common/LightStatusTag";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
+import { getLastTablePage } from "@/framework/ui/common/table-pagination";
 import { getCatalog, hasCatalogOperation } from "@/shared/catalog";
 import {
   createDataConnectDiscoverSchedule,
@@ -71,6 +67,11 @@ import { DataConnectPageHeader } from "@/modules/data-connect/components/DataCon
 import taskStyles from "@/framework/ui/common/TaskDetailDrawer.module.css";
 
 import { ScheduleRunResultView } from "@/shared/schedule";
+import {
+  TaskManagementToolbar,
+  type TaskFilterValues,
+} from "@/shared/task-management/TaskManagementToolbar";
+import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
 
 import { supportsCatalogDiscovery } from "../lib/catalog-discovery";
 import { listDataConnectConnectorTypes } from "../services/data-connect.service";
@@ -83,6 +84,24 @@ type ScheduleModalState =
 type EnabledFilterValue = "all" | "disabled" | "enabled";
 type TaskStatusFilterValue = DataConnectDiscoverTaskStatus[];
 type TaskTriggerTypeFilterValue = "all" | DataConnectDiscoverTask["triggerType"];
+type TaskScheduleScope = Pick<DataConnectDiscoverSchedule, "catalogId" | "id" | "name">;
+
+const DISCOVER_STRATEGIES = ["full_sync", "create_only", "cleanup_only", "count_only"] as const;
+
+const SCHEDULE_SORTS = {
+  "name:asc": { sort: "name", direction: "asc" },
+  "name:desc": { sort: "name", direction: "desc" },
+  "next_run:asc": { sort: "next_run", direction: "asc" },
+  "next_run:desc": { sort: "next_run", direction: "desc" },
+  "update_time:asc": { sort: "update_time", direction: "asc" },
+  "update_time:desc": { sort: "update_time", direction: "desc" },
+} as const;
+
+const SCHEDULE_SORT_LABELS = {
+  name: "common.name",
+  next_run: "dataConnect.discoverNextRun",
+  update_time: "dataConnect.updateTime",
+} as const;
 
 function renderTableTime(value?: number) {
   return <span className={styles.timeText}>{formatDiscoverTaskTime(value)}</span>;
@@ -135,6 +154,7 @@ const DISCOVER_TASK_STATUS_TONES: Record<DataConnectDiscoverTaskStatus, LightSta
 export function DataConnectDiscoverScene({
   activeTab: controlledActiveTab,
   catalogId,
+  taskScheduleId: controlledTaskScheduleId,
   onBackToConnections,
   onTabChange,
 }: DataConnectDiscoverSceneProps) {
@@ -143,10 +163,17 @@ export function DataConnectDiscoverScene({
   const navigate = useNavigate();
   const [internalActiveTab, setInternalActiveTab] = useState<DataConnectDiscoverTab>("tasks");
   const activeTab = controlledActiveTab ?? internalActiveTab;
+  const [selectedScope, setSelectedScope] = useState<TaskScheduleScope>();
+  const currentScope = selectedScope?.catalogId === catalogId ? selectedScope : undefined;
+  const taskScheduleId =
+    controlledTaskScheduleId === undefined
+      ? currentScope?.id
+      : (controlledTaskScheduleId ?? undefined);
   const changeActiveTab = useCallback(
-    (nextTab: DataConnectDiscoverTab) => {
+    (nextTab: DataConnectDiscoverTab, schedule?: TaskScheduleScope) => {
       setInternalActiveTab(nextTab);
-      onTabChange?.(nextTab);
+      setSelectedScope(schedule);
+      onTabChange?.(nextTab, schedule?.id);
     },
     [onTabChange],
   );
@@ -154,6 +181,9 @@ export function DataConnectDiscoverScene({
   const debouncedKeyword = useDebouncedValue(keyword.trim());
   const selectedCatalogId = catalogId;
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilterValue>("all");
+  const [scheduleStrategyFilter, setScheduleStrategyFilter] =
+    useState<DataConnectDiscoverStrategy>();
+  const [scheduleSorting, setScheduleSorting] = useState<keyof typeof SCHEDULE_SORTS>("name:asc");
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskStatusFilterValue>([]);
   const [taskTriggerTypeFilter, setTaskTriggerTypeFilter] =
     useState<TaskTriggerTypeFilterValue>("all");
@@ -169,6 +199,8 @@ export function DataConnectDiscoverScene({
   const [taskPage, setTaskPage] = useState(1);
   const [taskPageSize, setTaskPageSize] = useState(10);
   const [taskTotal, setTaskTotal] = useState(0);
+  const [scheduleRefreshVersion, setScheduleRefreshVersion] = useState(0);
+  const [taskRefreshVersion, setTaskRefreshVersion] = useState(0);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
@@ -231,7 +263,7 @@ export function DataConnectDiscoverScene({
           message.success(t("common.success"));
         }
         setSelectedTaskKeys([]);
-        await loadTasks();
+        setTaskRefreshVersion((version) => version + 1);
       },
     });
   };
@@ -329,12 +361,16 @@ export function DataConnectDiscoverScene({
           keyword: debouncedKeyword,
           page: schedulePage,
           pageSize: schedulePageSize,
+          ...SCHEDULE_SORTS[scheduleSorting],
+          strategy: scheduleStrategyFilter,
         },
         { skipErrorToast: true },
       );
       if (!isCurrentRequest()) return;
       setSchedules(result.items);
       setScheduleTotal(result.total);
+      const lastPage = getLastTablePage(result.total, schedulePageSize);
+      if (schedulePage > lastPage) setSchedulePage(lastPage);
     } catch (error) {
       if (!isCurrentRequest()) return;
       setSchedules([]);
@@ -345,7 +381,15 @@ export function DataConnectDiscoverScene({
         setLoadingSchedules(false);
       }
     }
-  }, [debouncedKeyword, enabledFilter, schedulePage, schedulePageSize, selectedCatalogId]);
+  }, [
+    debouncedKeyword,
+    enabledFilter,
+    schedulePage,
+    schedulePageSize,
+    scheduleSorting,
+    scheduleStrategyFilter,
+    selectedCatalogId,
+  ]);
 
   const loadTasks = useCallback(async () => {
     const catalogIdentity = catalogInteractionIdentityRef.current;
@@ -364,6 +408,7 @@ export function DataConnectDiscoverScene({
           page: taskPage,
           pageSize: taskPageSize,
           direction: taskDirection,
+          scheduleId: taskScheduleId,
           sort: taskSort,
           statuses: taskStatusFilter.length === 0 ? undefined : taskStatusFilter,
           strategy: taskStrategyFilter,
@@ -374,6 +419,11 @@ export function DataConnectDiscoverScene({
       if (!isCurrentRequest()) return;
       setTasks(result.items);
       setTaskTotal(result.total);
+      const lastPage = getLastTablePage(result.total, taskPageSize);
+      if (taskPage > lastPage) {
+        setSelectedTaskKeys([]);
+        setTaskPage(lastPage);
+      }
     } catch (error) {
       if (!isCurrentRequest()) return;
       setTasks([]);
@@ -390,51 +440,41 @@ export function DataConnectDiscoverScene({
     taskPageSize,
     taskDirection,
     taskSort,
+    taskScheduleId,
     taskStrategyFilter,
     taskTriggerTypeFilter,
     taskStatusFilter,
   ]);
 
-  const taskSortOrderOf = (key: DataConnectDiscoverTaskSort) =>
-    taskSort === key ? (taskDirection === "asc" ? "ascend" : "descend") : null;
-  const handleTaskTableChange: TableProps<DataConnectDiscoverTaskSummary>["onChange"] = (
-    _pagination,
-    filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action === "filter") {
-      setTaskStrategyFilter(filters.strategy?.[0] as DataConnectDiscoverStrategy | undefined);
-      setTaskTriggerTypeFilter(
-        (filters.triggerType?.[0] as DataConnectDiscoverTaskTriggerType | undefined) ?? "all",
-      );
-      setTaskStatusFilter((filters.status ?? []).map(String) as TaskStatusFilterValue);
-      setSelectedTaskKeys([]);
-      setTaskPage(1);
-      return;
-    }
-    if (extra.action !== "sort") return;
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single?.columnKey || !single.order) {
-      setTaskSort("create_time");
-      setTaskDirection("desc");
-    } else {
-      setTaskSort(single.columnKey as DataConnectDiscoverTaskSort);
-      setTaskDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleTaskFiltersChange = (filters: TaskFilterValues) => {
+    setTaskStrategyFilter(filters.strategy?.[0] as DataConnectDiscoverStrategy | undefined);
+    setTaskTriggerTypeFilter(
+      (filters.triggerType?.[0] as DataConnectDiscoverTaskTriggerType | undefined) ?? "all",
+    );
+    setTaskStatusFilter((filters.status ?? []).map(String) as TaskStatusFilterValue);
     setSelectedTaskKeys([]);
     setTaskPage(1);
   };
 
-  const openTasksForSchedule = useCallback(() => {
-    // Immediate and scheduled scans both use catalog discovery, whose tasks lack schedule_id;
-    // therefore View tasks shows every task for the current connection in the task tab.
+  const handleTaskSortChange = (field: string, order: "asc" | "desc") => {
+    setTaskSort(field as DataConnectDiscoverTaskSort);
+    setTaskDirection(order);
+    setSelectedTaskKeys([]);
+    setTaskPage(1);
+  };
+
+  const openTasksForSchedule = (schedule: TaskScheduleScope) => {
     setTaskStatusFilter([]);
     setTaskStrategyFilter(undefined);
     setTaskTriggerTypeFilter("all");
-    setTaskPage(1);
-    changeActiveTab("tasks");
-  }, [changeActiveTab]);
+    changeActiveTab("tasks", schedule);
+  };
+
+  // Reload through the effects so an async mutation always uses the current query.
+  const refreshLists = useCallback(() => {
+    setScheduleRefreshVersion((version) => version + 1);
+    setTaskRefreshVersion((version) => version + 1);
+  }, []);
 
   const runDiscover = useCallback(
     async (targetCatalogId: string, strategy?: DataConnectDiscoverSchedule["strategy"]) => {
@@ -450,10 +490,10 @@ export function DataConnectDiscoverScene({
       void message.success(t("dataConnect.discoverTriggerSuccess"));
       setDetailTaskId(result.id);
       changeActiveTab("tasks");
-      await Promise.all([loadSchedules(), loadTasks()]);
+      refreshLists();
       return result;
     },
-    [changeActiveTab, loadSchedules, loadTasks, message, t],
+    [changeActiveTab, message, refreshLists, t],
   );
 
   useEffect(() => {
@@ -477,6 +517,7 @@ export function DataConnectDiscoverScene({
     setTaskStrategyFilter(undefined);
     setTaskTriggerTypeFilter("all");
     setTaskPage(1);
+    setSelectedScope(undefined);
     setScheduleModalState(null);
     setScheduleModalSubmitting(false);
     setEditingSchedule(null);
@@ -486,16 +527,24 @@ export function DataConnectDiscoverScene({
   }, [selectedCatalogId]);
 
   useEffect(() => {
+    taskRequestIdRef.current += 1;
+    setTasks([]);
+    setTaskTotal(0);
+    setSelectedTaskKeys([]);
+    setTaskPage(1);
+  }, [taskScheduleId]);
+
+  useEffect(() => {
     if (catalogAccessConfirmed) {
       void loadSchedules();
     }
-  }, [catalogAccessConfirmed, loadSchedules]);
+  }, [catalogAccessConfirmed, loadSchedules, scheduleRefreshVersion]);
 
   useEffect(() => {
     if (catalogAccessConfirmed) {
       void loadTasks();
     }
-  }, [catalogAccessConfirmed, loadTasks]);
+  }, [catalogAccessConfirmed, loadTasks, taskRefreshVersion]);
 
   const scheduleColumns: ColumnsType<DataConnectDiscoverSchedule> = [
     {
@@ -518,7 +567,7 @@ export function DataConnectDiscoverScene({
     {
       dataIndex: "enabled",
       width: 96,
-      title: t("common.status"),
+      title: t("dataConnect.discoverStatusFilter"),
       render: (value: boolean, record) => (
         <PermissionGate permissions="catalog:task_manage">
           <Switch
@@ -545,7 +594,7 @@ export function DataConnectDiscoverScene({
                     await setDataConnectDiscoverScheduleEnabled(record.id, checked);
                     if (catalogInteractionIdentityRef.current !== catalogIdentity) return;
                     message.success(t("common.success"));
-                    await Promise.all([loadSchedules(), loadTasks()]);
+                    refreshLists();
                   } catch (error) {
                     if (catalogInteractionIdentityRef.current !== catalogIdentity) return;
                     void message.error(extractRequestErrorMessage(error));
@@ -597,7 +646,7 @@ export function DataConnectDiscoverScene({
             key: "view",
             label: t("dataConnect.discoverViewTasks"),
             onClick: () => {
-              openTasksForSchedule();
+              openTasksForSchedule(record);
             },
           },
         ];
@@ -661,7 +710,7 @@ export function DataConnectDiscoverScene({
                       await deleteDataConnectDiscoverSchedule(record.id);
                       if (catalogInteractionIdentityRef.current !== catalogIdentity) return;
                       void message.success(t("common.success"));
-                      await Promise.all([loadSchedules(), loadTasks()]);
+                      refreshLists();
                     } catch (error) {
                       if (catalogInteractionIdentityRef.current === catalogIdentity) throw error;
                     }
@@ -714,11 +763,10 @@ export function DataConnectDiscoverScene({
         ),
     },
     {
-      className: styles.taskFilterHeader,
       dataIndex: "strategy",
       title: t("dataConnect.discoverStrategy"),
       width: 180,
-      filters: ["full_sync", "create_only", "cleanup_only", "count_only"].map((value) => ({
+      filters: DISCOVER_STRATEGIES.map((value) => ({
         text: t(`dataConnect.discoverStrategies.${value}`),
         value,
       })),
@@ -728,7 +776,6 @@ export function DataConnectDiscoverScene({
         t(`dataConnect.discoverStrategies.${value}`),
     },
     {
-      className: styles.taskFilterHeader,
       dataIndex: "triggerType",
       title: t("dataConnect.discoverTriggerType"),
       width: 150,
@@ -780,7 +827,6 @@ export function DataConnectDiscoverScene({
       title: t("dataConnect.discoverLastProgressTime"),
       width: 180,
       sorter: true,
-      sortOrder: taskSortOrderOf("last_progress_time"),
       render: renderTableTime,
     },
     {
@@ -789,7 +835,6 @@ export function DataConnectDiscoverScene({
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: taskSortOrderOf("finish_time"),
       render: renderTableTime,
     },
     {
@@ -798,7 +843,6 @@ export function DataConnectDiscoverScene({
       title: t("dataCatalog.task.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: taskSortOrderOf("create_time"),
       render: renderTableTime,
     },
     {
@@ -839,7 +883,7 @@ export function DataConnectDiscoverScene({
                         if (catalogInteractionIdentityRef.current !== catalogIdentity) return;
                         void message.success(t("common.success"));
                         if (detailTaskId === record.id) setDetailTaskId(null);
-                        await loadTasks();
+                        setTaskRefreshVersion((version) => version + 1);
                       } catch (error) {
                         if (catalogInteractionIdentityRef.current === catalogIdentity) throw error;
                       }
@@ -920,7 +964,7 @@ export function DataConnectDiscoverScene({
       setScheduleModalState(null);
       setEditingSchedule(null);
       void message.success(t("common.success"));
-      await Promise.all([loadSchedules(), loadTasks()]);
+      refreshLists();
     } catch (error) {
       if (editingScheduleIdentityRef.current !== submittedScheduleIdentity) {
         return;
@@ -956,65 +1000,98 @@ export function DataConnectDiscoverScene({
     void navigate("/data-connect");
   };
 
+  const openCreateSchedule = () => {
+    setEditingSchedule(null);
+    setScheduleModalState({ mode: "create" });
+  };
+
+  const scheduleSearchLabel = t("dataConnect.discoverSearchPlaceholder");
+  const scheduleStatusLabel = t("dataConnect.discoverStatusFilter");
+  const scheduleStrategyLabel = t("dataConnect.discoverStrategy");
+  const sortLabel = t("dataCatalog.taskManagement.sort.label");
+  const scheduleSortOptions = Object.entries(SCHEDULE_SORTS).map(
+    ([value, { sort, direction }]) => ({
+      value,
+      label: t("dataCatalog.taskManagement.sort." + direction, {
+        field: t(SCHEDULE_SORT_LABELS[sort]),
+      }),
+    }),
+  );
+
   const schedulesPanel = (
     <div className={styles.tabPanel}>
-      <div className={styles.operationBar}>
-        <div className={styles.operationPrimary}>
-          <div className={styles.toolbarActions}>
-            <PermissionGate permissions="catalog:task_manage">
-              <AppButton
-                onClick={() => {
-                  setEditingSchedule(null);
-                  setScheduleModalState({ mode: "create" });
-                }}
-                type="primary"
-              >
-                {t("dataConnect.discoverCreate")}
-              </AppButton>
-            </PermissionGate>
-            <AppButton
-              icon={<ReloadOutlined />}
-              onClick={() => {
-                void loadSchedules();
-              }}
-            >
-              {t("common.refresh")}
-            </AppButton>
-          </div>
-        </div>
-        <div className={styles.toolbarFilters}>
-          <Input
-            allowClear
-            className={styles.searchInput}
-            onChange={(event) => {
-              setKeyword(event.target.value);
-              setSchedulePage(1);
-            }}
-            onPressEnter={(event) => {
-              setKeyword(event.currentTarget.value);
-              setSchedulePage(1);
-            }}
-            placeholder={t("dataConnect.discoverSearchPlaceholder")}
-            prefix={<SearchOutlined className={styles.searchIcon} />}
-            value={keyword}
+      <div className={styles.toolbar}>
+        <PermissionGate permissions="catalog:task_manage">
+          <AppButton onClick={openCreateSchedule} type="primary">
+            {t("dataConnect.discoverCreate")}
+          </AppButton>
+        </PermissionGate>
+        <Tooltip title={t("common.refresh")}>
+          <AppButton
+            aria-label={t("common.refresh")}
+            icon={<ReloadOutlined aria-hidden />}
+            onClick={() => void loadSchedules()}
           />
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>{t("dataConnect.discoverStatusFilter")}</span>
-            <Select
-              className={styles.filterSelect}
-              onChange={(value: EnabledFilterValue) => {
-                setEnabledFilter(value);
-                setSchedulePage(1);
-              }}
-              options={[
-                { label: t("common.all"), value: "all" },
-                { label: t("common.enabled"), value: "enabled" },
-                { label: t("common.disabled"), value: "disabled" },
-              ]}
-              value={enabledFilter}
-            />
-          </div>
-        </div>
+        </Tooltip>
+        <Input
+          allowClear
+          aria-label={scheduleSearchLabel}
+          className={styles.searchInput}
+          onChange={(event) => {
+            setKeyword(event.target.value);
+            setSchedulePage(1);
+          }}
+          placeholder={scheduleSearchLabel}
+          prefix={<SearchOutlined aria-hidden className={styles.searchIcon} />}
+          type="search"
+          value={keyword}
+        />
+        <Select<EnabledFilterValue>
+          aria-label={scheduleStatusLabel}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setEnabledFilter(value);
+            setSchedulePage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "all" },
+            { label: t("common.enabled"), value: "enabled" },
+            { label: t("common.disabled"), value: "disabled" },
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{scheduleStatusLabel}</span>}
+          value={enabledFilter}
+        />
+        <Select<DataConnectDiscoverStrategy | "">
+          aria-label={scheduleStrategyLabel}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setScheduleStrategyFilter(value || undefined);
+            setSchedulePage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "" },
+            ...DISCOVER_STRATEGIES.map((value) => ({
+              label: t(`dataConnect.discoverStrategies.${value}`),
+              value,
+            })),
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{scheduleStrategyLabel}</span>}
+          value={scheduleStrategyFilter ?? ""}
+        />
+        <Select<keyof typeof SCHEDULE_SORTS>
+          aria-label={sortLabel}
+          className={styles.sortSelect}
+          onChange={(value) => {
+            setScheduleSorting(value);
+            setSchedulePage(1);
+          }}
+          options={scheduleSortOptions}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{sortLabel}</span>}
+          value={scheduleSorting}
+        />
       </div>
       <TableSurface className={styles.panelSection}>
         {scheduleError ? (
@@ -1028,12 +1105,7 @@ export function DataConnectDiscoverScene({
           <EmptyStatePanel
             action={
               <PermissionGate permissions="catalog:task_manage">
-                <AppButton
-                  onClick={() => {
-                    setScheduleModalState({ mode: "create" });
-                  }}
-                  type="primary"
-                >
+                <AppButton onClick={openCreateSchedule} type="primary">
                   {t("dataConnect.discoverCreate")}
                 </AppButton>
               </PermissionGate>
@@ -1068,44 +1140,47 @@ export function DataConnectDiscoverScene({
     </div>
   );
 
+  const taskScheduleName =
+    currentScope?.id === taskScheduleId
+      ? currentScope?.name
+      : schedules.find((schedule) => schedule.id === taskScheduleId)?.name;
+
   const tasksPanel = (
     <div className={styles.tabPanel}>
-      <div className={styles.operationBar}>
-        <div className={styles.operationPrimary}>
-          <div className={`${styles.toolbarActions} ${styles.taskActionsRight}`}>
-            <PermissionGate permissions="catalog:task_manage">
-              <AppButton
-                onClick={() => {
-                  setRunNowOpen(true);
-                }}
-                type="primary"
-              >
-                {t("dataConnect.discoverRunNow")}
-              </AppButton>
-            </PermissionGate>
-            <AppButton
-              icon={<ReloadOutlined />}
-              onClick={() => {
-                void loadTasks();
-              }}
-            >
-              {t("common.refresh")}
-            </AppButton>
-            <PermissionGate permissions="catalog:task_manage">
-              <AppButton
-                danger
-                disabled={batchDeleteTaskTargets.length === 0}
-                icon={<DeleteOutlined />}
-                onClick={handleBatchDeleteTasks}
-              >
-                {batchDeleteTaskTargets.length > 0
-                  ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTaskTargets.length})`
-                  : t("dataCatalog.task.batchDelete")}
-              </AppButton>
-            </PermissionGate>
-          </div>
+      {taskScheduleId ? (
+        <div className={styles.filterChipBar}>
+          <span>
+            {t("dataConnect.discoverSelectedSchedule", {
+              name: taskScheduleName ?? taskScheduleId,
+            })}
+          </span>
+          <AppButton
+            className={styles.clearScope}
+            onClick={() => changeActiveTab("tasks")}
+            size="small"
+            type="link"
+          >
+            {t("dataConnect.discoverClearSelection")}
+          </AppButton>
         </div>
-      </div>
+      ) : null}
+      <TaskManagementToolbar
+        batchDeleteCount={batchDeleteTaskTargets.length}
+        columns={taskColumns}
+        direction={taskDirection}
+        onBatchDelete={canManageCatalogTasks ? handleBatchDeleteTasks : undefined}
+        onFilterChange={handleTaskFiltersChange}
+        onRefresh={() => void loadTasks()}
+        onSortChange={handleTaskSortChange}
+        primaryAction={
+          <PermissionGate permissions="catalog:task_manage">
+            <AppButton onClick={() => setRunNowOpen(true)} type="primary">
+              {t("dataConnect.discoverRunNow")}
+            </AppButton>
+          </PermissionGate>
+        }
+        sort={taskSort}
+      />
       <TableSurface className={styles.panelSection}>
         {taskError ? (
           <Alert
@@ -1116,18 +1191,21 @@ export function DataConnectDiscoverScene({
           />
         ) : (
           <AppTable<DataConnectDiscoverTaskSummary>
-            columns={taskColumns}
+            columns={getTaskTableColumns(taskColumns, taskSort, taskDirection)}
             dataSource={tasks}
             locale={{
               emptyText: (
                 <EmptyStatePanel
-                  description={t("dataConnect.discoverTaskEmptyDescription")}
+                  description={t(
+                    taskScheduleId
+                      ? "dataConnect.discoverTaskEmptyByScheduleDescription"
+                      : "dataConnect.discoverTaskEmptyDescription",
+                  )}
                   title={t("dataConnect.discoverTaskEmpty")}
                 />
               ),
             }}
             loading={loadingTasks}
-            onChange={handleTaskTableChange}
             pagination={false}
             rowKey="id"
             scroll={{ x: 1800 }}

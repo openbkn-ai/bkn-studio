@@ -6,7 +6,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,7 +35,11 @@ vi.mock("@/modules/data-catalog/services/build-task.service", async (importOrigi
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ i18n: { language: "zh-CN" }, t: (key: string) => key }),
+  useTranslation: () => ({
+    i18n: { language: "zh-CN" },
+    t: (key: string, values?: { field?: string }) =>
+      values?.field ? `${key}: ${values.field}` : key,
+  }),
 }));
 
 vi.mock("antd", async (importOriginal) => {
@@ -74,6 +78,7 @@ vi.mock("@/framework/ui/common/AppTable", () => ({
     columns: Array<{
       dataIndex?: string;
       key?: string;
+      onHeaderCell?: (column: { key?: string }) => HTMLAttributes<HTMLSpanElement>;
       render?: (value: unknown, record: BuildTask) => ReactNode;
       title?: ReactNode;
     }>;
@@ -83,7 +88,13 @@ vi.mock("@/framework/ui/common/AppTable", () => ({
     <div>
       <div>
         {columns.map((column) => (
-          <span key={column.key ?? column.dataIndex}>{column.title}</span>
+          <span
+            key={column.key ?? column.dataIndex}
+            role="columnheader"
+            {...column.onHeaderCell?.(column)}
+          >
+            {column.title}
+          </span>
         ))}
       </div>
       {dataSource.flatMap((record) => [
@@ -140,13 +151,13 @@ vi.mock("@/modules/data-catalog/components/BuildSchedulePanel", () => ({
 }));
 vi.mock("@/modules/data-catalog/components/BuildTaskLaunchPanel", () => ({
   BuildTaskLaunchPanel: ({
-    disabled,
+    disabledReason,
     onStarted,
   }: {
-    disabled?: boolean;
+    disabledReason?: string;
     onStarted: () => void;
   }) => (
-    <button disabled={disabled} onClick={onStarted} type="button">
+    <button disabled={Boolean(disabledReason)} onClick={onStarted} type="button">
       start task
     </button>
   ),
@@ -637,7 +648,9 @@ describe("ResourceIndexPanel", () => {
     expect(screen.getByText("dataCatalog.task.statuses.completed").classList).toContain(
       styles.taskSucceeded,
     );
-    expect(screen.getByText("dataCatalog.build.executeType")).toBeTruthy();
+    expect(
+      screen.getByRole("columnheader", { name: "dataCatalog.build.executeType" }),
+    ).toBeVisible();
     expect(screen.getByText("dataCatalog.task.fields.lastProgressTime")).toBeTruthy();
     expect(screen.getByText("dataCatalog.task.finishedAt")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "dataConnect.moreActions" })).toHaveLength(3);
@@ -669,17 +682,19 @@ describe("ResourceIndexPanel", () => {
       expect(
         await screen.findByText(`dataCatalog.buildSchedule.${triggerType ?? "manual"}`),
       ).toBeInTheDocument();
-      const sourceHeader = screen.getByText("dataCatalog.buildSchedule.taskSource");
+      const sourceHeader = screen.getByRole("columnheader", {
+        name: "dataCatalog.buildSchedule.taskSource",
+      });
       expect(sourceHeader.previousElementSibling).toBe(
-        screen.getByText("dataCatalog.build.executeType"),
+        screen.getByRole("columnheader", { name: "dataCatalog.build.executeType" }),
       );
       expect(sourceHeader.nextElementSibling).toBe(
-        screen.getByText("dataCatalog.task.detailSections.status"),
+        screen.getByRole("columnheader", { name: "dataCatalog.task.detailSections.status" }),
       );
     },
   );
 
-  it("loads the selected history page from Vega with the resource filter", async () => {
+  it("paginates, filters and sorts history within the current resource", async () => {
     listBuildTaskPageMock.mockResolvedValue({ items: [], total: 21 });
     render(
       <MemoryRouter>
@@ -714,6 +729,46 @@ describe("ResourceIndexPanel", () => {
           page: 3,
           pageSize: 10,
           resourceId: resource.id,
+        }),
+        { skipErrorToast: true },
+      ),
+    );
+    const createdAt = screen.getByRole("columnheader", { name: "dataConnect.createTime" });
+    expect(createdAt).toHaveAttribute("aria-sort", "descending");
+    expect(createdAt).not.toHaveAttribute("tabindex");
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.buildSchedule.taskSource" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "dataCatalog.buildSchedule.scheduled" }),
+    );
+    await waitFor(() =>
+      expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          page: 1,
+          resourceId: resource.id,
+          triggerType: "scheduled",
+        }),
+        { skipErrorToast: true },
+      ),
+    );
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "dataCatalog.taskManagement.sort.asc: dataCatalog.task.fields.lastProgressTime",
+      }),
+    );
+    await waitFor(() =>
+      expect(listBuildTaskPageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          direction: "asc",
+          resourceId: resource.id,
+          sort: "last_progress_time",
+          triggerType: "scheduled",
         }),
         { skipErrorToast: true },
       ),
@@ -857,7 +912,7 @@ describe("ResourceIndexPanel", () => {
     listBuildTaskPageMock.mockImplementation(({ page }: { page: number }) =>
       page === 1 ? firstPage : thirdPage,
     );
-    fireEvent.click(screen.getByRole("button", { name: "reloadcommon.refresh" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
     await waitFor(() =>
       expect(listBuildTaskPageMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }), {
         skipErrorToast: true,
@@ -918,7 +973,7 @@ describe("ResourceIndexPanel", () => {
         ? oldHistory
         : Promise.resolve({ items: [buildTask({ id: "page-3-task" })], total: 21 }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "reloadcommon.refresh" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
     await waitFor(() => expect(listBuildTaskPageMock).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "page 3" }));
     expect(await screen.findByText("page-3-task")).toBeInTheDocument();

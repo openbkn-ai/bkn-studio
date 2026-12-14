@@ -508,6 +508,11 @@ export type ChatPaneProps = {
    */
   pageScrollRef: RefObject<HTMLDivElement | null>;
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Deep thinking: the model thinks before every call. Off, it thinks for the first call of a
+   * question only, where it plans the queries, and reads data and writes the answer without.
+   */
+  deepThinking?: boolean;
 };
 
 export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatPane(
@@ -521,6 +526,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
     onPick,
     pageScrollRef,
     onBusyChange,
+    deepThinking = false,
   },
   ref,
 ) {
@@ -807,6 +813,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
           // The version on screen at this turn, so a draft view runs against the draft.
           context: knVersionAgentContext(knId),
           threadId: thread,
+          thinking: deepThinking ? "enabled" : "first",
           signal: controller.signal,
           onEvent: (event) => {
             if (isCurrent()) handleEvent(event);
@@ -887,6 +894,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
       knId,
       threadId,
       tokenProvider,
+      deepThinking,
       handleEvent,
       recover,
       updateAssistant,

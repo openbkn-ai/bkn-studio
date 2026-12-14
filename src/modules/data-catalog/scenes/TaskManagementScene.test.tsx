@@ -98,6 +98,22 @@ describe("TaskManagementScene", () => {
     expect(screen.getByTestId("active-tab").textContent).toBe("discover");
   });
 
+  it("drops a linked task when switching tabs", () => {
+    render(
+      <MemoryRouter initialEntries={["/task-management?tab=index-build&task_id=task-1"]}>
+        <TaskManagementScene />
+        <LocationState />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/task-management?tab=index-build&task_id=task-1",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.taskManagement.tabs.discover" }),
+    );
+    expect(screen.getByTestId("location").textContent).toBe("/task-management?tab=discover");
+  });
+
   it("normalizes a missing tab parameter to discover", async () => {
     render(
       <MemoryRouter initialEntries={["/task-management"]}>

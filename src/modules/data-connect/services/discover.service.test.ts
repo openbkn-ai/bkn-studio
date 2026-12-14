@@ -155,20 +155,38 @@ describe("discover.service · task status contract", () => {
     );
   });
 
-  it("passes an opted-in error-toast suppression to schedule list requests", async () => {
+  it("passes schedule sorting, filters and the requested window to Vega", async () => {
     getMock.mockResolvedValue({ data: { entries: [], total_count: 0 } });
     const { listDataConnectDiscoverSchedules } =
       await import("@/modules/data-connect/services/discover.service");
 
     await listDataConnectDiscoverSchedules(
-      { catalogId: "catalog-1", keyword: "", page: 1, pageSize: 10 },
+      {
+        catalogId: "catalog-1",
+        direction: "asc",
+        enabled: false,
+        keyword: " nightly ",
+        page: 2,
+        pageSize: 10,
+        sort: "next_run",
+        strategy: "cleanup_only",
+      },
       { skipErrorToast: true },
     );
 
-    expect(getMock).toHaveBeenCalledWith(
-      "/vega-backend/v1/discover-schedules",
-      expect.objectContaining({ skipErrorToast: true }),
-    );
+    expect(getMock).toHaveBeenCalledWith("/vega-backend/v1/discover-schedules", {
+      skipErrorToast: true,
+      params: {
+        catalog_id: "catalog-1",
+        direction: "asc",
+        enabled: false,
+        limit: 10,
+        name: "nightly",
+        offset: 10,
+        sort: "next_run",
+        strategy: "cleanup_only",
+      },
+    });
   });
 });
 
@@ -505,6 +523,35 @@ describe("discover.service · mock task sorting", () => {
         status: 404,
       },
     });
+  });
+
+  it("sorts mock schedules before paginating by next run", async () => {
+    const { listDataConnectDiscoverSchedules } =
+      await import("@/modules/data-connect/services/discover.service");
+
+    const result = await listDataConnectDiscoverSchedules({
+      direction: "asc",
+      keyword: "",
+      page: 1,
+      pageSize: 1,
+      sort: "next_run",
+    });
+
+    expect(result.total).toBe(3);
+    expect(result.items.map(({ id }) => id)).toEqual(["discover-schedule-002"]);
+  });
+
+  it("filters mock plans by strategy together with the connection and enabled state", async () => {
+    const { listDataConnectDiscoverSchedules } =
+      await import("@/modules/data-connect/services/discover.service");
+    const query = { catalogId: "cat-002", enabled: true, keyword: "", page: 1, pageSize: 1 };
+
+    await expect(
+      listDataConnectDiscoverSchedules({ ...query, strategy: "full_sync" }),
+    ).resolves.toEqual({ items: [], total: 0 });
+    await expect(
+      listDataConnectDiscoverSchedules({ ...query, strategy: "create_only" }),
+    ).resolves.toMatchObject({ items: [{ id: "discover-schedule-002" }], total: 1 });
   });
 
   it("calculates the next run when a mock schedule is created or enabled", async () => {

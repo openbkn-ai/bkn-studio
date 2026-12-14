@@ -11,51 +11,77 @@
 }
 
 .operationBar {
-  composes: operationBar from "../../../framework/ui/common/BusinessPageTemplate.module.css";
+  container-type: inline-size;
+  display: flex;
   flex-wrap: wrap;
-  border-bottom: 0;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block-end: 14px;
 }
 
-.operationPrimary {
-  composes: operationPrimary from "../../../framework/ui/common/BusinessPageTemplate.module.css";
-  flex: 1 0 auto;
-}
-
-.toolbarActions {
-  composes: toolbarActions from "../../../framework/ui/common/BusinessPageTemplate.module.css";
-}
-
-.toolbarFilters {
+.toolbarView {
   display: flex;
   align-items: center;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-  gap: 16px;
-  justify-content: flex-end;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+  gap: 8px;
 }
 
-.searchInput {
-  width: 240px;
+.toolbarView .filterSelect {
+  min-inline-size: 0;
 }
 
-.toolbarFilters :global(.ant-input-affix-wrapper) {
+.viewSwitch {
+  flex: none;
+}
+
+/* Leave room for the full date sort label beside the view switch. */
+@container (width < 360px) {
+  .toolbarView {
+    gap: 6px;
+  }
+
+  .toolbarView :global(.ant-select-prefix) {
+    display: none;
+  }
+
+  .viewSwitch :global(.ant-segmented-item-label) {
+    padding-inline: 8px;
+  }
+}
+
+.viewSwitchIcon {
+  font-size: 16px;
+}
+
+.viewSwitchLabel {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.operationBar .searchInput {
+  inline-size: 180px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   height: 32px;
   padding-inline: 11px;
   border-color: var(--color-border);
-  border-radius: 0 !important;
+  border-radius: 0;
   background: var(--color-bg-surface);
   box-shadow: none;
 }
 
-.toolbarFilters :global(.ant-input-affix-wrapper:hover),
-.toolbarFilters :global(.ant-input-affix-wrapper-focused) {
-  border-color: #2e68ff;
-  box-shadow: none;
+.operationBar .searchInput:hover,
+.operationBar .searchInput:focus-within {
+  border-color: var(--color-focus-ring);
 }
 
-.toolbarFilters :global(.ant-input-affix-wrapper .ant-input) {
+.operationBar .searchInput :global(.ant-input) {
   font-size: 13px;
 }
 
@@ -64,23 +90,15 @@
   font-size: 14px;
 }
 
-.filterField {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.filterLabel {
-  flex-shrink: 0;
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 32px;
-  white-space: nowrap;
-}
-
 .filterSelect {
-  width: 160px;
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
+.filterSelect :global(.ant-select-prefix) {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .filterSelect :global(.ant-select-selector) {
@@ -98,7 +116,7 @@
 
 .filterSelect:global(.ant-select-focused) :global(.ant-select-selector),
 .filterSelect:global(.ant-select):hover :global(.ant-select-selector) {
-  border-color: #2e68ff !important;
+  border-color: var(--color-focus-ring) !important;
 }
 
 .tableSurface {
@@ -114,6 +132,114 @@
 
 .tableSurface :global(.ant-alert) {
   margin-top: 14px;
+}
+
+.viewSwitch:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.cardList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  min-block-size: 96px;
+  margin: 0;
+  padding: 12px;
+  list-style: none;
+}
+
+.connectionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cardLogo {
+  display: grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 26px;
+}
+
+.cardLogo img {
+  display: block;
+  inline-size: 32px;
+  block-size: 32px;
+  object-fit: contain;
+}
+
+.cardIdentity {
+  flex: 1;
+  align-self: center;
+  min-inline-size: 0;
+}
+
+.cardName {
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cardName .ellipsisLink {
+  font-weight: inherit;
+}
+
+.cardMeta,
+.cardDescription {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.cardDescription {
+  display: -webkit-box;
+  overflow: clip;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.cardFooter {
+  display: grid;
+  gap: 8px;
+  margin-block-start: auto;
+}
+
+.cardStatuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cardTime {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .actionGroup {
@@ -189,35 +315,4 @@
 .actionMore {
   min-width: 24px;
   padding-inline: 0;
-}
-
-@media (max-width: 1200px) {
-  .toolbarFilters {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .searchInput {
-    width: min(100%, 240px);
-  }
-}
-
-@media (max-width: 768px) {
-  .toolbarFilters {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .searchInput,
-  .filterSelect {
-    width: 100%;
-  }
-
-  .filterField {
-    width: 100%;
-  }
-
-  .filterSelect {
-    flex: 1;
-  }
 }

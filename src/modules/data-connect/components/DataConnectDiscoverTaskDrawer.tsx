@@ -102,7 +102,8 @@ export function DataConnectDiscoverTaskDrawer({
       setTask(null);
 
       try {
-        setTask(await getDataConnectDiscoverTask(taskId));
+        // The drawer shows a failed load itself, so no toast repeats it.
+        setTask(await getDataConnectDiscoverTask(taskId, { skipErrorToast: true }));
       } catch (error) {
         setLoadError(extractRequestErrorMessage(error));
       } finally {

@@ -5,14 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  DeleteOutlined,
-  EllipsisOutlined,
-  ReloadOutlined,
-  UnorderedListOutlined,
-} from "@ant-design/icons";
+import { EllipsisOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { Alert, Dropdown, Tooltip, type MenuProps } from "antd";
-import type { ColumnsType, TableProps } from "antd/es/table";
+import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -20,21 +15,27 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
 import { hasPermissions } from "@/framework/permission/has-permissions";
-import { PermissionGate } from "@/framework/permission/PermissionGate";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { AppTable } from "@/framework/ui/common/AppTable";
 import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
+import { getLastTablePage } from "@/framework/ui/common/table-pagination";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
 import { BuildProgress } from "@/modules/data-catalog/components/BuildProgress";
 import { BuildStatusTag } from "@/modules/data-catalog/components/BuildStatusTag";
 import { BuildTaskDetailDrawer } from "@/modules/data-catalog/components/BuildTaskDetailDrawer";
+import {
+  TaskManagementToolbar,
+  type TaskFilterValues,
+} from "@/shared/task-management/TaskManagementToolbar";
 import { useBuildTaskActions } from "@/modules/data-catalog/hooks/use-build-task-actions";
+import { useLinkedTaskId } from "@/modules/data-catalog/lib/linked-task";
 import {
   applyIndexBuildListFilters,
   readIndexBuildListFilters,
 } from "@/modules/data-catalog/lib/index-build-filters";
+import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
 import {
   deleteBuildTask,
   listBuildTaskPage,
@@ -44,7 +45,6 @@ import type {
   BuildMode,
   BuildTask,
   BuildTaskExecuteType,
-  BuildTaskPageQuery,
   BuildTaskSort,
   BuildTaskStatus,
   BuildTaskTriggerType,
@@ -56,7 +56,6 @@ import {
 } from "@/modules/data-catalog/utils/build-task-guards";
 
 import sceneStyles from "./IndexBuildListScene.module.css";
-import taskPanelStyles from "./TaskManagementTaskPanels.module.css";
 
 const STATUS_OPTIONS: BuildTaskStatus[] = [
   "pending",
@@ -91,7 +90,10 @@ export function IndexBuildListScene() {
   const [sort, setSort] = useState<BuildTaskSort>("create_time");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [total, setTotal] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("index-build");
+  const shownTaskId = detailTaskId ?? linkedTaskId;
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const taskRequestIdRef = useRef(0);
   const canManageResourceTasks = hasPermissions({
@@ -100,7 +102,7 @@ export function IndexBuildListScene() {
   });
 
   // Query parameters for server pagination, sorting, and status filtering.
-  const taskQuery = useMemo<BuildTaskPageQuery>(
+  const taskQuery = useMemo(
     () => ({
       page,
       pageSize,
@@ -150,6 +152,11 @@ export function IndexBuildListScene() {
       if (requestId === taskRequestIdRef.current) {
         setTasks(result.items);
         setTotal(result.total);
+        const lastPage = getLastTablePage(result.total, taskQuery.pageSize);
+        if (taskQuery.page > lastPage) {
+          setSelectedKeys([]);
+          setPage(lastPage);
+        }
       }
     } catch (error) {
       if (requestId === taskRequestIdRef.current) {
@@ -162,20 +169,22 @@ export function IndexBuildListScene() {
     }
   }, [taskQuery]);
 
+  const refreshTasks = useCallback(() => setRefreshVersion((version) => version + 1), []);
+
   useEffect(() => {
     void loadTasks();
     return () => {
       taskRequestIdRef.current += 1;
     };
-  }, [loadTasks]);
+  }, [loadTasks, refreshVersion]);
 
-  useEffect(() => subscribeMockDb(() => void loadTasks()), [loadTasks]);
+  useEffect(() => subscribeMockDb(refreshTasks), [refreshTasks]);
 
   const {
     pauseOrResume: handlePauseResume,
     remove: handleDelete,
     retry: handleRetry,
-  } = useBuildTaskActions(loadTasks);
+  } = useBuildTaskActions(refreshTasks);
 
   const batchDeleteTargets = tasks.filter(
     (task) => selectedKeys.includes(task.id) && !isActiveBuildTask(task),
@@ -204,32 +213,23 @@ export function IndexBuildListScene() {
           message.success(t("common.success"));
         }
         setSelectedKeys([]);
-        await loadTasks();
+        refreshTasks();
       },
     });
   };
 
-  const sortOrderOf = (key: BuildTaskSort): "ascend" | "descend" | null =>
-    sort === key ? (direction === "asc" ? "ascend" : "descend") : null;
+  const handleFiltersChange = (filters: TaskFilterValues) => {
+    updateListFilters({
+      executeType: filters.executeType?.[0] as BuildTaskExecuteType | undefined,
+      mode: filters.mode?.[0] as BuildMode | undefined,
+      triggerType: filters.triggerType?.[0] as BuildTaskTriggerType | undefined,
+      statuses: (filters.status ?? []).map(String) as BuildTaskStatus[],
+    });
+  };
 
-  // Header sorting follows the shared task-list sort/direction contract.
-  const handleTableChange: TableProps<BuildTask>["onChange"] = (
-    _pagination,
-    _filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action !== "sort") {
-      return;
-    }
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single || !single.order || !single.columnKey) {
-      setSort("create_time");
-      setDirection("desc");
-    } else {
-      setSort(single.columnKey as BuildTaskSort);
-      setDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleSortChange = (field: string, order: "asc" | "desc") => {
+    setSort(field as BuildTaskSort);
+    setDirection(order);
     setSelectedKeys([]);
     setPage(1);
   };
@@ -323,7 +323,6 @@ export function IndexBuildListScene() {
       })),
       filterMultiple: false,
       filteredValue: listFilters.mode ? [listFilters.mode] : null,
-      onHeaderCell: () => ({ className: taskPanelStyles.taskFilterHeader }),
       render: (value: BuildTask["mode"]) => <EllipsisText text={t(`dataCatalog.modes.${value}`)} />,
     },
     {
@@ -336,7 +335,6 @@ export function IndexBuildListScene() {
       })),
       filterMultiple: false,
       filteredValue: listFilters.executeType ? [listFilters.executeType] : null,
-      onHeaderCell: () => ({ className: taskPanelStyles.taskFilterHeader }),
       render: (_value: BuildTask["executeType"], record) => {
         const label = buildTaskExecuteTypeLabelKey(record);
         return <EllipsisText text={label ? t(label) : "-"} />;
@@ -352,7 +350,6 @@ export function IndexBuildListScene() {
       })),
       filterMultiple: false,
       filteredValue: listFilters.triggerType ? [listFilters.triggerType] : null,
-      onHeaderCell: () => ({ className: taskPanelStyles.taskFilterHeader }),
       render: (value: BuildTask["triggerType"]) => (
         <EllipsisText text={t(`dataCatalog.buildSchedule.${value ?? "manual"}`)} />
       ),
@@ -363,7 +360,6 @@ export function IndexBuildListScene() {
       title: t("dataCatalog.task.fields.lastProgressTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("last_progress_time"),
       render: (value: number | null) => (
         <EllipsisText text={formatDateTimeYmdHms(value || undefined)} />
       ),
@@ -374,7 +370,6 @@ export function IndexBuildListScene() {
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("finish_time"),
       render: (value: number | null) => (
         <EllipsisText text={formatDateTimeYmdHms(value || undefined)} />
       ),
@@ -385,7 +380,6 @@ export function IndexBuildListScene() {
       title: t("dataConnect.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("create_time"),
       render: (value: number) => <EllipsisText text={formatDateTimeYmdHms(value || undefined)} />,
     },
     {
@@ -472,25 +466,16 @@ export function IndexBuildListScene() {
           type="info"
         />
       ) : null}
-      <div className={taskPanelStyles.operationBar}>
-        <div className={taskPanelStyles.toolbarActions}>
-          <AppButton icon={<ReloadOutlined />} onClick={() => void loadTasks()}>
-            {t("common.refresh")}
-          </AppButton>
-          <PermissionGate permissions="catalog:task_manage">
-            <AppButton
-              danger
-              disabled={batchDeleteTargets.length === 0}
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-            >
-              {batchDeleteTargets.length > 0
-                ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTargets.length})`
-                : t("dataCatalog.task.batchDelete")}
-            </AppButton>
-          </PermissionGate>
-        </div>
-      </div>
+      <TaskManagementToolbar
+        batchDeleteCount={batchDeleteTargets.length}
+        columns={columns}
+        direction={direction}
+        onBatchDelete={canManageResourceTasks ? handleBatchDelete : undefined}
+        onFilterChange={handleFiltersChange}
+        onRefresh={refreshTasks}
+        onSortChange={handleSortChange}
+        sort={sort}
+      />
 
       <TableSurface className={sceneStyles.tableSurface}>
         {loadError ? (
@@ -502,7 +487,7 @@ export function IndexBuildListScene() {
           />
         ) : (
           <AppTable<BuildTask>
-            columns={columns}
+            columns={getTaskTableColumns(columns, sort, direction)}
             dataSource={tasks}
             locale={{
               emptyText: (
@@ -514,18 +499,6 @@ export function IndexBuildListScene() {
               ),
             }}
             loading={loading}
-            onChange={(pagination, filters, sorter, extra) => {
-              if (extra.action === "filter") {
-                updateListFilters({
-                  executeType: filters.executeType?.[0] as BuildTaskExecuteType | undefined,
-                  mode: filters.mode?.[0] as BuildMode | undefined,
-                  triggerType: filters.triggerType?.[0] as BuildTaskTriggerType | undefined,
-                  statuses: (filters.status ?? []).map(String) as BuildTaskStatus[],
-                });
-                return;
-              }
-              handleTableChange(pagination, filters, sorter, extra);
-            }}
             pagination={false}
             rowKey="id"
             rowSelection={
@@ -562,12 +535,15 @@ export function IndexBuildListScene() {
         />
       ) : null}
 
-      {detailTaskId ? (
+      {shownTaskId ? (
         <BuildTaskDetailDrawer
-          onClose={() => setDetailTaskId(null)}
+          onClose={() => {
+            setDetailTaskId(null);
+            forgetLinkedTask();
+          }}
           open
           resource={null}
-          taskId={detailTaskId}
+          taskId={shownTaskId}
         />
       ) : null}
     </section>

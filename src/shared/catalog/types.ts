@@ -118,6 +118,7 @@ export type CatalogListQuery = {
   keyword: string;
   page: number;
   pageSize: number;
+  searchDescription?: boolean;
   sort?: "create_time" | "name" | "update_time";
   /** Defaults to physical; data catalogs pass all when logical catalogs must also be shown. */
   type?: "all" | "logical" | "physical";

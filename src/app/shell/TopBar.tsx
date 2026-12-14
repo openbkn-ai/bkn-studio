@@ -6,7 +6,6 @@
  */
 
 import {
-  AuditOutlined,
   CheckOutlined,
   CloudServerOutlined,
   GlobalOutlined,
@@ -18,7 +17,7 @@ import {
   SunOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Badge, Modal } from "antd";
+import { Modal } from "antd";
 import type { MenuProps } from "antd";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,6 +53,7 @@ import {
   getPermissionRequestTodoSummary,
   onPermissionRequestTodoSummaryChanged,
 } from "@/modules/account/services/permission-requests.service";
+import { NotificationBell } from "@/modules/notification";
 
 /**
  * A project's name, as bkn-project serves it. The project pages ship in the enterprise image, so
@@ -418,26 +418,11 @@ export function TopBar() {
       </div>
 
       <div className="console-topbar-actions">
-        {permissionRequestsAvailable &&
-        pendingPermissionRequestCount !== null &&
-        pendingPermissionRequestCount > 0 ? (
-          <Badge count={pendingPermissionRequestCount} overflowCount={99} size="small">
-            <button
-              aria-label={t("shell.items.pendingPermissionRequests", {
-                count: pendingPermissionRequestCount,
-              })}
-              className="console-topbar-chip console-topbar-chip-accent"
-              onClick={() => void navigate("/account/permission-requests?tab=todo")}
-              title={t("shell.items.pendingPermissionRequests", {
-                count: pendingPermissionRequestCount,
-              })}
-              type="button"
-            >
-              <AuditOutlined aria-hidden />
-              <span>{t("shell.items.permissionReviews")}</span>
-            </button>
-          </Badge>
-        ) : null}
+        <NotificationBell
+          todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
+          todoPath="/account/permission-requests?tab=todo"
+          userId={runtimeConfig.currentUser.id}
+        />
         <button
           aria-label={t(
             resolvedTheme === "dark" ? "shell.theme.switchToLight" : "shell.theme.switchToDark",

@@ -98,10 +98,13 @@ export type DataConnectDiscoverTaskResultSummary = Omit<
 
 export type DataConnectDiscoverScheduleListQuery = {
   catalogId?: string;
+  direction?: "asc" | "desc";
   enabled?: boolean;
   keyword: string;
   page: number;
   pageSize: number;
+  sort?: "name" | "next_run" | "update_time";
+  strategy?: DataConnectDiscoverStrategy;
 };
 
 export type DataConnectDiscoverTaskListQuery = {

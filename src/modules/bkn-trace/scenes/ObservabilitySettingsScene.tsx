@@ -1455,7 +1455,10 @@ function ArchiveRunResultModal({ runId, onClose }: { runId?: string; onClose: ()
             <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.retained")}>
               {formatNumber(result.retainedCount)}
             </Descriptions.Item>
-            <Descriptions.Item label={t("bknTrace.settings.archive.run.fields.retries")}>
+            <Descriptions.Item
+              label={t("bknTrace.settings.archive.run.fields.retries")}
+              span="filled"
+            >
               {result.retryCount > 0
                 ? t("bknTrace.settings.archive.run.retriesValue", {
                     attempts: result.retryCount,

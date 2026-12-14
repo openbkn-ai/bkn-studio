@@ -5,8 +5,25 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { ApiOutlined, EllipsisOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, Dropdown, Input, Select, Space, Tooltip, type MenuProps } from "antd";
+import {
+  ApiOutlined,
+  AppstoreOutlined,
+  EllipsisOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
+import {
+  Alert,
+  Dropdown,
+  Input,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Tooltip,
+  type MenuProps,
+} from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +40,7 @@ import { AppTable } from "@/framework/ui/common/AppTable";
 import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
 import { LightStatusTag, type LightStatusTone } from "@/framework/ui/common/LightStatusTag";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
+import { getLastTablePage } from "@/framework/ui/common/table-pagination";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
 import {
   deleteDataConnectRecord,
@@ -33,6 +51,7 @@ import {
 } from "@/modules/data-connect/services/data-connect.service";
 import type {
   DataConnectConnectorType,
+  DataConnectListQuery,
   DataConnectRecord,
 } from "@/modules/data-connect/types/data-connect";
 import { DataConnectDetailDrawer } from "@/modules/data-connect/components/DataConnectDetailDrawer";
@@ -44,9 +63,34 @@ import {
   type CatalogDeletionImpact,
 } from "@/shared/catalog";
 
+import { ConnectorLogo } from "../components/ConnectorLogo";
 import { supportsCatalogDiscovery } from "../lib/catalog-discovery";
+import { formatCatalogTime } from "../utils/format-catalog-time";
 
 import styles from "./DataConnectListScene.module.css";
+
+type DataConnectView = "list" | "cards";
+
+const SORT_OPTIONS = {
+  updateNewest: { sort: "update_time", direction: "desc" },
+  updateOldest: { sort: "update_time", direction: "asc" },
+  createNewest: { sort: "create_time", direction: "desc" },
+  createOldest: { sort: "create_time", direction: "asc" },
+  nameAsc: { sort: "name", direction: "asc" },
+  nameDesc: { sort: "name", direction: "desc" },
+} as const satisfies Record<string, Required<Pick<DataConnectListQuery, "sort" | "direction">>>;
+
+type DataConnectSort = keyof typeof SORT_OPTIONS;
+
+const VIEW_STORAGE_KEY = "studio:data-connect:view";
+
+function readStoredView(): DataConnectView {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === "cards" ? "cards" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 const HEALTH_STATUS_TONES: Record<DataConnectRecord["healthStatus"], LightStatusTone> = {
   degraded: "warning",
@@ -136,6 +180,10 @@ export function DataConnectListScene({
   const danger = useDangerDelete();
   const navigate = useNavigate();
   const { pageState, query, setKeyword, setPagination } = usePageState();
+  const [view, setView] = useState(readStoredView);
+  const [sortOption, setSortOption] = useState<DataConnectSort>("nameAsc");
+  const cardTimeField =
+    SORT_OPTIONS[sortOption].sort === "create_time" ? "createTime" : "updateTime";
   const debouncedKeyword = useDebouncedValue(pageState.keyword.trim());
   const [connectorTypes, setConnectorTypes] = useState<DataConnectConnectorType[]>([]);
   const [selectedConnectorType, setSelectedConnectorType] = useState<string>();
@@ -171,6 +219,7 @@ export function DataConnectListScene({
       connectorType: selectedConnectorType,
       enabled: selectedEnabled,
       healthStatus: selectedHealthStatus,
+      ...SORT_OPTIONS[sortOption],
     }),
     [
       debouncedKeyword,
@@ -179,6 +228,7 @@ export function DataConnectListScene({
       selectedConnectorType,
       selectedEnabled,
       selectedHealthStatus,
+      sortOption,
     ],
   );
 
@@ -209,6 +259,8 @@ export function DataConnectListScene({
       if (requestId === dataRequestIdRef.current) {
         setItems(listResult.items);
         setTotal(listResult.total);
+        const lastPage = getLastTablePage(listResult.total, listQuery.pageSize);
+        if (listQuery.page > lastPage) setPagination(lastPage, listQuery.pageSize);
       }
     } catch (error) {
       if (requestId === dataRequestIdRef.current) {
@@ -219,7 +271,7 @@ export function DataConnectListScene({
     } finally {
       if (requestId === dataRequestIdRef.current) setLoading(false);
     }
-  }, [listQuery]);
+  }, [listQuery, setPagination]);
 
   useEffect(() => {
     void loadData();
@@ -291,7 +343,7 @@ export function DataConnectListScene({
           try {
             await setDataConnectRecordEnabled(record.id, nextEnabled);
             message.success(t("common.success"));
-            await loadData();
+            setRefreshVersion((version) => version + 1);
           } catch (error) {
             void message.error(extractRequestErrorMessage(error));
             throw error;
@@ -299,7 +351,7 @@ export function DataConnectListScene({
         },
       });
     },
-    [loadData, message, modal, t],
+    [message, modal, t],
   );
 
   const deleteRecord = useCallback(
@@ -351,12 +403,12 @@ export function DataConnectListScene({
               throw error;
             }
             void message.success(t("common.success"));
-            await loadData();
+            setRefreshVersion((version) => version + 1);
           },
         });
       })();
     },
-    [danger, loadData, message, modal, t],
+    [danger, message, modal, t],
   );
 
   const buildActionMoreMenu = useCallback(
@@ -443,26 +495,72 @@ export function DataConnectListScene({
     ],
   );
 
+  function changeView(nextView: DataConnectView) {
+    setView(nextView);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, nextView);
+    } catch {
+      // Keep the selected view usable when browser storage is unavailable.
+    }
+  }
+
+  function renderRecordName(record: DataConnectRecord, tooltip: string) {
+    return (
+      <Tooltip title={tooltip}>
+        {isCatalogSummaryOnly(record) ? (
+          <span className={styles.cellEllipsis}>{record.name}</span>
+        ) : (
+          <AppButton className={styles.ellipsisLink} onClick={() => openDetail(record)} type="link">
+            <span className={styles.cellEllipsis}>{record.name}</span>
+          </AppButton>
+        )}
+      </Tooltip>
+    );
+  }
+
+  function renderEnabledStatus(enabled: boolean) {
+    return (
+      <LightStatusTag tone={enabled ? "success" : "neutral"}>
+        {enabled ? t("common.enabled") : t("common.disabled")}
+      </LightStatusTag>
+    );
+  }
+
+  function renderHealthStatus(status: DataConnectRecord["healthStatus"]) {
+    return (
+      <LightStatusTag tone={HEALTH_STATUS_TONES[status]}>
+        {t(`dataConnect.healthStatuses.${status}`)}
+      </LightStatusTag>
+    );
+  }
+
+  function renderActions(record: DataConnectRecord) {
+    const moreMenu = buildActionMoreMenu(record);
+    if (moreMenu.items?.length === 0) {
+      return null;
+    }
+
+    return (
+      <Space className={styles.actionGroup}>
+        <Dropdown menu={moreMenu} trigger={["click"]}>
+          <AppButton
+            aria-label={t("dataConnect.moreActions")}
+            className={[styles.actionLink, styles.actionMore].join(" ")}
+            icon={<EllipsisOutlined />}
+            onClick={(event) => event.stopPropagation()}
+            type="link"
+          />
+        </Dropdown>
+      </Space>
+    );
+  }
+
   const columns: ColumnsType<DataConnectRecord> = [
     {
       dataIndex: "name",
       title: t("dataConnect.name"),
       width: 200,
-      render: (_, record) => (
-        <Tooltip title={record.description || "-"}>
-          {isCatalogSummaryOnly(record) ? (
-            <span className={styles.cellEllipsis}>{record.name}</span>
-          ) : (
-            <AppButton
-              className={styles.ellipsisLink}
-              onClick={() => openDetail(record)}
-              type="link"
-            >
-              <span className={styles.cellEllipsis}>{record.name}</span>
-            </AppButton>
-          )}
-        </Tooltip>
-      ),
+      render: (_, record) => renderRecordName(record, record.description || "-"),
     },
     {
       dataIndex: "connectorType",
@@ -482,21 +580,25 @@ export function DataConnectListScene({
       dataIndex: "status",
       title: t("common.status"),
       width: 96,
-      render: (_, record) => (
-        <LightStatusTag tone={record.enabled ? "success" : "neutral"}>
-          {record.enabled ? t("common.enabled") : t("common.disabled")}
-        </LightStatusTag>
-      ),
+      render: (_, record) => renderEnabledStatus(record.enabled),
     },
     {
       dataIndex: "healthStatus",
       title: t("common.healthStatus"),
       width: 112,
-      render: (value: DataConnectRecord["healthStatus"]) => (
-        <LightStatusTag tone={HEALTH_STATUS_TONES[value]}>
-          {t(`dataConnect.healthStatuses.${value}`)}
-        </LightStatusTag>
-      ),
+      render: renderHealthStatus,
+    },
+    {
+      dataIndex: "createTime",
+      title: t("dataConnect.createTime"),
+      width: 176,
+      render: formatCatalogTime,
+    },
+    {
+      dataIndex: "updateTime",
+      title: t("dataConnect.updateTime"),
+      width: 176,
+      render: formatCatalogTime,
     },
     {
       key: "actions",
@@ -504,26 +606,7 @@ export function DataConnectListScene({
       align: "center",
       fixed: "right",
       width: 84,
-      render: (_, record) => {
-        const moreMenu = buildActionMoreMenu(record);
-        if (moreMenu.items?.length === 0) {
-          return null;
-        }
-
-        return (
-          <Space className={styles.actionGroup}>
-            <Dropdown menu={moreMenu} trigger={["click"]}>
-              <AppButton
-                aria-label={t("dataConnect.moreActions")}
-                className={[styles.actionLink, styles.actionMore].join(" ")}
-                icon={<EllipsisOutlined />}
-                onClick={(event) => event.stopPropagation()}
-                type="link"
-              />
-            </Dropdown>
-          </Space>
-        );
-      },
+      render: (_, record) => renderActions(record),
     },
   ];
 
@@ -532,99 +615,141 @@ export function DataConnectListScene({
       {danger.node}
       <section className={styles.contentSurface}>
         <div className={styles.operationBar}>
-          <div className={styles.operationPrimary}>
-            <div className={styles.toolbarActions}>
-              <PermissionGate permissions="catalog:create">
-                <AppButton
-                  onClick={() => {
-                    if (onCreate) {
-                      onCreate();
-                      return;
-                    }
-                    void navigate("/data-connect/new");
-                  }}
-                  type="primary"
-                >
-                  {t("common.create")}
-                </AppButton>
-              </PermissionGate>
-              <AppButton
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  setConnectorTypesRefreshVersion((version) => version + 1);
-                  setRefreshVersion((version) => version + 1);
-                }}
-              >
-                {t("common.refresh")}
-              </AppButton>
-            </div>
-          </div>
-          <div className={styles.toolbarFilters}>
-            <Input
-              allowClear
-              className={styles.searchInput}
-              onChange={(event) => setKeyword(event.target.value)}
-              onPressEnter={(event) => setKeyword(event.currentTarget.value)}
-              placeholder={t("dataConnect.searchPlaceholder")}
-              prefix={<SearchOutlined className={styles.searchIcon} />}
-              value={pageState.keyword}
+          <PermissionGate permissions="catalog:create">
+            <AppButton
+              onClick={() => {
+                if (onCreate) {
+                  onCreate();
+                  return;
+                }
+                void navigate("/data-connect/new");
+              }}
+              type="primary"
+            >
+              {t("common.create")}
+            </AppButton>
+          </PermissionGate>
+          <Tooltip title={t("common.refresh")}>
+            <AppButton
+              aria-label={t("common.refresh")}
+              icon={<ReloadOutlined aria-hidden />}
+              onClick={() => {
+                setConnectorTypesRefreshVersion((version) => version + 1);
+                setRefreshVersion((version) => version + 1);
+              }}
             />
-            <div className={styles.filterField}>
-              <span className={styles.filterLabel}>{t("dataConnect.connectorType")}</span>
-              <Select
-                className={styles.filterSelect}
-                onChange={(value) => {
-                  setSelectedConnectorType(value || undefined);
-                  setPagination(1, pageState.pageSize);
-                }}
-                options={[
-                  { label: t("dataConnect.categoryAll"), value: "" },
-                  ...connectorTypes.map((item) => ({
-                    label: item.name,
-                    value: item.type,
-                  })),
-                ]}
-                value={selectedConnectorType ?? ""}
-              />
-            </div>
-            <div className={styles.filterField}>
-              <span className={styles.filterLabel}>{t("common.status")}</span>
-              <Select
-                className={styles.filterSelect}
-                onChange={(value) => {
-                  setSelectedEnabled(value === "" ? undefined : value === "true");
-                  setPagination(1, pageState.pageSize);
-                }}
-                options={[
-                  { label: t("dataConnect.categoryAll"), value: "" },
-                  { label: t("common.enabled"), value: "true" },
-                  { label: t("common.disabled"), value: "false" },
-                ]}
-                value={selectedEnabled === undefined ? "" : String(selectedEnabled)}
-              />
-            </div>
-            <div className={styles.filterField}>
-              <span className={styles.filterLabel}>{t("common.healthStatus")}</span>
-              <Select
-                className={styles.filterSelect}
-                onChange={(value) => {
-                  setSelectedHealthStatus(
-                    value ? (value as DataConnectRecord["healthStatus"]) : undefined,
-                  );
-                  setPagination(1, pageState.pageSize);
-                }}
-                options={[
-                  { label: t("dataConnect.categoryAll"), value: "" },
-                  ...(["healthy", "degraded", "unhealthy", "offline", "unchecked"] as const).map(
-                    (value) => ({
-                      label: t(`dataConnect.healthStatuses.${value}`),
-                      value,
-                    }),
+          </Tooltip>
+          <Input
+            allowClear
+            aria-label={t("dataConnect.searchPlaceholder")}
+            className={styles.searchInput}
+            onChange={(event) => setKeyword(event.target.value)}
+            onPressEnter={(event) => setKeyword(event.currentTarget.value)}
+            placeholder={t("dataConnect.searchPlaceholder")}
+            prefix={<SearchOutlined aria-hidden className={styles.searchIcon} />}
+            value={pageState.keyword}
+          />
+          <Select
+            aria-label={t("dataConnect.connectorType")}
+            className={styles.filterSelect}
+            onChange={(value) => {
+              setSelectedConnectorType(value || undefined);
+              setPagination(1, pageState.pageSize);
+            }}
+            options={[
+              { label: t("dataConnect.categoryAll"), value: "" },
+              ...connectorTypes.map((item) => ({
+                label: item.name,
+                value: item.type,
+              })),
+            ]}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{t("dataConnect.connectorType")}</span>}
+            value={selectedConnectorType ?? ""}
+          />
+          <Select
+            aria-label={t("common.status")}
+            className={styles.filterSelect}
+            onChange={(value) => {
+              setSelectedEnabled(value === "" ? undefined : value === "true");
+              setPagination(1, pageState.pageSize);
+            }}
+            options={[
+              { label: t("dataConnect.categoryAll"), value: "" },
+              { label: t("common.enabled"), value: "true" },
+              { label: t("common.disabled"), value: "false" },
+            ]}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{t("common.status")}</span>}
+            value={selectedEnabled === undefined ? "" : String(selectedEnabled)}
+          />
+          <Select
+            aria-label={t("common.healthStatus")}
+            className={styles.filterSelect}
+            onChange={(value) => {
+              setSelectedHealthStatus(
+                value ? (value as DataConnectRecord["healthStatus"]) : undefined,
+              );
+              setPagination(1, pageState.pageSize);
+            }}
+            options={[
+              { label: t("dataConnect.categoryAll"), value: "" },
+              ...(["healthy", "degraded", "unhealthy", "offline", "unchecked"] as const).map(
+                (value) => ({
+                  label: t(`dataConnect.healthStatuses.${value}`),
+                  value,
+                }),
+              ),
+            ]}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{t("common.healthStatus")}</span>}
+            value={selectedHealthStatus ?? ""}
+          />
+          <div className={styles.toolbarView}>
+            <Select<DataConnectSort>
+              aria-label={t("dataConnect.sort.label")}
+              className={styles.filterSelect}
+              onChange={(value) => {
+                setSortOption(value);
+                setPagination(1, pageState.pageSize);
+              }}
+              options={(Object.keys(SORT_OPTIONS) as DataConnectSort[]).map((value) => ({
+                label: t(`dataConnect.sort.${value}`),
+                value,
+              }))}
+              popupMatchSelectWidth={false}
+              prefix={<span aria-hidden>{t("dataConnect.sort.label")}</span>}
+              value={sortOption}
+            />
+            <Segmented<DataConnectView>
+              aria-label={t("dataConnect.view.label")}
+              className={styles.viewSwitch}
+              onChange={changeView}
+              options={[
+                {
+                  label: (
+                    <>
+                      <UnorderedListOutlined aria-hidden className={styles.viewSwitchIcon} />
+                      <span className={styles.viewSwitchLabel}>{t("dataConnect.view.list")}</span>
+                    </>
                   ),
-                ]}
-                value={selectedHealthStatus ?? ""}
-              />
-            </div>
+                  title: t("dataConnect.view.list"),
+                  value: "list",
+                },
+                {
+                  label: (
+                    <>
+                      <AppstoreOutlined aria-hidden className={styles.viewSwitchIcon} />
+                      <span className={styles.viewSwitchLabel}>{t("dataConnect.view.cards")}</span>
+                    </>
+                  ),
+                  title: t("dataConnect.view.cards"),
+                  value: "cards",
+                },
+              ]}
+              tabIndex={-1}
+              value={view}
+            />
           </div>
         </div>
         <TableSurface className={styles.tableSurface}>
@@ -653,6 +778,48 @@ export function DataConnectListScene({
               icon={<ApiOutlined />}
               title={t("dataConnect.empty")}
             />
+          ) : view === "cards" ? (
+            <Spin spinning={loading}>
+              <ul aria-label={t("dataConnect.title")} className={styles.cardList} role="list">
+                {items.map((record) => (
+                  <li className={styles.connectionCard} key={record.id}>
+                    <div className={styles.cardHeader}>
+                      <ConnectorLogo
+                        className={styles.cardLogo}
+                        connectorType={record.connectorType}
+                      />
+                      <div className={styles.cardIdentity}>
+                        <div className={styles.cardName}>
+                          {renderRecordName(record, record.name)}
+                        </div>
+                        <div className={styles.cardMeta}>
+                          <span>
+                            {connectorTypeMap.get(record.connectorType) ?? record.connectorType}
+                          </span>
+                          <span>{t(`dataConnect.modes.${record.mode}`)}</span>
+                        </div>
+                      </div>
+                      {renderActions(record)}
+                    </div>
+                    {record.description ? (
+                      <p className={styles.cardDescription} title={record.description}>
+                        {record.description}
+                      </p>
+                    ) : null}
+                    <div className={styles.cardFooter}>
+                      <div className={styles.cardStatuses}>
+                        {renderEnabledStatus(record.enabled)}
+                        {renderHealthStatus(record.healthStatus)}
+                      </div>
+                      <div className={styles.cardTime}>
+                        <span>{t(`dataConnect.${cardTimeField}`)}</span>
+                        <span>{formatCatalogTime(record[cardTimeField])}</span>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Spin>
           ) : (
             <AppTable<DataConnectRecord>
               columns={columns}
@@ -661,7 +828,7 @@ export function DataConnectListScene({
               locale={{ emptyText: t("dataConnect.empty") }}
               pagination={false}
               rowKey="id"
-              scroll={{ x: 1034 }}
+              scroll={{ x: 1120 }}
             />
           )}
         </TableSurface>

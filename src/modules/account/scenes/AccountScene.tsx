@@ -9,6 +9,7 @@ import { extensionAccountWorkOrders } from "@/framework/extension/registry";
 import { Spin } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 
 import { ProfilePanel } from "@/modules/account/components/ProfilePanel";
 import { SecurityPanel } from "@/modules/account/components/SecurityPanel";
@@ -31,6 +32,18 @@ export function AccountScene({ section }: { section: AccountSection }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // A notification links to one request with the same params as the enterprise work order page.
+  const linkedRequestId =
+    searchParams.get("order_type") === "permission"
+      ? (searchParams.get("request_id") ?? undefined)
+      : undefined;
+  const forgetLinkedRequest = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("order_type");
+    next.delete("request_id");
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +74,11 @@ export function AccountScene({ section }: { section: AccountSection }) {
       return WorkOrders ? (
         <WorkOrders />
       ) : (
-        <PermissionRequestsPanel hideMine={getRuntimeConfig().currentUser.isSuperAdmin} />
+        <PermissionRequestsPanel
+          hideMine={getRuntimeConfig().currentUser.isSuperAdmin}
+          onDetailClose={linkedRequestId ? forgetLinkedRequest : undefined}
+          requestId={linkedRequestId}
+        />
       );
     }
 

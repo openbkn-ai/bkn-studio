@@ -8,13 +8,13 @@
 import {
   DatabaseOutlined,
   EllipsisOutlined,
-  FilterOutlined,
   KeyOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
 import { Alert, Dropdown, Input, Select, Space, Spin, Tag, Tooltip, type MenuProps } from "antd";
-import type { ColumnsType, TableProps } from "antd/es/table";
+import type { ColumnsType } from "antd/es/table";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -32,6 +32,7 @@ import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { AppTable } from "@/framework/ui/common/AppTable";
 import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
+import { getLastTablePage } from "@/framework/ui/common/table-pagination";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
 import {
@@ -58,6 +59,24 @@ import { hasCatalogOperation, type CatalogRecord } from "@/shared/catalog";
 import styles from "./ResourceListPanel.module.css";
 
 const CATEGORY_FILTERS = ["table", "index", "logical_view", "dataset", "api"] as const;
+const RESOURCE_SORT_OPTIONS = {
+  nameAsc: { field: "common.name", sort: "name", direction: "asc" },
+  nameDesc: { field: "common.name", sort: "name", direction: "desc" },
+  createTimeAsc: {
+    field: "dataCatalog.resource.createTime",
+    sort: "create_time",
+    direction: "asc",
+  },
+  createTimeDesc: {
+    field: "dataCatalog.resource.createTime",
+    sort: "create_time",
+    direction: "desc",
+  },
+  updateTimeAsc: { field: "common.updateTime", sort: "update_time", direction: "asc" },
+  updateTimeDesc: { field: "common.updateTime", sort: "update_time", direction: "desc" },
+} as const;
+type ResourceSortOption = keyof typeof RESOURCE_SORT_OPTIONS;
+
 const RESOURCE_STATUS_FILTERS = ["active", "deprecated", "stale"] as const;
 const DISCOVER_STATUS_FILTERS = [
   "error",
@@ -154,14 +173,13 @@ export function ResourceListPanel({
   const [searchParams] = useSearchParams();
   const activeSchema = searchParams.get("schema")?.trim() || "";
   const [resourceKeyword, setResourceKeyword] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<CatalogResource["category"] | "">("");
   const [statusFilter, setStatusFilter] = useState<CatalogResource["status"] | "">("");
   const [enabledFilter, setEnabledFilter] = useState<"" | "true" | "false">("");
   const [discoverStatusFilter, setDiscoverStatusFilter] = useState<
     CatalogResource["lastDiscoverStatus"] | ""
   >("");
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
-  const [nameSortDirection, setNameSortDirection] = useState<"asc" | "desc">("asc");
+  const [sortOption, setSortOption] = useState<ResourceSortOption>("nameAsc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [resources, setResources] = useState<CatalogResource[]>([]);
@@ -177,6 +195,8 @@ export function ResourceListPanel({
   const canManageResourceTasks = hasCatalogOperation(catalog, "task_manage");
   const canDiscover = useCatalogDiscoverySupport(catalog, physical && canManageResourceTasks);
   const canManageResources = hasCatalogOperation(catalog, "resource_manage");
+  const canShowCreateResource =
+    dataCatalogCreationAvailable && !physical && !catalog.builtin && canManageResources;
   const canShowCreateApiResource =
     catalog.category === "api" &&
     snapshot !== null &&
@@ -194,13 +214,10 @@ export function ResourceListPanel({
     catalog.status === "enabled" &&
     canManageResources;
   const canCreateView = canManageDerivedViews(snapshot);
-  const activeFilterCount = [
-    categoryFilter,
-    statusFilter,
-    enabledFilter,
-    discoverStatusFilter,
-  ].filter(Boolean).length;
-  const hasResourceQuery = resourceKeyword.trim().length > 0 || activeFilterCount > 0;
+  const hasFilters = Boolean(
+    categoryFilter || statusFilter || enabledFilter || discoverStatusFilter,
+  );
+  const hasResourceQuery = resourceKeyword.trim().length > 0 || hasFilters;
   const canAuthorizeGrants = hasPermissions({
     currentPermissions: runtimeConfig.currentUser.permissions,
     requiredPermissions: authzPoints.grant,
@@ -215,37 +232,26 @@ export function ResourceListPanel({
     catalog.operations,
     permissionRequestsEnabled,
   );
-  const showOperationBar =
-    resourceTotal > 0 ||
-    hasResourceQuery ||
+  const canShowCatalogActions =
     canAuthorizeCatalog ||
     canRequestCatalogPermission ||
-    canShowCreateView ||
+    canShowCreateResource ||
     canShowCreateApiResource ||
-    (dataCatalogCreationAvailable && !physical && !catalog.builtin);
-
-  const displayResources = resources;
+    canShowCreateView;
 
   useEffect(() => {
     setPage(1);
-  }, [
-    activeSchema,
-    catalog.id,
-    categoryFilter,
-    discoverStatusFilter,
-    enabledFilter,
-    resourceKeyword,
-    statusFilter,
-  ]);
+  }, [activeSchema, catalog.id]);
 
   useEffect(() => {
     let cancelled = false;
     setResourcesLoading(true);
     setResourceLoadError(null);
 
+    const { sort, direction } = RESOURCE_SORT_OPTIONS[sortOption];
     void listCatalogResourcePage({
       catalogId: catalog.id,
-      category: categoryFilter ? (categoryFilter as CatalogResource["category"]) : undefined,
+      category: categoryFilter || undefined,
       status: statusFilter || undefined,
       enabled: enabledFilter === "" ? undefined : enabledFilter === "true",
       lastDiscoverStatus: discoverStatusFilter || undefined,
@@ -253,8 +259,8 @@ export function ResourceListPanel({
       keyword: resourceKeyword,
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      sort: "name",
-      direction: nameSortDirection,
+      sort,
+      direction,
     })
       .then((result) => {
         if (cancelled) {
@@ -262,6 +268,10 @@ export function ResourceListPanel({
         }
         setResources(result.items);
         setResourceTotal(result.total);
+        const lastPage = getLastTablePage(result.total, pageSize);
+        if (page > lastPage) {
+          setPage(lastPage);
+        }
       })
       .catch((error) => {
         if (cancelled) {
@@ -286,11 +296,11 @@ export function ResourceListPanel({
     categoryFilter,
     discoverStatusFilter,
     enabledFilter,
-    nameSortDirection,
     page,
     pageSize,
     resourceKeyword,
     resourceRevision,
+    sortOption,
     statusFilter,
   ]);
 
@@ -299,9 +309,6 @@ export function ResourceListPanel({
       dataIndex: "name",
       ellipsis: true,
       key: "name",
-      sorter: true,
-      sortDirections: ["ascend", "descend"],
-      sortOrder: nameSortDirection === "asc" ? "ascend" : "descend",
       width: 260,
       title: t("dataCatalog.resource.name"),
       render: (_, record) => {
@@ -438,6 +445,20 @@ export function ResourceListPanel({
         ),
     },
     {
+      dataIndex: "createTime",
+      title: t("dataCatalog.resource.createTime"),
+      className: styles.monoText,
+      width: 176,
+      render: (value: CatalogResource["createTime"]) => value || "—",
+    },
+    {
+      dataIndex: "updateTime",
+      title: t("common.updateTime"),
+      className: styles.monoText,
+      width: 176,
+      render: (value: CatalogResource["updateTime"]) => value || "—",
+    },
+    {
       key: "actions",
       title: t("common.actions"),
       align: "center",
@@ -557,7 +578,6 @@ export function ResourceListPanel({
                   if (key === "delete") {
                     confirmDeleteResource(record, catalog, () => {
                       onResourceDeleted();
-                      setPage(1);
                       setResourceRevision((value) => value + 1);
                     });
                   }
@@ -582,21 +602,8 @@ export function ResourceListPanel({
     },
   ];
 
-  const handleTableChange: TableProps<CatalogResource>["onChange"] = (
-    _pagination,
-    _filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action !== "sort") {
-      return;
-    }
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    setNameSortDirection(single.order === "descend" ? "desc" : "asc");
-    setPage(1);
-  };
-
   const clearFilters = () => {
+    setPage(1);
     setCategoryFilter("");
     setStatusFilter("");
     setEnabledFilter("");
@@ -630,161 +637,172 @@ export function ResourceListPanel({
 
   return (
     <section className={styles.contentSurface}>
-      {showOperationBar ? (
-        <div className={styles.operationBar}>
-          <div className={styles.operationPrimary}>
-            <div className={styles.toolbarActions}>
-              {dataCatalogCreationAvailable &&
-              !physical &&
-              !catalog.builtin &&
-              canManageResources ? (
-                <AppButton onClick={() => onCreateResource(catalog.id)} type="primary">
-                  {t("dataCatalog.resource.create")}
-                </AppButton>
-              ) : null}
-              {/*
-              授权在抽屉里当场做完,走 /me/object-grants 自助面。原先这里跳系统管理的对象授权页,
-              那张页面打的是 /admin/object-grants,整组挂在 RequireAdmin 后面——建这个连接的人
-              够不到,而按钮本身又门控在 admin-authz:grant 上,于是"自己建的目录自己授不了"。
-              判定改成问这个目录自己的 operations:建目录时创建者就拿到了 authorize,
-              管理员则继续走平台点位。
-            */}
-              {canAuthorizeCatalog ? (
-                <AppButton icon={<KeyOutlined />} onClick={() => setAuthorizeOpen(true)}>
-                  {t("dataCatalog.catalog.authorize")}
-                </AppButton>
-              ) : null}
-              {canShowCreateApiResource ? (
-                <AppButton
-                  aria-haspopup={canCreateApiResource ? undefined : "dialog"}
-                  icon={<PlusOutlined aria-hidden />}
-                  type="primary"
-                  onClick={() => {
-                    if (canCreateApiResource) {
-                      void navigate(
-                        `/data-catalog/catalog/${encodeURIComponent(catalog.id)}/api/new`,
-                      );
-                    } else {
-                      setApiResourceUpgradeOpen(true);
-                    }
-                  }}
-                >
-                  {t("dataCatalog.apiResource.create")}
-                  {!canCreateApiResource ? (
-                    <EditionBadge alwaysShow edition="professional" />
-                  ) : null}
-                </AppButton>
-              ) : null}
-              {createViewButton}
-              {canRequestCatalogPermission ? (
-                <ResourcePermissionRequestAction
-                  operations={catalog.operations}
-                  resourceID={catalog.id}
-                  resourceName={catalog.name}
-                  resourceType="catalog"
-                  trigger="button"
-                />
-              ) : null}
-            </div>
-          </div>
-          {resourceTotal > 0 || hasResourceQuery ? (
-            <>
-              <Input
-                allowClear
-                className={styles.searchInput}
-                onChange={(event) => setResourceKeyword(event.target.value)}
-                placeholder={t("dataCatalog.resource.searchPlaceholder")}
-                prefix={<SearchOutlined className={styles.searchIcon} />}
-                value={resourceKeyword}
-              />
-              <AppButton
-                icon={<FilterOutlined />}
-                onClick={() => setFiltersExpanded((value) => !value)}
-              >
-                {t(
-                  activeFilterCount > 0
-                    ? "dataCatalog.resource.moreFiltersWithCount"
-                    : "dataCatalog.resource.moreFilters",
-                  { count: activeFilterCount },
-                )}
-              </AppButton>
-              {filtersExpanded ? (
-                <div className={styles.moreFilters}>
-                  <div className={styles.filterField}>
-                    <span className={styles.filterLabel}>{t("dataCatalog.resource.category")}</span>
-                    <Select
-                      className={styles.filterSelect}
-                      onChange={setCategoryFilter}
-                      options={[
-                        { label: t("common.all"), value: "" },
-                        ...CATEGORY_FILTERS.map((key) => ({
-                          label: t(`dataCatalog.categories.${key}`),
-                          value: key,
-                        })),
-                      ]}
-                      value={categoryFilter}
-                    />
-                  </div>
-                  <div className={styles.filterField}>
-                    <span className={styles.filterLabel}>
-                      {t("dataCatalog.resource.resourceStatus")}
-                    </span>
-                    <Select
-                      className={styles.filterSelect}
-                      onChange={setStatusFilter}
-                      options={[
-                        { label: t("common.all"), value: "" },
-                        ...RESOURCE_STATUS_FILTERS.map((key) => ({
-                          label: t(`dataCatalog.resourceStatuses.${key}`),
-                          value: key,
-                        })),
-                      ]}
-                      value={statusFilter}
-                    />
-                  </div>
-                  <div className={styles.filterField}>
-                    <span className={styles.filterLabel}>
-                      {t("dataCatalog.resource.enabledStatus")}
-                    </span>
-                    <Select
-                      className={styles.filterSelect}
-                      onChange={setEnabledFilter}
-                      options={[
-                        { label: t("common.all"), value: "" },
-                        { label: t("common.enabled"), value: "true" },
-                        { label: t("common.disabled"), value: "false" },
-                      ]}
-                      value={enabledFilter}
-                    />
-                  </div>
-                  <div className={styles.filterField}>
-                    <span className={styles.filterLabel}>
-                      {t("dataCatalog.resource.discoverStatus")}
-                    </span>
-                    <Select
-                      className={styles.filterSelect}
-                      onChange={setDiscoverStatusFilter}
-                      options={[
-                        { label: t("common.all"), value: "" },
-                        ...DISCOVER_STATUS_FILTERS.map((key) => ({
-                          label: t(`dataCatalog.discoverStatuses.${key}`),
-                          value: key,
-                        })),
-                      ]}
-                      value={discoverStatusFilter}
-                    />
-                  </div>
-                  {activeFilterCount > 0 ? (
-                    <AppButton onClick={clearFilters} type="link">
-                      {t("dataCatalog.resource.clearFilters")}
-                    </AppButton>
-                  ) : null}
-                </div>
-              ) : null}
-            </>
+      {canShowCatalogActions ? (
+        <div aria-label={t("common.actions")} className={styles.catalogActions} role="group">
+          {canShowCreateResource ? (
+            <AppButton onClick={() => onCreateResource(catalog.id)} type="primary">
+              {t("dataCatalog.resource.create")}
+            </AppButton>
+          ) : null}
+          {/*
+            授权在抽屉里当场做完,走 /me/object-grants 自助面。原先这里跳系统管理的对象授权页,
+            那张页面打的是 /admin/object-grants,整组挂在 RequireAdmin 后面——建这个连接的人
+            够不到,而按钮本身又门控在 admin-authz:grant 上,于是"自己建的目录自己授不了"。
+            判定改成问这个目录自己的 operations:建目录时创建者就拿到了 authorize,
+            管理员则继续走平台点位。
+          */}
+          {canAuthorizeCatalog ? (
+            <AppButton icon={<KeyOutlined />} onClick={() => setAuthorizeOpen(true)}>
+              {t("dataCatalog.catalog.authorize")}
+            </AppButton>
+          ) : null}
+          {canShowCreateApiResource ? (
+            <AppButton
+              aria-haspopup={canCreateApiResource ? undefined : "dialog"}
+              icon={<PlusOutlined aria-hidden />}
+              type="primary"
+              onClick={() => {
+                if (canCreateApiResource) {
+                  void navigate(`/data-catalog/catalog/${encodeURIComponent(catalog.id)}/api/new`);
+                } else {
+                  setApiResourceUpgradeOpen(true);
+                }
+              }}
+            >
+              {t("dataCatalog.apiResource.create")}
+              {!canCreateApiResource ? <EditionBadge alwaysShow edition="professional" /> : null}
+            </AppButton>
+          ) : null}
+          {createViewButton}
+          {canRequestCatalogPermission ? (
+            <ResourcePermissionRequestAction
+              operations={catalog.operations}
+              resourceID={catalog.id}
+              resourceName={catalog.name}
+              resourceType="catalog"
+              trigger="button"
+            />
           ) : null}
         </div>
       ) : null}
+      <div
+        aria-label={t("dataCatalog.catalog.resourceSection")}
+        className={styles.operationBar}
+        role="group"
+      >
+        <Tooltip title={t("common.refresh")}>
+          <AppButton
+            aria-label={t("common.refresh")}
+            icon={<ReloadOutlined aria-hidden />}
+            onClick={() => setResourceRevision((value) => value + 1)}
+          />
+        </Tooltip>
+        <Input
+          allowClear
+          aria-label={t("dataCatalog.resource.searchPlaceholder")}
+          className={styles.searchInput}
+          onChange={(event) => {
+            setResourceKeyword(event.target.value);
+            setPage(1);
+          }}
+          placeholder={t("dataCatalog.resource.searchPlaceholder")}
+          prefix={<SearchOutlined aria-hidden className={styles.searchIcon} />}
+          value={resourceKeyword}
+        />
+        <Select
+          aria-label={t("dataCatalog.resource.category")}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setCategoryFilter(value);
+            setPage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "" },
+            ...CATEGORY_FILTERS.map((key) => ({
+              label: t(`dataCatalog.categories.${key}`),
+              value: key,
+            })),
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{t("dataCatalog.resource.category")}</span>}
+          value={categoryFilter}
+        />
+        <Select
+          aria-label={t("dataCatalog.resource.enabledStatus")}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setEnabledFilter(value);
+            setPage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "" },
+            { label: t("common.enabled"), value: "true" },
+            { label: t("common.disabled"), value: "false" },
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{t("dataCatalog.resource.enabledStatus")}</span>}
+          value={enabledFilter}
+        />
+        <Select
+          aria-label={t("dataCatalog.resource.resourceStatus")}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setStatusFilter(value);
+            setPage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "" },
+            ...RESOURCE_STATUS_FILTERS.map((key) => ({
+              label: t(`dataCatalog.resourceStatuses.${key}`),
+              value: key,
+            })),
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{t("dataCatalog.resource.resourceStatus")}</span>}
+          value={statusFilter}
+        />
+        <Select
+          aria-label={t("dataCatalog.resource.discoverStatus")}
+          className={styles.filterSelect}
+          onChange={(value) => {
+            setDiscoverStatusFilter(value);
+            setPage(1);
+          }}
+          options={[
+            { label: t("common.all"), value: "" },
+            ...DISCOVER_STATUS_FILTERS.map((key) => ({
+              label: t(`dataCatalog.discoverStatuses.${key}`),
+              value: key,
+            })),
+          ]}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{t("dataCatalog.resource.discoverStatus")}</span>}
+          value={discoverStatusFilter}
+        />
+        {hasFilters ? (
+          <AppButton onClick={clearFilters} type="link">
+            {t("dataCatalog.resource.clearFilters")}
+          </AppButton>
+        ) : null}
+        <Select<ResourceSortOption>
+          aria-label={t("dataCatalog.taskManagement.sort.label")}
+          className={`${styles.filterSelect} ${styles.sortSelect}`}
+          onChange={(value) => {
+            setSortOption(value);
+            setPage(1);
+          }}
+          options={(Object.keys(RESOURCE_SORT_OPTIONS) as ResourceSortOption[]).map((value) => {
+            const { direction, field } = RESOURCE_SORT_OPTIONS[value];
+            return {
+              label: t(`dataCatalog.taskManagement.sort.${direction}`, { field: t(field) }),
+              value,
+            };
+          })}
+          popupMatchSelectWidth={false}
+          prefix={<span aria-hidden>{t("dataCatalog.taskManagement.sort.label")}</span>}
+          value={sortOption}
+        />
+      </div>
 
       <TableSurface className={styles.tableSurface}>
         {resourcesLoading ? (
@@ -793,7 +811,7 @@ export function ResourceListPanel({
           </div>
         ) : resourceLoadError ? (
           <Alert
-            description={t("dataCatalog.loadErrorRefreshHint")}
+            description={t("dataCatalog.resource.loadErrorRefreshHint")}
             message={resourceLoadError}
             showIcon
             type="error"
@@ -811,7 +829,7 @@ export function ResourceListPanel({
                   {t("dataCatalog.catalog.goDiscoverToDiscover")}
                 </AppButton>
               ) : !physical && !catalog.builtin ? (
-                dataCatalogCreationAvailable && canManageResources ? (
+                canShowCreateResource ? (
                   <AppButton onClick={() => onCreateResource(catalog.id)} type="primary">
                     {t("dataCatalog.resource.create")}
                   </AppButton>
@@ -830,7 +848,7 @@ export function ResourceListPanel({
             icon={<DatabaseOutlined />}
             title={t("dataCatalog.catalog.resourceSection")}
           />
-        ) : displayResources.length === 0 ? (
+        ) : resources.length === 0 ? (
           <EmptyStatePanel
             description={t("dataCatalog.resource.noMatch")}
             icon={<DatabaseOutlined />}
@@ -839,12 +857,11 @@ export function ResourceListPanel({
         ) : (
           <AppTable<CatalogResource>
             columns={resourceColumns}
-            dataSource={displayResources}
+            dataSource={resources}
             locale={{ emptyText: t("dataCatalog.resource.noMatch") }}
-            onChange={handleTableChange}
             pagination={false}
             rowKey="id"
-            scroll={{ x: 1200 }}
+            scroll={{ x: 1548 }}
             tableLayout="fixed"
           />
         )}

@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { field?: string }) =>
+      options?.field ? `${key}: ${options.field}` : key,
+  }),
 }));
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
@@ -207,6 +210,63 @@ describe("BuildSchedulePanel", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "dataCatalog.buildSchedule.tasks" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "tab=index-build&schedule_id=schedule-1",
+    );
+  });
+
+  it("sorts by name by default and keeps sorting and filters scoped to the current resource", async () => {
+    mocks.list.mockResolvedValue({ items: [schedule], total: 21 });
+    renderPanel();
+    await screen.findByText("nightly");
+    expect(
+      screen.getByRole("heading", { name: /dataCatalog.buildSchedule.title/ }),
+    ).toHaveTextContent("(21)");
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "asc", resourceId: resource.id, sort: "name" }),
+      { skipErrorToast: true },
+    );
+
+    fireEvent.click(screen.getByTitle("2"));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), {
+        skipErrorToast: true,
+      }),
+    );
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "dataCatalog.taskManagement.sort.desc: dataCatalog.buildSchedule.nextRun",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ direction: "desc", page: 1, sort: "next_run" }),
+        { skipErrorToast: true },
+      ),
+    );
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.buildSchedule.enabledFilter" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "dataCatalog.buildSchedule.disabled" }),
+    );
+    fireEvent.change(screen.getByRole("searchbox", { name: "dataCatalog.buildSchedule.search" }), {
+      target: { value: "  nightly  " },
+    });
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          direction: "desc",
+          enabled: false,
+          name: "nightly",
+          page: 1,
+          resourceId: resource.id,
+          sort: "next_run",
+        }),
+        { skipErrorToast: true },
+      ),
     );
   });
 

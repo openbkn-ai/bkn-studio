@@ -49,7 +49,10 @@ vi.mock("antd", async (importOriginal) => {
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, values?: { field?: string }) =>
+      values?.field ? `${key}: ${values.field}` : key,
+  }),
 }));
 
 vi.mock("@/framework/context/use-app-services", () => ({
@@ -434,7 +437,10 @@ describe("ResourceSemanticUnderstandingPanel", () => {
         name: (name) => name.startsWith(`dataCatalog.taskManagement.columns.${column}`),
       });
       expect(header).toHaveClass(styles.singleLineHeader);
-      expect(header.querySelector(".ant-table-filter-trigger")).toBeInTheDocument();
+      expect(within(header).queryByRole("button", { name: "filter" })).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: `dataCatalog.taskManagement.columns.${column}` }),
+      ).toBeInTheDocument();
     }
     expect(
       screen.getByRole("columnheader", { name: "dataCatalog.taskManagement.columns.confidence" }),
@@ -559,11 +565,47 @@ describe("ResourceSemanticUnderstandingPanel", () => {
     expect(
       finishTime.compareDocumentPosition(createTime) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    expect(finishTime).toHaveClass("ant-table-column-has-sorters");
-    expect(createTime).toHaveClass("ant-table-column-has-sorters");
+    expect(finishTime).not.toHaveAttribute("tabindex");
+    expect(createTime).not.toHaveAttribute("tabindex");
+    expect(createTime).toHaveAttribute("aria-sort", "descending");
     expect(document.querySelector('col[style*="width: 160px"]')).not.toBeNull();
     expect(document.querySelectorAll('col[style*="width: 180px"]')).toHaveLength(2);
     expect(applicationState.classList.contains(sharedStyles.tag)).toBe(true);
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.columns.applied" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "dataCatalog.taskManagement.applied.notApplied" }),
+    );
+    await waitFor(() =>
+      expect(listSemanticUnderstandingTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ applied: false, resourceId: resource.id, scope: "resource" }),
+        { limit: 10, offset: 0 },
+      ),
+    );
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "dataCatalog.taskManagement.sort.asc: dataCatalog.task.finishedAt",
+      }),
+    );
+    await waitFor(() =>
+      expect(listSemanticUnderstandingTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          applied: false,
+          direction: "asc",
+          resourceId: resource.id,
+          scope: "resource",
+          sort: "finish_time",
+        }),
+        { limit: 10, offset: 0 },
+      ),
+    );
+    expect(finishTime).toHaveAttribute("aria-sort", "ascending");
   });
 
   it("paginates the complete history and disables active task selection", async () => {

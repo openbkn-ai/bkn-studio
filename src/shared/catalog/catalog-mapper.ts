@@ -136,7 +136,7 @@ export function filterCatalogs(items: CatalogRecord[], query: CatalogListQuery) 
     const matchesKeyword =
       keyword.length === 0 ||
       item.name.toLowerCase().includes(keyword) ||
-      item.description.toLowerCase().includes(keyword);
+      (query.searchDescription !== false && item.description.toLowerCase().includes(keyword));
     const matchesConnectorType = !query.connectorType || item.connectorType === query.connectorType;
     const matchesEnabled = query.enabled === undefined || item.enabled === query.enabled;
     const matchesHealthStatus = !query.healthStatus || item.healthStatus === query.healthStatus;

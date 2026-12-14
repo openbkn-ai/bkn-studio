@@ -139,6 +139,9 @@ export const agentChatPart = {
       send: "发送",
       settings: "问答配置",
       validationOnly: "智能问答仅供能力验证使用，不能用于生产。",
+      deepThinking: "深度思考",
+      deepThinkingHint:
+        "打开后，模型在每一步查询和回答之前都先思考，适合需要多步推理的问题，回答会慢一些；关闭时只在开始规划查询时思考。",
     },
     chatPane: {
       fallbackSuggestions: {

@@ -26,6 +26,7 @@ import {
   hasRequestableObjectTypePolicyScope,
   isPermissionRequestPrefillReady,
   isPermissionRequestProposalReady,
+  linkedPermissionRequestBlock,
   togglePermissionRequestOperation,
 } from "./resource-permission-request";
 
@@ -313,5 +314,32 @@ describe("canRequestResourcePermission", () => {
         "query_data",
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("linkedPermissionRequestBlock", () => {
+  const base = {
+    canRequest: false,
+    checked: true,
+    linked: true,
+    loaded: true,
+    requestsEnabled: true,
+  };
+
+  it("says nothing without a link, before the resource loads, or when the dialog opens", () => {
+    expect(linkedPermissionRequestBlock({ ...base, linked: false })).toBeNull();
+    expect(linkedPermissionRequestBlock({ ...base, loaded: false })).toBeNull();
+    expect(linkedPermissionRequestBlock({ ...base, canRequest: true })).toBeNull();
+  });
+
+  it("waits for the request scope before saying the permissions are held", () => {
+    expect(linkedPermissionRequestBlock({ ...base, checked: false })).toBeNull();
+    expect(linkedPermissionRequestBlock(base)).toBe("already_granted");
+  });
+
+  it("says requests are unavailable in an edition without them", () => {
+    expect(linkedPermissionRequestBlock({ ...base, checked: false, requestsEnabled: false })).toBe(
+      "unavailable",
+    );
   });
 });

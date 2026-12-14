@@ -600,10 +600,14 @@ export async function listSemanticUnderstandingTasks(
   };
 }
 
-export async function getSemanticUnderstandingTask(id: string) {
+export async function getSemanticUnderstandingTask(
+  id: string,
+  options: { skipErrorToast?: boolean } = {},
+) {
   if (useMock) return mockTasks.find((task) => task.id === id) ?? null;
   const response = await http.get<BackendSemanticUnderstandingTask>(
     `/vega-backend/v1/semantic-understanding-tasks/${id}`,
+    { skipErrorToast: options.skipErrorToast },
   );
   return response.data ? mapSemanticUnderstandingTask(response.data) : null;
 }

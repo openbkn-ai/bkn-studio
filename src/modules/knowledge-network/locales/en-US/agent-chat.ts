@@ -146,6 +146,9 @@ export const agentChatPart = {
       send: "Send",
       settings: "Q&A settings",
       validationOnly: "Smart Q&A is for capability validation only, not for production use.",
+      deepThinking: "Deep thinking",
+      deepThinkingHint:
+        "On, the model thinks before every step, for questions that take several steps of reasoning; answers come more slowly. Off, it thinks only while it plans the queries.",
     },
     chatPane: {
       fallbackSuggestions: {
