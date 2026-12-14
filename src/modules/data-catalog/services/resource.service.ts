@@ -778,8 +778,7 @@ function filterResources(items: CatalogResource[], query: ResourceListQuery) {
     const matchesKeyword =
       keyword.length === 0 ||
       item.name.toLowerCase().includes(keyword) ||
-      item.sourceIdentifier.toLowerCase().includes(keyword) ||
-      item.id.toLowerCase().includes(keyword);
+      item.sourceIdentifier.toLowerCase().includes(keyword);
     const matchesCatalog = !query.catalogId || item.catalogId === query.catalogId;
     const matchesCategory = !query.category || item.category === query.category;
     const matchesStatus = !query.status || item.status === query.status;
@@ -802,12 +801,27 @@ function filterResources(items: CatalogResource[], query: ResourceListQuery) {
 }
 
 function sortResources(items: CatalogResource[], query: ResourceListQuery) {
-  if (query.sort !== "name") {
+  const { sort, direction } = query;
+  if (!sort) {
     return items;
   }
 
-  const multiplier = query.direction === "desc" ? -1 : 1;
-  return [...items].sort((left, right) => left.name.localeCompare(right.name) * multiplier);
+  const multiplier = direction === "desc" ? -1 : 1;
+  return [...items].sort((left, right) => {
+    let comparison: number;
+    switch (sort) {
+      case "name":
+        comparison = left.name.localeCompare(right.name);
+        break;
+      case "create_time":
+        comparison = (left.createTime ?? "").localeCompare(right.createTime ?? "");
+        break;
+      case "update_time":
+        comparison = left.expectedUpdateTime - right.expectedUpdateTime;
+        break;
+    }
+    return (comparison || left.id.localeCompare(right.id)) * multiplier;
+  });
 }
 
 function projectMockResource(resource: CatalogResource): CatalogResource {

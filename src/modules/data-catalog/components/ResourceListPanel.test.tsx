@@ -56,7 +56,11 @@ vi.mock("@/framework/entitlement/use-entitlement", () => ({
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ i18n: { language: "zh-CN" }, t: (key: string) => key }),
+  useTranslation: () => ({
+    i18n: { language: "zh-CN" },
+    t: (key: string, options?: { field?: string }) =>
+      options?.field ? `${key}:${options.field}` : key,
+  }),
 }));
 
 vi.mock("@/framework/context/use-app-services", () => ({
@@ -502,13 +506,18 @@ describe("ResourceListPanel", () => {
     expect(messageErrorMock).toHaveBeenCalledWith("dataCatalog.resource.deleteStateChanged");
   });
 
-  it("shows a manual refresh hint without a retry button when resources fail to load", async () => {
-    listCatalogResourcePageMock.mockRejectedValue(new Error("resources unavailable"));
+  it("can retry a failed load from the toolbar", async () => {
+    listCatalogResourcePageMock
+      .mockRejectedValueOnce(new Error("resources unavailable"))
+      .mockResolvedValue({ items: [missingResource()], total: 1 });
     renderPanel(catalog);
 
     expect(await screen.findByText("resources unavailable")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "common.retry" })).toBeNull();
-    expect(screen.getByText("dataCatalog.loadErrorRefreshHint")).toBeInTheDocument();
+    expect(screen.getByText("dataCatalog.resource.loadErrorRefreshHint")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+
+    expect(await screen.findByText("archived_orders")).toBeInTheDocument();
+    expect(screen.queryByText("resources unavailable")).toBeNull();
   });
 
   it("filters resources by the selected schema", async () => {
@@ -524,71 +533,113 @@ describe("ResourceListPanel", () => {
     );
   });
 
-  it("offers Index as a resource category filter", async () => {
-    listCatalogResourcePageMock.mockResolvedValue({
-      items: [
-        {
-          catalogId: "catalog-1",
-          category: "index",
-          id: "index-1",
-          name: "orders_index",
-          sourceIdentifier: "orders_index",
-          operations: ["view_detail"],
-          schema: [],
-        },
-      ],
-      total: 1,
-    });
+  it("can apply and clear a category filter when there are no results", async () => {
     renderPanel(catalog);
-    fireEvent.click(
-      (await screen.findByText("dataCatalog.resource.moreFilters")).closest("button")!,
-    );
-    fireEvent.mouseDown(screen.getAllByText("common.all")[0]);
-    fireEvent.click(screen.getAllByText("dataCatalog.categories.index").at(-1)!);
+    await screen.findByText("dataCatalog.catalog.emptyResourcesPhysical");
 
-    await waitFor(() =>
-      expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ category: "index" }),
-      ),
+    const category = screen.getByRole("combobox", { name: "dataCatalog.resource.category" });
+    fireEvent.mouseDown(category);
+    fireEvent.click(await screen.findByText("dataCatalog.categories.index"));
+
+    expect(await screen.findByText("dataCatalog.resource.noMatch")).toBeInTheDocument();
+    expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: "index", offset: 0 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.clearFilters" }));
+    expect(
+      await screen.findByText("dataCatalog.catalog.emptyResourcesPhysical"),
+    ).toBeInTheDocument();
+    expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: undefined, offset: 0 }),
     );
   });
 
-  it("sorts resource names ascending by default and supports descending order", async () => {
+  it("defaults to name ascending and sends the selected sort to the server", async () => {
     listCatalogResourcePageMock.mockResolvedValue({
       items: [
-        {
-          catalogId: "catalog-1",
-          category: "table",
-          columnCount: 1,
-          description: "",
-          expectedUpdateTime: 0,
-          id: "resource-1",
-          localIndexStatus: "unavailable",
-          name: "customers",
-          operations: ["view_detail"],
-          rowCount: 0,
-          schema: [],
-          sourceIdentifier: "db.customers",
-          updateTime: "",
-        },
+        missingResource({
+          createTime: "2026-03-01 13:00:00",
+          updateTime: "2026-03-02 14:00:00",
+        }),
       ],
-      total: 1,
+      total: 11,
     });
     renderPanel(catalog);
 
+    const nameHeader = await screen.findByRole("columnheader", {
+      name: "dataCatalog.resource.name",
+    });
+    expect(nameHeader).not.toHaveAttribute("aria-sort");
+    expect(screen.getByText("2026-03-01 13:00:00")).toBeInTheDocument();
+    expect(screen.getByText("2026-03-02 14:00:00")).toBeInTheDocument();
+    expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: "asc", sort: "name", offset: 0 }),
+    );
+
+    fireEvent.click(screen.getByTitle("2"));
     await waitFor(() =>
       expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ direction: "asc", sort: "name" }),
+        expect.objectContaining({ offset: 10 }),
       ),
     );
 
-    fireEvent.click(screen.getByRole("columnheader", { name: "dataCatalog.resource.name" }));
+    const sort = screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" });
+    fireEvent.mouseDown(sort);
+    fireEvent.click(
+      await screen.findByText("dataCatalog.taskManagement.sort.desc:common.updateTime"),
+    );
 
     await waitFor(() =>
       expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ direction: "desc", sort: "name" }),
+        expect.objectContaining({ direction: "desc", sort: "update_time", offset: 0 }),
       ),
     );
+    expect(listCatalogResourcePageMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("retains the query and falls back to the last available page after a refresh", async () => {
+    const items = [missingResource()];
+    listCatalogResourcePageMock.mockResolvedValue({ items, total: 21 });
+    renderPanel(catalog);
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "dataCatalog.resource.searchPlaceholder" }),
+      {
+        target: { value: "crm" },
+      },
+    );
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "dataCatalog.resource.discoverStatus" }),
+    );
+    fireEvent.click(
+      await screen.findByText("dataCatalog.discoverStatuses.missing", {
+        selector: ".ant-select-item-option-content",
+      }),
+    );
+
+    fireEvent.click(screen.getByTitle("3"));
+    const query = { keyword: "crm", lastDiscoverStatus: "missing", offset: 20 };
+    await waitFor(() =>
+      expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(expect.objectContaining(query)),
+    );
+
+    listCatalogResourcePageMock
+      .mockResolvedValueOnce({ items, total: 21 })
+      .mockResolvedValueOnce({ items: [], total: 20 })
+      .mockResolvedValue({ items, total: 20 });
+    const refresh = screen.getByRole("button", { name: "common.refresh" });
+    fireEvent.click(refresh);
+    await screen.findByText("archived_orders");
+    expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(expect.objectContaining(query));
+
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(listCatalogResourcePageMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...query, offset: 10 }),
+      ),
+    );
+    expect(await screen.findByText("archived_orders")).toBeInTheDocument();
   });
 
   it("does not render a resize handle for the resource-name column", async () => {
@@ -643,15 +694,38 @@ describe("ResourceListPanel", () => {
     expect(screen.queryByText("dataCatalog.viewEditor.create")).toBeNull();
   });
 
-  it("offers View creation on a manageable physical Catalog, next to authorization", async () => {
+  it("groups authorization and View creation above the list controls", async () => {
     renderPanel({ ...catalog, operations: ["resource_manage", "authorize"] });
     await act(async () => {});
 
-    const authorization = screen.getByText("dataCatalog.catalog.authorize");
-    const create = screen.getByText("dataCatalog.viewEditor.create");
+    const actions = screen.getByRole("group", { name: "common.actions" });
+    const toolbar = screen.getByRole("group", { name: "dataCatalog.catalog.resourceSection" });
+    const authorization = within(actions).getByText("dataCatalog.catalog.authorize");
+    const create = within(actions).getByText("dataCatalog.viewEditor.create");
     expect(
       authorization.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      actions.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(toolbar).getByRole("button", { name: "common.refresh" })).toBeInTheDocument();
+    expect(
+      within(toolbar).getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+    ).toBeInTheDocument();
+  });
+
+  it("omits the catalog action row when no actions are available", async () => {
+    editionMock.value = "community";
+    editionMock.extensions = [];
+    renderPanel(catalog);
+
+    expect(
+      await screen.findByText("dataCatalog.catalog.emptyResourcesPhysical"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "common.actions" })).toBeNull();
+    expect(
+      screen.getByRole("group", { name: "dataCatalog.catalog.resourceSection" }),
+    ).toBeVisible();
   });
 
   it("offers a professional upgrade dialog for Community View creation", async () => {

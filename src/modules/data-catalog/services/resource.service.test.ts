@@ -2046,6 +2046,49 @@ describe("resource.service · listCatalogResourcePage", () => {
     });
   });
 
+  it("searches mock resource names and source identifiers without matching internal IDs", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { listCatalogResourcePage } =
+      await import("@/modules/data-catalog/services/resource.service");
+
+    const query = { catalogId: "cat-001" };
+    const byName = await listCatalogResourcePage({ ...query, keyword: " CUSTOMERS " });
+    expect(byName.items.map(({ id }) => id)).toContain("res-customers");
+
+    const bySource = await listCatalogResourcePage({ ...query, keyword: "crm_core.customers" });
+    expect(bySource.items.map(({ id }) => id)).toContain("res-customers");
+    await expect(listCatalogResourcePage({ ...query, keyword: "res-customers" })).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+  });
+
+  it.each([
+    ["create_time", "asc", ["res-customers", "res-orders"]],
+    ["update_time", "desc", ["res-orders", "res-customers"]],
+  ] as const)(
+    "sorts mock resources by %s %s before paginating",
+    async (sort, direction, expectedIds) => {
+      vi.stubEnv("VITE_USE_MOCK", "true");
+      const { listCatalogResourcePage } =
+        await import("@/modules/data-catalog/services/resource.service");
+
+      const query = { catalogId: "cat-001", keyword: "crm_core", limit: -1, sort, direction };
+      const { items } = await listCatalogResourcePage(query);
+      expect(
+        items.map(({ id }) => id).filter((id) => id === "res-customers" || id === "res-orders"),
+      ).toEqual(expectedIds);
+
+      const { items: page, total } = await listCatalogResourcePage({
+        ...query,
+        limit: 1,
+        offset: 1,
+      });
+      expect(total).toBe(items.length);
+      expect(page).toEqual(items.slice(1, 2));
+    },
+  );
+
   it("sends schema to the server so totals and pages are filtered consistently", async () => {
     getMock.mockResolvedValue({
       data: {
@@ -2053,6 +2096,7 @@ describe("resource.service · listCatalogResourcePage", () => {
           {
             catalog_id: "cat-1",
             category: "table",
+            create_time: 100,
             id: "res-1",
             last_discover_status: "error",
             last_discover_time: 100,
@@ -2078,7 +2122,7 @@ describe("resource.service · listCatalogResourcePage", () => {
       limit: 10,
       offset: 10,
       schema: "external_data",
-      sort: "name",
+      sort: "create_time",
     });
     expect(result.items[0]?.lastDiscoverTime).toBe(100);
     expect(result.items[0]?.rowCountTime).toBeUndefined();
@@ -2092,7 +2136,7 @@ describe("resource.service · listCatalogResourcePage", () => {
         name: undefined,
         offset: 10,
         schema: "external_data",
-        sort: "name",
+        sort: "create_time",
       },
     });
     expect(result).toEqual({
@@ -2114,6 +2158,7 @@ describe("resource.service · listCatalogResourcePage", () => {
       ],
       total: 21,
     });
+    expect(result.items[0]?.createTime).toBeTruthy();
     expect(result.items[0]?.updateTime).not.toBe("");
   });
 
