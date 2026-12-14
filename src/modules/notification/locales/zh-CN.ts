@@ -12,6 +12,18 @@
 */
 export const notificationZhCN = {
   notification: {
+    "agent-retrieval": {
+      object_type: {
+        access_denied: {
+          name: "智能体缺少权限",
+          title: "智能体查询「{{object_type_name}}」时缺少权限",
+          actions: {
+            request_permission: "去申请权限",
+            request_property_permission: "申请字段权限",
+          },
+        },
+      },
+    },
     "bkn-safe": {
       permission_request: {
         created: {
