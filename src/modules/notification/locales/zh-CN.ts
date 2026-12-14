@@ -8,7 +8,8 @@
 /*
   notification.<kind> holds the templates of each notification kind: name heads a folded group,
   title and actions.<action id> render one notification. Params go in as {{param}}; the params of
-  each kind are listed in bkn-foundry docs/api/bkn-notify/kinds.md.
+  each kind are listed in bkn-foundry docs/api/bkn-notify/kinds.md. A kind whose title names a
+  param the publisher may leave out also has title_short, shown when title cannot be filled.
 */
 export const notificationZhCN = {
   notification: {
