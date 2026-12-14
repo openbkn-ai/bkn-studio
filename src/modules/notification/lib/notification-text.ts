@@ -15,8 +15,10 @@ import type {
 /*
   Text comes from templates keyed by the notification's kind, in the interface language:
   notification.<kind>.title and notification.<kind>.actions.<action id>. Enterprise kinds add
-  the same keys through the extension's locales. A kind without a template, or a template that
-  names a param the notification lacks, shows the text the publisher sent.
+  the same keys through the extension's locales. A title that cannot be filled, because it names
+  a param the notification lacks, gives way to notification.<kind>.title_short when the kind has
+  one: a shorter title that names only params always sent. A kind without a template, or with
+  none that can be filled, shows the text the publisher sent.
 
   Params are filled in here rather than by i18next, so that any param name works (i18next
   reserves names such as count and lng) and values stay plain text.
@@ -46,9 +48,14 @@ function fill(text: string, params: Record<string, string>): string | undefined 
   return missing ? undefined : filled;
 }
 
-function render(i18n: I18n, key: string, params: Record<string, string>, fallback: string) {
-  const text = template(i18n, key);
-  return (text !== undefined ? fill(text, params) : undefined) ?? fallback;
+/** The first of keys whose template can be filled from params, else fallback. */
+function render(i18n: I18n, keys: string[], params: Record<string, string>, fallback: string) {
+  for (const key of keys) {
+    const text = template(i18n, key);
+    const filled = text === undefined ? undefined : fill(text, params);
+    if (filled !== undefined) return filled;
+  }
+  return fallback;
 }
 
 function kindKey(kind: string) {
@@ -56,9 +63,10 @@ function kindKey(kind: string) {
 }
 
 export function notificationTitle(i18n: I18n, notification: AppNotification) {
+  const key = kindKey(notification.kind);
   return render(
     i18n,
-    `${kindKey(notification.kind)}.title`,
+    [`${key}.title`, `${key}.title_short`],
     notification.params ?? {},
     notification.fallback_title,
   );
@@ -71,7 +79,7 @@ export function notificationActionLabel(
 ) {
   return render(
     i18n,
-    `${kindKey(notification.kind)}.actions.${action.id}`,
+    [`${kindKey(notification.kind)}.actions.${action.id}`],
     notification.params ?? {},
     action.fallback_label,
   );

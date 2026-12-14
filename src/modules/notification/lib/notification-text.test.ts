@@ -45,7 +45,12 @@ beforeAll(async () => {
         translation: {
           notificationSource: { "demo-source": "演示" },
           notification: {
-            "demo-source": { thing: { done: { title: "{{who}} 完成了 {{count}} 项" } } },
+            "demo-source": {
+              thing: {
+                done: { title: "{{who}} 完成了 {{count}} 项" },
+                moved: { title: "{{who}} 移动了 {{count}} 项", title_short: "移动了 {{count}} 项" },
+              },
+            },
           },
         },
       },
@@ -96,6 +101,32 @@ describe("notification text", () => {
     expect(notificationTitle(i18n, note({ params: { count: "3", who: " " } }))).toBe(
       "fallback title",
     );
+  });
+
+  it("shows the short title when the title names a param the notification lacks", () => {
+    const moved = (params: Record<string, string>) =>
+      notificationTitle(i18n, note({ kind: "demo-source.thing.moved", params }));
+    expect(moved({ count: "3", who: "Ann" })).toBe("Ann 移动了 3 项");
+    expect(moved({ count: "3" })).toBe("移动了 3 项");
+    expect(moved({ count: "3", who: " " })).toBe("移动了 3 项");
+    expect(moved({})).toBe("fallback title");
+  });
+
+  it("prefers the title to the short title when both can be filled", () => {
+    const item = note({ kind: "demo-source.thing.moved" });
+    expect(notificationTitle(i18n, item)).toBe("Ann 移动了 3 项");
+  });
+
+  it("shows the publisher's text when the short title lacks a param of its own", () => {
+    const item = note({ kind: "demo-source.thing.moved", params: { who: "Ann" } });
+    expect(notificationTitle(i18n, item)).toBe("fallback title");
+  });
+
+  it.each([null, 3])("takes a param that is %s as missing", (who) => {
+    const params = { count: "3", who } as unknown as Record<string, string>;
+    const moved = note({ kind: "demo-source.thing.moved", params });
+    expect(notificationTitle(i18n, moved)).toBe("移动了 3 项");
+    expect(notificationTitle(i18n, note({ params }))).toBe("fallback title");
   });
 
   it("lists the sources of every language in the chain, named in the nearest one", () => {
