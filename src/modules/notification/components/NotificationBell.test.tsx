@@ -265,7 +265,10 @@ describe("NotificationBell", () => {
     );
     expect(screen.queryByText("全部标为已读")).toBeNull();
 
-    await act(async () => pending.resolve(page([failedBuild, closedRequest, unknownKind])));
+    await act(async () => {
+      pending.resolve(page([failedBuild, closedRequest, unknownKind]));
+      await pending.promise;
+    });
     fireEvent.click(await screen.findByText("全部标为已读"));
     await waitFor(() => expect(api.markAllNotificationsRead).toHaveBeenCalledWith("12"));
     expect(api.markAllNotificationsRead).toHaveBeenCalledTimes(1);
@@ -294,7 +297,10 @@ describe("NotificationBell", () => {
       id: "8",
       kind: "ee-thing.x.y",
     });
-    await act(async () => pending.resolve(page([trashed])));
+    await act(async () => {
+      pending.resolve(page([trashed]));
+      await pending.promise;
+    });
     expect(await screen.findByText("Deleted thing")).toBeTruthy();
     expect(screen.getByText("清空回收站")).toBeTruthy();
   });
