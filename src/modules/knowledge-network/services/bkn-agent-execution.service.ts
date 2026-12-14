@@ -302,6 +302,7 @@ const TERMINAL_MESSAGE_KEYS: Record<string, string> = {
   "BknAgent.Chat.Timeout": "knowledgeNetwork.agentChat.execution.errors.timeout",
   "BknAgent.Model.Unavailable": "knowledgeNetwork.agentChat.execution.errors.modelUnavailable",
   "BknAgent.Model.Rejected": "knowledgeNetwork.agentChat.execution.errors.modelRejected",
+  "BknAgent.Model.NoAnswer": "knowledgeNetwork.agentChat.execution.errors.modelNoAnswer",
   "BknAgent.Execution.Unavailable": "knowledgeNetwork.agentChat.execution.errors.unavailable",
   "BknAgent.Execution.Forbidden": "knowledgeNetwork.agentChat.execution.errors.forbidden",
 };
@@ -309,6 +310,7 @@ const TERMINAL_MESSAGE_KEYS: Record<string, string> = {
 const RETRYABLE_TERMINAL_CODES = new Set([
   "BknAgent.Chat.Timeout",
   "BknAgent.Model.Unavailable",
+  "BknAgent.Model.NoAnswer",
   "BknAgent.Chat.Failed",
   "BknAgent.Execution.Failed",
   "BknAgent.Execution.Unavailable",

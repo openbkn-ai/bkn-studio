@@ -54,6 +54,7 @@ export const agentChatPart = {
         modelUnavailable: "The model service is temporarily unavailable. Try again later.",
         modelRejected:
           "The model service rejected this request. Check the model configuration or context length.",
+        modelNoAnswer: "The model did not give a usable answer. Try again.",
         withCause: "{{message}}: {{cause}}",
         failed: "Smart Q&A failed. Try again.",
         timeout: "Smart Q&A timed out. Narrow the question and try again.",
