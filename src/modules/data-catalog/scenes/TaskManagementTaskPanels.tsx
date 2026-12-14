@@ -5,12 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  DeleteOutlined,
-  EllipsisOutlined,
-  ReloadOutlined,
-  UnorderedListOutlined,
-} from "@ant-design/icons";
+import { EllipsisOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { Alert, Dropdown, type MenuProps } from "antd";
 import type { ColumnsType, TableProps } from "antd/es/table";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,19 +15,24 @@ import { useNavigate } from "react-router-dom";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
 import { hasPermissions } from "@/framework/permission/has-permissions";
-import { PermissionGate } from "@/framework/permission/PermissionGate";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { AppTable } from "@/framework/ui/common/AppTable";
 import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
 import { LightStatusTag, type LightStatusTone } from "@/framework/ui/common/LightStatusTag";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
+import { getLastTablePage } from "@/framework/ui/common/table-pagination";
 import { TableSurface } from "@/framework/ui/common/TableSurface";
 import { SemanticUnderstandingTaskDetailDrawer } from "@/modules/data-catalog/components/SemanticUnderstandingTaskDetailDrawer";
 import {
   SemanticTaskAppliedTag,
   SemanticTaskStatusTag,
 } from "@/modules/data-catalog/components/SemanticTaskPresentation";
+import {
+  TaskManagementToolbar,
+  type TaskFilterValues,
+} from "@/shared/task-management/TaskManagementToolbar";
+import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
 import sharedStyles from "@/modules/data-catalog/components/shared.module.css";
 import { useLinkedTaskId } from "@/modules/data-catalog/lib/linked-task";
 import {
@@ -154,6 +154,7 @@ export function DiscoverTaskListPanel() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
@@ -190,6 +191,11 @@ export function DiscoverTaskListPanel() {
       if (requestId === taskRequestIdRef.current) {
         setTasks(result.items);
         setTotal(result.total);
+        const lastPage = getLastTablePage(result.total, pageSize);
+        if (page > lastPage) {
+          setSelectedKeys([]);
+          setPage(lastPage);
+        }
       }
     } catch (loadError) {
       if (requestId === taskRequestIdRef.current) {
@@ -202,12 +208,14 @@ export function DiscoverTaskListPanel() {
     }
   }, [direction, page, pageSize, sort, statuses, strategy, triggerType]);
 
+  const refreshTasks = useCallback(() => setRefreshVersion((version) => version + 1), []);
+
   useEffect(() => {
     void load();
     return () => {
       taskRequestIdRef.current += 1;
     };
-  }, [load]);
+  }, [load, refreshVersion]);
   useEffect(() => {
     void listCatalogs({ keyword: "", page: 1, pageSize: 50, type: "physical" })
       .then((result) => setCatalogs(result.items))
@@ -243,35 +251,20 @@ export function DiscoverTaskListPanel() {
           );
         else message.success(t("common.success"));
         setSelectedKeys([]);
-        await load();
+        refreshTasks();
       },
     });
   };
-  const sortOrderOf = (key: DataConnectDiscoverTaskSort) =>
-    sort === key ? (direction === "asc" ? "ascend" : "descend") : null;
-  const handleTableChange: TableProps<DataConnectDiscoverTaskSummary>["onChange"] = (
-    _pagination,
-    filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action === "filter") {
-      setStrategy(filters.strategy?.[0] as DataConnectDiscoverStrategy | undefined);
-      setTriggerType(filters.triggerType?.[0] as DataConnectDiscoverTaskTriggerType | undefined);
-      setStatuses((filters.status ?? []).map(String) as DataConnectDiscoverTaskStatus[]);
-      setSelectedKeys([]);
-      setPage(1);
-      return;
-    }
-    if (extra.action !== "sort") return;
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single?.columnKey || !single.order) {
-      setSort("create_time");
-      setDirection("desc");
-    } else {
-      setSort(single.columnKey as DataConnectDiscoverTaskSort);
-      setDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleFiltersChange = (filters: TaskFilterValues) => {
+    setStrategy(filters.strategy?.[0] as DataConnectDiscoverStrategy | undefined);
+    setTriggerType(filters.triggerType?.[0] as DataConnectDiscoverTaskTriggerType | undefined);
+    setStatuses((filters.status ?? []).map(String) as DataConnectDiscoverTaskStatus[]);
+    setSelectedKeys([]);
+    setPage(1);
+  };
+  const handleSortChange = (field: string, order: "asc" | "desc") => {
+    setSort(field as DataConnectDiscoverTaskSort);
+    setDirection(order);
     setSelectedKeys([]);
     setPage(1);
   };
@@ -322,7 +315,6 @@ export function DiscoverTaskListPanel() {
         ),
     },
     {
-      className: styles.taskFilterHeader,
       dataIndex: "strategy",
       title: t("dataCatalog.taskManagement.columns.strategy"),
       width: 180,
@@ -335,7 +327,6 @@ export function DiscoverTaskListPanel() {
       render: (value) => t(`dataConnect.discoverStrategies.${value}`),
     },
     {
-      className: styles.taskFilterHeader,
       dataIndex: "triggerType",
       title: t("dataCatalog.taskManagement.columns.trigger"),
       width: 150,
@@ -380,7 +371,6 @@ export function DiscoverTaskListPanel() {
       title: t("dataConnect.discoverLastProgressTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("last_progress_time"),
       render: formatTime,
     },
     {
@@ -389,7 +379,6 @@ export function DiscoverTaskListPanel() {
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("finish_time"),
       render: formatTime,
     },
     {
@@ -398,7 +387,6 @@ export function DiscoverTaskListPanel() {
       title: t("dataCatalog.task.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("create_time"),
       render: formatTime,
     },
     {
@@ -438,7 +426,7 @@ export function DiscoverTaskListPanel() {
                     onOk: async () => {
                       await deleteDataConnectDiscoverTask(record.id);
                       message.success(t("common.success"));
-                      await load();
+                      refreshTasks();
                     },
                   });
                 }
@@ -460,35 +448,25 @@ export function DiscoverTaskListPanel() {
 
   return (
     <TaskPanel>
-      <div className={styles.operationBar}>
-        <div className={styles.toolbarActions}>
-          <AppButton icon={<ReloadOutlined />} onClick={() => void load()}>
-            {t("common.refresh")}
-          </AppButton>
-          <PermissionGate permissions="catalog:task_manage">
-            <AppButton
-              danger
-              disabled={batchDeleteTargets.length === 0}
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-            >
-              {batchDeleteTargets.length > 0
-                ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTargets.length})`
-                : t("dataCatalog.task.batchDelete")}
-            </AppButton>
-          </PermissionGate>
-        </div>
-      </div>
+      <TaskManagementToolbar
+        batchDeleteCount={batchDeleteTargets.length}
+        columns={columns}
+        direction={direction}
+        onBatchDelete={canManageCatalogTasks ? handleBatchDelete : undefined}
+        onFilterChange={handleFiltersChange}
+        onRefresh={refreshTasks}
+        onSortChange={handleSortChange}
+        sort={sort}
+      />
       <TaskTable
         canSelect={canManageCatalogTasks}
         error={error}
         loading={loading}
         data={tasks}
-        columns={columns}
+        columns={getTaskTableColumns(columns, sort, direction)}
         scroll={{ x: 2000 }}
         emptyTitle={t("dataCatalog.taskManagement.discover.empty")}
         isSelectionDisabled={(task) => task.status === "pending" || task.status === "running"}
-        onTableChange={handleTableChange}
         selectedKeys={selectedKeys}
         onSelectionChange={setSelectedKeys}
       />
@@ -540,6 +518,7 @@ export function SemanticUnderstandingTaskListPanel() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [scope, setScope] = useState<SemanticTask["scope"]>();
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [statuses, setStatuses] = useState<SemanticTaskStatus[]>([]);
   const [applyMode, setApplyMode] = useState<string>();
   const [applied, setApplied] = useState<boolean>();
@@ -576,6 +555,11 @@ export function SemanticUnderstandingTaskListPanel() {
       if (requestId === taskRequestIdRef.current) {
         setTasks(result.items);
         setTotal(result.total);
+        const lastPage = getLastTablePage(result.total, pageSize);
+        if (page > lastPage) {
+          setSelectedKeys([]);
+          setPage(lastPage);
+        }
       }
     } catch (loadError) {
       if (requestId === taskRequestIdRef.current) {
@@ -587,12 +571,14 @@ export function SemanticUnderstandingTaskListPanel() {
       }
     }
   }, [applied, applyMode, direction, page, pageSize, scope, sort, statuses]);
+  const refreshTasks = useCallback(() => setRefreshVersion((version) => version + 1), []);
+
   useEffect(() => {
     void load();
     return () => {
       taskRequestIdRef.current += 1;
     };
-  }, [load]);
+  }, [load, refreshVersion]);
   const batchDeleteTargets = tasks.filter(
     (task) =>
       selectedKeys.includes(task.id) && task.status !== "pending" && task.status !== "running",
@@ -618,39 +604,25 @@ export function SemanticUnderstandingTaskListPanel() {
           );
         else message.success(t("common.success"));
         setSelectedKeys([]);
-        await load();
+        refreshTasks();
       },
     });
   };
-  const sortOrderOf = (key: NonNullable<SemanticTaskFilters["sort"]>) =>
-    sort === key ? (direction === "asc" ? "ascend" : "descend") : null;
-  const handleTableChange: TableProps<SemanticTask>["onChange"] = (
-    _pagination,
-    filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action === "filter") {
-      setScope(filters.scope?.[0] as SemanticTask["scope"] | undefined);
-      setApplyMode(filters.applyMode?.[0] as string | undefined);
-      setStatuses((filters.status ?? []).map(String) as SemanticTaskStatus[]);
-      setApplied(filters.applied?.[0] === undefined ? undefined : filters.applied[0] === "true");
-      setSelectedKeys([]);
-      setPage(1);
-      return;
-    }
-    if (extra.action !== "sort") return;
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single?.columnKey || !single.order) {
-      setSort("create_time");
-      setDirection("desc");
-    } else {
-      setSort(single.columnKey as NonNullable<SemanticTaskFilters["sort"]>);
-      setDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleFiltersChange = (filters: TaskFilterValues) => {
+    setScope(filters.scope?.[0] as SemanticTask["scope"] | undefined);
+    setApplyMode(filters.applyMode?.[0] as string | undefined);
+    setStatuses((filters.status ?? []).map(String) as SemanticTaskStatus[]);
+    setApplied(filters.applied?.[0] === undefined ? undefined : filters.applied[0] === "true");
     setSelectedKeys([]);
     setPage(1);
   };
+  const handleSortChange = (field: string, order: "asc" | "desc") => {
+    setSort(field as NonNullable<SemanticTaskFilters["sort"]>);
+    setDirection(order);
+    setSelectedKeys([]);
+    setPage(1);
+  };
+
   const columns: ColumnsType<SemanticTask> = [
     {
       dataIndex: "id",
@@ -770,7 +742,6 @@ export function SemanticUnderstandingTaskListPanel() {
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("finish_time"),
       render: formatTime,
     },
     {
@@ -779,7 +750,6 @@ export function SemanticUnderstandingTaskListPanel() {
       title: t("dataCatalog.task.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("create_time"),
       render: formatTime,
     },
     {
@@ -819,7 +789,7 @@ export function SemanticUnderstandingTaskListPanel() {
                     onOk: async () => {
                       await deleteSemanticTask(record.id);
                       message.success(t("common.success"));
-                      await load();
+                      refreshTasks();
                     },
                   });
                 }
@@ -840,35 +810,25 @@ export function SemanticUnderstandingTaskListPanel() {
   ];
   return (
     <TaskPanel>
-      <div className={styles.operationBar}>
-        <div className={styles.toolbarActions}>
-          <AppButton icon={<ReloadOutlined />} onClick={() => void load()}>
-            {t("common.refresh")}
-          </AppButton>
-          <PermissionGate permissions="catalog:task_manage">
-            <AppButton
-              danger
-              disabled={batchDeleteTargets.length === 0}
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-            >
-              {batchDeleteTargets.length > 0
-                ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTargets.length})`
-                : t("dataCatalog.task.batchDelete")}
-            </AppButton>
-          </PermissionGate>
-        </div>
-      </div>
+      <TaskManagementToolbar
+        batchDeleteCount={batchDeleteTargets.length}
+        columns={columns}
+        direction={direction}
+        onBatchDelete={canManageCatalogTasks ? handleBatchDelete : undefined}
+        onFilterChange={handleFiltersChange}
+        onRefresh={refreshTasks}
+        onSortChange={handleSortChange}
+        sort={sort}
+      />
       <TaskTable
         canSelect={canManageCatalogTasks}
         error={error}
         loading={loading}
         data={tasks}
-        columns={columns}
+        columns={getTaskTableColumns(columns, sort, direction)}
         scroll={{ x: 1800 }}
         emptyTitle={t("dataCatalog.taskManagement.semantic.empty")}
         isSelectionDisabled={(task) => task.status === "pending" || task.status === "running"}
-        onTableChange={handleTableChange}
         selectedKeys={selectedKeys}
         onSelectionChange={setSelectedKeys}
       />
@@ -887,9 +847,7 @@ export function SemanticUnderstandingTaskListPanel() {
         }}
       />
       <SemanticUnderstandingTaskDetailDrawer
-        onApplied={() => {
-          void load();
-        }}
+        onApplied={refreshTasks}
         onClose={closeDetail}
         open={Boolean(shownTaskId)}
         taskId={shownTaskId ?? ""}
@@ -906,7 +864,6 @@ function TaskTable<T extends { id: string; status: string }>({
   columns,
   emptyTitle,
   isSelectionDisabled,
-  onTableChange,
   selectedKeys,
   onSelectionChange,
   scroll,
@@ -919,7 +876,6 @@ function TaskTable<T extends { id: string; status: string }>({
   columns: ColumnsType<T>;
   emptyTitle: string;
   isSelectionDisabled: (task: T) => boolean;
-  onTableChange?: TableProps<T>["onChange"];
   selectedKeys?: string[];
   onSelectionChange?: (keys: string[]) => void;
 }) {
@@ -941,7 +897,6 @@ function TaskTable<T extends { id: string; status: string }>({
             emptyText: <EmptyStatePanel icon={<UnorderedListOutlined />} title={emptyTitle} />,
           }}
           loading={loading}
-          onChange={onTableChange}
           pagination={false}
           rowKey="id"
           rowSelection={

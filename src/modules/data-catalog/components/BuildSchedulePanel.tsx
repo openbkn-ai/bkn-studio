@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { EllipsisOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import {
   Alert,
   Descriptions,
@@ -13,7 +13,6 @@ import {
   Input,
   Modal,
   Select,
-  Space,
   Switch,
   Tooltip,
   type MenuProps,
@@ -24,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
+import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
@@ -56,6 +56,13 @@ type BuildSchedulePanelProps = {
   catalog?: CatalogRecord | null;
 };
 
+const SCHEDULE_SORTS = {
+  "name:asc": { sort: "name", direction: "asc" },
+  "name:desc": { sort: "name", direction: "desc" },
+  "next_run:asc": { sort: "next_run", direction: "asc" },
+  "next_run:desc": { sort: "next_run", direction: "desc" },
+} as const;
+
 export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSchedulePanelProps) {
   const { t } = useTranslation();
   const { message, modal } = useAppServices();
@@ -64,9 +71,11 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [name, setName] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const name = useDebouncedValue(keyword.trim());
   const [enabled, setEnabled] = useState<boolean>();
-  const [executeType, setExecuteType] = useState<"full" | "incremental">();
+  const [executeType, setExecuteType] = useState<BuildSchedule["executeType"]>();
+  const [sorting, setSorting] = useState<keyof typeof SCHEDULE_SORTS>("name:asc");
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -114,8 +123,7 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
             resourceId: resource.id,
             enabled,
             executeType,
-            sort: "update_time",
-            direction: "desc",
+            ...SCHEDULE_SORTS[sorting],
           },
           { skipErrorToast: true },
         );
@@ -135,7 +143,7 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
     return () => {
       cancelled = true;
     };
-  }, [active, enabled, executeType, name, page, pageSize, resource.id, revision]);
+  }, [active, enabled, executeType, name, page, pageSize, resource.id, revision, sorting]);
 
   const refresh = () => setRevision((value) => value + 1);
   const canManage = (row: BuildSchedule) => row.resourceId === resource.id && allowedToCreate;
@@ -255,7 +263,7 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
         ),
     },
     {
-      title: t("dataCatalog.buildSchedule.enabled"),
+      title: t("dataCatalog.buildSchedule.enabledFilter"),
       dataIndex: "enabled",
       width: 90,
       render: (value: boolean, row) => (
@@ -332,94 +340,135 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
     },
   ];
 
+  const all = t("common.all");
+  const searchLabel = t("dataCatalog.buildSchedule.search");
+  const enabledLabel = t("dataCatalog.buildSchedule.enabledFilter");
+  const executionLabel = t("dataCatalog.buildSchedule.executeType");
+  const sortLabel = t("dataCatalog.taskManagement.sort.label");
+  const sortOptions = Object.entries(SCHEDULE_SORTS).map(([value, { sort, direction }]) => ({
+    value,
+    label: t(`dataCatalog.taskManagement.sort.${direction}`, {
+      field: t(sort === "name" ? "common.name" : "dataCatalog.buildSchedule.nextRun"),
+    }),
+  }));
+
   return (
     <div className={styles.panel}>
-      <Alert message={t("dataCatalog.buildSchedule.hint")} showIcon type="info" />
-      <Space wrap>
-        <Input.Search
-          allowClear
-          aria-label={t("dataCatalog.buildSchedule.name")}
-          onSearch={(value) => {
-            setName(value.trim());
-            setPage(1);
-          }}
-          placeholder={t("dataCatalog.buildSchedule.search")}
-        />
-        <Select
-          allowClear
-          aria-label={t("dataCatalog.buildSchedule.enabledFilter")}
-          onChange={(value: boolean | undefined) => {
-            setEnabled(value);
-            setPage(1);
-          }}
-          options={[
-            { label: t("dataCatalog.buildSchedule.enabled"), value: true },
-            { label: t("dataCatalog.buildSchedule.disabled"), value: false },
-          ]}
-          placeholder={t("dataCatalog.buildSchedule.enabledFilter")}
-          value={enabled}
-          style={{ minWidth: 120 }}
-        />
-        <Select
-          allowClear
-          aria-label={t("dataCatalog.buildSchedule.executeType")}
-          onChange={(value: "full" | "incremental" | undefined) => {
-            setExecuteType(value);
-            setPage(1);
-          }}
-          options={[
-            { label: t("dataCatalog.build.executeFull"), value: "full" },
-            { label: t("dataCatalog.build.executeIncremental"), value: "incremental" },
-          ]}
-          placeholder={t("dataCatalog.buildSchedule.executeType")}
-          value={executeType}
-          style={{ minWidth: 140 }}
-        />
-        <AppButton icon={<ReloadOutlined />} onClick={refresh}>
-          {t("common.refresh")}
-        </AppButton>
-        {allowedToCreate ? (
-          <AppButton
-            disabled={busyId !== null}
-            icon={<PlusOutlined />}
-            onClick={() => {
-              actionRequestRef.current += 1;
-              setEditing(undefined);
-              setActionError(null);
-              setFormOpen(true);
+      <header className={styles.heading}>
+        <h3 className={styles.title}>
+          {t("dataCatalog.buildSchedule.title")}
+          {total > 0 ? <span className={styles.count}> ({total})</span> : null}
+        </h3>
+        <p className={styles.hint}>{t("dataCatalog.buildSchedule.hint")}</p>
+      </header>
+      <div className={styles.body}>
+        <div className={styles.toolbar}>
+          {allowedToCreate ? (
+            <AppButton
+              disabled={busyId !== null}
+              onClick={() => {
+                actionRequestRef.current += 1;
+                setEditing(undefined);
+                setActionError(null);
+                setFormOpen(true);
+              }}
+              type="primary"
+            >
+              {t("dataCatalog.buildSchedule.create")}
+            </AppButton>
+          ) : null}
+          <Tooltip title={t("common.refresh")}>
+            <AppButton
+              aria-label={t("common.refresh")}
+              icon={<ReloadOutlined aria-hidden />}
+              onClick={refresh}
+            />
+          </Tooltip>
+          <Input
+            allowClear
+            aria-label={searchLabel}
+            className={styles.search}
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              setPage(1);
             }}
-            type="primary"
-          >
-            {t("dataCatalog.buildSchedule.create")}
-          </AppButton>
-        ) : null}
-      </Space>
-      {!formOpen && actionError ? <Alert message={actionError} showIcon type="error" /> : null}
-      <TableSurface>
-        {loadError ? (
-          <Alert message={loadError} showIcon type="error" />
-        ) : (
-          <AppTable<BuildSchedule>
-            columns={columns}
-            dataSource={rows}
-            loading={loading}
-            pagination={false}
-            rowKey="id"
-            scroll={{ x: 1280 }}
-            tableLayout="fixed"
+            placeholder={searchLabel}
+            prefix={<SearchOutlined aria-hidden className={styles.searchIcon} />}
+            type="search"
+            value={keyword}
           />
-        )}
-      </TableSurface>
-      <TablePaginationBar
-        current={page}
-        pageSize={pageSize}
-        total={total}
-        showSizeChanger
-        onChange={(next, size) => {
-          setPage(size === pageSize ? next : 1);
-          setPageSize(size);
-        }}
-      />
+          <Select<"all" | "enabled" | "disabled">
+            aria-label={enabledLabel}
+            className={styles.select}
+            onChange={(value) => {
+              setEnabled(value === "all" ? undefined : value === "enabled");
+              setPage(1);
+            }}
+            options={[
+              { label: all, value: "all" },
+              { label: t("dataCatalog.buildSchedule.enabled"), value: "enabled" },
+              { label: t("dataCatalog.buildSchedule.disabled"), value: "disabled" },
+            ]}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{enabledLabel}</span>}
+            value={enabled === undefined ? "all" : enabled ? "enabled" : "disabled"}
+          />
+          <Select<BuildSchedule["executeType"] | "">
+            aria-label={executionLabel}
+            className={styles.select}
+            onChange={(value) => {
+              setExecuteType(value || undefined);
+              setPage(1);
+            }}
+            options={[
+              { label: all, value: "" },
+              { label: t("dataCatalog.build.executeFull"), value: "full" },
+              { label: t("dataCatalog.build.executeIncremental"), value: "incremental" },
+            ]}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{executionLabel}</span>}
+            value={executeType ?? ""}
+          />
+          <Select<keyof typeof SCHEDULE_SORTS>
+            aria-label={sortLabel}
+            className={styles.sort}
+            onChange={(value) => {
+              setSorting(value);
+              setPage(1);
+            }}
+            options={sortOptions}
+            popupMatchSelectWidth={false}
+            prefix={<span aria-hidden>{sortLabel}</span>}
+            value={sorting}
+          />
+        </div>
+        {!formOpen && actionError ? <Alert message={actionError} showIcon type="error" /> : null}
+        <TableSurface>
+          {loadError ? (
+            <Alert message={loadError} showIcon type="error" />
+          ) : (
+            <AppTable<BuildSchedule>
+              columns={columns}
+              dataSource={rows}
+              loading={loading}
+              pagination={false}
+              rowKey="id"
+              scroll={{ x: 1280 }}
+              tableLayout="fixed"
+            />
+          )}
+        </TableSurface>
+        <TablePaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={total}
+          showSizeChanger
+          onChange={(next, size) => {
+            setPage(size === pageSize ? next : 1);
+            setPageSize(size);
+          }}
+        />
+      </div>
       <BuildScheduleFormModal
         error={actionError}
         initialValue={editing}

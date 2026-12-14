@@ -17,6 +17,10 @@ export type StandardTablePaginationOptions = {
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50];
 
+export function getLastTablePage(total: number, pageSize: number): number {
+  return Math.max(1, Math.ceil(total / pageSize));
+}
+
 export function buildTablePagination(
   pagination: TablePaginationConfig,
   options: StandardTablePaginationOptions = {},

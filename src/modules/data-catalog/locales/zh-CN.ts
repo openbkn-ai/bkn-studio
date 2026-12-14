@@ -16,7 +16,7 @@ export const dataCatalogZhCN = {
       create: "新建构建计划",
       edit: "编辑构建计划",
       name: "计划名称",
-      executeType: "执行类型",
+      executeType: "执行方式",
       cron: "Cron 表达式",
       cronHint: "相邻触发至少间隔一小时；未在表达式中指定时区时使用后端时区。",
       invalidCron: "请输入有效的 Cron 表达式，相邻触发至少间隔一小时。",
@@ -28,7 +28,7 @@ export const dataCatalogZhCN = {
       toggle: "启用计划 {{name}}",
       enableSeparately: "请通过计划列表的启用或停用操作切换状态。",
       createDisabledHint: "新计划默认停用，可确认配置后再启用。",
-      hint: "每次触发按资源当前配置创建批处理任务。触发成功只表示任务已创建，不代表构建完成；失败或跳过后等待下一个计划时间。",
+      hint: "触发成功仅表示任务已创建，构建结果请到索引任务查看。",
       lastResult: "最近触发结果",
       lastRun: "最近触发尝试",
       nextRun: "下次触发时间",
@@ -129,6 +129,14 @@ export const dataCatalogZhCN = {
     indexBuildTitle: "任务管理",
     indexBuildDescription: "管理数据资源相关任务，支持任务查看，暂停，重启，删除等操作。",
     taskManagement: {
+      sort: {
+        label: "排序",
+        asc: "{{field}}升序",
+        desc: "{{field}}降序",
+      },
+      filters: {
+        selected: "已选 {{count}} 项",
+      },
       tabs: {
         indexBuild: "索引构建任务",
         discover: "探查任务",
@@ -904,6 +912,7 @@ export const dataCatalogZhCN = {
     build: {
       submit: "开始构建",
       startBuild: "开始构建",
+      checkingTaskStatus: "正在检查索引任务状态…",
       saveConfig: "保存配置",
       saveIndexConfig: "保存索引配置",
       saveConfigSuccess: "索引配置已保存",
@@ -934,6 +943,9 @@ export const dataCatalogZhCN = {
       resource: "数据资源",
       resourceHint: "索引怎么配在「配置索引」；怎么跑在「任务管理」。",
       mode: "构建模式",
+      launchMethod: "构建方式",
+      executeFullBuildLabel: "全量构建",
+      executeIncrementalBuildLabel: "增量构建",
       batchLabel: "批量",
       batchDescription: "一次性同步并建索引。",
       streamingLabel: "流式",

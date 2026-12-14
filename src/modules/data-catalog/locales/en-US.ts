@@ -16,7 +16,7 @@ export const dataCatalogEnUS = {
       create: "Create build schedule",
       edit: "Edit build schedule",
       name: "Schedule name",
-      executeType: "Execution type",
+      executeType: "Execution",
       cron: "Cron expression",
       cronHint:
         "Runs at least one hour apart, using the backend time zone unless the expression specifies one.",
@@ -30,7 +30,7 @@ export const dataCatalogEnUS = {
       enableSeparately: "Use the enable or disable action to change the schedule state.",
       createDisabledHint:
         "New schedules are disabled by default. You can enable them after reviewing the configuration.",
-      hint: "Each trigger uses the resource’s current configuration to create a batch task. A successful trigger means the task was created; it does not mean the build completed. Failed or skipped triggers wait for the next scheduled time.",
+      hint: "A successful trigger creates a task. View the build result under Index tasks.",
       lastResult: "Latest trigger result",
       lastRun: "Last trigger attempt",
       nextRun: "Next trigger",
@@ -140,6 +140,14 @@ export const dataCatalogEnUS = {
     indexBuildDescription:
       "Manage data-resource tasks, including viewing, pausing, restarting, and deleting tasks.",
     taskManagement: {
+      sort: {
+        label: "Sort by",
+        asc: "{{field}}, ascending",
+        desc: "{{field}}, descending",
+      },
+      filters: {
+        selected: "{{count}} selected",
+      },
       tabs: {
         indexBuild: "Index build tasks",
         discover: "Discovery tasks",
@@ -978,6 +986,7 @@ export const dataCatalogEnUS = {
     build: {
       submit: "Start build",
       startBuild: "Start build",
+      checkingTaskStatus: "Checking index task status…",
       saveConfig: "Save config",
       saveIndexConfig: "Save index config",
       saveConfigSuccess: "Index config saved",
@@ -1014,6 +1023,9 @@ export const dataCatalogEnUS = {
       resourceHint:
         'Configure how fields are indexed under "Configure index"; run builds under "Tasks".',
       mode: "Build mode",
+      launchMethod: "Build method",
+      executeFullBuildLabel: "Full build",
+      executeIncrementalBuildLabel: "Incremental build",
       batchLabel: "Batch",
       batchDescription: "One-shot sync and indexing.",
       streamingLabel: "Streaming",

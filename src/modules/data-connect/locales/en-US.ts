@@ -23,7 +23,21 @@ export const dataConnectEnUS = {
     createDescription: "Select a connector type first, then complete the connection configuration.",
     editDescription:
       "Update the current data connection configuration. Connector type remains unchanged.",
-    searchPlaceholder: "Search name/description",
+    view: {
+      label: "Connection view",
+      list: "List",
+      cards: "Cards",
+    },
+    sort: {
+      label: "Sort by",
+      updateNewest: "Updated at, descending",
+      updateOldest: "Updated at, ascending",
+      createNewest: "Created at, descending",
+      createOldest: "Created at, ascending",
+      nameAsc: "Name, ascending",
+      nameDesc: "Name, descending",
+    },
+    searchPlaceholder: "Search by name",
     connectorTypeFilterPlaceholder: "Filter by connector type",
     toolbarHint:
       "This module is now integrated with the Vega backend's catalogs and connector-types, and the form flow is connected.",
@@ -196,7 +210,7 @@ export const dataConnectEnUS = {
     discoverSearchPlaceholder: "Search schedule name",
     discoverCatalog: "Data connection",
     discoverCatalogFilterPlaceholder: "Filter by data connection",
-    discoverStatusFilter: "Status",
+    discoverStatusFilter: "Schedule state",
     discoverScheduleName: "Discovery schedule name",
     discoverScheduleNamePlaceholder: "e.g. Daily full discovery",
     discoverScheduleConfig: "Schedule",
@@ -221,7 +235,6 @@ export const dataConnectEnUS = {
     discoverMessage: "Message",
     discoverFinishTime: "Finish time",
     discoverLastProgressTime: "Last progress update",
-    discoverScheduleTableTitle: "Discovery plans",
     discoverTaskTableTitle: "Recent tasks",
     discoverSelectedSchedule: 'Current schedule filter: "{{name}}"',
     discoverClearSelection: "Clear filter",
@@ -231,7 +244,7 @@ export const dataConnectEnUS = {
     discoverTaskEmpty: "No discovery tasks",
     discoverTaskEmptyDescription: "No execution records match the current filters yet.",
     discoverTaskEmptyByScheduleDescription:
-      "No tasks are linked to this schedule. Manual discovery and run-now actions are not attached to a schedule. Clear the filter to see all tasks.",
+      "No automatic runs of this plan match the current filters. Clear the plan filter to see tasks for this connection.",
     discoverDeleteConfirmTitle: "Delete discovery plan",
     discoverDeleteConfirmDescription:
       'Are you sure you want to delete the discovery plan "{{name}}"?',

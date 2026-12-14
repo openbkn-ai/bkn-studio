@@ -294,6 +294,49 @@ describe("TaskManagementTaskPanels", () => {
     expect(listSemanticUnderstandingTasksMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["discover", "semantic"] as const)(
+    "reloads the last valid %s task page after deleting its only task",
+    async (kind) => {
+      const discover = kind === "discover";
+      const listMock = discover
+        ? listDataConnectDiscoverTasksMock
+        : listSemanticUnderstandingTasksMock;
+      const remove = discover ? deleteDataConnectDiscoverTask : deleteSemanticUnderstandingTask;
+      const Panel = discover ? DiscoverTaskListPanel : SemanticUnderstandingTaskListPanel;
+      const first = runningTask(kind);
+      const last = { ...first, id: "last-page-task", status: "completed" };
+      const usesFirstPage = (page: number, options?: { offset: number }) =>
+        discover ? page === 1 : options?.offset === 0;
+      listMock.mockImplementation((query: { page: number }, options?: { offset: number }) =>
+        Promise.resolve({ items: [usesFirstPage(query.page, options) ? first : last], total: 11 }),
+      );
+      render(
+        <MemoryRouter>
+          <Panel />
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByTitle("2"));
+      const row = (await screen.findByText(last.id)).closest("tr")!;
+      fireEvent.click(row.querySelector("input[type=checkbox]")!);
+      fireEvent.click(screen.getByRole("button", { name: /dataCatalog.task.batchDelete \(1\)/ }));
+      const confirmation = modalConfirmMock.mock.calls.at(-1)?.[0] as {
+        onOk: () => Promise<void>;
+      };
+      listMock
+        .mockResolvedValueOnce({ items: [], total: 10 })
+        .mockResolvedValue({ items: [first], total: 10 });
+      await act(async () => {
+        await confirmation.onOk();
+      });
+
+      expect(remove).toHaveBeenCalledWith(last.id);
+      expect(await screen.findByText(first.id)).toBeVisible();
+      const lastQuery = listMock.mock.calls.at(-1);
+      if (discover) expect(lastQuery?.[0]).toMatchObject({ page: 1, pageSize: 10 });
+      else expect(lastQuery?.[1]).toMatchObject({ offset: 0, limit: 10 });
+    },
+  );
+
   it.each([
     ["discover", DiscoverTaskListPanel, listDataConnectDiscoverTasksMock],
     ["semantic", SemanticUnderstandingTaskListPanel, listSemanticUnderstandingTasksMock],

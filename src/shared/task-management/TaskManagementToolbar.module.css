@@ -1,0 +1,52 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.select {
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
+.select :global(.ant-select-prefix) {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.select :global(.ant-select-selector) {
+  border-color: var(--color-border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Include the empty status label in the selector's intrinsic width. */
+.select:global(.ant-select-multiple) :global(.ant-select-selection-placeholder) {
+  position: static;
+  flex: none;
+  align-self: center;
+  transform: none;
+}
+
+.select:global(.ant-select-multiple):not(:global(.ant-select-disabled))
+  :global(.ant-select-selection-placeholder) {
+  color: var(--color-text-primary);
+}
+
+.select:global(.ant-select-focused) :global(.ant-select-selector),
+.select:global(.ant-select):hover :global(.ant-select-selector) {
+  border-color: var(--color-focus-ring) !important;
+}
+
+.sort {
+  margin-inline-start: auto;
+}
