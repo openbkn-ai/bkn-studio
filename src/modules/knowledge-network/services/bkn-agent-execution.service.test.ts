@@ -329,6 +329,23 @@ describe("error mapping", () => {
     expect(terminalError("BknAgent.Model.Rejected").retryable).toBe(false);
   });
 
+  it.each(["zh-CN", "en-US"])(
+    "explains a missing model answer and offers retry (%s)",
+    async (lng) => {
+      const previous = i18n.language;
+      await i18n.changeLanguage(lng);
+      try {
+        const key = "knowledgeNetwork.agentChat.execution.errors.modelNoAnswer";
+        expect(i18n.exists(key)).toBe(true);
+        const error = terminalError("BknAgent.Model.NoAnswer", { detail: "server text" });
+        expect(error).toMatchObject({ message: i18n.t(key), retryable: true });
+        expect(error.message).not.toBe("server text");
+      } finally {
+        await i18n.changeLanguage(previous);
+      }
+    },
+  );
+
   it("falls back to the server's own text for codes it does not know", () => {
     expect(terminalError("BknAgent.Something.New", { detail: "服务端说明" }).message).toBe(
       "服务端说明",
