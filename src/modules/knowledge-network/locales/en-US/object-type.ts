@@ -148,6 +148,10 @@ export const objecttypePart = {
   objectTypeDetailDescription: "Review object type details, data properties, and logic properties.",
   objectTypeDetailTitle: "Object type detail",
   objectTypeDetailTabOverview: "Overview",
+  objectTypePermissionRequestAlreadyGranted:
+    "You already have the permissions requested on this object type.",
+  objectTypePermissionRequestUnavailable:
+    "This edition does not offer permission requests. Contact an administrator for access to this object type.",
   objectTypeDetailTabProperties: "Properties",
   objectTypeDetailTabData: "Data",
   objectTypeDetailTabRelated: "Related",

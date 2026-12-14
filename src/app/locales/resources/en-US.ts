@@ -10,6 +10,7 @@ import { authEnUS } from "@/app/locales/resources/auth/en-US";
 import { commonEnUS } from "@/app/locales/resources/common/en-US";
 import { shellEnUS } from "@/app/locales/resources/shell/en-US";
 import { accountEnUS } from "@/modules/account/locales/en-US";
+import { notificationEnUS } from "@/modules/notification/locales/en-US";
 import { apiKeysEnUS } from "@/modules/api-keys/locales/en-US";
 import { bknTraceEnUS } from "@/modules/bkn-trace/locales/en-US";
 import { dataCatalogEnUS } from "@/modules/data-catalog/locales/en-US";
@@ -35,4 +36,5 @@ export const enUS = {
   ...apiKeysEnUS,
   ...bknTraceEnUS,
   ...accountEnUS,
+  ...notificationEnUS,
 } as const;

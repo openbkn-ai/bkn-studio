@@ -34,6 +34,7 @@ import {
   SemanticTaskStatusTag,
 } from "@/modules/data-catalog/components/SemanticTaskPresentation";
 import sharedStyles from "@/modules/data-catalog/components/shared.module.css";
+import { useLinkedTaskId } from "@/modules/data-catalog/lib/linked-task";
 import {
   deleteDataConnectDiscoverTask,
   listDataConnectDiscoverSchedules,
@@ -157,6 +158,12 @@ export function DiscoverTaskListPanel() {
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("discover");
+  const shownTaskId = detailTaskId ?? linkedTaskId;
+  const closeDetail = () => {
+    setDetailTaskId(null);
+    forgetLinkedTask();
+  };
   const taskRequestIdRef = useRef(0);
   const canManageCatalogTasks = hasPermissions({
     currentPermissions: runtimeConfig.currentUser.permissions,
@@ -499,13 +506,13 @@ export function DiscoverTaskListPanel() {
           setPage(nextPage);
         }}
       />
-      {detailTaskId ? (
+      {shownTaskId ? (
         <DataConnectDiscoverTaskDrawer
           catalogs={catalogs}
-          onClose={() => setDetailTaskId(null)}
+          onClose={closeDetail}
           open
           schedules={schedules}
-          taskId={detailTaskId}
+          taskId={shownTaskId}
         />
       ) : null}
     </TaskPanel>
@@ -542,6 +549,12 @@ export function SemanticUnderstandingTaskListPanel() {
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("semantic-understanding");
+  const shownTaskId = detailTaskId ?? linkedTaskId;
+  const closeDetail = () => {
+    setDetailTaskId(null);
+    forgetLinkedTask();
+  };
   const taskRequestIdRef = useRef(0);
   const canManageCatalogTasks = hasPermissions({
     currentPermissions: runtimeConfig.currentUser.permissions,
@@ -877,9 +890,9 @@ export function SemanticUnderstandingTaskListPanel() {
         onApplied={() => {
           void load();
         }}
-        onClose={() => setDetailTaskId(null)}
-        open={Boolean(detailTaskId)}
-        taskId={detailTaskId ?? ""}
+        onClose={closeDetail}
+        open={Boolean(shownTaskId)}
+        taskId={shownTaskId ?? ""}
       />
     </TaskPanel>
   );

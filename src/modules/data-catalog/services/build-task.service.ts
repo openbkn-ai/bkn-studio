@@ -408,7 +408,7 @@ function transformBuildTaskDetailResponse(data: unknown): unknown {
   return task;
 }
 
-export async function getBuildTask(id: string) {
+export async function getBuildTask(id: string, options: { skipErrorToast?: boolean } = {}) {
   if (useMock) {
     const task = mockBuildTasks.find((item) => item.id === id);
     return wait(
@@ -427,6 +427,7 @@ export async function getBuildTask(id: string) {
   }
 
   const response = await http.get<BackendBuildTask>(`/vega-backend/v1/build-tasks/${id}`, {
+    skipErrorToast: options.skipErrorToast,
     transformResponse: transformBuildTaskDetailResponse,
   });
 

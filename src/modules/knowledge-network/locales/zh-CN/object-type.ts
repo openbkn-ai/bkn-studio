@@ -137,6 +137,9 @@ export const objecttypePart = {
   objectTypeDetailDescription: "查看对象类详情、数据属性与逻辑属性。",
   objectTypeDetailTitle: "对象类详情",
   objectTypeDetailTabOverview: "概览",
+  objectTypePermissionRequestAlreadyGranted: "你已具备该对象类上所申请的权限，无需再次申请。",
+  objectTypePermissionRequestUnavailable:
+    "当前版本不提供权限申请。如需该对象类的权限，请联系管理员。",
   objectTypeDetailTabProperties: "属性",
   objectTypeDetailTabData: "数据",
   objectTypeDetailTabRelated: "关联",

@@ -6,7 +6,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -19,6 +19,7 @@ const {
   applySemanticTaskMock,
   getCatalogMock,
   getResourceMock,
+  getDiscoverTaskMock,
 } = vi.hoisted(() => ({
   modalConfirmMock: vi.fn(),
   listCatalogsMock: vi.fn(),
@@ -29,6 +30,7 @@ const {
   applySemanticTaskMock: vi.fn(),
   getCatalogMock: vi.fn(),
   getResourceMock: vi.fn(),
+  getDiscoverTaskMock: vi.fn(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -52,6 +54,7 @@ vi.mock("@/framework/permission/PermissionGate", () => ({
 
 vi.mock("@/modules/data-connect/services/discover.service", () => ({
   deleteDataConnectDiscoverTask: vi.fn(),
+  getDataConnectDiscoverTask: getDiscoverTaskMock,
   listDataConnectDiscoverSchedules: listDataConnectDiscoverSchedulesMock,
   listDataConnectDiscoverTasks: listDataConnectDiscoverTasksMock,
 }));
@@ -80,6 +83,10 @@ import {
   DiscoverTaskListPanel,
   SemanticUnderstandingTaskListPanel,
 } from "./TaskManagementTaskPanels";
+
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().search}</output>;
+}
 
 function runningTask(kind: "discover" | "semantic") {
   return kind === "discover"
@@ -173,6 +180,48 @@ describe("TaskManagementTaskPanels", () => {
       expect(
         kind === "discover" ? deleteDataConnectDiscoverTask : deleteSemanticUnderstandingTask,
       ).toHaveBeenCalledExactlyOnceWith("finished-task");
+    },
+  );
+
+  it.each([
+    ["discover", "discover", DiscoverTaskListPanel, getDiscoverTaskMock],
+    ["semantic", "semantic-understanding", SemanticUnderstandingTaskListPanel, getSemanticTaskMock],
+  ])(
+    "opens the %s task a link points at and forgets it when the detail closes",
+    async (_kind, tab, Panel, getTask) => {
+      getTask.mockRejectedValue(new Error("task not found"));
+      render(
+        <MemoryRouter initialEntries={[`/?tab=${tab}&task_id=gone-task`]}>
+          <Panel />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      expect(await screen.findByText("task not found")).toBeVisible();
+      expect(getTask).toHaveBeenCalledWith("gone-task", { skipErrorToast: true });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`?tab=${tab}`));
+    },
+  );
+
+  it.each([
+    ["discover", DiscoverTaskListPanel, listDataConnectDiscoverTasksMock, getDiscoverTaskMock],
+    [
+      "semantic",
+      SemanticUnderstandingTaskListPanel,
+      listSemanticUnderstandingTasksMock,
+      getSemanticTaskMock,
+    ],
+  ])(
+    "leaves the %s panel alone when the link names another tab",
+    async (_kind, Panel, listTasks, getTask) => {
+      render(
+        <MemoryRouter initialEntries={["/?tab=index-build&task_id=build-task"]}>
+          <Panel />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(listTasks).toHaveBeenCalled());
+      expect(getTask).not.toHaveBeenCalled();
+      expect(document.querySelector(".ant-drawer")).toBeNull();
     },
   );
 

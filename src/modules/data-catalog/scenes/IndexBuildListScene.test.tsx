@@ -40,6 +40,8 @@ vi.mock("@/modules/data-catalog/hooks/use-build-task-actions", () => ({
   useBuildTaskActions: () => ({ pauseOrResume: vi.fn(), remove: vi.fn(), retry: vi.fn() }),
 }));
 
+import { getBuildTask } from "@/modules/data-catalog/services/build-task.service";
+
 import { IndexBuildListScene } from "./IndexBuildListScene";
 
 function LocationProbe() {
@@ -135,6 +137,35 @@ describe("IndexBuildListScene", () => {
         expect.anything(),
       ),
     );
+  });
+
+  it("opens the task a link points at and forgets it when the detail closes", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(getBuildTask).mockRejectedValue(new Error("task not found"));
+    render(
+      <MemoryRouter initialEntries={["/?tab=index-build&task_id=gone-task"]}>
+        <IndexBuildListScene />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("task not found")).toBeVisible();
+    expect(getBuildTask).toHaveBeenCalledWith("gone-task", { skipErrorToast: true });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\?tab=index-build$/),
+    );
+    expect(screen.queryByText("task not found")).not.toBeInTheDocument();
+  });
+
+  it("leaves the index build list alone when the link names another tab", async () => {
+    listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
+    render(
+      <MemoryRouter initialEntries={["/?tab=discover&task_id=discover-task"]}>
+        <IndexBuildListScene />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(listBuildTaskPageMock).toHaveBeenCalled());
+    expect(getBuildTask).not.toHaveBeenCalled();
   });
 
   it("displays and forwards a key-scoped task filter", async () => {

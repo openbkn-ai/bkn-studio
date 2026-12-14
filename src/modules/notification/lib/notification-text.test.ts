@@ -1,0 +1,144 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+import i18next from "i18next";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import type { AppNotification } from "@/modules/notification/types/notification";
+
+import { foldNotifications } from "./fold";
+import {
+  notificationActionLabel,
+  notificationKindName,
+  notificationTitle,
+} from "./notification-text";
+
+const i18n = i18next.createInstance();
+
+beforeAll(async () => {
+  await i18n.init({
+    fallbackLng: "en-US",
+    lng: "zh-CN",
+    resources: {
+      "en-US": {
+        translation: {
+          notification: {
+            "demo-source": {
+              thing: {
+                done: {
+                  actions: { open: "Open" },
+                  name: "Things done",
+                  title: "{{count}} done by {{who}}",
+                },
+              },
+            },
+          },
+        },
+      },
+      "zh-CN": {
+        translation: {
+          notification: {
+            "demo-source": { thing: { done: { title: "{{who}} 完成了 {{count}} 项" } } },
+          },
+        },
+      },
+    },
+  });
+});
+
+function note(overrides: Partial<AppNotification> = {}): AppNotification {
+  return {
+    actions: [{ fallback_label: "fallback label", id: "open", link: "/x" }],
+    closed_at: null,
+    created_at: "2026-12-12T00:00:00Z",
+    deleted_at: null,
+    expire_at: null,
+    fallback_title: "fallback title",
+    id: "1",
+    kind: "demo-source.thing.done",
+    link: null,
+    params: { count: "3", who: "Ann" },
+    read_at: null,
+    seen_at: null,
+    source: "demo-source",
+    todo_reminder: false,
+    ...overrides,
+  };
+}
+
+describe("notification text", () => {
+  it("fills the template of the interface language, any param name included", () => {
+    expect(notificationTitle(i18n, note())).toBe("Ann 完成了 3 项");
+  });
+
+  it("falls back along the language chain for text one language lacks", () => {
+    const item = note();
+    expect(notificationActionLabel(i18n, item, item.actions[0])).toBe("Open");
+    expect(notificationKindName(i18n, item.kind)).toBe("Things done");
+  });
+
+  it("shows the publisher's text for an unknown kind", () => {
+    const item = note({ kind: "demo-source.thing.unknown" });
+    expect(notificationTitle(i18n, item)).toBe("fallback title");
+    expect(notificationActionLabel(i18n, item, item.actions[0])).toBe("fallback label");
+    expect(notificationKindName(i18n, item.kind)).toBeUndefined();
+  });
+
+  it("shows the publisher's text when a param the template names is missing or blank", () => {
+    expect(notificationTitle(i18n, note({ params: { count: "3" } }))).toBe("fallback title");
+    expect(notificationTitle(i18n, note({ params: { count: "3", who: " " } }))).toBe(
+      "fallback title",
+    );
+  });
+
+  it("keeps params as plain text", () => {
+    expect(notificationTitle(i18n, note({ params: { count: "{{who}}", who: "<b>x</b>" } }))).toBe(
+      "<b>x</b> 完成了 {{who}} 项",
+    );
+  });
+});
+
+describe("foldNotifications", () => {
+  const of = (kind: string, id: number, read = true) =>
+    note({ id: String(id), kind, read_at: read ? "2026-12-01T00:00:00Z" : null });
+  const shape = (rows: ReturnType<typeof foldNotifications>) =>
+    rows.map((row) =>
+      row.type === "group"
+        ? `group:${row.notifications.map((n) => n.id).join(",")}`
+        : row.notification.id,
+    );
+
+  it("folds three or more adjacent read notifications of one kind", () => {
+    const rows = foldNotifications([
+      of("a", 6),
+      of("a", 5),
+      of("a", 4),
+      of("b", 3),
+      of("a", 2),
+      of("a", 1),
+    ]);
+    expect(shape(rows)).toEqual(["group:6,5,4", "3", "2", "1"]);
+  });
+
+  it("keeps unread notifications out of groups", () => {
+    const rows = foldNotifications([
+      of("a", 7, false),
+      of("a", 6),
+      of("a", 5),
+      of("a", 4),
+      of("a", 3, false),
+      of("a", 2),
+      of("a", 1),
+    ]);
+    expect(shape(rows)).toEqual(["7", "group:6,5,4", "3", "2", "1"]);
+  });
+
+  it("does not fold a run of unread notifications", () => {
+    const rows = foldNotifications([of("a", 3, false), of("a", 2, false), of("a", 1, false)]);
+    expect(shape(rows)).toEqual(["3", "2", "1"]);
+  });
+});

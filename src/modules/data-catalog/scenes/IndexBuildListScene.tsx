@@ -31,6 +31,7 @@ import { BuildProgress } from "@/modules/data-catalog/components/BuildProgress";
 import { BuildStatusTag } from "@/modules/data-catalog/components/BuildStatusTag";
 import { BuildTaskDetailDrawer } from "@/modules/data-catalog/components/BuildTaskDetailDrawer";
 import { useBuildTaskActions } from "@/modules/data-catalog/hooks/use-build-task-actions";
+import { useLinkedTaskId } from "@/modules/data-catalog/lib/linked-task";
 import {
   applyIndexBuildListFilters,
   readIndexBuildListFilters,
@@ -92,6 +93,8 @@ export function IndexBuildListScene() {
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [total, setTotal] = useState(0);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { forgetLinkedTask, linkedTaskId } = useLinkedTaskId("index-build");
+  const shownTaskId = detailTaskId ?? linkedTaskId;
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const taskRequestIdRef = useRef(0);
   const canManageResourceTasks = hasPermissions({
@@ -562,12 +565,15 @@ export function IndexBuildListScene() {
         />
       ) : null}
 
-      {detailTaskId ? (
+      {shownTaskId ? (
         <BuildTaskDetailDrawer
-          onClose={() => setDetailTaskId(null)}
+          onClose={() => {
+            setDetailTaskId(null);
+            forgetLinkedTask();
+          }}
           open
           resource={null}
-          taskId={detailTaskId}
+          taskId={shownTaskId}
         />
       ) : null}
     </section>

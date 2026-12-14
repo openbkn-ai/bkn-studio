@@ -182,7 +182,8 @@ export function BuildTaskDetailDrawer({
       setLoadError(null);
       setTask(null);
       try {
-        const nextTask = await getBuildTask(taskId);
+        // The drawer shows a failed load itself, so no toast repeats it.
+        const nextTask = await getBuildTask(taskId, { skipErrorToast: true });
         if (active) setTask(nextTask);
       } catch (error) {
         if (active) setLoadError(extractRequestErrorMessage(error));
