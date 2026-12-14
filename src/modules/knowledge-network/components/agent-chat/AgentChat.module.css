@@ -683,6 +683,20 @@
   border: 0;
   cursor: pointer;
 }
+.cfoot {
+  max-width: 1080px;
+  margin: 8px auto 0;
+  display: flex;
+  align-items: center;
+}
+.cThinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--txt2);
+  cursor: pointer;
+}
 .sendBtn {
   background: var(--accent);
   color: var(--color-text-inverse);
