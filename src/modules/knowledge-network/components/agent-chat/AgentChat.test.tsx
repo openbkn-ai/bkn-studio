@@ -44,9 +44,11 @@ vi.mock("./ChatPane", () => ({
   ChatPane: function ChatPaneStub(props: {
     knSummary: { objectTypes: number; relations: number } | null;
     suggestions: string[];
+    deepThinking?: boolean;
   }) {
     return (
       <div>
+        <p data-testid="deep-thinking">{props.deepThinking ? "on" : "off"}</p>
         <p data-testid="summary">
           {props.knSummary ? `${props.knSummary.objectTypes}/${props.knSummary.relations}` : "none"}
         </p>
@@ -182,5 +184,21 @@ describe("AgentChat empty state", () => {
     await waitFor(() => expect(mocks.loadNetworkOutline).toHaveBeenCalled());
     expect(screen.getByTestId("summary").textContent).toBe("none");
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
+});
+
+describe("AgentChat deep thinking", () => {
+  it("is off until the switch turns it on for the pane", async () => {
+    render(
+      <AgentChat
+        env={{ base: "/api/agent-retrieval/v1", token: "", knId: "worldcup" }}
+        networkId="net-1"
+        tokenProvider={tokenProvider}
+      />,
+    );
+
+    expect(screen.getByTestId("deep-thinking").textContent).toBe("off");
+    act(() => screen.getByTestId("agent-chat-deep-thinking").click());
+    await waitFor(() => expect(screen.getByTestId("deep-thinking").textContent).toBe("on"));
   });
 });

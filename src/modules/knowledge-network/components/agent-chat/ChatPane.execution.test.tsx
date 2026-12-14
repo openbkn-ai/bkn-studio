@@ -74,11 +74,12 @@ function streams(events: ExecutionEvent[], terminal: Terminal | null = succeeded
   });
 }
 
-function renderPane() {
+function renderPane(deepThinking?: boolean) {
   const ref = createRef<ChatPaneHandle>();
   render(
     <ChatPane
       ref={ref}
+      deepThinking={deepThinking}
       env={{ base: "https://platform.example.com", token: "token-1", knId: KN }}
       tokenProvider={{ getToken: () => "token-1", refresh: () => Promise.resolve("token-1") }}
       knSummary={null}
@@ -141,6 +142,17 @@ describe("ChatPane BKN Agent execution", () => {
     expect(startExecution.mock.calls[1][0].clientRequestId).not.toBe(
       startExecution.mock.calls[0][0].clientRequestId,
     );
+  });
+
+  it("thinks for the first call only, and before every call with deep thinking on", async () => {
+    streams([meta("run-1", "thread-1"), { type: "token", content: "答复" }]);
+    await send(renderPane(), "问题");
+    expect(startExecution.mock.calls[0][0].thinking).toBe("first");
+    cleanup();
+
+    streams([meta("run-2", "thread-2"), { type: "token", content: "答复" }]);
+    await send(renderPane(true), "问题");
+    expect(startExecution.mock.calls[1][0].thinking).toBe("enabled");
   });
 
   it("sends the version on screen with every turn, so a draft view runs against the draft", async () => {

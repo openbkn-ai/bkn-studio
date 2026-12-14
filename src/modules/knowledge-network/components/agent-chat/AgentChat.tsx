@@ -12,6 +12,7 @@
  */
 
 import { ExclamationCircleOutlined, SettingOutlined } from "@ant-design/icons";
+import { Switch, Tooltip } from "antd";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -197,6 +198,7 @@ export function AgentChat({
   // Busy state reported by the pane for send-disable and stop behavior.
   const [busy, setBusy] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
+  const [deepThinking, setDeepThinking] = useState(false);
 
   const paneRef = useRef<ChatPaneHandle>(null);
   const experience = useSampleExperience(knId);
@@ -345,6 +347,7 @@ export function AgentChat({
             suggestions={suggestions}
             onPick={sendQuestion}
             onBusyChange={setBusy}
+            deepThinking={deepThinking}
           />
           <div className={styles.composer}>
             <div className={styles.cwrap}>
@@ -382,6 +385,21 @@ export function AgentChat({
                   {t("knowledgeNetwork.agentChat.composer.send")}
                 </button>
               )}
+            </div>
+            <div className={styles.cfoot}>
+              <Tooltip title={t("knowledgeNetwork.agentChat.composer.deepThinkingHint")}>
+                <label className={styles.cThinking}>
+                  <Switch
+                    size="small"
+                    aria-label={t("knowledgeNetwork.agentChat.composer.deepThinking")}
+                    data-testid="agent-chat-deep-thinking"
+                    disabled={busy}
+                    checked={deepThinking}
+                    onChange={setDeepThinking}
+                  />
+                  <span>{t("knowledgeNetwork.agentChat.composer.deepThinking")}</span>
+                </label>
+              </Tooltip>
             </div>
           </div>
         </div>
