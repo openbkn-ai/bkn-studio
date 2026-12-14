@@ -61,13 +61,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   min-height: 32px;
-  padding: 0 12px;
+  padding: 4px 12px;
   border: 1px solid var(--color-border);
   background: var(--color-interface-panel-bg);
   color: var(--color-text-secondary);
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.clearScope {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .filterSelectWide {
@@ -85,107 +92,35 @@
   font-weight: 600;
 }
 
-.operationBar {
-  composes: operationBar from "../../../framework/ui/common/BusinessPageTemplate.module.css";
-  border-bottom: 0;
+.toolbar {
+  composes: toolbar from "../../../shared/task-management/TaskManagementToolbar.module.css";
 }
 
-.operationPrimary {
-  composes: operationPrimary from "../../../framework/ui/common/BusinessPageTemplate.module.css";
+.filterSelect {
+  composes: select from "../../../shared/task-management/TaskManagementToolbar.module.css";
 }
 
-.toolbarActions {
-  composes: toolbarActions from "../../../framework/ui/common/BusinessPageTemplate.module.css";
+.sortSelect {
+  composes: select sort from "../../../shared/task-management/TaskManagementToolbar.module.css";
 }
 
-.taskActionsRight {
-  margin-left: auto;
+.toolbar .searchInput {
+  inline-size: 180px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  height: 32px;
+  border-color: var(--color-border);
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.toolbarFilters {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 16px;
-  justify-content: flex-end;
-}
-
-.searchInput {
-  width: 220px;
+.toolbar .searchInput:hover,
+.toolbar .searchInput:focus-within {
+  border-color: var(--color-focus-ring);
 }
 
 .searchIcon {
   color: var(--color-text-tertiary);
-  font-size: 14px;
-}
-
-.filterField {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.filterLabel {
-  flex-shrink: 0;
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 32px;
-  white-space: nowrap;
-}
-
-.filterSelect {
-  width: 150px;
-}
-
-.taskToolbarFilters {
-  flex: 0 0 auto;
-}
-
-.taskToolbarFilters :global(.ant-space-item) {
-  flex: 0 0 auto;
-}
-
-.taskFilterSelect {
-  width: 160px;
-}
-
-.contentSurface :global(.ant-input-affix-wrapper) {
-  height: 32px;
-  padding-inline: 11px;
-  border-color: var(--color-border);
-  border-radius: 0 !important;
-  background: var(--color-bg-surface);
-  box-shadow: none;
-}
-
-.contentSurface :global(.ant-input-affix-wrapper:hover),
-.contentSurface :global(.ant-input-affix-wrapper-focused) {
-  border-color: #2e68ff;
-  box-shadow: none;
-}
-
-.contentSurface :global(.ant-input-affix-wrapper .ant-input) {
-  font-size: 13px;
-}
-
-.contentSurface :global(.ant-select-selector) {
-  height: 32px !important;
-  border-color: var(--color-border) !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
-.contentSurface :global(.ant-select-selection-item),
-.contentSurface :global(.ant-select-selection-placeholder) {
-  line-height: 30px !important;
-  font-size: 13px;
-}
-
-.contentSurface :global(.ant-select-focused) :global(.ant-select-selector),
-.contentSurface :global(.ant-select):hover :global(.ant-select-selector) {
-  border-color: #2e68ff !important;
 }
 
 .contentSurface :global(.ant-btn) {
@@ -281,56 +216,4 @@
 
 .emptyHint {
   color: var(--business-color-muted);
-}
-
-@media (max-width: 1200px) {
-  .operationBar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .toolbarFilters,
-  .taskToolbarFilters {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .searchInput,
-  .filterSelectWide {
-    width: min(100%, 220px);
-  }
-}
-
-@media (max-width: 768px) {
-  .toolbarFilters,
-  .taskToolbarFilters {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .searchInput,
-  .filterSelect,
-  .filterSelectWide,
-  .taskFilterSelect {
-    width: 100%;
-  }
-
-  .filterField {
-    width: 100%;
-  }
-
-  .filterSelect,
-  .filterSelectWide {
-    flex: 1;
-  }
-}
-
-.taskFilterHeader :global(.ant-table-column-title) {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.taskFilterHeader :global(.ant-table-filter-trigger) {
-  flex-shrink: 0;
 }

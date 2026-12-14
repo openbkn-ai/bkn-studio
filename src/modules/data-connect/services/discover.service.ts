@@ -126,6 +126,7 @@ let mockSchedules: DataConnectDiscoverSchedule[] = [
     lastStatus: "unknown",
     lastMessage: "",
     nextRun: "2026-06-04 02:00:00",
+    nextRunValue: Date.parse("2026-06-04T02:00:00"),
     creatorName: "Platform Admin",
     updaterName: "Platform Admin",
     createTime: "2026-06-01 10:00:00",
@@ -145,6 +146,7 @@ let mockSchedules: DataConnectDiscoverSchedule[] = [
     lastStatus: "unknown",
     lastMessage: "",
     nextRun: "2026-06-03 12:30:00",
+    nextRunValue: Date.parse("2026-06-03T12:30:00"),
     creatorName: "Search Team",
     updaterName: "Search Team",
     createTime: "2026-06-02 09:00:00",
@@ -164,6 +166,7 @@ let mockSchedules: DataConnectDiscoverSchedule[] = [
     lastStatus: "unknown",
     lastMessage: "",
     nextRun: "2026-06-09 03:00:00",
+    nextRunValue: Date.parse("2026-06-09T03:00:00"),
     creatorName: "Data Ops",
     updaterName: "Data Ops",
     createTime: "2026-05-26 03:00:00",
@@ -412,8 +415,9 @@ function filterSchedules(
     const matchesKeyword = keyword.length === 0 || item.name.toLowerCase().includes(keyword);
     const matchesCatalog = !query.catalogId || item.catalogId === query.catalogId;
     const matchesEnabled = query.enabled === undefined || item.enabled === query.enabled;
+    const matchesStrategy = !query.strategy || item.strategy === query.strategy;
 
-    return matchesKeyword && matchesCatalog && matchesEnabled;
+    return matchesKeyword && matchesCatalog && matchesEnabled && matchesStrategy;
   });
 }
 
@@ -455,8 +459,23 @@ export async function listDataConnectDiscoverSchedules(
   query: DataConnectDiscoverScheduleListQuery,
   options: { skipErrorToast?: boolean } = {},
 ): Promise<DataConnectDiscoverScheduleListResult> {
+  const { sort = "update_time", direction = "desc" } = query;
   if (useMock) {
     const filtered = filterSchedules(mockSchedules, query);
+    const compare = (left: DataConnectDiscoverSchedule, right: DataConnectDiscoverSchedule) => {
+      switch (sort) {
+        case "name":
+          return left.name.localeCompare(right.name);
+        case "next_run":
+          return (left.nextRunValue ?? 0) - (right.nextRunValue ?? 0);
+        default:
+          return left.expectedUpdateTime - right.expectedUpdateTime;
+      }
+    };
+    const multiplier = direction === "asc" ? 1 : -1;
+    filtered.sort(
+      (left, right) => (compare(left, right) || left.id.localeCompare(right.id)) * multiplier,
+    );
     const startIndex = (query.page - 1) * query.pageSize;
 
     return wait({
@@ -471,12 +490,13 @@ export async function listDataConnectDiscoverSchedules(
       ...options,
       params: {
         catalog_id: query.catalogId,
-        direction: "desc",
+        direction,
         enabled: query.enabled,
         limit: query.pageSize,
         name: query.keyword.trim() || undefined,
         offset: (query.page - 1) * query.pageSize,
-        sort: "update_time",
+        sort,
+        strategy: query.strategy,
       },
     },
   );

@@ -26,6 +26,8 @@ export type DataConnectDiscoverTab = "schedules" | "tasks";
 export type DataConnectDiscoverSceneProps = {
   activeTab?: DataConnectDiscoverTab;
   catalogId: string;
+  /** A null value clears the scope when routing controls it. */
+  taskScheduleId?: string | null;
   onBackToConnections?: () => void;
-  onTabChange?: (tab: DataConnectDiscoverTab) => void;
+  onTabChange?: (tab: DataConnectDiscoverTab, scheduleId?: string) => void;
 };

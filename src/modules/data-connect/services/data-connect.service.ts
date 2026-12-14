@@ -403,7 +403,7 @@ export async function listDataConnectRecords(
   query: DataConnectListQuery,
   options?: { skipErrorToast?: boolean },
 ): Promise<DataConnectListResult> {
-  const catalogQuery = { ...query, type: "physical" as const };
+  const catalogQuery = { ...query, searchDescription: false, type: "physical" as const };
   return options ? listCatalogs(catalogQuery, options) : listCatalogs(catalogQuery);
 }
 

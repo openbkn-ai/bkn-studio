@@ -6,7 +6,7 @@
  */
 
 import { ThunderboltOutlined } from "@ant-design/icons";
-import { Alert, Tooltip } from "antd";
+import { Alert } from "antd";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -20,7 +20,6 @@ import {
   listBuildTaskPage,
 } from "@/modules/data-catalog/services/build-task.service";
 import type {
-  BuildMode,
   BuildTask,
   BuildTaskLaunchExecuteType,
   CatalogResource,
@@ -47,17 +46,15 @@ import formStyles from "./BuildTaskFormPanel.module.css";
 export const STREAMING_BUILD_ENTRY_ENABLED = false;
 const EMPTY_KEY_FIELDS: string[] = [];
 
+type BuildMethod = BuildTaskLaunchExecuteType | "streaming";
+
 export type BuildTaskLaunchPanelProps = {
   active: boolean;
-  disabled?: boolean;
+  disabledReason?: string;
   onGoConfigure: () => void;
   onStarted: (task: BuildTask) => void;
   resource: CatalogResource;
 };
-
-function cx(...parts: Array<string | false | undefined>) {
-  return parts.filter(Boolean).join(" ");
-}
 
 type BuildTaskLaunchError = RequestErrorDetails;
 
@@ -74,18 +71,18 @@ function formatEmbeddingModelDisplay(modelId: string | null | undefined, models:
 
 export function BuildTaskLaunchPanel({
   active,
-  disabled = false,
+  disabledReason,
   onGoConfigure,
   onStarted,
   resource,
 }: BuildTaskLaunchPanelProps) {
   const { t } = useTranslation();
   const { message, modal } = useAppServices();
-  const batchWarningId = useId();
+  const methodLabelId = useId();
   const executeHintId = useId();
+  const feedbackId = useId();
 
-  const [mode, setMode] = useState<BuildMode>("batch");
-  const [executeType, setExecuteType] = useState<BuildTaskLaunchExecuteType>("full");
+  const [buildMethod, setBuildMethod] = useState<BuildMethod>("full");
   const [activeTaskLookup, setActiveTaskLookup] = useState<{
     resourceId: string;
     status: "loading" | "ready" | "error";
@@ -111,14 +108,14 @@ export function BuildTaskLaunchPanel({
   const primaryKeyFields = config.primaryKeyFields ?? EMPTY_KEY_FIELDS;
   const incrementalFields = config.incrementalFields ?? EMPTY_KEY_FIELDS;
   const hasResourceConfig = hasPersistedBuildFeatures(resource);
-  const missingBatchPrimaryKey = mode === "batch" && primaryKeyFields.length === 0;
-  const missingBatchIncrementalKey = mode === "batch" && incrementalFields.length === 0;
+  const missingBatchPrimaryKey = buildMethod !== "streaming" && primaryKeyFields.length === 0;
+  const missingBatchIncrementalKey = buildMethod !== "streaming" && incrementalFields.length === 0;
   const canWritePublishedIndex =
     resource.localIndexStatus === "available" && Boolean(resource.localIndexName);
   let batchReadinessError: string | undefined;
   if (missingBatchPrimaryKey) {
     batchReadinessError = t("dataCatalog.build.primaryKeyRequired");
-  } else if (mode === "batch" && executeType === "incremental") {
+  } else if (buildMethod === "incremental") {
     if (missingBatchIncrementalKey) {
       batchReadinessError = t("dataCatalog.build.incrementalKeyRequired");
     } else if (resource.localIndexStatus === "readonly" && resource.localIndexName) {
@@ -138,13 +135,6 @@ export function BuildTaskLaunchPanel({
     ],
     [incrementalFields, primaryKeyFields, resource.schema],
   );
-  const showFullBuildRisk =
-    missingBatchIncrementalKey && executeType === "full" && invalidConfiguredKeyFields.length === 0;
-  const batchWarning =
-    batchReadinessError ??
-    (showFullBuildRisk ? t("dataCatalog.build.fullBuildWithoutIncrementalKey") : undefined);
-  const executeDescriptionIds =
-    hasResourceConfig && batchWarning ? `${executeHintId} ${batchWarningId}` : executeHintId;
   const analyzerLabel =
     config.fulltextFields.length > 0 && config.fulltextAnalyzer
       ? t(`dataCatalog.build.analyzers.${config.fulltextAnalyzer}`, {
@@ -191,8 +181,7 @@ export function BuildTaskLaunchPanel({
       return;
     }
     let current = true;
-    setMode("batch");
-    setExecuteType("full");
+    setBuildMethod("full");
     setError(null);
     setActiveTaskLookup({ resourceId: resource.id, status: "loading", task: null });
     void listBuildTaskPage(
@@ -228,27 +217,56 @@ export function BuildTaskLaunchPanel({
   const existingActive = lookupCurrent ? activeTaskLookup.task : null;
   const taskStatusReady = lookupCurrent && activeTaskLookup.status === "ready";
   const actionsLocked = isActiveBuildTask(existingActive);
-  const streamingActive = existingActive?.mode === "streaming" && isActiveBuildTask(existingActive);
-  const controlsDisabled = disabled || !taskStatusReady || actionsLocked;
-  const startDisabled =
-    controlsDisabled ||
-    decimalIssues.length > 0 ||
-    !hasResourceConfig ||
-    Boolean(batchReadinessError) ||
-    invalidConfiguredKeyFields.length > 0;
+  const controlsDisabled = Boolean(disabledReason) || !taskStatusReady || actionsLocked;
+  let block: { message: string; configure?: boolean; checking?: boolean } | undefined;
+  if (disabledReason) {
+    block = { message: disabledReason };
+  } else if (actionsLocked) {
+    block = {
+      message: t(
+        existingActive?.mode === "streaming"
+          ? "dataCatalog.build.streamingActiveLocked"
+          : "dataCatalog.build.activeTaskLocked",
+      ),
+    };
+  } else if (decimalReadinessError) {
+    block = { message: decimalReadinessError };
+  } else if (invalidConfiguredKeyFields.length > 0) {
+    block = {
+      configure: true,
+      message: t("dataCatalog.build.invalidKeyFields", {
+        fields: invalidConfiguredKeyFields.join(", "),
+      }),
+    };
+  } else if (!hasResourceConfig) {
+    block = { message: t("dataCatalog.build.needConfigFirst"), configure: true };
+  } else if (batchReadinessError) {
+    block = {
+      message: batchReadinessError,
+      configure: missingBatchPrimaryKey || missingBatchIncrementalKey,
+    };
+  } else if (!taskStatusReady) {
+    block =
+      lookupCurrent && activeTaskLookup.status === "error"
+        ? { message: t("dataCatalog.resourceWorkspace.taskStatusUnavailable") }
+        : { message: t("dataCatalog.build.checkingTaskStatus"), checking: true };
+  }
+  const fullBuildRisk =
+    !block && buildMethod === "full" && missingBatchIncrementalKey
+      ? t("dataCatalog.build.fullBuildWithoutIncrementalKey")
+      : undefined;
+  const feedback = block?.message ?? fullBuildRisk;
+  const executeDescriptionIds = feedback ? `${executeHintId} ${feedbackId}` : executeHintId;
 
   const createTask = async () => {
-    if (decimalReadinessError) {
-      setError({ description: decimalReadinessError });
-      return;
-    }
+    if (block || saving) return;
     setSaving(true);
     setError(null);
     try {
       const task = await createBuildTask({
-        mode,
+        mode: buildMethod === "streaming" ? "streaming" : "batch",
         resourceId: resource.id,
-        executeType: mode === "batch" ? executeType : undefined,
+        executeType: buildMethod === "streaming" ? undefined : buildMethod,
       });
       setActiveTaskLookup({ resourceId: resource.id, status: "ready", task });
       message.success(t("dataCatalog.build.created", { id: task.id }));
@@ -265,35 +283,7 @@ export function BuildTaskLaunchPanel({
   };
 
   const startBuild = () => {
-    if (disabled || !taskStatusReady) return;
-    if (decimalReadinessError) {
-      setError({ description: decimalReadinessError });
-      return;
-    }
-    if (invalidConfiguredKeyFields.length > 0) {
-      setError({
-        description: t("dataCatalog.build.invalidKeyFields", {
-          fields: invalidConfiguredKeyFields.join(", "),
-        }),
-      });
-      return;
-    }
-    if (!hasResourceConfig) {
-      setError({ description: t("dataCatalog.build.needConfigFirst") });
-      return;
-    }
-    if (batchReadinessError) {
-      setError({ description: batchReadinessError });
-      return;
-    }
-    if (actionsLocked) {
-      setError({
-        description: streamingActive
-          ? t("dataCatalog.build.streamingActiveLocked")
-          : t("dataCatalog.build.activeTaskLocked"),
-      });
-      return;
-    }
+    if (block || saving) return;
 
     void modal.confirm({
       cancelText: t("common.cancel"),
@@ -325,41 +315,32 @@ export function BuildTaskLaunchPanel({
 
   const executeOptions: Array<{
     description: string;
-    key: BuildTaskLaunchExecuteType;
+    key: BuildMethod;
     label: string;
   }> = [
     {
       description: t("dataCatalog.build.executeFullDescription"),
       key: "full",
-      label: t("dataCatalog.build.executeFull"),
+      label: t("dataCatalog.build.executeFullBuildLabel"),
     },
     {
       description: t("dataCatalog.build.executeIncrementalDescription"),
       key: "incremental",
-      label: t("dataCatalog.build.executeIncremental"),
+      label: t("dataCatalog.build.executeIncrementalBuildLabel"),
     },
   ];
+  if (STREAMING_BUILD_ENTRY_ENABLED) {
+    executeOptions.push({
+      description: t("dataCatalog.build.streamingDescription"),
+      key: "streaming",
+      label: t("dataCatalog.build.streamingLabel"),
+    });
+  }
   const selectedExecuteOption =
-    executeOptions.find((option) => option.key === executeType) ?? executeOptions[0];
+    executeOptions.find((option) => option.key === buildMethod) ?? executeOptions[0];
 
   return (
     <div className={formStyles.launchBody}>
-      {decimalReadinessError ? (
-        <Alert message={decimalReadinessError} showIcon type="warning" />
-      ) : null}
-      {!hasResourceConfig ? (
-        <Alert
-          action={
-            <AppButton onClick={onGoConfigure} size="small" type="link">
-              {t("dataCatalog.indexWorkspace.viewConfig")}
-            </AppButton>
-          }
-          message={t("dataCatalog.build.needConfigFirst")}
-          showIcon
-          type="warning"
-        />
-      ) : null}
-
       {excludedFields.length > 0 ? (
         <Alert
           message={t("dataCatalog.build.excludedSchemaFieldsHint", {
@@ -369,49 +350,6 @@ export function BuildTaskLaunchPanel({
           type="warning"
         />
       ) : null}
-      {invalidConfiguredKeyFields.length > 0 ? (
-        <Alert
-          action={
-            <AppButton onClick={onGoConfigure} size="small" type="link">
-              {t("dataCatalog.indexWorkspace.viewConfig")}
-            </AppButton>
-          }
-          message={t("dataCatalog.build.invalidKeyFields", {
-            fields: invalidConfiguredKeyFields.join(", "),
-          })}
-          showIcon
-          type="warning"
-        />
-      ) : null}
-
-      {streamingActive ? (
-        <Alert message={t("dataCatalog.build.streamingActiveLocked")} showIcon type="warning" />
-      ) : null}
-      {!streamingActive && actionsLocked ? (
-        <Alert message={t("dataCatalog.build.activeTaskLocked")} showIcon type="warning" />
-      ) : null}
-      {lookupCurrent && activeTaskLookup.status === "error" && !disabled ? (
-        <Alert
-          message={t("dataCatalog.resourceWorkspace.taskStatusUnavailable")}
-          showIcon
-          type="warning"
-        />
-      ) : null}
-      {hasResourceConfig && batchWarning ? (
-        <Alert
-          action={
-            missingBatchPrimaryKey || missingBatchIncrementalKey ? (
-              <AppButton onClick={onGoConfigure} size="small" type="link">
-                {t("dataCatalog.indexWorkspace.viewConfig")}
-              </AppButton>
-            ) : undefined
-          }
-          message={<span id={batchWarningId}>{batchWarning}</span>}
-          showIcon
-          type="warning"
-        />
-      ) : null}
-
       {hasResourceConfig ? (
         <div className={formStyles.launchConfigStrip}>
           <div className={formStyles.launchConfigMain}>
@@ -426,124 +364,67 @@ export function BuildTaskLaunchPanel({
         </div>
       ) : null}
 
-      <div className={formStyles.launchModePanel}>
-        <div className={formStyles.launchModeHead}>{t("dataCatalog.build.mode")}</div>
-        <div className={formStyles.launchModeGrid}>
-          <div className={cx(formStyles.modeCard, mode === "batch" && formStyles.modeCardActive)}>
-            <button
-              className={formStyles.modeCardHeader}
-              disabled={controlsDisabled}
-              onClick={() => {
-                setMode("batch");
-                setError(null);
-              }}
-              type="button"
+      <div className={formStyles.launchControls}>
+        <div className={formStyles.launchBuildRow}>
+          <div className={formStyles.launchBuildMethods}>
+            <span className={formStyles.launchMethodLabel} id={methodLabelId}>
+              {t("dataCatalog.build.launchMethod")}
+            </span>
+            <div
+              aria-labelledby={methodLabelId}
+              className={formStyles.executeRadioGroup}
+              role="radiogroup"
             >
-              <span
-                aria-hidden
-                className={cx(
-                  formStyles.modeCardRadio,
-                  mode === "batch" && formStyles.modeCardRadioChecked,
-                )}
-              />
-              <span className={formStyles.modeCardText}>
-                <span className={formStyles.modeCardTitle}>
-                  {t("dataCatalog.build.batchLabel")}
-                </span>
-                <span className={formStyles.modeCardDesc}>
-                  {t("dataCatalog.build.batchDescription")}
-                </span>
-              </span>
-            </button>
-            {mode === "batch" ? (
-              <div className={formStyles.modeCardExtra}>
-                <div className={formStyles.executeRadioGroup}>
-                  {executeOptions.map((option) => (
-                    <Tooltip key={option.key} title={option.description}>
-                      <label
-                        className={cx(
-                          formStyles.executeRadio,
-                          executeType === option.key && formStyles.executeRadioActive,
-                        )}
-                      >
-                        <input
-                          aria-describedby={
-                            executeType === option.key ? executeDescriptionIds : undefined
-                          }
-                          checked={executeType === option.key}
-                          disabled={controlsDisabled}
-                          name="batch-execute-type"
-                          onChange={() => {
-                            setExecuteType(option.key);
-                            setError(null);
-                          }}
-                          type="radio"
-                        />
-                        <span>
-                          <b>{option.label}</b>
-                          <small>{option.description}</small>
-                        </span>
-                      </label>
-                    </Tooltip>
-                  ))}
-                  <span
-                    className={formStyles.executeInlineHint}
-                    id={executeHintId}
-                    title={selectedExecuteOption.description}
-                  >
-                    {selectedExecuteOption.description}
-                  </span>
-                </div>
-              </div>
-            ) : null}
+              {executeOptions.map((option) => (
+                <label className={formStyles.executeRadio} key={option.key}>
+                  <input
+                    aria-describedby={
+                      buildMethod === option.key ? executeDescriptionIds : undefined
+                    }
+                    checked={buildMethod === option.key}
+                    disabled={controlsDisabled}
+                    name={methodLabelId}
+                    onChange={() => {
+                      setBuildMethod(option.key);
+                      setError(null);
+                    }}
+                    type="radio"
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
           </div>
-
-          {STREAMING_BUILD_ENTRY_ENABLED ? (
-            <button
-              className={cx(
-                formStyles.modeCard,
-                formStyles.modeCardSelectable,
-                mode === "streaming" && formStyles.modeCardActive,
-              )}
-              disabled={controlsDisabled}
-              onClick={() => {
-                setMode("streaming");
-                setError(null);
-              }}
-              type="button"
-            >
-              <span
-                aria-hidden
-                className={cx(
-                  formStyles.modeCardRadio,
-                  mode === "streaming" && formStyles.modeCardRadioChecked,
-                )}
-              />
-              <span className={formStyles.modeCardText}>
-                <span className={formStyles.modeCardTitle}>
-                  {t("dataCatalog.build.streamingLabel")}
-                </span>
-                <span className={formStyles.modeCardDesc}>
-                  {t("dataCatalog.build.streamingDescription")}
-                </span>
-              </span>
-            </button>
-          ) : null}
+          <AppButton
+            aria-describedby={block ? feedbackId : undefined}
+            className={formStyles.launchBuildButton}
+            disabled={Boolean(block)}
+            icon={<ThunderboltOutlined aria-hidden />}
+            loading={saving}
+            onClick={startBuild}
+            type="primary"
+          >
+            {t("dataCatalog.build.startBuild")}
+          </AppButton>
         </div>
-      </div>
-
-      {error ? <RequestErrorAlert error={error} onDismiss={() => setError(null)} /> : null}
-
-      <div className={formStyles.launchActionBar}>
-        <AppButton
-          disabled={startDisabled}
-          icon={<ThunderboltOutlined />}
-          loading={saving}
-          onClick={() => void startBuild()}
-          type="primary"
-        >
-          {t("dataCatalog.build.startBuild")}
-        </AppButton>
+        <p className={formStyles.executeInlineHint} id={executeHintId}>
+          {selectedExecuteOption.description}
+        </p>
+        {feedback ? (
+          <Alert
+            action={
+              block?.configure || fullBuildRisk ? (
+                <AppButton onClick={onGoConfigure} size="small" type="link">
+                  {t("dataCatalog.indexWorkspace.viewConfig")}
+                </AppButton>
+              ) : undefined
+            }
+            message={<span id={feedbackId}>{feedback}</span>}
+            showIcon
+            type={block?.checking ? "info" : "warning"}
+          />
+        ) : null}
+        {error ? <RequestErrorAlert error={error} onDismiss={() => setError(null)} /> : null}
       </div>
     </div>
   );

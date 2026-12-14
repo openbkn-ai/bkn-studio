@@ -77,14 +77,18 @@
   background: var(--color-bg-surface);
 }
 
+.cardHeader {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-interface-panel-bg);
+}
+
 .statusStrip {
+  composes: cardHeader;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-divider);
-  background: var(--color-interface-panel-bg);
 }
 
 .statusStripMain {
@@ -112,7 +116,7 @@
 .launchSection {
   display: grid;
   gap: 0;
-  padding: 12px 16px 0;
+  padding: 12px 16px 16px;
 }
 
 .launchSectionHead {
@@ -204,6 +208,10 @@
   margin: 12px 16px 0;
 }
 
+.statusAlert:last-child {
+  margin-bottom: 16px;
+}
+
 .statusAlert :global(.ant-alert) {
   border-radius: 0;
 }
@@ -272,30 +280,11 @@
   line-height: 1.6;
 }
 
-.historyHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.historyBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  margin-bottom: 12px;
-}
-
-.historyControls {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.taskFilters {
-  flex-wrap: nowrap;
-}
-
-.taskFilterSelect {
-  width: 160px;
+  padding: 14px 16px;
 }
 
 .historyTitle {
@@ -364,17 +353,6 @@
   .statusStrip {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .historyHead,
-  .historyControls,
-  .taskFilters {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .taskFilterSelect {
-    width: 100%;
   }
 
   .metaGrid {

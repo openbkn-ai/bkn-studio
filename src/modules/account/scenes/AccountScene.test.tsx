@@ -13,6 +13,11 @@ const panel = vi.hoisted(() => ({
   props: [] as { requestId?: string; onDetailClose?: () => void }[],
 }));
 
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
 vi.mock("@/modules/account/components/PermissionRequestsPanel", () => ({
   PermissionRequestsPanel: (props: { requestId?: string; onDetailClose?: () => void }) => {
     panel.props.push(props);

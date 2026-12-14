@@ -19,6 +19,8 @@ export function DataConnectDiscoverPage() {
   const { catalogId = "" } = useParams<{ catalogId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = resolveDiscoverTab(searchParams.get("tab"));
+  const taskScheduleId =
+    activeTab === "tasks" ? searchParams.get("schedule_id")?.trim() || null : null;
 
   useEffect(() => {
     if (searchParams.get("tab") === activeTab) return;
@@ -31,9 +33,15 @@ export function DataConnectDiscoverPage() {
     <DataConnectDiscoverScene
       activeTab={activeTab}
       catalogId={catalogId}
-      onTabChange={(nextTab) => {
+      taskScheduleId={taskScheduleId}
+      onTabChange={(nextTab, scheduleId) => {
         const nextParams = new URLSearchParams(searchParams);
         nextParams.set("tab", nextTab);
+        if (nextTab === "tasks" && scheduleId) {
+          nextParams.set("schedule_id", scheduleId);
+        } else {
+          nextParams.delete("schedule_id");
+        }
         setSearchParams(nextParams, { replace: true });
       }}
     />

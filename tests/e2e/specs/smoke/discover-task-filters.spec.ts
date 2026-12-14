@@ -23,9 +23,9 @@ for (const path of [
         await page.goto(path);
         const table = page.locator(".ant-table-content").first();
         await expect(table.locator("tbody tr[data-row-key]").first()).toBeVisible();
-        const headers = table
-          .locator("th")
-          .filter({ has: page.locator(".ant-table-filter-trigger") });
+        await expect(
+          table.locator(".ant-table-filter-trigger, .ant-table-column-sorter"),
+        ).toHaveCount(0);
         const english = locale === "en-US";
         const priorityHeader = table.getByRole("columnheader", {
           name: english ? "Queue priority" : "队列优先级",
@@ -49,42 +49,47 @@ for (const path of [
           expect(line.right).toBeLessThanOrEqual(priorityGeometry.right + 1);
         }
 
-        for (const index of [0, 1]) {
-          const header = headers.nth(index);
-          const trigger = header.locator(".ant-table-filter-trigger");
-          await trigger.scrollIntoViewIfNeeded();
-          const title = header.locator(".ant-table-column-title");
-          const geometry = await title.evaluate((element) => {
-            const range = document.createRange();
-            range.selectNodeContents(element);
-            const filter = element
-              .parentElement!.querySelector(".ant-table-filter-trigger")!
-              .getBoundingClientRect();
-            return {
-              filterLeft: filter.left,
-              rights: Array.from(range.getClientRects(), (rect) => rect.right),
-            };
+        const sort = page.locator(".ant-select").filter({
+          has: page.getByRole("combobox", { name: english ? "Sort by" : "排序", exact: true }),
+        });
+        await sort.click();
+        await page
+          .getByRole("option", {
+            name: english ? "Created at, ascending" : "创建时间升序",
+            exact: true,
+          })
+          .click();
+        await expect(
+          table.getByRole("columnheader", {
+            name: english ? "Created at" : "创建时间",
+            exact: true,
+          }),
+        ).toHaveAttribute("aria-sort", "ascending");
+
+        const filters = english
+          ? [
+              ["Discovery strategy", "Exact row count"],
+              ["Trigger type", "Manual"],
+            ]
+          : [
+              ["探查策略", "精确计数"],
+              ["触发方式", "手动触发"],
+            ];
+        for (const [name, value] of filters) {
+          const control = page.locator(".ant-select").filter({
+            has: page.getByRole("combobox", { name, exact: true }),
           });
-          for (const right of geometry.rights)
-            expect(right).toBeLessThanOrEqual(geometry.filterLeft + 1);
-          // A normal pointer click must hit the filter, without forced events.
-          await trigger.click();
-          const dropdown = page.locator(".ant-table-filter-dropdown:visible");
-          await expect(dropdown).toBeVisible();
-          const options = dropdown.locator(".ant-dropdown-menu-item");
-          await (index === 0 ? options.last() : options.first()).click();
-          await dropdown.getByRole("button", { name: english ? "OK" : /^确\s*定$/ }).click();
-          await expect(dropdown).not.toBeVisible();
-          await expect(trigger).toHaveClass(/active/);
-          if (index === 0) {
+          await control.click();
+          await page.getByRole("option", { name: value, exact: true }).click();
+          await expect(control).toContainText(value);
+          if (name === filters[0][0]) {
             await expect(table.locator("tbody tr[data-row-key]")).toHaveCount(0);
             await expect(table.locator(".ant-table-placeholder")).toBeVisible();
           }
-          await trigger.click();
-          await dropdown.getByRole("button", { name: english ? "Reset" : /^重\s*置$/ }).click();
-          await dropdown.getByRole("button", { name: english ? "OK" : /^确\s*定$/ }).click();
-          await expect(dropdown).not.toBeVisible();
-          await expect(trigger).not.toHaveClass(/active/);
+          await control.click();
+          const all = english ? "All" : "全部";
+          await page.getByRole("option", { name: all, exact: true }).click();
+          await expect(control).toContainText(all);
           await expect(table.locator("tbody tr[data-row-key]").first()).toBeVisible();
         }
         const fixed = table.locator("th.ant-table-cell-fix-right").last();

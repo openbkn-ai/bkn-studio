@@ -2224,6 +2224,8 @@ describe("observability workspace scenes", () => {
       await screen.findByText("bknTrace.settings.archive.run.fields.pendingCleanup"),
     ).not.toBeNull();
     expect(screen.getByText("bknTrace.settings.archive.run.fields.processed")).not.toBeNull();
+    const failureReason = screen.getByText("bknTrace.settings.archive.run.fields.reason");
+    expect(failureReason.closest("td")).toHaveAttribute("colspan", "2");
   });
 
   it("完成但有超大交互保留时，可分页查看本次结果和保留列表，共同原因只写一次", async () => {
