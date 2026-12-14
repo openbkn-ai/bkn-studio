@@ -332,8 +332,7 @@ export async function getObjectTypeResourcePreview(
   // configure a maximum below the usual twenty-row resource preview.
   const isAPI = detail.category === "api";
   const rule = detail.api_definition?.paging_rule;
-  const previewLimit =
-    isAPI && rule && rule.max_limit > 0 ? Math.min(20, rule.max_limit) : 20;
+  const previewLimit = isAPI && rule && rule.max_limit > 0 ? Math.min(20, rule.max_limit) : 20;
   const paging = isAPI && !rule ? undefined : { limit: previewLimit, mode: "single", offset: 0 };
 
   const previewResponse = await http.post<BackendResourcePreviewResponse>(
