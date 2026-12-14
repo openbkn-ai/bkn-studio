@@ -337,10 +337,9 @@ describe("error mapping", () => {
       try {
         const key = "knowledgeNetwork.agentChat.execution.errors.modelNoAnswer";
         expect(i18n.exists(key)).toBe(true);
-        expect(terminalError("BknAgent.Model.NoAnswer", { detail: "server text" })).toMatchObject({
-          message: i18n.t(key),
-          retryable: true,
-        });
+        const error = terminalError("BknAgent.Model.NoAnswer", { detail: "server text" });
+        expect(error).toMatchObject({ message: i18n.t(key), retryable: true });
+        expect(error.message).not.toBe("server text");
       } finally {
         await i18n.changeLanguage(previous);
       }
