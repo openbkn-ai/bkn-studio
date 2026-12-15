@@ -37,6 +37,7 @@ function seed(): AppNotification[] {
     deleted_at: null,
     expire_at: inDays(90),
     todo_reminder: false,
+    repeat_count: 1,
     link: null,
   };
   const build = (id: number, name: string, minutesAgo: number): AppNotification => ({
@@ -79,7 +80,7 @@ function seed(): AppNotification[] {
       todo_reminder: true,
       created_at: at(3),
     },
-    build(8, "erp.purchase_order", 20),
+    { ...build(8, "erp.purchase_order", 20), repeat_count: 3 },
     build(7, "erp.sales_order", 21),
     build(6, "erp.inventory", 22),
     {

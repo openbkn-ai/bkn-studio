@@ -84,6 +84,7 @@ function note(overrides: Partial<AppNotification>): AppNotification {
     seen_at: null,
     source: "vega-backend",
     todo_reminder: false,
+    repeat_count: 1,
     ...overrides,
   };
 }
@@ -303,6 +304,33 @@ describe("NotificationBell", () => {
     });
     expect(await screen.findByText("Deleted thing")).toBeTruthy();
     expect(screen.getByText("清空回收站")).toBeTruthy();
+  });
+
+  it("shows how many times a notification repeated, and still folds read ones", async () => {
+    const read = { read_at: "2026-12-12T00:00:00Z", seen_at: "2026-12-12T00:00:00Z" };
+    api.listNotifications.mockResolvedValue(
+      page([
+        note({ ...failedBuild, repeat_count: 4 }),
+        note({ ...read, id: "9", params: { resource_name: "a" }, repeat_count: 2 }),
+        note({ ...read, id: "8", params: { resource_name: "b" } }),
+        note({ ...read, id: "7", params: { resource_name: "c" } }),
+      ]),
+    );
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    const repeated = (await screen.findByText("索引构建任务失败：erp.orders")).closest("li")!;
+    expect(within(repeated).getByText("共 4 次")).toBeTruthy();
+
+    // The adjacent read ones still fold into one group; inside it, only the repeated one says so.
+    const group = screen.getByRole("button", { name: /索引构建任务失败 · 3 条/ });
+    expect(screen.queryByText("共 2 次")).toBeNull();
+    fireEvent.click(group);
+    expect(
+      within(screen.getByText("索引构建任务失败：a").closest("li")!).getByText("共 2 次"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByText("索引构建任务失败：b").closest("li")!).queryByText(/共 \d+ 次/),
+    ).toBeNull();
   });
 
   it("does not follow a link that leaves Studio", async () => {

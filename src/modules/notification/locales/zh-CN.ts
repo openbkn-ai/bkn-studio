@@ -121,6 +121,8 @@ export const notificationZhCN = {
     handled: "已处理",
     deletesIn_one: "{{count}} 天后删除",
     deletesIn_other: "{{count}} 天后删除",
+    repeated_one: "共 {{count}} 次",
+    repeated_other: "共 {{count}} 次",
     deletesSoon: "即将删除",
     empty: {
       all: "暂无通知",

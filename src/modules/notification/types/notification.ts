@@ -25,6 +25,11 @@ export type AppNotification = {
   link: string | null;
   actions: NotificationAction[];
   todo_reminder: boolean;
+  /**
+   * How many times the same thing has happened while the notification stayed unread, this one
+   * included; bkn-notify merges the repeats into the newest one. 1 for a single occurrence.
+   */
+  repeat_count: number;
   created_at: string;
   seen_at: string | null;
   read_at: string | null;

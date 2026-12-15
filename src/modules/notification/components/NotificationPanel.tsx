@@ -350,6 +350,11 @@ export function NotificationPanel({
             <div className={unread ? styles.titleUnread : styles.title}>{title}</div>
             <div className={styles.meta}>
               <time dateTime={item.created_at}>{timeAgo(item.created_at, i18n.language)}</time>
+              {item.repeat_count > 1 ? (
+                <span className={styles.repeat}>
+                  {t("notificationCenter.repeated", { count: item.repeat_count })}
+                </span>
+              ) : null}
             </div>
             {renderActions(item)}
           </div>
