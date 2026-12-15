@@ -41,8 +41,9 @@ export function SSODirectorySyncModal({
 }) {
   const { t } = useTranslation();
   const { message, runtimeConfig } = useAppServices();
+  const supportsRoleSync = provider?.adapter !== "casdoor_unified";
   const canSyncRoles =
-    provider?.adapter !== "casdoor_unified" &&
+    supportsRoleSync &&
     hasPermissions({
       currentPermissions: runtimeConfig.currentUser.permissions,
       requiredPermissions: [authzPoints.roleCreate, authzPoints.roleEdit],
@@ -137,7 +138,7 @@ export function SSODirectorySyncModal({
           </AppButton>
           <AppButton
             disabled={
-              (!view?.config.enabled && !view?.config.role_sync_enabled) ||
+              (!view?.config.enabled && !(supportsRoleSync && view?.config.role_sync_enabled)) ||
               !provider?.enabled ||
               !view ||
               view.running
@@ -184,10 +185,12 @@ export function SSODirectorySyncModal({
               <Form.Item
                 name="organization"
                 label={label("organization")}
-                dependencies={["enabled", "role_sync_enabled"]}
+                dependencies={supportsRoleSync ? ["enabled", "role_sync_enabled"] : ["enabled"]}
                 rules={[
                   ({ getFieldValue }) => ({
-                    required: !!getFieldValue("enabled") || !!getFieldValue("role_sync_enabled"),
+                    required:
+                      !!getFieldValue("enabled") ||
+                      (supportsRoleSync && !!getFieldValue("role_sync_enabled")),
                   }),
                   { pattern: /^[a-zA-Z0-9_.-]{1,100}$/, message: label("organizationFormat") },
                 ]}
@@ -205,12 +208,13 @@ export function SSODirectorySyncModal({
                 name="webhook_secret"
                 label={label("secret")}
                 extra={label(view.has_webhook_secret ? "secretKept" : "secretHint")}
-                dependencies={["enabled", "role_sync_enabled"]}
+                dependencies={supportsRoleSync ? ["enabled", "role_sync_enabled"] : ["enabled"]}
                 rules={[
                   ({ getFieldValue }) => ({
                     required:
                       !view.has_webhook_secret &&
-                      (!!getFieldValue("enabled") || !!getFieldValue("role_sync_enabled")),
+                      (!!getFieldValue("enabled") ||
+                        (supportsRoleSync && !!getFieldValue("role_sync_enabled"))),
                   }),
                   { min: 32, max: 256 },
                 ]}
@@ -238,15 +242,21 @@ export function SSODirectorySyncModal({
                 >
                   <Switch />
                 </Form.Item>
-                <Form.Item
-                  name="role_sync_enabled"
-                  label={label("roleSyncEnabled")}
-                  valuePropName="checked"
-                >
-                  <Switch disabled={!canSyncRoles} />
-                </Form.Item>
+                {supportsRoleSync && (
+                  <Form.Item
+                    name="role_sync_enabled"
+                    label={label("roleSyncEnabled")}
+                    valuePropName="checked"
+                  >
+                    <Switch disabled={!canSyncRoles} />
+                  </Form.Item>
+                )}
               </div>
-              <Typography.Paragraph type="secondary">{label("roleSyncHint")}</Typography.Paragraph>
+              {supportsRoleSync && (
+                <Typography.Paragraph type="secondary">
+                  {label("roleSyncHint")}
+                </Typography.Paragraph>
+              )}
             </Form>
             <Typography.Paragraph copyable={{ text: origin + view.webhook_path }}>
               {label("webhook")}: {origin + view.webhook_path}
