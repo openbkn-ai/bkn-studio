@@ -7,6 +7,7 @@
 import { Alert, Card, Empty, Space, Spin, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import {
@@ -15,7 +16,7 @@ import {
 } from "../services/business-organization.service";
 
 export function UserBusinessOrganizations({ userId }: { userId: string }) {
-  const available = useCapability("sso", "enterprise") === "available";
+  const available = useCapability(CAPABILITIES.SSO, "enterprise") === "available";
   return available ? <BusinessOrganizationsContent key={userId} userId={userId} /> : null;
 }
 

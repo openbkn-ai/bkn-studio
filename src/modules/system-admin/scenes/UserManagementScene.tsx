@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { UserBusinessOrganizations } from "../components/UserBusinessOrganizations";
@@ -114,7 +115,8 @@ export function UserManagementScene() {
   const { t, i18n } = useTranslation();
   const { message, modal, runtimeConfig } = useAppServices();
   const userPermissions = runtimeConfig.currentUser.permissions;
-  const businessOrganizationsAvailable = useCapability("sso", "enterprise") === "available";
+  const businessOrganizationsAvailable =
+    useCapability(CAPABILITIES.SSO, "enterprise") === "available";
   const canViewBusinessOrganizations =
     businessOrganizationsAvailable &&
     hasPermissions({
