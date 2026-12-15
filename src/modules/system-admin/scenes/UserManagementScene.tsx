@@ -6,7 +6,7 @@
  */
 
 import { EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Dropdown, Input, Select, Tag, Tooltip } from "antd";
+import { Alert, Drawer, Dropdown, Input, Select, Tag, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
@@ -22,6 +22,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { UserBusinessOrganizations } from "../components/UserBusinessOrganizations";
+import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { PermissionGate } from "@/framework/permission/PermissionGate";
@@ -34,6 +36,7 @@ import { DepartmentFormDrawer } from "@/modules/system-admin/components/Departme
 import { DepartmentNavTree } from "@/modules/system-admin/components/DepartmentNavTree";
 import { DeptMembersModal } from "@/modules/system-admin/components/DeptMembersModal";
 import { ResetPasswordModal } from "@/modules/system-admin/components/ResetPasswordModal";
+import { extensionSlot } from "@/framework/extension/registry";
 import { UserFormDrawer } from "@/modules/system-admin/components/UserFormDrawer";
 import { UserRolesDrawer } from "@/modules/system-admin/components/UserRolesDrawer";
 import {
@@ -107,9 +110,18 @@ function renderSummaryNameList(
 }
 
 export function UserManagementScene() {
+  const AccountExpiryStatus = extensionSlot("userAccountExpiryStatus");
   const { t, i18n } = useTranslation();
   const { message, modal, runtimeConfig } = useAppServices();
   const userPermissions = runtimeConfig.currentUser.permissions;
+  const businessOrganizationsAvailable = useCapability("sso", "enterprise") === "available";
+  const canViewBusinessOrganizations =
+    businessOrganizationsAvailable &&
+    hasPermissions({
+      currentPermissions: userPermissions,
+      requiredPermissions: "admin-user:view",
+    });
+  const [businessUser, setBusinessUser] = useState<AdminUser | null>(null);
   const canEditUser = hasPermissions({
     currentPermissions: userPermissions,
     requiredPermissions: "admin-user:edit",
@@ -378,6 +390,12 @@ export function UserManagementScene() {
     (user: AdminUser): MenuProps => {
       const items: NonNullable<MenuProps["items"]> = [];
 
+      if (canViewBusinessOrganizations && user.source === "sso") {
+        items.push({
+          key: "businessOrganizations",
+          label: t("systemAdmin.businessOrganizations.title"),
+        });
+      }
       if (canEditUser) {
         items.push({
           key: "edit",
@@ -428,6 +446,10 @@ export function UserManagementScene() {
         items,
         onClick: ({ key, domEvent }) => {
           domEvent.stopPropagation();
+          if (key === "businessOrganizations") {
+            setBusinessUser(user);
+            return;
+          }
           if (key === "edit") {
             setUserDrawer({ open: true, user });
             return;
@@ -464,6 +486,7 @@ export function UserManagementScene() {
       canResetPassword,
       canToggleUser,
       canViewAudit,
+      canViewBusinessOrganizations,
       handleDeleteUser,
       handleToggle,
       navigate,
@@ -529,19 +552,22 @@ export function UserManagementScene() {
     {
       title: t("systemAdmin.users.columns.status"),
       key: "status",
-      width: 88,
-      render: (_, user) => (
-        <Tag
-          className={[
-            styles.statusTag,
-            user.enabled ? styles.statusEnabled : styles.statusDisabled,
-          ].join(" ")}
-        >
-          {user.enabled
-            ? t("systemAdmin.users.statusEnabled")
-            : t("systemAdmin.users.statusDisabled")}
-        </Tag>
-      ),
+      width: AccountExpiryStatus ? 152 : 88,
+      render: (_, user) =>
+        AccountExpiryStatus && user.expiresAt ? (
+          <AccountExpiryStatus user={user} />
+        ) : (
+          <Tag
+            className={[
+              styles.statusTag,
+              user.enabled ? styles.statusEnabled : styles.statusDisabled,
+            ].join(" ")}
+          >
+            {user.enabled
+              ? t("systemAdmin.users.statusEnabled")
+              : t("systemAdmin.users.statusDisabled")}
+          </Tag>
+        ),
     },
     {
       title: t("systemAdmin.users.columns.updateTime"),
@@ -878,6 +904,17 @@ export function UserManagementScene() {
         </div>
       </section>
 
+      <Drawer
+        open={!!businessUser}
+        destroyOnHidden
+        onClose={() => setBusinessUser(null)}
+        title={businessUser?.name}
+        width={640}
+      >
+        {businessUser && (
+          <UserBusinessOrganizations key={businessUser.id} userId={businessUser.id} />
+        )}
+      </Drawer>
       <UserFormDrawer
         departments={departments}
         onClose={() => setUserDrawer({ open: false, user: null })}

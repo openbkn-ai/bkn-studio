@@ -557,6 +557,8 @@ export async function createUser(
       email: input.email,
       telephone: input.telephone,
       ...(input.departmentIds.length ? { department_ids: input.departmentIds } : {}),
+      ...(input.validityDays === undefined ? {} : { validity_days: input.validityDays }),
+      ...(input.expiresAt === undefined ? {} : { expires_at: input.expiresAt }),
     },
     { skipErrorToast: options?.skipErrorToast },
   );
@@ -649,6 +651,8 @@ export async function updateUser(
       telephone: input.telephone,
       enabled: input.enabled,
       department_ids: input.departmentIds,
+      ...(input.validityDays === undefined ? {} : { validity_days: input.validityDays }),
+      ...(input.expiresAt === undefined ? {} : { expires_at: input.expiresAt }),
     },
     { skipErrorToast: options?.skipErrorToast },
   );
@@ -950,6 +954,8 @@ type BackendUser = {
   departments?: string[];
   email?: string;
   enabled?: boolean;
+  expires_at?: string | null;
+  status?: AdminUser["status"];
   id: string;
   name?: string;
   role_ids?: string[];
@@ -1065,6 +1071,8 @@ function mapUser(item: BackendUser, detail = false): AdminUser {
     email: item.email ?? "",
     telephone: item.telephone ?? "",
     enabled: item.enabled ?? true,
+    ...(item.expires_at === undefined ? {} : { expiresAt: item.expires_at }),
+    ...(item.status === undefined ? {} : { status: item.status }),
     accountType: item.account_type ?? "local",
     roleIds: roleIds ?? [],
     roleNames: item.role_names,

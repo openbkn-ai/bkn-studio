@@ -371,7 +371,9 @@ export function SSOManagementScene() {
               dataIndex: "adapter",
               width: "14%",
               render: (adapter: SSOProvider["adapter"]) =>
-                adapter === "casdoor" ? "Casdoor" : label("generic"),
+                adapter === "casdoor"
+                  ? "Casdoor"
+                  : label(adapter === "casdoor_unified" ? "unified" : "generic"),
             },
             {
               title: label("status"),
@@ -410,7 +412,7 @@ export function SSOManagementScene() {
                     trigger={["click"]}
                     menu={{
                       items: [
-                        ...(row.adapter === "casdoor"
+                        ...(row.adapter === "casdoor" || row.adapter === "casdoor_unified"
                           ? [
                               {
                                 key: "sync",
@@ -544,6 +546,7 @@ export function SSOManagementScene() {
                 <Select
                   options={[
                     { value: "casdoor", label: "Casdoor" },
+                    { value: "casdoor_unified", label: label("unified") },
                     { value: "generic", label: label("generic") },
                   ]}
                 />

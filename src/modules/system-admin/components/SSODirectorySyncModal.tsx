@@ -41,10 +41,12 @@ export function SSODirectorySyncModal({
 }) {
   const { t } = useTranslation();
   const { message, runtimeConfig } = useAppServices();
-  const canSyncRoles = hasPermissions({
-    currentPermissions: runtimeConfig.currentUser.permissions,
-    requiredPermissions: [authzPoints.roleCreate, authzPoints.roleEdit],
-  });
+  const canSyncRoles =
+    provider?.adapter !== "casdoor_unified" &&
+    hasPermissions({
+      currentPermissions: runtimeConfig.currentUser.permissions,
+      requiredPermissions: [authzPoints.roleCreate, authzPoints.roleEdit],
+    });
   const label = (key: string) => t(`systemAdmin.sso.sync.${key}`);
   const formId = useId();
   const formRef = useRef<ComponentRef<typeof Form<DirectorySyncInput>>>(null);
@@ -154,7 +156,13 @@ export function SSODirectorySyncModal({
       }
     >
       <Space direction="vertical" style={{ width: "100%" }}>
-        <Alert type="info" showIcon message={label("scopeHint")} />
+        <Alert
+          type="info"
+          showIcon
+          message={label(
+            provider?.adapter === "casdoor_unified" ? "unifiedScopeHint" : "scopeHint",
+          )}
+        />
         {error && <Alert type="error" message={error} />}
         {operationError && <Alert type="error" message={operationError} />}
         {view && (
@@ -165,8 +173,6 @@ export function SSODirectorySyncModal({
               initialValues={{
                 enabled: view.config.enabled,
                 role_sync_enabled: view.config.role_sync_enabled ?? false,
-                feishu_user_id_enabled: view.config.feishu_user_id_enabled ?? false,
-                identity_query_url: view.config.identity_query_url ?? "",
                 organization: view.config.organization,
                 interval_seconds: view.config.interval_seconds,
               }}
@@ -223,7 +229,13 @@ export function SSODirectorySyncModal({
                 {label("generate")}
               </AppButton>
               <div style={{ display: "flex", flexWrap: "wrap", columnGap: 48, marginTop: 24 }}>
-                <Form.Item name="enabled" label={label("enabled")} valuePropName="checked">
+                <Form.Item
+                  name="enabled"
+                  label={label(
+                    provider?.adapter === "casdoor_unified" ? "unifiedEnabled" : "enabled",
+                  )}
+                  valuePropName="checked"
+                >
                   <Switch />
                 </Form.Item>
                 <Form.Item
@@ -235,60 +247,6 @@ export function SSODirectorySyncModal({
                 </Form.Item>
               </div>
               <Typography.Paragraph type="secondary">{label("roleSyncHint")}</Typography.Paragraph>
-              <Form.Item
-                name="feishu_user_id_enabled"
-                label={label("feishuUserIDEnabled")}
-                valuePropName="checked"
-                extra={label("feishuUserIDHint")}
-              >
-                <Switch />
-              </Form.Item>
-              <Form.Item<DirectorySyncInput>
-                noStyle
-                shouldUpdate={(before, after) =>
-                  before.feishu_user_id_enabled !== after.feishu_user_id_enabled
-                }
-              >
-                {({ getFieldValue }) =>
-                  getFieldValue("feishu_user_id_enabled") ? (
-                    <Form.Item
-                      name="identity_query_url"
-                      normalize={(value?: string) => value?.trim()}
-                      label={label("identityQueryURL")}
-                      extra={label("identityQueryURLHint")}
-                      rules={[
-                        { required: true, whitespace: true },
-                        { max: 1024 },
-                        {
-                          validator: (_, value: string) => {
-                            if (!value) return Promise.resolve();
-                            try {
-                              const url = new URL(value);
-                              if (
-                                (url.protocol === "https:" ||
-                                  (provider?.allow_insecure_http && url.protocol === "http:")) &&
-                                !url.username &&
-                                !url.password &&
-                                !url.search &&
-                                !url.hash
-                              )
-                                return Promise.resolve();
-                            } catch {
-                              /* Report the same localized validation error. */
-                            }
-                            return Promise.reject(new Error(label("identityQueryURLInvalid")));
-                          },
-                        },
-                      ]}
-                    >
-                      <Input
-                        placeholder="https://sso.example.com/api/get-identity-user"
-                        autoComplete="off"
-                      />
-                    </Form.Item>
-                  ) : null
-                }
-              </Form.Item>
             </Form>
             <Typography.Paragraph copyable={{ text: origin + view.webhook_path }}>
               {label("webhook")}: {origin + view.webhook_path}
