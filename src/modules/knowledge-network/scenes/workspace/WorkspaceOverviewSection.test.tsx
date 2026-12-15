@@ -229,6 +229,26 @@ describe("WorkspaceOverviewSection clipboard fallback", () => {
 });
 
 describe("WorkspaceOverviewSection extension actions", () => {
+  it("passes the network's running version to the optional source link", () => {
+    registerExtension({
+      id: "project",
+      capability: "project",
+      slots: {
+        WorkspaceVersionSourceLink: ({ networkId, runningVersion }) => (
+          <a href={`/source/${networkId}/${runningVersion}`}>Published project</a>
+        ),
+      },
+    });
+    renderOverview(undefined, {
+      ...detail,
+      versioning: { enabled: true, running_version: 8, previous_version: 7, full_history: true },
+    });
+    expect(screen.getByRole("link", { name: "Published project" })).toHaveAttribute(
+      "href",
+      "/source/network-1/8",
+    );
+  });
+
   it("shows no extension button when no extension is installed", () => {
     renderOverview();
 
