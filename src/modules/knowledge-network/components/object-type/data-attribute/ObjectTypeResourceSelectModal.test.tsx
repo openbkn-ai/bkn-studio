@@ -26,10 +26,6 @@ vi.mock("react-i18next", async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock("@/framework/ui/common/BusinessTreePanel", () => ({
-  BusinessTree: () => <div />,
-}));
-
 vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => ({
   getObjectTypeResourcePreview,
   listObjectTypeResourceGroups,
@@ -208,6 +204,32 @@ describe("ObjectTypeResourceSelectModal search", () => {
 });
 
 describe("ObjectTypeResourceSelectModal lifecycle", () => {
+  it("reveals the catalog only after expanding its group when opened collapsed", async () => {
+    listObjectTypeResourceGroups.mockResolvedValue([
+      { id: "source-type:mysql", name: "MySQL", type: "mysql", selectable: false },
+      { id: "catalog-1", name: "Orders catalog", parentId: "source-type:mysql", type: "mysql" },
+    ]);
+    queryObjectTypeResources.mockResolvedValue({ items: [], total: 0 });
+
+    render(
+      <ObjectTypeResourceSelectModal
+        networkId="kn-1"
+        onCancel={vi.fn()}
+        onOk={vi.fn()}
+        open
+        defaultExpandCatalogs={false}
+      />,
+    );
+
+    const group = await screen.findByText("MySQL");
+    expect(screen.queryByText("Orders catalog")).not.toBeInTheDocument();
+    const row = group.closest(".ant-tree-treenode");
+    const switcher = row?.querySelector(".ant-tree-switcher");
+    expect(switcher).not.toBeNull();
+    fireEvent.click(switcher!);
+    expect(await screen.findByText("Orders catalog")).toBeInTheDocument();
+  });
+
   it("keeps its Portal unmounted while closed and resets selection when reopened", async () => {
     const resource = createResource("resource-1", "Supply_DEMO");
     const onOk = vi.fn();

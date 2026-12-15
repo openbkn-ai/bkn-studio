@@ -44,6 +44,7 @@ export type OntologyG6CanvasProps = {
   onZoom: (zoom: number) => void;
   /** Maximized over the window: entering or leaving it refits the graph to the new space. */
   maximized?: boolean;
+  responsiveFit?: boolean;
   /** For tests and diagnostics: object types in the graph. */
   totalNodes: number;
   ariaLabel: string;
@@ -86,6 +87,12 @@ function stateStyles(tokens: GraphTokens) {
         strokeOpacity: 1,
         lineWidth: 2,
         labelFill: tokens.link,
+        labelBackgroundFill: tokens.primarySoft,
+        labelBackgroundStroke: tokens.primaryBorder,
+      },
+      emphasized: {
+        strokeOpacity: 1,
+        lineWidth: 3,
         labelBackgroundFill: tokens.primarySoft,
         labelBackgroundStroke: tokens.primaryBorder,
       },
@@ -170,10 +177,9 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
     // The whole arrangement in view, shrunk to fit but never magnified past 100%.
     const fit = async (graph: Graph) => {
       await graph.fitView();
-      if (graph.getZoom() > 1) {
-        await graph.zoomTo(1);
-        await graph.fitCenter();
-      }
+      const capped = graph.getZoom() > 1;
+      if (capped) await graph.zoomTo(1);
+      if (capped || propsRef.current.responsiveFit) await graph.fitCenter();
     };
 
     useEffect(() => {
@@ -182,6 +188,7 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
       const states = stateStyles(propsRef.current.tokens);
       const graph = new Graph({
         container,
+        padding: propsRef.current.responsiveFit ? 24 : 0,
         animation: false,
         zoomRange: [ZOOM_MIN, ZOOM_MAX],
         data: { nodes: [], edges: [], combos: [] },
@@ -254,8 +261,8 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
         if (width === 0 || height === 0 || size === lastSize) return;
         const first = lastSize === "";
         lastSize = size;
-        if (first) return;
-        const refit = refitOnResizeRef.current;
+        if (first && !propsRef.current.responsiveFit) return;
+        const refit = refitOnResizeRef.current || propsRef.current.responsiveFit;
         refitOnResizeRef.current = false;
         enqueue(async (current) => {
           current.resize(width, height);

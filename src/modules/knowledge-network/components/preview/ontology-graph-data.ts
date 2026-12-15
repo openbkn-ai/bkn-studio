@@ -215,9 +215,9 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
         ...(edge.curveOffset ? { curveOffset: edge.curveOffset } : {}),
         // Stated so G6 has a value to return to when the dimmed state is cleared.
         opacity: faint ? FADED_OPACITY : 1,
-        // Relations stay one quiet grey: the types carry the colour. A previewed one stands out.
-        stroke: edge.preview ? tokens.success : tokens.faint,
-        lineWidth: edge.preview ? 2 : 1,
+        // Preview edges use the preview color. Workspaces can supply a semantic stroke.
+        stroke: edge.preview ? tokens.success : (edge.color ?? tokens.faint),
+        lineWidth: edge.preview || edge.color ? 2 : 1,
         ...(faint || edge.preview ? { lineDash: edge.preview ? [6, 4] : [4, 4] } : {}),
         endArrow: true,
         endArrowSize: 6,
@@ -276,6 +276,9 @@ export type OntologyDecorationInput = {
   /** Arranged positions, to keep relation names from piling up where lines meet. */
   positions?: OntologyLayout["positions"];
   selectedId: string | null;
+  selectedEdgeId?: string;
+  selectedNodeIds?: ReadonlySet<string>;
+  selectedEdgeIds?: ReadonlySet<string>;
   indexedIds: Set<string>;
   /** The colour of a marked type's dot; the theme's primary colour when not given. */
   markColor?: string;
@@ -376,9 +379,9 @@ class Occupancy {
  *
  * Names are placed in order of importance: the selected type, its neighbours, then by how many
  * relations a type has; each relation name follows, the selection's first. A name whose box would
- * cover a name already placed is left out (a relation name also keeps off other types' dots), so
- * more names appear as the view zooms in and the important ones stay when it zooms out. Without
- * positions every eligible name is drawn.
+ * cover a name already placed is left out, so important ones stay when the view zooms out.
+ * Explicitly enabling relation names shows all of them. In the selection-only view, relation
+ * names also keep off other types' dots. Without positions every eligible name is drawn.
  */
 export function buildOntologyDecorations(input: OntologyDecorationInput): OntologyDecorations {
   const { graph, selectedId, indexedIds, positions } = input;
@@ -409,7 +412,8 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
     });
   });
 
-  const rank = (id: string) => (id === selectedId ? 2 : neighbours.has(id) ? 1 : 0);
+  const isSelected = (id: string) => id === selectedId || Boolean(input.selectedNodeIds?.has(id));
+  const rank = (id: string) => (isSelected(id) ? 2 : neighbours.has(id) ? 1 : 0);
   const nodeNames = new Map<string, string>();
   graph.nodes
     .filter((node) => (input.nodeLabelsVisible ?? true) || rank(node.id) > 0)
@@ -437,7 +441,9 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
     });
 
   const isActive = (edge: (typeof graph.edges)[number]) =>
-    selectedId !== null && (edge.sourceId === selectedId || edge.targetId === selectedId);
+    edge.id === input.selectedEdgeId ||
+    input.selectedEdgeIds?.has(edge.id) ||
+    (selectedId !== null && (edge.sourceId === selectedId || edge.targetId === selectedId));
   const weight = (edge: (typeof graph.edges)[number]) =>
     (degree.get(edge.sourceId) ?? 0) + (degree.get(edge.targetId) ?? 0);
   const relationNames = new Map<string, string>();
@@ -453,7 +459,7 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
       const text = edge.name || input.defaultEdgeName;
       const a = positions?.get(edge.sourceId);
       const b = positions?.get(edge.targetId);
-      if (!a || !b) {
+      if (input.edgeLabelsVisible || !a || !b) {
         relationNames.set(edge.id, text);
         return;
       }
@@ -507,7 +513,7 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
   };
 
   const nodes: NodeData[] = graph.nodes.map((node) => {
-    const selected = node.id === selectedId;
+    const selected = isSelected(node.id);
     const dim = selectedId !== null && !selected && !neighbours.has(node.id);
     states[`node:${node.id}`] = selected ? ["selected"] : dim ? ["inactive"] : [];
     return {
@@ -526,7 +532,11 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
 
   const edges: EdgeData[] = graph.edges.map((edge) => {
     const active = isActive(edge);
-    states[`edge:${edge.id}`] = active ? ["active"] : selectedId !== null ? ["inactive"] : [];
+    states[`edge:${edge.id}`] = active
+      ? [edge.color ? "emphasized" : "active"]
+      : selectedId !== null || input.selectedEdgeId
+        ? ["inactive"]
+        : [];
     return {
       id: `edge:${edge.id}`,
       source: `node:${edge.sourceId}`,

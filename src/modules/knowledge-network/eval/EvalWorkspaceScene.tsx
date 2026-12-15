@@ -365,6 +365,11 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
   };
   const navigate = useNavigate();
   const location = useLocation();
+  const suiteParams = new URLSearchParams(location.search);
+  const linkedSuiteId = suiteParams.get("suite_id") || undefined;
+  const suiteVersion = Number(suiteParams.get("suite_version"));
+  const linkedSuiteVersion =
+    Number.isSafeInteger(suiteVersion) && suiteVersion > 0 ? suiteVersion : undefined;
   const workspaceTab = activeTab;
   const linkedRunDetail = useMemo(() => readRunDetail(location.search), [location.search]);
   const linkedRunDetailKey = JSON.stringify(linkedRunDetail);
@@ -2885,6 +2890,8 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
                   ) : (
                     <EvalSuitePanel
                       networkId={networkId}
+                      linkedSuiteId={linkedSuiteId}
+                      linkedSuiteVersion={linkedSuiteVersion}
                       canManage={canManageCases}
                       onCountChange={setSuiteCount}
                       onRunCreated={(run) => {

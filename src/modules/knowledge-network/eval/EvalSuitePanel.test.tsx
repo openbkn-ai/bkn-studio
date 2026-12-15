@@ -587,6 +587,24 @@ async function openMemberDetails() {
   return { drawer, header };
 }
 
+it("opens an exact suite version from a project link", async () => {
+  const linkedSuite = { ...suite, version: 3, name: "项目业务场景测试集" };
+  vi.mocked(getEvalSuite).mockResolvedValue(linkedSuite);
+  renderPanel(
+    <EvalSuitePanel
+      networkId="kn-1"
+      canManage
+      linkedSuiteId={linkedSuite.suite_id}
+      linkedSuiteVersion={3}
+      onCountChange={vi.fn()}
+      onRunCreated={vi.fn()}
+    />,
+  );
+  const drawer = await screen.findByRole("dialog", { name: "测试集详情" });
+  expect(within(drawer).getByText(linkedSuite.name)).toBeTruthy();
+  expect(getEvalSuite).toHaveBeenCalledWith("kn-1", linkedSuite.suite_id, 3);
+});
+
 it("navigates members back and forth within one drawer", async () => {
   const { drawer, header } = await openMemberDetails();
   expect(header.getByRole("button", { name: "上一条" })).toBeDisabled();

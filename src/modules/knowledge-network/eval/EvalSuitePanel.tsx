@@ -55,6 +55,8 @@ import { randomUUID } from "@/framework/compat/random-uuid";
 type Props = {
   networkId: string;
   canManage: boolean;
+  linkedSuiteId?: string;
+  linkedSuiteVersion?: number;
   onCountChange: (count: number) => void;
   onRunCreated: (run: M0Run) => void;
 };
@@ -63,7 +65,14 @@ const pageSize = 20;
 
 const outcomeText = evalOutcomeLabel;
 
-export function EvalSuitePanel({ networkId, canManage, onCountChange, onRunCreated }: Props) {
+export function EvalSuitePanel({
+  networkId,
+  canManage,
+  linkedSuiteId,
+  linkedSuiteVersion,
+  onCountChange,
+  onRunCreated,
+}: Props) {
   const { t } = useEvalTranslation();
   const { message, modal } = useEvalFeedback();
   const loadRequest = useRef(0);
@@ -91,6 +100,24 @@ export function EvalSuitePanel({ networkId, canManage, onCountChange, onRunCreat
   const [detailRunError, setDetailRunError] = useState(false);
   const detailSuiteId = detailSuite?.suite_id;
   const detailVersion = detailSuite?.version;
+  const [linkedSuiteError, setLinkedSuiteError] = useState(false);
+  useEffect(() => {
+    if (!linkedSuiteId) return;
+    let active = true;
+    setDetailSuite(undefined);
+    setLinkedSuiteError(false);
+    void getEvalSuite(networkId, linkedSuiteId, linkedSuiteVersion)
+      .then((suite) => {
+        if (active) setDetailSuite(suite);
+      })
+      .catch(() => {
+        if (active) setLinkedSuiteError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [networkId, linkedSuiteId, linkedSuiteVersion]);
+
   const versionChoices = [
     ...new Map(
       [...suiteVersions, ...(detailSuite ? [detailSuite] : [])].map((suite) => [
@@ -341,6 +368,7 @@ export function EvalSuitePanel({ networkId, canManage, onCountChange, onRunCreat
           </Button>
         </div>
       </div>
+      {linkedSuiteError && <Alert type="error" showIcon message={suiteText("detailError")} />}
       {error && (
         <Alert
           showIcon

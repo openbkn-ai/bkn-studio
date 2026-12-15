@@ -5,10 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KnowledgeNetworkCard } from "./KnowledgeNetworkCard";
+import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+
+vi.mock("@/framework/entitlement/use-entitlement", () => ({ useCapability: () => "available" }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -126,6 +130,7 @@ describe("knowledge network export menu keys", () => {
 describe("KnowledgeNetworkCard export menu interaction", () => {
   afterEach(() => {
     cleanup();
+    resetExtensionsForTesting();
   });
 
   function renderCard(operations = ["view_detail"]) {
@@ -137,7 +142,17 @@ describe("KnowledgeNetworkCard export menu interaction", () => {
       onExport: vi.fn(),
       onOpen: vi.fn(),
     };
-    const view = render(<KnowledgeNetworkCard {...handlers} record={createRecord(operations)} />);
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={<KnowledgeNetworkCard {...handlers} record={createRecord(operations)} />}
+          />
+          <Route path="/project/source" element={<div>Source project page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
     return { ...handlers, view };
   }
@@ -184,5 +199,48 @@ describe("KnowledgeNetworkCard export menu interaction", () => {
 
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ id: "network-1" }), "bkn");
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("loads the source project only when the menu opens and navigates without opening the network", async () => {
+    const resolve = vi.fn().mockResolvedValue("/project/source");
+    registerExtension({
+      id: "project",
+      capability: "project",
+      slots: {
+        workspaceRunningVersionSourceAction: {
+          capability: "project",
+          labelKey: "openSourceProject",
+          resolve,
+        },
+      },
+    });
+    const { onOpen, view } = renderCard();
+    expect(resolve).not.toHaveBeenCalled();
+
+    fireEvent.click(view.container.querySelector("button") as HTMLButtonElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "openSourceProject" }));
+
+    expect(resolve).toHaveBeenCalledExactlyOnceWith("network-1");
+    expect(screen.getByText("Source project page")).toBeInTheDocument();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps the source action hidden when it cannot resolve an accessible project", async () => {
+    const resolve = vi.fn().mockResolvedValue(undefined);
+    registerExtension({
+      id: "project",
+      capability: "project",
+      slots: {
+        workspaceRunningVersionSourceAction: {
+          capability: "project",
+          labelKey: "openSourceProject",
+          resolve,
+        },
+      },
+    });
+    const { view } = renderCard();
+    fireEvent.click(view.container.querySelector("button") as HTMLButtonElement);
+    await waitFor(() => expect(resolve).toHaveBeenCalled());
+    expect(screen.queryByRole("menuitem", { name: "openSourceProject" })).not.toBeInTheDocument();
   });
 });

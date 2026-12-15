@@ -25,7 +25,7 @@ export function DevTokenSetupForm({ onSaved }: DevTokenSetupFormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = () => {
-    const trimmedAccess = accessToken.trim();
+    const trimmedAccess = accessToken.trim().replace(/^Bearer(?:\s+|$)/i, "");
 
     if (!trimmedAccess) {
       setError(t("auth.devTokenAccessRequired"));
