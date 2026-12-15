@@ -38,6 +38,7 @@ vi.mock("@/modules/system-admin/services/admin.service", () => ({
   updateUser: mocks.updateUser,
   createUser: mocks.createUser,
 }));
+vi.mock("./UserBusinessOrganizations", () => ({ UserBusinessOrganizations: () => null }));
 import { UserFormDrawer } from "./UserFormDrawer";
 const user: AdminUser = {
   id: "external",

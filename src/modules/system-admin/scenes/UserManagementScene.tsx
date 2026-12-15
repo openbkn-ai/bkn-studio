@@ -6,7 +6,7 @@
  */
 
 import { EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Dropdown, Input, Select, Tag, Tooltip } from "antd";
+import { Alert, Drawer, Dropdown, Input, Select, Tag, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
@@ -20,8 +20,11 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { UserBusinessOrganizations } from "../components/UserBusinessOrganizations";
+import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { PermissionGate } from "@/framework/permission/PermissionGate";
@@ -112,6 +115,15 @@ export function UserManagementScene() {
   const { t, i18n } = useTranslation();
   const { message, modal, runtimeConfig } = useAppServices();
   const userPermissions = runtimeConfig.currentUser.permissions;
+  const businessOrganizationsAvailable =
+    useCapability(CAPABILITIES.SSO, "enterprise") === "available";
+  const canViewBusinessOrganizations =
+    businessOrganizationsAvailable &&
+    hasPermissions({
+      currentPermissions: userPermissions,
+      requiredPermissions: "admin-user:view",
+    });
+  const [businessUser, setBusinessUser] = useState<AdminUser | null>(null);
   const canEditUser = hasPermissions({
     currentPermissions: userPermissions,
     requiredPermissions: "admin-user:edit",
@@ -380,6 +392,12 @@ export function UserManagementScene() {
     (user: AdminUser): MenuProps => {
       const items: NonNullable<MenuProps["items"]> = [];
 
+      if (canViewBusinessOrganizations && user.source === "sso") {
+        items.push({
+          key: "businessOrganizations",
+          label: t("systemAdmin.businessOrganizations.title"),
+        });
+      }
       if (canEditUser) {
         items.push({
           key: "edit",
@@ -430,6 +448,10 @@ export function UserManagementScene() {
         items,
         onClick: ({ key, domEvent }) => {
           domEvent.stopPropagation();
+          if (key === "businessOrganizations") {
+            setBusinessUser(user);
+            return;
+          }
           if (key === "edit") {
             setUserDrawer({ open: true, user });
             return;
@@ -466,6 +488,7 @@ export function UserManagementScene() {
       canResetPassword,
       canToggleUser,
       canViewAudit,
+      canViewBusinessOrganizations,
       handleDeleteUser,
       handleToggle,
       navigate,
@@ -883,6 +906,17 @@ export function UserManagementScene() {
         </div>
       </section>
 
+      <Drawer
+        open={!!businessUser}
+        destroyOnHidden
+        onClose={() => setBusinessUser(null)}
+        title={businessUser?.name}
+        width={640}
+      >
+        {businessUser && (
+          <UserBusinessOrganizations key={businessUser.id} userId={businessUser.id} />
+        )}
+      </Drawer>
       <UserFormDrawer
         departments={departments}
         onClose={() => setUserDrawer({ open: false, user: null })}

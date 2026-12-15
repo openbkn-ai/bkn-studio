@@ -20,6 +20,8 @@ import type {
 } from "@/modules/system-admin/types/admin";
 import { extractSystemAdminErrorMessage } from "@/modules/system-admin/utils/system-admin-error-message";
 
+import { UserBusinessOrganizations } from "./UserBusinessOrganizations";
+
 import drawerStyles from "@/modules/system-admin/components/UserFormDrawer.module.css";
 import styles from "@/modules/system-admin/scenes/admin.module.css";
 
@@ -431,6 +433,7 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
               </Form.Item>
             </FormSection>
           </Form>
+          {user?.source === "sso" && <UserBusinessOrganizations key={user.id} userId={user.id} />}
         </div>
       </Spin>
     </Drawer>

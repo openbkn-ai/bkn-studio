@@ -7,8 +7,23 @@
 
 export const systemAdminZhCN = {
   systemAdmin: {
+    businessOrganizations: {
+      title: "业务系统部门",
+      disabled: "账号或身份源已停用，以下为最近同步记录",
+      failed: "最近同步失败，当前展示上次成功的数据",
+      lastSuccess: "最近成功同步",
+      neverSynced: "尚未完成首次同步",
+      empty: "暂无业务系统账号及部门归属",
+      account: "账号",
+      defaultAccount: "默认账号",
+      emptyDepartments: "暂无有效部门归属",
+      primaryDepartment: "主部门",
+    },
     sso: {
+      unified: "Casdoor（多系统组织）",
       sync: {
+        unifiedEnabled: "同步用户及业务系统组织",
+        unifiedScopeHint: "同步 Casdoor 用户及各业务系统的有效账号和部门归属。",
         title: "目录同步",
         scopeHint:
           "选择同步指定 Casdoor 组织的用户和部门、角色，或同时同步两者。用户同步不包含已有 Token 的即时撤销。",

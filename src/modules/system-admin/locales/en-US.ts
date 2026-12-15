@@ -7,8 +7,24 @@
 
 export const systemAdminEnUS = {
   systemAdmin: {
+    businessOrganizations: {
+      title: "Business system departments",
+      disabled: "The account or identity provider is disabled. Showing the last synced records.",
+      failed: "The latest sync failed. Showing the last successful data.",
+      lastSuccess: "Last successful sync",
+      neverSynced: "The first sync has not completed",
+      empty: "No business system accounts or departments",
+      account: "Account",
+      defaultAccount: "Default account",
+      emptyDepartments: "No active department memberships",
+      primaryDepartment: "Primary department",
+    },
     sso: {
+      unified: "Casdoor (business organizations)",
       sync: {
+        unifiedEnabled: "Sync users and business organizations",
+        unifiedScopeHint:
+          "Sync Casdoor users, active business accounts and department memberships.",
         title: "Directory sync",
         scopeHint:
           "Choose to sync users and departments, roles, or both from one Casdoor organization. User sync does not immediately revoke existing tokens.",
