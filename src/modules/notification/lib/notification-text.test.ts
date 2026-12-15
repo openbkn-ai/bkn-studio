@@ -74,6 +74,7 @@ function note(overrides: Partial<AppNotification> = {}): AppNotification {
     seen_at: null,
     source: "demo-source",
     todo_reminder: false,
+    repeat_count: 1,
     ...overrides,
   };
 }

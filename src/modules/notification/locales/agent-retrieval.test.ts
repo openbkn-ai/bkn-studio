@@ -61,6 +61,7 @@ function denied(overrides: Partial<AppNotification> = {}): AppNotification {
     seen_at: null,
     source: "agent-retrieval",
     todo_reminder: false,
+    repeat_count: 1,
     ...overrides,
   };
 }

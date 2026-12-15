@@ -161,6 +161,17 @@
   font-size: 12px;
 }
 
+/* The time and the repeat count wrap to a second line rather than cut either short. */
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.repeat {
+  overflow-wrap: anywhere;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

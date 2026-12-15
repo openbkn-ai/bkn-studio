@@ -122,6 +122,8 @@ export const notificationEnUS = {
     handled: "Handled",
     deletesIn_one: "Deleted in {{count}} day",
     deletesIn_other: "Deleted in {{count}} days",
+    repeated_one: "{{count}} time in all",
+    repeated_other: "{{count}} times in all",
     deletesSoon: "Deleting soon",
     empty: {
       all: "No notifications",
