@@ -13,10 +13,15 @@ Rules for agents that pick up or create Issues, open PRs, branch, or commit. The
 
 - **PR template**: Before creating or updating a PR, read and fully complete [`.github/pull_request_template.md`](../../.github/pull_request_template.md). Do not delete required sections; mark non-applicable items explicitly with a brief reason.
 - **Open PRs with `Closes #<issue>`** and write back progress as Issue/PR comments. Label your PRs `by-agent`.
+- **Merging is human-only.** The only approval that is not a human's is the automated review workflow ([`automation-claude-review.yml`](../../.github/workflows/automation-claude-review.yml)); it is a signal and never merges.
+
+## Landing in EE
+
+EE picks up landed Studio changes through its daily repin: the `Repin Studio matching branches` workflow in `openbkn-ee` opens or updates a PR moving the `studio/bkn-studio` pin on `main` and each matching `release/X.Y.Z` once a day (12:17 Asia/Shanghai). Do not open repin PRs yourself. When a change must reach EE sooner, ask the requester to run that workflow, or run it with their approval. Report the EE repin status in the handoff.
 
 ## Risky operations
 
-For the risky operations listed in [AGENTS.md](../../AGENTS.md): do **not** execute. Post the three-part confirmation (what / blast radius / rollback), apply label `awaiting-confirmation`, and wait for an Owner to apply `owner-confirmed`.
+Risky operations: deploy, deleting or modifying data, schema migrations, prod config, secrets or permissions, major dependency bumps, and breaking cross-service changes. Do **not** execute them. Post the three-part confirmation (what / blast radius / rollback), apply label `awaiting-confirmation`, and wait for an Owner to apply `owner-confirmed`.
 
 ## Commits & branches
 
