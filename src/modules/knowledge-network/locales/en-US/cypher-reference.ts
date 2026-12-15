@@ -22,7 +22,7 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
     title: "Nodes and relationships",
     rules: [
       "Write a node as (variable:ObjectType), by object type id; quote ids with special characters in backticks, as in (a:`my-type`). A node's first mention names its object type and may carry an inline property map {prop: value}.",
-      "Write a relationship as -[r:RELATION]->, <-[r:RELATION]- or undirected -[r:RELATION]-, naming exactly one relation type. Relation types may share a name: written by name, it resolves to the one that connects the two nodes' object types the way the arrow reads, and when two of them do, the query is refused as ambiguous, so use the relation type's id. Name it and return it, or the graph draws no line.",
+      "Write a relationship as -[r:RELATION]->, <-[r:RELATION]- or undirected -[r:RELATION]-, naming its relation type; several separated by |, as in -[r:RELATION_A|RELATION_B]->, match any of them: each is read and the rows put together, so two nodes linked under both are two rows, aggregates, sorting and LIMIT apply to all of them, and r is the relationship of the type that matched its row; in an OPTIONAL MATCH, the row stays empty only when none matches. Relation types may share a name: written by name, it resolves to the one that connects the two nodes' object types the way the arrow reads, and when two of them do, the query is refused as ambiguous, so use the relation type's id. Name it and return it, or the graph draws no line.",
       "Join paths with commas or more MATCH clauses; a variable written twice is the same node, and paths sharing no variable are combined pairwise. Two parts neither connected nor narrowed by any condition are refused: connect them with a relation type or an equality such as a.code = b.code, or add a condition to one side.",
       "OPTIONAL MATCH writes one relationship attaching one new node to a node already found: when nothing matches, the row stays and the new node is empty. What it introduces may not be required again by a later MATCH or WHERE.",
     ],
@@ -32,6 +32,7 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
       "One continuous path, every relationship named",
       "Two paths joined by a comma",
       "Returns every a, with n = 0 where nothing is linked",
+      "A relationship of either relation type",
     ],
   },
   {
@@ -112,7 +113,7 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
     title: "Object types on datasets and indexes",
     rules: [
       "When object types are bound to a dataset or an index rather than a SQL data source, or a query spans more than one data source, the server reads each object type's data and joins it in memory, so only the basic forms work.",
-      "Available: MATCH, several hops, OPTIONAL MATCH; WHERE; returning properties and aggregates, ORDER BY, SKIP, LIMIT; WITH filtering after an aggregate and filtering by an earlier stage's values; returning nodes, relationships and derived edges, drawn as on a SQL data source; UNION / UNION ALL, each part read on its own.",
+      "Available: MATCH, several hops, OPTIONAL MATCH, a relationship of several relation types; WHERE; returning properties and aggregates, ORDER BY, SKIP, LIMIT; WITH filtering after an aggregate and filtering by an earlier stage's values; returning nodes, relationships and derived edges, drawn as on a SQL data source; UNION / UNION ALL, each part read on its own.",
       "Refused: CASE, coalesce, scalar functions; totals over groups, comparing two lists, passing nodes to the next MATCH; collect; in an OPTIONAL MATCH, a relation that links its ends through a link table, common in networks built from a knowledge base (it works in a MATCH), refused naming the relation type.",
       "A property the data source can return but not filter on, such as a JSON field in a knowledge base (filterable false in the object type detail), can be returned, but a WHERE or inline condition on it is refused naming the property; to compare its values, return them and compare.",
       "A read that is too large or times out is refused (ReadBudgetExceeded); narrow it with conditions or LIMIT. Only relation types join by key: two nodes connected only by an equality such as a.code = b.code are read in full and combined pairwise, which easily exceeds the limit, and the plan gives no warning for it.",

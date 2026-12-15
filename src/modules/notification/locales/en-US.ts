@@ -1,0 +1,148 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+/*
+  notification.<kind> holds the templates of each notification kind: name heads a folded group,
+  title and actions.<action id> render one notification. Params go in as {{param}}; the params of
+  each kind are listed in bkn-foundry docs/api/bkn-notify/kinds.md. A kind whose title names a
+  param the publisher may leave out also has title_short, shown when title cannot be filled.
+*/
+export const notificationEnUS = {
+  notification: {
+    "agent-retrieval": {
+      object_type: {
+        access_denied: {
+          name: "Missing agent permissions",
+          title: "The agent lacks permission to query “{{object_type_name}}”",
+          actions: {
+            request_permission: "Request access",
+            request_property_permission: "Request field access",
+          },
+        },
+      },
+    },
+    "bkn-safe": {
+      permission_request: {
+        created: {
+          name: "New access requests",
+          title: "{{requester_name}} requests access to {{resource_name}}",
+          actions: { review: "Review" },
+        },
+        granted: {
+          name: "Access requests approved",
+          title: "Access request approved: {{resource_name}}",
+          actions: { view_request: "View request" },
+        },
+        rejected: {
+          name: "Access requests rejected",
+          title: "Access request rejected: {{resource_name}}",
+          actions: { view_request: "View request" },
+        },
+        invalidated: {
+          name: "Access requests no longer valid",
+          title: "Access request no longer valid: {{resource_name}}",
+          actions: { view_request: "View request" },
+        },
+        resource_deleted: {
+          name: "Requested resources deleted",
+          title: "Resource of the access request was deleted: {{resource_name}}",
+          actions: { view_request: "View request" },
+        },
+      },
+    },
+    "vega-backend": {
+      build_task: {
+        completed: {
+          name: "Index build tasks completed",
+          title: "Index build task completed: {{resource_name}}",
+          actions: { view_task: "View task" },
+        },
+        failed: {
+          name: "Index build tasks failed",
+          title: "Index build task failed: {{resource_name}}",
+          actions: { view_failure: "View failure" },
+        },
+      },
+      discover_task: {
+        completed: {
+          name: "Discovery tasks completed",
+          title: "Discovery task completed: {{catalog_name}}",
+          actions: { view_task: "View task" },
+        },
+        failed: {
+          name: "Discovery tasks failed",
+          title: "Discovery task failed: {{catalog_name}}",
+          actions: { view_failure: "View failure" },
+        },
+      },
+      semantic_understanding_task: {
+        failed: {
+          name: "Semantic understanding tasks failed",
+          title: "Semantic understanding task failed: {{resource_name}}",
+          actions: { view_failure: "View failure" },
+        },
+      },
+    },
+  },
+  notificationSource: {
+    "vega-backend": "Data tasks",
+    "bkn-safe": "Permission requests",
+    "agent-retrieval": "Agent permissions",
+  },
+  notificationCenter: {
+    title: "Notifications",
+    bell: "Notifications",
+    bellWithCount_one: "Notifications, {{count}} new item",
+    bellWithCount_other: "Notifications, {{count}} new items",
+    todo_one: "{{count}} item awaiting action",
+    todo_other: "{{count}} items awaiting action",
+    filters: {
+      all: "All",
+      unread: "Unread",
+      trash: "Trash",
+    },
+    markAllRead: "Mark all as read",
+    emptyTrash: "Empty trash",
+    emptyTrashConfirmTitle: "Empty the trash?",
+    emptyTrashConfirmContent:
+      "Notifications in the trash will be deleted permanently. This cannot be undone.",
+    markRead: "Mark as read",
+    markUnread: "Mark as unread",
+    delete: "Delete",
+    restore: "Restore",
+    purge: "Delete permanently",
+    purgeConfirmTitle: "Delete this notification permanently?",
+    purgeConfirmContent: "This cannot be undone.",
+    confirm: "Delete",
+    cancel: "Cancel",
+    handled: "Handled",
+    deletesIn_one: "Deleted in {{count}} day",
+    deletesIn_other: "Deleted in {{count}} days",
+    deletesSoon: "Deleting soon",
+    empty: {
+      all: "No notifications",
+      unread: "No unread notifications",
+      trash: "Trash is empty",
+    },
+    loadMore: "Load more",
+    loadFailed: "Couldn't load notifications",
+    retry: "Retry",
+    actionFailed: "The action failed. Try again later.",
+    group_one: "{{name}} · {{count}} notification",
+    group_other: "{{name}} · {{count}} notifications",
+    expand: "Expand",
+    collapse: "Collapse",
+    groupDelete: "Delete group",
+    unavailable: "Notifications are unavailable",
+    search: "Search notifications",
+    searchPlaceholder: "Search names",
+    source: "Source",
+    allSources: "All sources",
+    noMatches: "No matching notifications",
+    more: "More actions",
+  },
+};

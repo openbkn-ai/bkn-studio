@@ -5,14 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import {
-  DeleteOutlined,
-  EllipsisOutlined,
-  ExclamationCircleOutlined,
-  ReloadOutlined,
-} from "@ant-design/icons";
-import { Alert, Dropdown, Space, Tooltip, type MenuProps } from "antd";
-import type { ColumnsType, TableProps } from "antd/es/table";
+import { EllipsisOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
+import { Alert, Dropdown, Tooltip, type MenuProps } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,6 +26,10 @@ import { BuildTaskDetailDrawer } from "@/modules/data-catalog/components/BuildTa
 import { BuildSchedulePanel } from "@/modules/data-catalog/components/BuildSchedulePanel";
 import { BuildTaskLaunchPanel } from "@/modules/data-catalog/components/BuildTaskLaunchPanel";
 import { IndexConfigFormPanel } from "@/modules/data-catalog/components/IndexConfigFormPanel";
+import {
+  TaskManagementToolbar,
+  type TaskFilterValues,
+} from "@/shared/task-management/TaskManagementToolbar";
 import { useBuildTaskActions } from "@/modules/data-catalog/hooks/use-build-task-actions";
 import {
   deleteBuildTask,
@@ -51,12 +50,14 @@ import {
   canViewResourceIndexTasks,
   isResourceIndexReadOnly,
 } from "@/modules/data-catalog/lib/resource-index-access";
+import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
 import type {
   BuildMode,
   BuildTask,
   BuildTaskExecuteType,
   BuildTaskSort,
   BuildTaskStatus,
+  BuildTaskTriggerType,
   CatalogResource,
 } from "@/modules/data-catalog/types/data-catalog";
 import {
@@ -86,6 +87,13 @@ type ResourceIndexPanelProps = {
 };
 
 const CONTROLLABLE_TASK_STATUSES = new Set<BuildTask["status"]>(["pending", "running", "stopped"]);
+
+const RESOURCE_BUILD_BLOCK_MESSAGES = {
+  disabled: "dataCatalog.resourceWorkspace.resourceDisabledDescription",
+  metadata_unavailable: "dataCatalog.resourceWorkspace.metadataUnavailableDescription",
+  missing: "dataCatalog.resourceWorkspace.resourceMissingDescription",
+  stale: "dataCatalog.resourceWorkspace.resourceStaleDescription",
+} as const;
 
 const STATUS_OPTIONS: BuildTaskStatus[] = [
   "pending",
@@ -203,6 +211,7 @@ export function ResourceIndexPanel({
   const [modeFilter, setModeFilter] = useState<BuildMode>();
   const [executeTypeFilter, setExecuteTypeFilter] = useState<BuildTaskExecuteType>();
   const [statusFilter, setStatusFilter] = useState<BuildTaskStatus[]>([]);
+  const [triggerTypeFilter, setTriggerTypeFilter] = useState<BuildTaskTriggerType>();
   const [sort, setSort] = useState<BuildTaskSort>("create_time");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const autoPickedRef = useRef(false);
@@ -229,6 +238,7 @@ export function ResourceIndexPanel({
             resourceId: resource.id,
             sort,
             statuses: statusFilter.length ? statusFilter : undefined,
+            triggerType: triggerTypeFilter,
           },
           { skipErrorToast: true },
         );
@@ -241,6 +251,7 @@ export function ResourceIndexPanel({
             sort === "create_time" &&
             !modeFilter &&
             !executeTypeFilter &&
+            !triggerTypeFilter &&
             statusFilter.length === 0
           ) {
             onLatestTaskLoaded?.(resource.id, result.items[0] ?? null);
@@ -265,6 +276,7 @@ export function ResourceIndexPanel({
       resource.id,
       sort,
       statusFilter,
+      triggerTypeFilter,
     ],
   );
 
@@ -293,7 +305,15 @@ export function ResourceIndexPanel({
   );
   const gate = resourceGateOf(catalog);
   const resourceBlockReason = resourceQueryBlockReason(resource);
-  const buildActionsDisabled = !gate.ok || resourceBlockReason !== null || taskStatusUnavailable;
+  let buildDisabledReason: string | undefined;
+  if (!gate.ok) {
+    buildDisabledReason = t("dataCatalog.gate.catalogDisabledShort");
+  } else if (resourceBlockReason) {
+    buildDisabledReason = t(RESOURCE_BUILD_BLOCK_MESSAGES[resourceBlockReason]);
+  } else if (taskStatusUnavailable) {
+    buildDisabledReason = t("dataCatalog.resourceWorkspace.taskStatusUnavailable");
+  }
+  const buildActionsDisabled = Boolean(buildDisabledReason);
   const canModifyResource = hasCatalogOperation(catalog, "resource_manage");
   const canViewResourceDetail = hasCatalogResourceOperation(resource, "view_detail");
   const readOnly = isResourceIndexReadOnly(catalog, canModifyResource);
@@ -366,6 +386,7 @@ export function ResourceIndexPanel({
     setModeFilter(undefined);
     setExecuteTypeFilter(undefined);
     setStatusFilter([]);
+    setTriggerTypeFilter(undefined);
     setSort("create_time");
     setDirection("desc");
     setDetailTaskId(null);
@@ -382,34 +403,17 @@ export function ResourceIndexPanel({
     if (taskPage > lastPage) setTaskPage(lastPage);
   }, [historyTotal, taskPage, taskPageSize]);
 
-  const updateTaskFilters = (patch: {
-    executeType?: BuildTaskExecuteType;
-    mode?: BuildMode;
-    statuses?: BuildTaskStatus[];
-  }) => {
-    if ("mode" in patch) setModeFilter(patch.mode);
-    if ("executeType" in patch) setExecuteTypeFilter(patch.executeType);
-    if ("statuses" in patch) setStatusFilter(patch.statuses ?? []);
+  const handleFiltersChange = (filters: TaskFilterValues) => {
+    setExecuteTypeFilter(filters.executeType?.[0] as BuildTaskExecuteType | undefined);
+    setModeFilter(filters.mode?.[0] as BuildMode | undefined);
+    setStatusFilter((filters.status ?? []).map(String) as BuildTaskStatus[]);
+    setTriggerTypeFilter(filters.triggerType?.[0] as BuildTaskTriggerType | undefined);
     setSelectedKeys([]);
     setTaskPage(1);
   };
-  const sortOrderOf = (key: BuildTaskSort): "ascend" | "descend" | null =>
-    sort === key ? (direction === "asc" ? "ascend" : "descend") : null;
-  const handleTaskTableChange: TableProps<BuildTask>["onChange"] = (
-    _pagination,
-    _filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action !== "sort") return;
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single?.order || !single.columnKey) {
-      setSort("create_time");
-      setDirection("desc");
-    } else {
-      setSort(single.columnKey as BuildTaskSort);
-      setDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleSortChange = (field: string, order: "asc" | "desc") => {
+    setSort(field as BuildTaskSort);
+    setDirection(order);
     setSelectedKeys([]);
     setTaskPage(1);
   };
@@ -486,6 +490,12 @@ export function ResourceIndexPanel({
       dataIndex: "triggerType",
       title: t("dataCatalog.buildSchedule.taskSource"),
       width: 140,
+      filters: (["manual", "scheduled"] as const).map((value) => ({
+        text: t(`dataCatalog.buildSchedule.${value}`),
+        value,
+      })),
+      filterMultiple: false,
+      filteredValue: triggerTypeFilter ? [triggerTypeFilter] : null,
       render: (value: BuildTask["triggerType"]) =>
         t(`dataCatalog.buildSchedule.${value ?? "manual"}`),
     },
@@ -512,7 +522,6 @@ export function ResourceIndexPanel({
       title: t("dataCatalog.task.fields.lastProgressTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("last_progress_time"),
       render: (value: number | null) => formatDateTimeYmdHms(value || undefined),
     },
     {
@@ -521,7 +530,6 @@ export function ResourceIndexPanel({
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("finish_time"),
       render: (value: number | null) => formatDateTimeYmdHms(value || undefined),
     },
     {
@@ -530,7 +538,6 @@ export function ResourceIndexPanel({
       title: t("dataConnect.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("create_time"),
       render: (value: number) => formatDateTimeYmdHms(value || undefined),
     },
     {
@@ -710,7 +717,7 @@ export function ResourceIndexPanel({
             </div>
             <BuildTaskLaunchPanel
               active={active && indexView === "tasks"}
-              disabled={buildActionsDisabled}
+              disabledReason={buildDisabledReason}
               onGoConfigure={() => onIndexViewChange("config")}
               onStarted={() => {
                 setSelectedKeys([]);
@@ -725,86 +732,68 @@ export function ResourceIndexPanel({
         ) : null}
       </div>
 
-      <div className={panelStyles.sectionCard}>
-        <div className={panelStyles.historyHead}>
+      <div className={panelStyles.opsCard}>
+        <header className={panelStyles.cardHeader}>
           <h3 className={panelStyles.historyTitle}>
             {t("dataCatalog.resource.historyTasks")}
             {historyTotal > 0 ? (
               <span className={panelStyles.historyCount}> ({historyTotal})</span>
             ) : null}
           </h3>
-          <div className={panelStyles.historyControls}>
-            <Space>
-              <AppButton icon={<ReloadOutlined />} onClick={() => void refreshTasks()}>
-                {t("common.refresh")}
-              </AppButton>
-              {canManageTaskActions ? (
-                <AppButton
-                  danger
-                  disabled={batchDeleteTargets.length === 0}
-                  icon={<DeleteOutlined />}
-                  onClick={handleBatchDelete}
-                >
-                  {batchDeleteTargets.length > 0
-                    ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTargets.length})`
-                    : t("dataCatalog.task.batchDelete")}
-                </AppButton>
-              ) : null}
-            </Space>
-          </div>
-        </div>
-        {historyError ? (
-          <Alert
-            description={t("dataCatalog.resourceWorkspace.loadErrorRefreshHint")}
-            message={historyError}
-            showIcon
-            type="error"
-          />
-        ) : null}
-        <TableSurface className={panelStyles.tableSurface}>
-          <AppTable<BuildTask>
+        </header>
+        <div className={panelStyles.historyBody}>
+          <TaskManagementToolbar
+            batchDeleteCount={batchDeleteTargets.length}
             columns={taskColumns}
-            dataSource={historyTasks}
-            locale={{ emptyText: t("dataCatalog.resource.historyEmpty") }}
-            loading={historyLoading}
-            onChange={(pagination, filters, sorter, extra) => {
-              if (extra.action === "filter") {
-                updateTaskFilters({
-                  executeType: filters.executeType?.[0] as BuildTaskExecuteType | undefined,
-                  mode: filters.mode?.[0] as BuildMode | undefined,
-                  statuses: (filters.status ?? []).map(String) as BuildTaskStatus[],
-                });
-                return;
+            direction={direction}
+            onBatchDelete={canManageTaskActions ? handleBatchDelete : undefined}
+            onFilterChange={handleFiltersChange}
+            onRefresh={() => void refreshTasks()}
+            onSortChange={handleSortChange}
+            sort={sort}
+          />
+          {historyError ? (
+            <Alert
+              description={t("dataCatalog.resourceWorkspace.loadErrorRefreshHint")}
+              message={historyError}
+              showIcon
+              type="error"
+            />
+          ) : null}
+          <TableSurface className={panelStyles.tableSurface}>
+            <AppTable<BuildTask>
+              columns={getTaskTableColumns(taskColumns, sort, direction)}
+              dataSource={historyTasks}
+              locale={{ emptyText: t("dataCatalog.resource.historyEmpty") }}
+              loading={historyLoading}
+              pagination={false}
+              rowKey="id"
+              rowSelection={
+                canManageTaskActions
+                  ? {
+                      selectedRowKeys: selectedKeys,
+                      onChange: (keys) => setSelectedKeys(keys.map(String)),
+                      getCheckboxProps: (task) => ({ disabled: isActiveBuildTask(task) }),
+                    }
+                  : undefined
               }
-              handleTaskTableChange(pagination, filters, sorter, extra);
-            }}
-            pagination={false}
-            rowKey="id"
-            rowSelection={
-              canManageTaskActions
-                ? {
-                    selectedRowKeys: selectedKeys,
-                    onChange: (keys) => setSelectedKeys(keys.map(String)),
-                    getCheckboxProps: (task) => ({ disabled: isActiveBuildTask(task) }),
-                  }
-                : undefined
-            }
-          />
-        </TableSurface>
-        {historyTotal > 0 ? (
-          <TablePaginationBar
-            current={taskPage}
-            onChange={(nextPage, nextPageSize) => {
-              setSelectedKeys([]);
-              setTaskPage(nextPageSize === taskPageSize ? nextPage : 1);
-              setTaskPageSize(nextPageSize);
-            }}
-            pageSize={taskPageSize}
-            showSizeChanger
-            showTotal={(count) => t("common.total", { total: count })}
-            total={historyTotal}
-          />
-        ) : null}
+            />
+          </TableSurface>
+          {historyTotal > 0 ? (
+            <TablePaginationBar
+              current={taskPage}
+              onChange={(nextPage, nextPageSize) => {
+                setSelectedKeys([]);
+                setTaskPage(nextPageSize === taskPageSize ? nextPage : 1);
+                setTaskPageSize(nextPageSize);
+              }}
+              pageSize={taskPageSize}
+              showSizeChanger
+              showTotal={(count) => t("common.total", { total: count })}
+              total={historyTotal}
+            />
+          ) : null}
+        </div>
       </div>
     </>
   );

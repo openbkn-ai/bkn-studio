@@ -190,6 +190,35 @@ describe("startExecution", () => {
     expect(JSON.parse(platform?.body as string)).not.toHaveProperty("model_id");
   });
 
+  it("says the thinking mode only when the caller sets it", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(streamResponse([sse("terminal", { status: "succeeded", sequence: 1 })])),
+    );
+    const params = {
+      base: "https://platform.example.com",
+      tokenProvider,
+      agentId: "graph_explorer",
+      knId: "kn-1",
+      message: "问题",
+      clientRequestId: "req-1",
+      onEvent: () => undefined,
+    };
+
+    await startExecution({ ...params, thinking: "disabled" });
+    await startExecution({ ...params, thinking: "enabled" });
+    await startExecution({ ...params, thinking: "first" });
+    await startExecution(params);
+
+    const [off, on, first, unsaid] = fetchMock.mock.calls.map(
+      ([, init]) => new Headers(init?.headers),
+    );
+    expect(off.get("x-bkn-agent-thinking-mode")).toBe("disabled");
+    expect(on.get("x-bkn-agent-thinking-mode")).toBe("enabled");
+    expect(first.get("x-bkn-agent-thinking-mode")).toBe("first");
+    expect(unsaid.has("x-bkn-agent-thinking-mode")).toBe(false);
+    expect(off.get("Accept")).toBe("text/event-stream");
+  });
+
   it("sends extra context beside the network, which stays the caller's kn_id", async () => {
     fetchMock.mockResolvedValue(
       streamResponse([sse("terminal", { status: "succeeded", sequence: 1 })]),
@@ -299,6 +328,23 @@ describe("error mapping", () => {
   it("does not offer retry when the model rejected the request", () => {
     expect(terminalError("BknAgent.Model.Rejected").retryable).toBe(false);
   });
+
+  it.each(["zh-CN", "en-US"])(
+    "explains a missing model answer and offers retry (%s)",
+    async (lng) => {
+      const previous = i18n.language;
+      await i18n.changeLanguage(lng);
+      try {
+        const key = "knowledgeNetwork.agentChat.execution.errors.modelNoAnswer";
+        expect(i18n.exists(key)).toBe(true);
+        const error = terminalError("BknAgent.Model.NoAnswer", { detail: "server text" });
+        expect(error).toMatchObject({ message: i18n.t(key), retryable: true });
+        expect(error.message).not.toBe("server text");
+      } finally {
+        await i18n.changeLanguage(previous);
+      }
+    },
+  );
 
   it("falls back to the server's own text for codes it does not know", () => {
     expect(terminalError("BknAgent.Something.New", { detail: "服务端说明" }).message).toBe(

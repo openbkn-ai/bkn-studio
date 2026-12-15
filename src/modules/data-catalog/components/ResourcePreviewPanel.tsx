@@ -244,7 +244,9 @@ function ResourcePreviewContent({
   const sourceId = resource.logicalViewDefinition?.sourceResourceId;
   const invalidViewMetadata =
     resource.category === "logical_view" &&
-    ((resource.logicalType !== "derived" && resource.logicalType !== "composite") ||
+    ((resource.logicalType !== "derived" &&
+      resource.logicalType !== "composite" &&
+      resource.logicalType !== "query") ||
       (isDerivedView &&
         (typeof sourceId !== "string" ||
           !sourceId.trim() ||
@@ -275,7 +277,7 @@ function ResourcePreviewContent({
       sourceSwitchHintKey = "dataCatalog.preview.queryOriginalFailed";
     } else if (isTableView && (loading || !result)) {
       sourceSwitchHintKey = "dataCatalog.preview.queryOriginalLoading";
-    } else if (resource.category === "table" || isTableView) {
+    } else if (result?.querySource === "source") {
       sourceSwitchHintKey = "dataCatalog.preview.queryOriginalAlreadyActive";
     } else {
       sourceSwitchHintKey = "dataCatalog.preview.queryOriginalUnavailable";

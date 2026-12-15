@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { KnDiffSummary } from "@/modules/knowledge-network/components/versions/KnDiffSummary";
+import { KnVersionImpact } from "@/modules/knowledge-network/components/versions/KnVersionImpact";
 import { knVersionName } from "@/modules/knowledge-network/lib/kn-version-format";
 import {
   diffKnVersions,
@@ -311,6 +312,7 @@ export function PublishVersionModal({
               result={againstRunning}
               targetLabel={t("knowledgeNetwork.versions.draft")}
             />
+            <KnVersionImpact networkId={networkId} result={againstRunning} />
           </>
         ) : (
           <Alert

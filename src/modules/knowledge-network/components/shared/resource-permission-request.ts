@@ -232,3 +232,34 @@ export function getMissingResourcePermissionOperations(
     []
   ).filter((operation) => !operations.includes(operation));
 }
+
+export type LinkedPermissionRequestBlock = "already_granted" | "unavailable";
+
+/**
+ * Says why a link asking to request permission on a resource cannot open the request dialog, so
+ * the page can tell the user instead of showing nothing. Null when nothing was asked, when the
+ * dialog opens, or while the answer is still loading.
+ */
+export function linkedPermissionRequestBlock({
+  canRequest,
+  checked,
+  linked,
+  loaded,
+  requestsEnabled,
+}: {
+  /** The request dialog can open. */
+  canRequest: boolean;
+  /** Everything canRequest depends on has loaded. */
+  checked: boolean;
+  /** The page was opened from a link asking to request permission. */
+  linked: boolean;
+  /** The resource itself has loaded. */
+  loaded: boolean;
+  /** This edition offers permission requests. */
+  requestsEnabled: boolean;
+}): LinkedPermissionRequestBlock | null {
+  if (!linked || !loaded) return null;
+  if (!requestsEnabled) return "unavailable";
+  if (canRequest || !checked) return null;
+  return "already_granted";
+}

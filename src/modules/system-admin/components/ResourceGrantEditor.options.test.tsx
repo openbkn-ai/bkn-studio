@@ -24,7 +24,21 @@ vi.mock(
     return {
       ...service,
       usesMockAuthorizationRegistry: false,
-      getAuthorizationRegistry: vi.fn(() => Promise.resolve(service.mockAuthorizationRegistry())),
+      getAuthorizationRegistry: vi.fn(() => {
+        const registry = service.mockAuthorizationRegistry();
+        // bkn-safe's registry lists the Workshop app on every edition.
+        return Promise.resolve({
+          ...registry,
+          resourceTypes: [
+            ...registry.resourceTypes,
+            {
+              id: "workshop_app",
+              name: "Workshop 应用",
+              operations: [{ id: "create", name: "新建", grantable: true, requires: [] }],
+            },
+          ],
+        });
+      }),
     };
   },
 );
@@ -52,6 +66,12 @@ vi.mock("antd", async (importOriginal) => ({
   ),
 }));
 
+const capabilities = vi.hoisted((): Record<string, string> => ({}));
+
+vi.mock("@/framework/entitlement/use-entitlement", () => ({
+  useCapability: (name: string) => capabilities[name] ?? "not-installed",
+}));
+
 import { ResourceGrantEditor } from "./ResourceGrantEditor";
 
 beforeAll(() => {
@@ -69,6 +89,7 @@ beforeAll(() => {
 
 afterEach(() => {
   resetExtensionsForTesting();
+  for (const name of Object.keys(capabilities)) delete capabilities[name];
 });
 
 describe("ResourceGrantEditor resource choices", () => {
@@ -109,6 +130,29 @@ describe("ResourceGrantEditor resource choices", () => {
     expect(
       screen.queryByRole("group", {
         name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.execution"),
+      }),
+    ).toBeNull();
+  });
+
+  it("offers the Workshop app to roles where Workshop is licensed", async () => {
+    capabilities.workshop = "available";
+    render(<ResourceGrantEditor onChange={vi.fn()} value={[]} />);
+
+    const workshopGroup = await screen.findByRole("group", {
+      name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.workshop"),
+    });
+    expect(within(workshopGroup).getAllByRole("option")).toHaveLength(1);
+  });
+
+  it("offers no Workshop app where Workshop is not licensed", async () => {
+    render(<ResourceGrantEditor onChange={vi.fn()} value={[]} />);
+
+    await screen.findByRole("group", {
+      name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.data"),
+    });
+    expect(
+      screen.queryByRole("group", {
+        name: i18n.t("systemAdmin.objectGrants.objectTypeGroups.workshop"),
       }),
     ).toBeNull();
   });

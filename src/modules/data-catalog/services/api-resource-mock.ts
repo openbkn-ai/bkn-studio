@@ -27,12 +27,17 @@ import {
 import type {
   ApiResource,
   ApiResourceInput,
+  ApiResourcePreview,
   ApiResourceQuery,
   ApiResourceResult,
   ApiResourceValidation,
 } from "../types/api-resource";
 import { hasCatalogResourceOperation } from "../utils/resource-operations";
-import { apiResourceMockSummary, mockApiOrderRows } from "./api-resource-mock-data";
+import {
+  apiResourceMockSummary,
+  mockApiOrderRows,
+  mockApiResourceFixtures,
+} from "./api-resource-mock-data";
 import { emitMockChange, mockApiDefinitions, mockResources, mockSlug } from "./mock-db";
 
 /** Use the wire transform to preserve BigNumber literals when copying editable definitions. */
@@ -223,7 +228,9 @@ function unsupportedMockFilter(): never {
   );
 }
 
-function mockOrderFilters(resource: ApiResource, condition: Record<string, unknown>) {
+type MockInvocation = Pick<ApiResourceInput, "api_definition" | "schema_definition">;
+
+function mockOrderFilters(resource: MockInvocation, condition: Record<string, unknown>) {
   const request = objectValue(resource.api_definition.request);
   const parameters = Array.isArray(request.parameters) ? request.parameters.map(objectValue) : [];
   const rules = condition.operation === "and" ? condition.sub_conditions : [condition];
@@ -265,7 +272,86 @@ export function queryMockApiResource(
   return executeMockApiRequest(resource, query);
 }
 
-function executeMockApiRequest(resource: ApiResource, query: ApiResourceQuery): ApiResourceResult {
+export function previewMockApiResource(
+  input: ApiResourceInput,
+  definition: ApiResourceInput["api_definition"] | undefined,
+  id: string | undefined,
+  validation: ApiResourceValidation,
+): ApiResourcePreview {
+  const current = id ? privateResource(id) : undefined;
+  const catalog = catalogFor(input);
+  const allowed = current
+    ? current.catalog_id === input.catalog_id &&
+      hasCatalogResourceOperation(current, "modify") &&
+      hasCatalogResourceOperation(current, "query_data")
+    : hasCatalogOperation(
+        { operations: filterMockOperations(catalog.operations) },
+        "resource_manage",
+      );
+  if (!allowed || !catalog.enabled || catalog.status !== "enabled")
+    throwMockRequestError(
+      403,
+      "VegaBackend.Resource.QueryUnavailable",
+      "The demonstration resource cannot be previewed under this Catalog.",
+    );
+  const api_definition = definition ?? current?.api_definition ?? {};
+  const path = objectValue(api_definition.request).path;
+  const fixture = mockApiResourceFixtures.find(
+    (resource) => objectValue(resource.api_definition.request).path === path,
+  );
+  if (!fixture)
+    throwMockRequestError(
+      400,
+      "VegaBackend.Resource.MockUnsupportedRequest",
+      "Mock calls support only the demonstration orders and orders/detail paths.",
+    );
+
+  const status = (response: unknown) => objectValue(objectValue(response).statuses)["200"];
+  const candidate = objectValue(status(fixture.api_definition.response));
+  const resultRows = typeof candidate.result_rows === "string" ? candidate.result_rows : "";
+  const configured = objectValue(status(api_definition.response)).result_rows;
+  if (configured !== undefined && configured !== resultRows)
+    throwMockRequestError(
+      400,
+      "VegaBackend.Resource.MappingInvalid",
+      "The demonstration response does not contain the configured rows path.",
+    );
+  const schema = input.schema_definition.length
+    ? input.schema_definition
+    : fixture.schema_definition;
+  const { entries } = executeMockApiRequest(
+    { api_definition, schema_definition: schema },
+    validation,
+  );
+  const inferred = entries.length > 0 || input.schema_definition.length > 0;
+  return copyDefinition({
+    schema_definition: inferred ? schema : [],
+    entries: entries.slice(0, 20),
+    api_definition: {
+      response: {
+        content_type: "application/json",
+        statuses: {
+          "200": {
+            description: candidate.description,
+            schema: candidate.schema,
+            result_rows: resultRows,
+          },
+        },
+      },
+    },
+    api_preview: {
+      status_code: 200,
+      content_type: "application/json",
+      state: inferred ? "ready" : "provide_schema",
+      result_rows_candidates: [resultRows],
+    },
+  });
+}
+
+function executeMockApiRequest(
+  resource: MockInvocation,
+  query: ApiResourceQuery,
+): ApiResourceResult {
   const request = objectValue(resource.api_definition.request);
   if (query.need_total && !apiResourceSupportsTotal(resource.api_definition))
     throwMockRequestError(

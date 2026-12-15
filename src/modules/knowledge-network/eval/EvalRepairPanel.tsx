@@ -31,6 +31,7 @@ import {
 } from "./m0-run.service";
 import { useEvalFeedback } from "./useEvalFeedback";
 import { useEvalTranslation } from "./useEvalTranslation";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 export type EvalRepairController = { submit: (prompt: string) => void; stop: () => void };
 export type EvalRepairConversationView = {
@@ -94,7 +95,7 @@ export function EvalRepairPanel({
   const currentRun = useRef<M0Run | undefined>(undefined);
   const alive = useRef(true);
   const submitted = useRef(false);
-  const runRequestId = useRef(crypto.randomUUID());
+  const runRequestId = useRef(randomUUID());
   const confirm = useRef<ReturnType<typeof modal.confirm> | undefined>(undefined);
   useEffect(() => {
     alive.current = true;

@@ -275,24 +275,17 @@ export function exampleBodyText(
 }
 
 /* ============================ Test Data Fill ============================ */
-// Builds directly sendable request bodies from the current KN schema and sample rows.
-// Only operations with values inferable from get_kn_detail or sample rows are covered.
+// Builds request bodies from the current KN schema and sample rows. The operations below get a
+// hand-built body; every other operation keeps its example (or inputSchema-derived) shape and gets
+// real values for the fields this network can answer, so a new backend tool is covered without
+// being listed here.
 
-const TEST_DATA_OPS = new Set([
-  "query_object_instance",
-  "search_schema",
-  "get_kn_detail",
-  "query_instance_subgraph",
-  "get_object_types",
-  "get_relation_types",
-]);
+/** Lifecycle tools carry the managed interaction, not network values, so they are never filled. */
+const NO_TEST_DATA_OPS = new Set(["bkn_start_interaction", "bkn_finish_interaction"]);
 
 /** Whether this operation supports test-data fill. */
 export function opSupportsTestData(opId: string): boolean {
-  return (
-    TEST_DATA_OPS.has(opId) ||
-    (extensionSlot("contextLoaderTestData")?.opIds.includes(opId) ?? false)
-  );
+  return !NO_TEST_DATA_OPS.has(opId);
 }
 
 /** Picks an object type bound to a data resource so sample data can be queried. */
@@ -486,8 +479,62 @@ function buildTestDataBody(
     }
 
     default:
-      return { body: exampleBodyText(op, mode, knId), note: "" };
+      return fillFromNetwork(op, mode, knId, detail, ot);
   }
+}
+
+/**
+ * Overlays this network's real values onto an operation's example arguments. Only top-level
+ * fields the example already carries are touched, and an array or string field is replaced only
+ * by a value of the same kind, so the body keeps the shape the tool declares. A field nothing
+ * here can answer keeps its example value, and the note says which fields are real.
+ */
+function fillFromNetwork(
+  op: ContextLoaderOp,
+  mode: ContextLoaderMode,
+  knId: string,
+  detail: KnDetail,
+  ot: KnObjectType | null,
+): TestDataFill {
+  const body = parseBodyObject(exampleBodyText(op, mode, knId));
+  const target = ot ?? pickQueryableObjectType(detail) ?? detail.object_types[0] ?? null;
+  const group = detail.concept_groups[0]?.id;
+  const filled: string[] = [];
+  const set = (key: string, value: unknown) => {
+    body[key] = value;
+    filled.push(key);
+  };
+  for (const [key, current] of Object.entries(body)) {
+    if (key === "kn_id" && typeof current === "string") {
+      set(key, knId);
+    } else if ((key === "ot_id" || key === "source_object_type_id") && target) {
+      if (typeof current === "string") set(key, target.id);
+    } else if ((key === "object_types" || key === "object_type_ids") && target) {
+      if (Array.isArray(current)) set(key, [target.id]);
+    } else if (key === "concept_groups" && group) {
+      if (Array.isArray(current)) set(key, [group]);
+    } else if (key === "query" && typeof current === "string" && target) {
+      // run_cypher takes Cypher; it cannot return whole nodes, so count the type's rows.
+      // Other tools take words to recall, and a type's name is one this network knows.
+      set(
+        key,
+        op.id === "run_cypher"
+          ? `MATCH (n:\`${target.id}\`) RETURN count(*) AS total`
+          : target.name || target.id,
+      );
+    }
+  }
+  if (filled.length === 0) {
+    return { body: JSON.stringify(body, null, 2), note: "No field to fill from this network" };
+  }
+  const about =
+    filled.includes("ot_id") || filled.includes("source_object_type_id") || filled.includes("query")
+      ? ` (object type ${target?.name || target?.id})`
+      : "";
+  return {
+    body: JSON.stringify(body, null, 2),
+    note: `Filled ${filled.join(", ")} from this network${about}; other fields keep example values`,
+  };
 }
 
 export function buildRestUrl(
@@ -1373,76 +1420,6 @@ export type KnDetail = {
   relation_types: KnRelationType[];
 };
 
-/** Relation-type field names vary by get_kn_detail implementation, so parse tolerantly. */
-function parseRelationTypes(raw: unknown): KnRelationType[] {
-  if (!Array.isArray(raw)) return [];
-  const pickId = (...candidates: unknown[]): string => {
-    for (const value of candidates) {
-      if (typeof value === "string" && value) return value;
-      if (value && typeof value === "object") {
-        const id = (value as Record<string, unknown>).id;
-        if (typeof id === "string" && id) return id;
-      }
-    }
-    return "";
-  };
-  return raw
-    .map((item) => {
-      const r = (item ?? {}) as Record<string, unknown>;
-      return {
-        id: pickId(r.id, r.relation_type_id),
-        name: typeof r.name === "string" ? r.name : undefined,
-        sourceId: pickId(
-          r.source_object_type_id,
-          r.source_id,
-          r.source,
-          r.from_object_type_id,
-          r.from,
-        ),
-        targetId: pickId(r.target_object_type_id, r.target_id, r.target, r.to_object_type_id, r.to),
-      };
-    })
-    .filter((r) => r.id && r.sourceId && r.targetId);
-}
-
-function normalizeKnDetailPayload(
-  data: Partial<KnDetail> & Record<string, unknown>,
-  fallbackId: string,
-): KnDetail {
-  return {
-    id: data.id ?? fallbackId,
-    name: data.name,
-    comment: typeof data.comment === "string" ? data.comment : undefined,
-    object_types: Array.isArray(data.object_types) ? data.object_types : [],
-    concept_groups: Array.isArray(data.concept_groups) ? data.concept_groups : [],
-    relation_types: parseRelationTypes(data.relation_types ?? data.relations),
-  };
-}
-
-function knDetailFromMcpPayload(payload: unknown, fallbackId: string): KnDetail | null {
-  if (!payload || typeof payload !== "object") {
-    return null;
-  }
-
-  const record = payload as Partial<KnDetail> & Record<string, unknown>;
-  const data = record.data;
-  const candidate =
-    data && typeof data === "object"
-      ? (data as Partial<KnDetail> & Record<string, unknown>)
-      : record;
-
-  if (
-    !("object_types" in candidate) &&
-    !("concept_groups" in candidate) &&
-    !("relation_types" in candidate) &&
-    !("relations" in candidate)
-  ) {
-    return null;
-  }
-
-  return normalizeKnDetailPayload(candidate, fallbackId);
-}
-
 /** REST POST with fresh Bearer injection and one retry after 401. */
 export async function restPost(
   env: ContextLoaderEnv,
@@ -1465,159 +1442,4 @@ export async function restPost(
     resp = await doFetch(fresh ?? auth?.getToken?.() ?? env.token);
   }
   return resp;
-}
-
-/** Fetches knowledge-network detail through the MCP tool, inside the caller's managed turn. */
-export async function fetchKnDetail(
-  env: ContextLoaderEnv,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-  scope?: BknCallScope,
-): Promise<KnDetail> {
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-
-  const result = await createMcpSession(env, auth).callTool(
-    "get_kn_detail",
-    withBknContext({ kn_id: env.knId, response_format: "json" }, scope?.nextContext()),
-    signal,
-  );
-
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-
-  if (!result.ok || result.isError || result.rpcError) {
-    throw new Error(result.rpcError?.message || result.text || "get_kn_detail failed");
-  }
-
-  const fromStructured = knDetailFromMcpPayload(result.structured, env.knId);
-  if (fromStructured) {
-    return fromStructured;
-  }
-
-  try {
-    const fromText = knDetailFromMcpPayload(parsePrecisionSafeJSON(result.text), env.knId);
-    if (fromText) {
-      return fromText;
-    }
-  } catch {
-    // JSON response requested; fall through to the normalized error below.
-  }
-
-  throw new Error("get_kn_detail did not return knowledge network detail");
-}
-
-/**
- * Fetches knowledge-network detail over REST /kn/get_kn_detail, for pages that are not agent
- * turns. No bkn_context is sent, so the call runs ad hoc and opens no interaction. The route
- * shares its handler logic with the MCP tool (same summary default, same metric counts), and the
- * payload goes through the same normalization as fetchKnDetail, so both return the same KnDetail.
- */
-export async function fetchKnDetailRest(
-  env: ContextLoaderEnv,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-): Promise<KnDetail> {
-  const base = env.base.replace(/\/+$/, "");
-  const params = new URLSearchParams({ response_format: "json" });
-  const response = await restPost(
-    env,
-    auth,
-    `${base}${REST_PREFIX}/kn/get_kn_detail?${params.toString()}`,
-    { kn_id: env.knId },
-    signal,
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(text || `get_kn_detail failed (${response.status})`);
-  }
-  let payload: unknown;
-  try {
-    payload = parsePrecisionSafeJSON(text);
-  } catch {
-    throw new Error("get_kn_detail did not return JSON");
-  }
-  const detail = knDetailFromMcpPayload(payload, env.knId);
-  if (!detail) {
-    throw new Error("get_kn_detail did not return knowledge network detail");
-  }
-  return detail;
-}
-
-/**
- * Fetches object-type details over REST /kn/get_object_types. Fields a build adds to the route's
- * answer (related metrics) stay on the object, untyped.
- */
-export async function fetchObjectTypes(
-  env: ContextLoaderEnv,
-  ids: string[],
-  auth?: McpAuth,
-  signal?: AbortSignal,
-): Promise<KnObjectType[]> {
-  const base = env.base.replace(/\/+$/, "");
-  const params = new URLSearchParams({ response_format: "json" });
-  const response = await restPost(
-    env,
-    auth,
-    `${base}${REST_PREFIX}/kn/get_object_types?${params.toString()}`,
-    { kn_id: env.knId, ids },
-    signal,
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(text || `get_object_types failed (${response.status})`);
-  }
-  let payload: unknown;
-  try {
-    payload = parsePrecisionSafeJSON(text);
-  } catch {
-    throw new Error("get_object_types did not return JSON");
-  }
-  const objectTypes = objectTypesFromPayload(payload);
-  if (!objectTypes) throw new Error("get_object_types did not return object_types");
-  return objectTypes;
-}
-
-function objectTypesFromPayload(payload: unknown): KnObjectType[] | null {
-  if (!payload || typeof payload !== "object") return null;
-  const record = payload as Record<string, unknown>;
-  if (Array.isArray(record.object_types)) return record.object_types as KnObjectType[];
-  const data = record.data;
-  if (
-    data &&
-    typeof data === "object" &&
-    Array.isArray((data as Record<string, unknown>).object_types)
-  ) {
-    return (data as Record<string, unknown>).object_types as KnObjectType[];
-  }
-  return null;
-}
-
-/**
- * Fetches sample rows for one object type through query_object_instance.
- */
-export async function fetchObjectInstances(
-  env: ContextLoaderEnv,
-  otId: string,
-  limit = 5,
-  auth?: McpAuth,
-  signal?: AbortSignal,
-): Promise<Record<string, unknown>[]> {
-  const base = env.base.replace(/\/+$/, "");
-  const params = new URLSearchParams({ kn_id: env.knId, ot_id: otId, response_format: "json" });
-  const response = await restPost(
-    env,
-    auth,
-    `${base}${REST_PREFIX}/kn/query_object_instance?${params.toString()}`,
-    { limit, need_total: false, properties: [] },
-    signal,
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(text || `Failed to query object instances (${response.status})`);
-  }
-  const data = parsePrecisionSafeJSON(text) as { datas?: unknown };
-  return Array.isArray(data.datas) ? (data.datas as Record<string, unknown>[]) : [];
 }

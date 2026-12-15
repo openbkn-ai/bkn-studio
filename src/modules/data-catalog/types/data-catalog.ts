@@ -95,8 +95,10 @@ export type CatalogResource = {
   /** Authoritative query availability of the Resource's local index. */
   localIndexStatus: ResourceLocalIndexStatus;
   /** Present on a logic view detail response. List results may only carry logicalType. */
-  logicalViewDefinition?: DerivedLogicalViewDefinition;
-  logicalType?: "derived" | "composite";
+  logicalViewDefinition?:
+    DerivedLogicalViewDefinition | QueryLogicalViewDefinition | CompositeLogicalViewDefinition;
+  logicalType?: "derived" | "composite" | "query";
+  sourceResources?: ViewSourceResource[];
   name: string;
   /** Effective operations for the current account on this Resource. */
   operations?: string[];
@@ -130,7 +132,7 @@ export type ResourceListQuery = {
   limit?: number;
   offset?: number;
   schema?: string;
-  sort?: "name";
+  sort?: "name" | "create_time" | "update_time";
   status?: ResourceStatus;
 };
 
@@ -156,22 +158,94 @@ export type ResourceUpdateInput = Omit<ResourceCreateInput, "schema"> & {
 export type DerivedLogicalViewDefinition = {
   sourceResourceId: string;
   filterCondition?: Record<string, unknown> | null;
+  query?: never;
+  composite?: never;
 };
 
-export type DerivedViewInput = {
+export type QueryLogicalViewDefinition = {
+  queryFormat: "sql";
+  query: string;
+  sourceResourceId?: never;
+  filterCondition?: never;
+  composite?: never;
+};
+
+export type CompositeColumn = { source_field: string; output_field: string };
+export type CompositeJoinKey = { left_field: string; right_field: string };
+export type CompositeSource = {
+  id: string;
+  type: "resource";
+  resource_id: string;
+  columns: CompositeColumn[];
+  filter_condition?: Record<string, unknown> | null;
+};
+
+export type CompositeViewDefinition = {
+  id: string;
+  filter_condition?: Record<string, unknown> | null;
+} & (
+  | {
+      type: "inner_join" | "left_join";
+      left: CompositeSource;
+      right: CompositeSource;
+      on: CompositeJoinKey[];
+    }
+  | { type: "union" | "union_all"; inputs: CompositeSource[] }
+);
+
+export type CompositeLogicalViewDefinition = {
+  composite: CompositeViewDefinition;
+  sourceResourceId?: never;
+  filterCondition?: never;
+  query?: never;
+};
+
+export type ViewSourceResource = {
+  id: string;
+  name?: string;
+};
+
+type LogicalViewMetadataInput = {
   catalogId: string;
   description: string;
   enabled: boolean;
   name: string;
-  schema: ResourceSchemaField[];
-  sourceResourceId: string;
-  filterCondition?: Record<string, unknown> | null;
   tags: string[];
 };
 
+export type DerivedViewInput = LogicalViewMetadataInput & {
+  sourceResourceId: string;
+  schema: ResourceSchemaField[];
+  filterCondition?: Record<string, unknown> | null;
+};
+
+export type QueryViewDraftInput = LogicalViewMetadataInput & QueryLogicalViewDefinition;
+export type CompositeViewDraftInput = LogicalViewMetadataInput & {
+  definition: CompositeViewDefinition;
+};
+
+export type QueryViewSchemaField = Pick<
+  ResourceSchemaField,
+  "name" | "type" | "displayName" | "description"
+> & { filterable: boolean };
+
+export type QueryViewInput = QueryViewDraftInput & {
+  schema: QueryViewSchemaField[];
+};
+
+export type CompositeViewInput = CompositeViewDraftInput & { schema: QueryViewSchemaField[] };
+
 export type DerivedViewUpdateInput = DerivedViewInput & {
   expectedUpdateTime: number;
-  filterCondition?: Record<string, unknown> | null;
+};
+
+export type QueryViewUpdateInput = QueryViewInput & {
+  expectedUpdateTime: number;
+};
+
+export type SqlViewPreview = {
+  schema: ResourceSchemaField[];
+  rows: Record<string, unknown>[];
 };
 
 export type ResourcePreviewQuery = {

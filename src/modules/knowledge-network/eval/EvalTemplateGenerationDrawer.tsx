@@ -59,6 +59,7 @@ import {
 import { getCaseTargetSchema, type CaseSchema } from "./case-form.service";
 import { useEvalTranslation } from "./useEvalTranslation";
 import { workspaceUi } from "./workspace-ui-text";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 type RecommendationItem = {
   resource_id: string;
@@ -814,7 +815,7 @@ export function EvalAssistantDrawer({
             preparedSamples.length >= 200
           )
             continue;
-          const sample_id = crypto.randomUUID();
+          const sample_id = randomUUID();
           const { question, title, arguments: args } = suggestion.scenario ?? row.sample;
           const supplied = userSuppliedArgument(args, userMessages) as Record<string, unknown>;
           const argumentsValue = { ...supplied, ...row.input_contract?.system_arguments };

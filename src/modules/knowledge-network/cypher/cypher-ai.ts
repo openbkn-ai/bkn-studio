@@ -12,6 +12,7 @@ import {
   newClientRequestId,
   startExecution,
 } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
+import { knVersionAgentContext } from "@/modules/knowledge-network/services/shared/kn-version-context";
 
 /**
  * Cypher generation runs on BKN Agent: the built-in `cypher_generation` reads the network's
@@ -124,6 +125,7 @@ async function runCypherAgent(
       tokenProvider: params.tokenProvider,
       agentId: CYPHER_GENERATION_AGENT_ID,
       knId: params.knId,
+      context: knVersionAgentContext(params.knId),
       message: params.message,
       clientRequestId: newClientRequestId(),
       threadId: params.threadId,

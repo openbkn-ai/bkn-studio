@@ -121,14 +121,17 @@ describe("OntologyGraphView", () => {
         selectedId={null}
       />,
     );
-    // Names that would cover one another are left out, so the switch stays on for a big graph.
     expect(
       screen.getByTitle("knowledgeNetwork.previewHideEdgeLabels").hasAttribute("disabled"),
     ).toBe(false);
     await waitFor(() =>
-      expect(
-        canvas.props?.decorations.edges.filter((edge) => edge.style?.labelText).length,
-      ).toBeGreaterThan(0),
+      expect(canvas.props?.decorations.edges.filter((edge) => edge.style?.labelText).length).toBe(
+        edges.length,
+      ),
+    );
+    fireEvent.click(screen.getByTitle("knowledgeNetwork.previewHideEdgeLabels"));
+    await waitFor(() =>
+      expect(canvas.props?.decorations.edges.some((edge) => edge.style?.labelText)).toBe(false),
     );
   });
 

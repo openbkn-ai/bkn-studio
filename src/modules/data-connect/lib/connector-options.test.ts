@@ -31,6 +31,18 @@ describe("connector option templates", () => {
     expect(resolveConnectorFieldControl("other", "object", "mysql")).toEqual({ kind: "json" });
   });
 
+  it("defines StarRocks options independently of Doris", () => {
+    const starrocksOptions = getConnectorOptionDefinitions("starrocks");
+    expect(starrocksOptions).not.toBe(getConnectorOptionDefinitions("doris"));
+    expect(starrocksOptions?.map(({ key }) => key)).toEqual([
+      "time_zone",
+      "timeout",
+      "readTimeout",
+      "writeTimeout",
+      "tls",
+    ]);
+  });
+
   it("matches canonical keys and driver-required casing", () => {
     expect(getConnectorOptionDefinitions("sqlserver")?.map((option) => option.key)).toEqual([
       "encrypt",
@@ -142,6 +154,7 @@ describe("validateConnectorOptions", () => {
     ["sqlserver", { encrypt: "true" }, "boolean"],
     ["oracle", { ssl: "false" }, "boolean"],
     ["doris", { tls: "true" }, "boolean"],
+    ["starrocks", { tls: "true" }, "boolean"],
     ["sqlserver", { tlsmin: "1.4" }, "enum"],
     ["postgresql", { sslmode: "unsupported" }, "enum"],
     ["mysql", { tls: "custom-profile" }, "enum"],

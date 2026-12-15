@@ -1,0 +1,78 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.editor,
+.source,
+.section,
+.fieldMappings {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sources {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+}
+
+.joinSources {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+}
+
+.addSource {
+  justify-self: start;
+}
+
+.source,
+.section {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.mapping {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.fieldSelect {
+  width: 100%;
+}
+
+.cellError {
+  display: block;
+  color: var(--color-error-text);
+}
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sourceFieldTable {
+  min-width: 460px;
+}
+
+.unmappedField {
+  color: var(--color-text-secondary);
+}
+
+.editor summary {
+  cursor: pointer;
+  margin-block-end: 8px;
+  font-weight: 600;
+}
+
+@media (width <= 640px) {
+  .mapping {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

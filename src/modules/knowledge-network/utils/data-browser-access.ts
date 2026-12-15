@@ -5,15 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { KnObjectType } from "@/modules/knowledge-network/services/context-loader.service";
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 
 /**
- * Context Loader does not expose record operations itself. Keep its dynamic requests available
- * only while access is unknown; once Studio has enriched the object type, enforce the effective
- * record operation before issuing a sample-data request.
+ * Whether the data browser may read an object type's rows. Unknown access (no operations read)
+ * leaves the read to the server; known access needs the effective query_data operation.
  */
-export function canQueryDataBrowserObjectType(objectType: KnObjectType) {
+export function canQueryDataBrowserObjectType(objectType: { operations?: string[] }) {
   return (
     objectType.operations === undefined ||
     hasKnowledgeNetworkRecordOperation(objectType, "query_data")

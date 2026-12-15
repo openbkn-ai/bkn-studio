@@ -15,6 +15,7 @@ import {
 } from "@/framework/request/precision-safe-json";
 import type { EvalCaseDefinition } from "./m0-run.service";
 import type { CaseSchema } from "./case-form.service";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 const caseText = (key: string, values?: Record<string, unknown>): string =>
   i18n.t(`knowledgeNetwork.eval.foundation.caseModel.${key}`, {
@@ -42,7 +43,7 @@ export const outputTypes = [
   "observation_only",
 ];
 export const newCriterion = (): CaseCriterion => ({
-  id: crypto.randomUUID(),
+  id: randomUUID(),
   type: "equals",
   path: "$",
   value: "",

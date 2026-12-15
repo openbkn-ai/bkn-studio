@@ -6,10 +6,29 @@
  */
 
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
+import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import type { FilterQueryPath } from "./filter-tree";
 import { isLocalIndexReadable } from "./index-state";
 
 type SourceBlockReason = "indexRequired" | "unknownFilter";
+
+export function isUsableSource(resource: CatalogResource) {
+  return (
+    (resource.category === "table" || resource.category === "index") &&
+    resource.enabled !== false &&
+    resource.status !== "stale" &&
+    resource.lastDiscoverStatus !== "missing" &&
+    hasCatalogResourceOperation(resource, "query_data")
+  );
+}
+
+export function isQueryableTable(table: CatalogResource, catalogId: string) {
+  return table.catalogId === catalogId && table.category === "table" && isUsableSource(table);
+}
+
+export function sqlResourceReference(id: string): string {
+  return "{{" + id + "}}";
+}
 
 /** Fixed filters use the source resource's effective query channel. */
 export function sourceFilterQueryPath(

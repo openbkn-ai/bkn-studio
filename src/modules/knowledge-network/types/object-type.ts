@@ -67,6 +67,7 @@ export type ObjectTypeResourceGroup = {
 };
 
 export type ObjectTypeResourceListQuery = {
+  category?: "table";
   dataSourceId?: string;
   name?: string;
   page?: number;

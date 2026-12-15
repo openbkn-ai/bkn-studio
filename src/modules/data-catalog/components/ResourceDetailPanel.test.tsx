@@ -6,6 +6,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +20,15 @@ const getCatalogResourceMock = vi.hoisted(() => vi.fn());
 const updateCatalogResourceMock = vi.hoisted(() => vi.fn());
 const messageMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
+const writeTextToClipboardMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/framework/compat/clipboard", () => ({
+  writeTextToClipboard: writeTextToClipboardMock,
+}));
+
+vi.mock("@/framework/monaco/MonacoEditor", () => ({
+  MonacoEditor: ({ fallback }: { fallback: ReactNode }) => fallback,
+}));
 
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
   useEntitlementContext: () => ({
@@ -642,10 +652,13 @@ describe("ResourceDetailPanel", () => {
       screen.queryByRole("button", { name: "dataCatalog.resource.editSchemaFields" }),
     ).toBeNull();
     expect(screen.getByText("dataCatalog.resource.logicalViewReadOnly")).toBeTruthy();
-    const sourceMetadata = screen.getByText("dataCatalog.resource.sourceMetadata").parentElement!;
-    expect(within(sourceMetadata).getByText("dataCatalog.resource.originalName")).toBeTruthy();
-    expect(within(sourceMetadata).getByText("dataCatalog.resource.sourceObjectType")).toBeTruthy();
+    const dataSources = screen.getByRole("heading", {
+      name: "dataCatalog.resource.viewDataSources",
+    }).parentElement!;
+    expect(within(dataSources).getByText("dataCatalog.resource.viewSourcesEmpty")).toBeVisible();
     for (const label of [
+      "originalName",
+      "sourceObjectType",
       "originalDescription",
       "schemaName",
       "sourcePrimaryKeys",
@@ -654,11 +667,11 @@ describe("ResourceDetailPanel", () => {
       "sourceIndexCount",
       "sourceForeignKeyCount",
     ]) {
-      expect(within(sourceMetadata).queryByText(`dataCatalog.resource.${label}`)).toBeNull();
+      expect(within(dataSources).queryByText(`dataCatalog.resource.${label}`)).toBeNull();
     }
   });
 
-  it("places a derived view source in source metadata and its filter after fields", () => {
+  it("lists the derived view's data source and places its filter after fields", () => {
     render(
       <MemoryRouter>
         <ResourceDetailPanel
@@ -692,9 +705,16 @@ describe("ResourceDetailPanel", () => {
 
     expect(screen.queryByText("dataCatalog.resource.viewDefinition")).toBeNull();
     expect(screen.getByRole("button", { name: "dataCatalog.viewEditor.edit" })).toBeTruthy();
-    const sourceMetadata = screen.getByText("dataCatalog.resource.sourceMetadata").parentElement!;
-    expect(within(sourceMetadata).getByText("dataCatalog.resource.viewSource")).toBeTruthy();
-    expect(within(sourceMetadata).getByRole("button", { name: "source-orders" })).toBeTruthy();
+    const dataSources = screen.getByRole("heading", {
+      name: "dataCatalog.resource.viewDataSources",
+    }).parentElement!;
+    const source = within(within(dataSources).getByRole("listitem"));
+    expect(source.getByRole("link", { name: "source-orders" })).toHaveAttribute(
+      "href",
+      "/data-catalog/resource/source-orders",
+    );
+    expect(source.getAllByText("source-orders")).toHaveLength(1);
+    expect(source.getByRole("button", { name: "dataCatalog.resource.copyValue" })).toBeVisible();
     const filterHeading = screen.getByText("dataCatalog.resource.viewFixedFilter");
     const fieldsHeading = screen.getByText("dataCatalog.resource.schemaSection");
     expect(filterHeading.parentElement).not.toBe(fieldsHeading.parentElement);
@@ -912,6 +932,180 @@ describe("ResourceDetailPanel", () => {
     });
     expect(getCatalogResourceMock).toHaveBeenCalledWith(resource.id);
     expect(await screen.findByText("server description")).toBeTruthy();
+  });
+
+  it("lists source names with their copyable IDs and keeps unreadable sources visible", () => {
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "query",
+            logicalViewDefinition: {
+              queryFormat: "sql",
+              query: "SELECT o.id FROM {{orders}} o JOIN {{customers}} c ON o.id = c.id",
+            },
+            sourceResources: [{ id: "orders", name: "Renamed orders" }, { id: "customers" }],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const dataSources = screen.getByRole("heading", {
+      name: "dataCatalog.resource.viewDataSources",
+    }).parentElement!;
+    const sourceList = within(dataSources).getByRole("list");
+    const items = within(sourceList).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    const orders = within(items[0]);
+    expect(orders.getByRole("link", { name: "Renamed orders" })).toHaveAttribute(
+      "href",
+      "/data-catalog/resource/orders",
+    );
+    expect(orders.getByText("orders", { selector: "code" })).toBeVisible();
+    fireEvent.click(orders.getByRole("button", { name: "dataCatalog.resource.copyValue" }));
+    expect(writeTextToClipboardMock).toHaveBeenCalledWith("orders");
+    const customers = within(items[1]);
+    expect(customers.getByText("customers", { selector: "code" })).toBeVisible();
+    expect(customers.queryByRole("link")).not.toBeInTheDocument();
+    expect(customers.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dataCatalog.viewEditor.edit" })).toBeVisible();
+    expect(screen.queryByText("dataCatalog.resource.viewFixedFilter")).not.toBeInTheDocument();
+    expect(getCatalogResourceMock).not.toHaveBeenCalled();
+  });
+
+  it("renders JOIN sources, keys, projections, and scoped filters without a definition text box", () => {
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "composite",
+            sourceResources: [{ id: "orders", name: "Orders" }, { id: "customers" }],
+            logicalViewDefinition: {
+              composite: {
+                id: "orders-join",
+                type: "left_join",
+                left: {
+                  id: "left",
+                  type: "resource",
+                  resource_id: "orders",
+                  columns: [{ source_field: "id", output_field: "order_id" }],
+                },
+                right: {
+                  id: "right",
+                  type: "resource",
+                  resource_id: "customers",
+                  columns: [{ source_field: "name", output_field: "customer_name" }],
+                  filter_condition: { field: "enabled", operation: "==", value: true },
+                },
+                on: [{ left_field: "buyer_id", right_field: "customer_id" }],
+                filter_condition: { field: "order_id", operation: ">", value: 7 },
+              },
+            },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const config = "dataCatalog.viewEditor.composite";
+    const detail = within(screen.getByRole("region", { name: `${config}.definition` }));
+    expect(detail.getByText("LEFT JOIN")).toBeVisible();
+    expect(detail.queryByRole("textbox")).not.toBeInTheDocument();
+    const sources = within(
+      detail.getByRole("list", { name: "dataCatalog.resource.viewDataSources" }),
+    );
+    const [left, right] = sources.getAllByRole("listitem");
+    expect(within(left).getByRole("link", { name: "Orders" })).toHaveAttribute(
+      "href",
+      "/data-catalog/resource/orders",
+    );
+    fireEvent.click(within(left).getByRole("button", { name: "dataCatalog.resource.copyValue" }));
+    expect(writeTextToClipboardMock).toHaveBeenCalledWith("orders");
+    expect(within(right).getByText("customers", { selector: "code" })).toBeVisible();
+    expect(within(right).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(within(right).getByText(`${config}.sourceFilter`));
+    expect(within(right).getAllByText("enabled")[0]).toBeVisible();
+
+    const keys = within(detail.getByRole("table", { name: `${config}.joinKeys` }));
+    expect(keys.getByRole("row", { name: "buyer_id = customer_id" })).toBeVisible();
+    const mapping = within(detail.getByRole("table", { name: `${config}.outputMappings` }));
+    expect(mapping.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual([
+      "order_id",
+      "customer_name",
+    ]);
+    fireEvent.click(detail.getByText(`${config}.resultFilter`));
+    expect(detail.getByText("7")).toBeVisible();
+  });
+
+  it("aligns UNION fields by position across multiple source branches", () => {
+    const inputs = ["orders", "archive", "recent"].map((resourceId, index) => ({
+      id: `node-${index + 1}`,
+      type: "resource" as const,
+      resource_id: resourceId,
+      columns: [{ source_field: `${resourceId}_id`, output_field: "order_id" }],
+    }));
+
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "composite",
+            logicalViewDefinition: { composite: { id: "union", type: "union_all", inputs } },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const config = "dataCatalog.viewEditor.composite";
+    const detail = within(screen.getByRole("region", { name: `${config}.definition` }));
+    expect(detail.getByText("UNION ALL")).toBeVisible();
+    const table = within(detail.getByRole("table", { name: `${config}.outputMappings` }));
+    expect(table.getAllByRole("columnheader")).toHaveLength(4);
+    const row = table.getByRole("row", { name: "order_id orders_id archive_id recent_id" });
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["orders_id", "archive_id", "recent_id"]);
+    expect(detail.queryByRole("table", { name: `${config}.joinKeys` })).not.toBeInTheDocument();
+  });
+
+  it("shows the saved query format and SQL verbatim to a reader who cannot edit", () => {
+    const sql = "-- saved order query\nSELECT o.id\n  FROM {{orders}} AS o\nWHERE o.total > 0;\n";
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit={false}
+          catalog={null}
+          resource={{
+            ...resource,
+            category: "logical_view",
+            logicalType: "query",
+            operations: ["view_detail"],
+            logicalViewDefinition: { queryFormat: "sql", query: sql },
+            sourceResources: [{ id: "orders", name: "Renamed orders" }],
+          }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("dataCatalog.viewEditor.queryFormat SQL")).toBeVisible();
+    expect(
+      screen.getByLabelText("dataCatalog.viewEditor.sqlMode", { selector: "pre" }).textContent,
+    ).toBe(sql);
+    expect(screen.queryByRole("button", { name: "dataCatalog.viewEditor.edit" })).toBeNull();
   });
 
   it("places logic view statistics and their update time in four equal columns", () => {

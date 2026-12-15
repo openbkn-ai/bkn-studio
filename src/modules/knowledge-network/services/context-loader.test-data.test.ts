@@ -17,6 +17,7 @@ import {
   buildTestData,
   opSupportsTestData,
   pickQueryableObjectType,
+  synthesizeOp,
   type KnDetail,
   type KnObjectType,
 } from "@/modules/knowledge-network/services/context-loader.service";
@@ -43,22 +44,78 @@ const detail = (
 });
 
 describe("opSupportsTestData", () => {
-  it("covers the data ops and none the extension does not provide", () => {
-    expect(opSupportsTestData("query_object_instance")).toBe(true);
-    expect(opSupportsTestData("run_sql")).toBe(false);
-    expect(opSupportsTestData("search_schema")).toBe(true);
-    expect(opSupportsTestData("get_kn_detail")).toBe(true);
-    expect(opSupportsTestData("query_instance_subgraph")).toBe(true);
-    expect(opSupportsTestData("query_metric")).toBe(false);
-    expect(opSupportsTestData("search_capabilities")).toBe(false);
-    expect(opSupportsTestData("get_action_info")).toBe(false);
+  // #450: a fixed list left every tool without a local op (search_instance, run_cypher, ...)
+  // without the button, and each new backend tool needed another entry.
+  it("covers every operation, including tools only the deployment reports", () => {
+    for (const id of ["query_object_instance", "search_schema", "run_sql", "search_instance"]) {
+      expect(opSupportsTestData(id)).toBe(true);
+    }
+    expect(opSupportsTestData("a_tool_added_later")).toBe(true);
+  });
+
+  it("leaves the interaction lifecycle tools alone", () => {
+    expect(opSupportsTestData("bkn_start_interaction")).toBe(false);
+    expect(opSupportsTestData("bkn_finish_interaction")).toBe(false);
   });
 });
 
-describe("opSupportsTestData with an extension", () => {
+describe("test data for operations without a hand-built body", () => {
+  const network = detail(
+    [ot("plain", ["x"]), { ...ot("material", ["code"], "res_m"), name: "Material" }],
+    [{ id: "grp_supply" }],
+  );
+  const reported = (name: string, properties: Record<string, unknown>, required: string[]) =>
+    synthesizeOp({ name, inputSchema: { type: "object", properties, required } });
+
+  it("fills search_instance with this network's id and a name it can recall", () => {
+    const op = reported(
+      "search_instance",
+      { kn_id: { type: "string" }, query: { type: "string" } },
+      ["kn_id", "query"],
+    );
+    const fill = buildTestData(op, "mcp", "kn_demo", network, null, null);
+    expect(JSON.parse(fill.body)).toEqual({ kn_id: "kn_demo", query: "Material" });
+    expect(fill.note).toContain("Filled kn_id, query");
+  });
+
+  it("fills run_cypher with Cypher over a queryable object type", () => {
+    const op = reported("run_cypher", { kn_id: { type: "string" }, query: { type: "string" } }, [
+      "kn_id",
+      "query",
+    ]);
+    const fill = buildTestData(op, "mcp", "kn_demo", network, null, null);
+    expect(JSON.parse(fill.body).query).toBe("MATCH (n:`material`) RETURN count(*) AS total");
+  });
+
+  it("replaces id fields only with values of the declared kind", () => {
+    const op = reported(
+      "explore_subgraph",
+      {
+        kn_id: { type: "string" },
+        source_object_type_id: { type: "string" },
+        concept_groups: { type: "array", items: { type: "string" } },
+        path_length: { type: "integer" },
+      },
+      ["kn_id", "source_object_type_id", "concept_groups", "path_length"],
+    );
+    const body = JSON.parse(buildTestData(op, "mcp", "kn_demo", network, null, null).body);
+    expect(body.source_object_type_id).toBe("material");
+    expect(body.concept_groups).toEqual(["grp_supply"]);
+    expect(typeof body.path_length).toBe("number");
+  });
+
+  it("keeps the example and says so when nothing comes from the network", () => {
+    const op = reported("describe_native_tool", { name: { type: "string" } }, ["name"]);
+    const fill = buildTestData(op, "mcp", "kn_demo", network, null, null);
+    expect(Object.keys(JSON.parse(fill.body) as Record<string, unknown>)).toEqual(["name"]);
+    expect(fill.note).toBe("No field to fill from this network");
+  });
+});
+
+describe("test data with an extension", () => {
   afterEach(() => resetExtensionsForTesting());
 
-  it("covers the operations the extension fills", () => {
+  it("keeps offering the operations the extension fills", () => {
     resetExtensionsForTesting();
     registerExtension({
       id: "test-fill",

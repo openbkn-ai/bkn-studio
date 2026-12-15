@@ -381,7 +381,8 @@ blockquote {
   margin-left: auto;
 }
 
-.console-theme-toggle {
+.console-theme-toggle,
+.console-topbar-icon-button {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -402,14 +403,16 @@ blockquote {
     transform 0.2s ease;
 }
 
-.console-theme-toggle:hover {
+.console-theme-toggle:hover,
+.console-topbar-icon-button:hover {
   border-color: var(--color-primary-border);
   background: var(--color-hover);
   color: var(--color-accent-primary);
   transform: translateY(-1px);
 }
 
-.console-theme-toggle:focus-visible {
+.console-theme-toggle:focus-visible,
+.console-topbar-icon-button:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }

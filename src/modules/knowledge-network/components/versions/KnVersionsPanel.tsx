@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
-import { versionNotesText } from "@/framework/extension/registry";
+import { extensionSlot, versionNotesText } from "@/framework/extension/registry";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { KnDiffModal } from "@/modules/knowledge-network/components/versions/KnDiffModal";
 import {
@@ -74,6 +74,7 @@ export function KnVersionsPanel({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { message, modal } = useAppServices();
+  const VersionSourceLink = extensionSlot("WorkspaceVersionSourceLink");
   const [versions, setVersions] = useState<KnVersion[]>([]);
   const [events, setEvents] = useState<KnVersionEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -184,6 +185,9 @@ export function KnVersionsPanel({
         const readable = record.status !== "purged";
         return (
           <Space size={0} wrap>
+            {VersionSourceLink && readable && record.source ? (
+              <VersionSourceLink networkId={networkId} source={record.source} />
+            ) : null}
             {readable ? (
               <Button
                 onClick={() => {

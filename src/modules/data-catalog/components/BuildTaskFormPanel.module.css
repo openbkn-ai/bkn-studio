@@ -581,262 +581,53 @@
   line-height: 1.45;
 }
 
-.launchModePanel {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-}
-
-.launchModeHead {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: none;
-}
-
-.launchModeGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
-  gap: 10px;
-  width: 100%;
-}
-
-.launchModeGrid:has(> :only-child) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.modeCard {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 96px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
-  text-align: left;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    background 0.15s ease;
-}
-
-.modeCardSelectable {
-  flex-direction: row;
-  align-items: stretch;
-  gap: 10px;
-  padding: 12px 14px;
-  cursor: pointer;
-}
-
-.modeCardSelectable:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.modeCardActive {
-  border-color: #2e68ff;
-  background: var(--color-hover);
-  box-shadow: inset 0 0 0 1px #2e68ff;
-}
-
-.modeCardHeader {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.modeCardHeader:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.modeCardRadio {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border: 2px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-bg-surface);
-}
-
-.modeCardRadioChecked {
-  border-color: #2e68ff;
-  box-shadow: inset 0 0 0 3px var(--color-bg-surface);
-  background: #2e68ff;
-}
-
-.modeCardText {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.modeCardTitle {
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
-.modeCardActive .modeCardTitle {
-  color: var(--color-text-link);
-}
-
-.modeCardDesc {
-  display: block;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.modeCardExtra {
-  display: grid;
-  gap: 0;
-  position: absolute;
-  bottom: 12px;
-  left: 50px;
-  right: 16px;
-  z-index: 1;
-  padding: 0;
-  border-top: 0;
-  background: transparent;
-}
-
-.modeCardExtraHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.modeCardExtraLabel {
-  flex-shrink: 0;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.modeCardExtraHint {
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 1.35;
-  text-align: right;
-}
-
-.executeSegment {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
-}
-
-.executeSegmentBtn {
-  padding: 7px 12px;
-  border: 0;
-  border-right: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  cursor: pointer;
-}
-
-.executeSegmentBtn:last-child {
-  border-right: 0;
-}
-
-.executeSegmentBtn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.executeSegmentBtnActive {
-  background: var(--color-primary-100);
-  color: var(--color-text-link);
-  box-shadow: inset 0 -2px 0 #2e68ff;
-}
-
+.launchBuildRow,
+.launchBuildMethods,
 .executeRadioGroup {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  align-items: center;
+  gap: 8px 16px;
   min-width: 0;
-  padding-top: 0;
+}
+
+.launchMethodLabel {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .executeRadio {
-  display: flex;
-  flex: none;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
+  min-height: 32px;
+  color: var(--color-text-primary);
   cursor: pointer;
-}
-
-.executeRadioActive {
-  color: var(--color-text-link);
 }
 
 .executeRadio input {
   flex: none;
   margin: 0;
-}
-
-.executeRadio span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.executeRadio b {
-  color: var(--color-text-primary);
-  font-size: 13px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.executeRadio small {
-  display: none;
+  accent-color: var(--color-text-link);
 }
 
 .executeRadio:has(input:disabled) {
+  color: var(--color-text-tertiary);
   cursor: not-allowed;
-  opacity: 0.55;
+}
+
+.launchBuildButton {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .executeInlineHint {
-  flex: 1 1 240px;
-  min-width: 0;
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-.launchActionBar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0 -16px -16px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-bg-layout);
 }
 
 .modeChoiceStack {
@@ -951,14 +742,6 @@
   line-height: 1.4;
 }
 
-.launchControls :global(.ant-radio-wrapper) {
-  align-items: flex-start;
-}
-
-.launchControls :global(.ant-radio) {
-  margin-top: 3px;
-}
-
 @media (max-width: 900px) {
   .configMetaGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -986,8 +769,7 @@
   .modeGrid,
   .modelGrid,
   .configOverview,
-  .resourceDefaultsGrid,
-  .launchModeGrid {
+  .resourceDefaultsGrid {
     grid-template-columns: 1fr;
   }
 

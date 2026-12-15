@@ -26,6 +26,7 @@ import { buildAuthorizationRequestURL } from "@/framework/auth/oauth";
 import { authorizeInOAuthPopup } from "@/framework/auth/oauth-popup";
 import { createPendingRequest } from "@/framework/request/pending-request";
 import type { EvalRuleKind, EvalTemplateRule } from "./types";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 export type RunCaseCounts = {
   total: number;
@@ -769,7 +770,7 @@ export async function runEvalRunPlanNow(
   confirm: ConfirmRunAuthorization,
 ): Promise<M0Run> {
   const endpoint = `${runPlanBase(networkId)}/${encodeURIComponent(planId)}/run`;
-  const request = { idempotency_key: crypto.randomUUID() };
+  const request = { idempotency_key: randomUUID() };
   return createRunWithBackgroundAuthorization(endpoint, request, request, confirm, true);
 }
 

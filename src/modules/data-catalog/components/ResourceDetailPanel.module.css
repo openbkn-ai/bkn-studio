@@ -236,6 +236,57 @@
   padding: 0 4px;
 }
 
+.viewSourcesCard {
+  container: view-sources / inline-size;
+}
+
+.viewSources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container view-sources (width >= 520px) {
+  .viewSources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container view-sources (width >= 780px) {
+  .viewSources {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.viewSource {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-divider);
+}
+
+.viewSource .textLink {
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
+.viewSource code {
+  color: var(--color-text-secondary);
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.viewSource .textLink code {
+  color: inherit;
+}
+
 .resourceTag {
   margin-inline-end: 0 !important;
   border-color: var(--color-primary-border);

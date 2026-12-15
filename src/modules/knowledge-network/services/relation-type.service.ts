@@ -48,6 +48,7 @@ import {
   wait,
 } from "@/modules/knowledge-network/services/shared/runtime";
 import { normalizeRelationDeclarations } from "@/modules/knowledge-network/utils/relation-declarations";
+import { randomUUID } from "@/framework/compat/random-uuid";
 
 /** What a mock save stores: the declarations it edits, or the ones the relation had. */
 function withMockDeclarations(
@@ -125,7 +126,10 @@ function persistMockRelationTypeMappingBundle(
   removeMockRelationTypeResourceMappings(networkId, relationTypeId);
 }
 
-export async function listKnowledgeNetworkRelationTypes(networkId: string) {
+export async function listKnowledgeNetworkRelationTypes(
+  networkId: string,
+  options: { skipErrorToast?: boolean } = {},
+) {
   if (useMock) {
     return wait(
       (mockRelationTypes[networkId] ?? []).map((item) => ({
@@ -146,6 +150,7 @@ export async function listKnowledgeNetworkRelationTypes(networkId: string) {
         offset: 0,
         sort: "update_time",
       },
+      skipErrorToast: options.skipErrorToast,
     },
   );
 
@@ -322,7 +327,7 @@ export async function createKnowledgeNetworkRelationType(
       (item) => item.id === input.targetObjectTypeId,
     );
     const nextItem: KnowledgeNetworkRelationTypeRecord = {
-      id: input.id?.trim() || crypto.randomUUID(),
+      id: input.id?.trim() || randomUUID(),
       name: input.name,
       description: input.description,
       color: input.color,

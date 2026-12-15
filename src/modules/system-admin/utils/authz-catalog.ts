@@ -12,9 +12,7 @@
 import { extensionSlot } from "@/framework/extension/registry";
 import { resourceTypeLabel } from "@/modules/system-admin/utils/resource-catalog";
 
-export const AUTHZ_OBJECT_TYPES = [
-  "catalog",
-  "knowledge_base",
+const KNOWLEDGE_NETWORK_OBJECT_TYPES = [
   "knowledge_network",
   "concept_group",
   "object_type",
@@ -23,6 +21,16 @@ export const AUTHZ_OBJECT_TYPES = [
   "metric",
   "risk_type",
 ] as const;
+
+export const AUTHZ_OBJECT_TYPES = [
+  "catalog",
+  "knowledge_base",
+  ...KNOWLEDGE_NETWORK_OBJECT_TYPES,
+] as const;
+
+export function supportsKnowledgeNetworkDeny(type: string) {
+  return (KNOWLEDGE_NETWORK_OBJECT_TYPES as readonly string[]).includes(type);
+}
 
 /** Types whose concrete instances can currently be listed and selected for a new object grant. */
 export const AUTHZ_OBJECT_PICKER_TYPES = [

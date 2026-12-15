@@ -783,7 +783,7 @@ export async function listObjectGrantsForObject(
   };
 }
 
-/** Replaces one grantee's operation set on this object. An empty set revokes, as with the admin write. */
+/** Replaces the caller's source-scoped operation set. Use stable grant IDs to clear the set. */
 export async function upsertObjectGrantForObject(input: ObjectGrantInput): Promise<void> {
   if (useMock) {
     await upsertObjectGrant(input);
@@ -807,7 +807,7 @@ export async function upsertObjectGrantForObject(input: ObjectGrantInput): Promi
   await http.post("/safe/v1/me/object-grants", payload);
 }
 
-/** Removes one grantee's access to this object entirely. Idempotent server-side. */
+/** Revokes one source identified by its stable grant ID. */
 export async function revokeObjectGrantForObject(grantId: string): Promise<void> {
   if (useMock) {
     await revokeObjectGrant(grantId);

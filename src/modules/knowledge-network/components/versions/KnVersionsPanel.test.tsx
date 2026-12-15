@@ -107,6 +107,49 @@ describe("KnVersionsPanel", () => {
     resetExtensionsForTesting();
   });
 
+  it("shows the source project for each readable release using its own version metadata", async () => {
+    registerExtension({
+      capability: "project",
+      id: "project",
+      slots: {
+        WorkspaceVersionSourceLink: ({ source }) =>
+          source?.project_id ? (
+            <a href={`/projects/${source.project_id}`}>{source.project_id}</a>
+          ) : null,
+      },
+    });
+    listVersions.mockResolvedValue({
+      items: [
+        {
+          status: "running",
+          version: 3,
+          source: { type: "bkn-project", project_id: "project-new" },
+        },
+        {
+          status: "history",
+          version: 2,
+          source: { type: "bkn-project", project_id: "project-old" },
+        },
+        {
+          status: "purged",
+          version: 1,
+          source: { type: "bkn-project", project_id: "project-removed" },
+        },
+      ],
+      total: 3,
+    });
+    renderPanel({});
+    expect(await screen.findByRole("link", { name: "project-new" })).toHaveAttribute(
+      "href",
+      "/projects/project-new",
+    );
+    expect(screen.getByRole("link", { name: "project-old" })).toHaveAttribute(
+      "href",
+      "/projects/project-old",
+    );
+    expect(screen.queryByRole("link", { name: "project-removed" })).not.toBeInTheDocument();
+  });
+
   it("shows version and event notes as the installed extension words them", async () => {
     registerExtension({
       capability: "project",

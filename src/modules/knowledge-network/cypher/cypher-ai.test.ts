@@ -5,14 +5,21 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setRequestEntitlementSnapshot } from "@/framework/entitlement/entitlement-context";
 import {
   BknAgentExecutionError,
   getExecution,
   startExecution,
   type ExecutionEvent,
 } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
+
+import {
+  recordKnVersioning,
+  resetKnVersionContextForTests,
+  setKnVersionView,
+} from "@/modules/knowledge-network/services/shared/kn-version-context";
 
 import {
   CYPHER_GENERATION_AGENT_ID,
@@ -58,9 +65,12 @@ function stream(events: ExecutionEvent[]) {
 }
 
 beforeEach(() => {
+  resetKnVersionContextForTests();
   vi.mocked(startExecution).mockReset();
   vi.mocked(getExecution).mockReset();
 });
+
+afterEach(() => setRequestEntitlementSnapshot(null));
 
 describe("extractCypherQuery", () => {
   it("keeps a complete query, RETURN and LIMIT included, from the last fence", () => {
@@ -83,6 +93,21 @@ describe("extractCypherQuery", () => {
 
 describe("generateCypher", () => {
   it("runs the built-in Cypher Agent and returns its query with the thread to continue", async () => {
+    setRequestEntitlementSnapshot({
+      capabilities: [],
+      edition: "professional",
+      extensions: [],
+      features: [],
+      licensed: true,
+      limits: {},
+      state: "valid",
+    });
+    recordKnVersioning(
+      params.knId,
+      { enabled: true, full_history: false, previous_version: 1, running_version: 2 },
+      ["modify"],
+    );
+    setKnVersionView(params.knId, "draft");
     const tools: string[] = [];
     stream([
       { type: "meta", runId: "run-1", threadId: "thread-1" },
@@ -111,6 +136,7 @@ describe("generateCypher", () => {
     expect(request.agentId).toBe(CYPHER_GENERATION_AGENT_ID);
     expect(CYPHER_GENERATION_AGENT_ID).toBe("cypher_generation");
     expect(request.knId).toBe("supply");
+    expect(request.context).toEqual({ kn_version: "draft" });
     expect(request.threadId).toBeUndefined();
   });
 

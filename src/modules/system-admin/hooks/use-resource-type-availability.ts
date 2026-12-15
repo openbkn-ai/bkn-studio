@@ -17,12 +17,17 @@ import { useCapability } from "@/framework/entitlement/use-entitlement";
  * it bkn-safe cannot list them, so the type is not offered at all.
  */
 const KNOWLEDGE_BASE = "knowledge_base";
+const WORKSHOP_APP = "workshop_app";
 
 /** Whether a resource type may be offered in authorization editors right now. */
 export function useResourceTypeAvailability(): (type: string) => boolean {
   const knowledgeBase = useCapability(CAPABILITIES.KNOWLEDGE_BASE) === "available";
+  const workshop = useCapability(CAPABILITIES.WORKSHOP) === "available";
   return useCallback(
-    (type: string) => (type !== KNOWLEDGE_BASE || knowledgeBase) && authzResourceTypeProvided(type),
-    [knowledgeBase],
+    (type: string) =>
+      (type !== KNOWLEDGE_BASE || knowledgeBase) &&
+      (type !== WORKSHOP_APP || workshop) &&
+      authzResourceTypeProvided(type),
+    [knowledgeBase, workshop],
   );
 }

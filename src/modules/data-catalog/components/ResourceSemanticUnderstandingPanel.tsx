@@ -5,19 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { DeleteOutlined, EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  Checkbox,
-  Dropdown,
-  Form,
-  InputNumber,
-  Modal,
-  Select,
-  Space,
-  type MenuProps,
-} from "antd";
-import type { ColumnsType, TableProps } from "antd/es/table";
+import { EllipsisOutlined, PlusOutlined } from "@ant-design/icons";
+import { Alert, Checkbox, Dropdown, Form, InputNumber, Modal, Select, type MenuProps } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -34,6 +24,11 @@ import {
   SemanticTaskAppliedTag,
   SemanticTaskStatusTag,
 } from "@/modules/data-catalog/components/SemanticTaskPresentation";
+import {
+  TaskManagementToolbar,
+  type TaskFilterValues,
+} from "@/shared/task-management/TaskManagementToolbar";
+import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
 import {
   createResourceSemanticUnderstandingTask,
   deleteSemanticUnderstandingTask,
@@ -329,35 +324,20 @@ export function ResourceSemanticUnderstandingPanel({
     });
   };
 
-  const sortOrderOf = (key: "create_time" | "finish_time") =>
-    sort === key ? (direction === "asc" ? "ascend" : "descend") : null;
-  const handleTableChange: TableProps<SemanticUnderstandingTaskSummary>["onChange"] = (
-    _pagination,
-    filters,
-    sorter,
-    extra,
-  ) => {
-    if (extra.action === "filter") {
-      setApplyModeFilter(filters.applyMode?.[0] as string | undefined);
-      setStatusFilter(
-        (filters.status ?? []).map(String) as SemanticUnderstandingTaskSummary["status"][],
-      );
-      setAppliedFilter(
-        filters.applied?.[0] === undefined ? undefined : filters.applied[0] === "true",
-      );
-      setSelectedKeys([]);
-      setPage(1);
-      return;
-    }
-    if (extra.action !== "sort") return;
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single?.columnKey || !single.order) {
-      setSort("create_time");
-      setDirection("desc");
-    } else {
-      setSort(single.columnKey as "create_time" | "finish_time");
-      setDirection(single.order === "ascend" ? "asc" : "desc");
-    }
+  const handleFiltersChange = (filters: TaskFilterValues) => {
+    setApplyModeFilter(filters.applyMode?.[0] as string | undefined);
+    setStatusFilter(
+      (filters.status ?? []).map(String) as SemanticUnderstandingTaskSummary["status"][],
+    );
+    const applied = filters.applied?.[0];
+    setAppliedFilter(applied === undefined ? undefined : applied === "true");
+    setSelectedKeys([]);
+    setPage(1);
+  };
+
+  const handleSortChange = (field: string, order: "asc" | "desc") => {
+    setSort(field as typeof sort);
+    setDirection(order);
     setSelectedKeys([]);
     setPage(1);
   };
@@ -435,7 +415,6 @@ export function ResourceSemanticUnderstandingPanel({
       title: t("dataCatalog.task.finishedAt"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("finish_time"),
       render: formatTime,
     },
     {
@@ -444,7 +423,6 @@ export function ResourceSemanticUnderstandingPanel({
       title: t("dataCatalog.task.createTime"),
       width: 180,
       sorter: true,
-      sortOrder: sortOrderOf("create_time"),
       render: formatTime,
     },
     {
@@ -508,51 +486,38 @@ export function ResourceSemanticUnderstandingPanel({
             {summaryPresentation.label}
           </strong>
         </div>
-        <Space>
-          {canManageTasks ? (
-            <AppButton
-              icon={<PlusOutlined />}
-              type="primary"
-              onClick={() => {
-                setLanguageOverride(undefined);
-                setOpen(true);
-              }}
-            >
-              {t("dataCatalog.semanticWorkspace.create")}
-            </AppButton>
-          ) : null}
-          <AppButton
-            icon={<ReloadOutlined />}
-            onClick={() => void Promise.all([loadPage(page, pageSize), loadSummary()])}
-          >
-            {t("common.refresh")}
-          </AppButton>
-          {canManageTasks ? (
-            <AppButton
-              danger
-              disabled={batchDeleteTargets.length === 0}
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-            >
-              {batchDeleteTargets.length > 0
-                ? `${t("dataCatalog.task.batchDelete")} (${batchDeleteTargets.length})`
-                : t("dataCatalog.task.batchDelete")}
-            </AppButton>
-          ) : null}
-        </Space>
+        <AppButton
+          icon={<PlusOutlined />}
+          type="primary"
+          onClick={() => {
+            setLanguageOverride(undefined);
+            setOpen(true);
+          }}
+        >
+          {t("dataCatalog.semanticWorkspace.create")}
+        </AppButton>
       </section>
+      <TaskManagementToolbar
+        batchDeleteCount={batchDeleteTargets.length}
+        columns={columns}
+        direction={direction}
+        onBatchDelete={handleBatchDelete}
+        onFilterChange={handleFiltersChange}
+        onRefresh={() => void Promise.all([loadPage(page, pageSize), loadSummary()])}
+        onSortChange={handleSortChange}
+        sort={sort}
+      />
       {error ? (
         <Alert message={error} showIcon type="error" />
       ) : (
         <TableSurface className={styles.tableSurface}>
           <AppTable
-            columns={columns}
+            columns={getTaskTableColumns(columns, sort, direction)}
             dataSource={tasks}
             locale={{
               emptyText: <EmptyStatePanel title={t("dataCatalog.semanticWorkspace.empty")} />,
             }}
             loading={loading}
-            onChange={handleTableChange}
             pagination={false}
             rowKey="id"
             rowSelection={

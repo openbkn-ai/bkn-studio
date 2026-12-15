@@ -420,6 +420,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
   const viewportRef = useRef<HTMLDivElement>(null);
   const viewHandleRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const propertyHandleRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const fieldRequest = useRef(0);
 
   const [viewFields, setViewFields] = useState<ObjectTypeResourceField[]>([]);
   const [selectedViewId, setSelectedViewId] = useState(dataSource?.id ?? "");
@@ -511,7 +512,10 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
 
   const filteredProperties = useMemo(() => {
     const alignedLayout = buildMappingAlignedLayout(viewFields, dataProperties);
-    const filteredByMapping = applyMappingFilter(alignedLayout.propertyRows, mappingFilter);
+    const filteredByMapping = applyMappingFilter(
+      alignedLayout.propertyRows,
+      fieldsFailedId ? "all" : mappingFilter,
+    );
     const fieldByName = new Map(viewFields.map((field) => [field.name, field]));
     const mappedFieldByPropertyName = new Map(
       dataProperties
@@ -524,9 +528,9 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
       filteredByMapping,
       propertySearch,
       mappedFieldByPropertyName,
-      fieldSearch,
+      fieldsFailedId ? "" : fieldSearch,
     );
-  }, [dataProperties, fieldSearch, mappingFilter, propertySearch, viewFields]);
+  }, [dataProperties, fieldSearch, fieldsFailedId, mappingFilter, propertySearch, viewFields]);
 
   const visibleViewFieldNames = useMemo(
     () => new Set(filteredViewFields.map((row) => row.item.name)),
@@ -570,6 +574,9 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
     (nextProperties: ObjectTypeDataProperty[], nextDataSource?: ObjectTypeDataSource) => {
       const resolvedDataSource = nextDataSource ?? dataSource;
       const resourceReplaced = resolvedDataSource?.id !== dataSource?.id;
+      if (fieldsFailedId && !resourceReplaced) {
+        return;
+      }
       const normalized = keepLocked(
         dataProperties,
         nextProperties,
@@ -598,7 +605,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
         dataSource: resolvedDataSource,
       });
     },
-    [dataProperties, dataSource, lockedNames, onChange, primaryKeyLocked],
+    [dataProperties, dataSource, fieldsFailedId, lockedNames, onChange, primaryKeyLocked],
   );
 
   const clearPendingViewField = useCallback(() => {
@@ -628,27 +635,38 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
   // so: not an empty table, and nothing is mapped against fields that are not known.
   const loadViewFields = useCallback(
     async (viewId: string) => {
+      const request = ++fieldRequest.current;
       if (!viewId) {
         setViewFields([]);
+        setFieldsFailedId(null);
         return;
       }
       try {
-        setViewFields(await readViewFields(viewId));
+        const fields = await readViewFields(viewId);
+        if (request !== fieldRequest.current) return;
+        setViewFields(fields);
         setFieldsFailedId(null);
       } catch {
+        if (request !== fieldRequest.current) return;
         setViewFields([]);
+        setPendingViewField(null);
         setFieldsFailedId(viewId);
       }
     },
     [readViewFields],
   );
 
+  const invalidateFieldRequest = useCallback(() => {
+    fieldRequest.current++;
+  }, []);
+
   useEffect(() => {
     if (dataSource?.id) {
       setSelectedViewId(dataSource.id);
-      void loadViewFields(dataSource.id);
     }
-  }, [dataSource?.id, loadViewFields]);
+    void loadViewFields(dataSource?.id ?? "");
+    return invalidateFieldRequest;
+  }, [dataSource?.id, invalidateFieldRequest, loadViewFields]);
 
   const recalculateConnections = useCallback(() => {
     const canvas = canvasRef.current;
@@ -825,6 +843,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
       setAlertMessage(t("knowledgeNetwork.objectTypeReplaceResourceFieldsFailed"));
       return;
     }
+    invalidateFieldRequest();
     setSelectedViewId(view.id);
     setViewFields(filteredFields);
     setFieldsFailedId(null);
@@ -1468,6 +1487,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
 
       <div className={styles.mappingToolbar}>
         <Segmented<MappingFilter>
+          disabled={Boolean(fieldsFailedId)}
           onChange={(value) => setMappingFilter(value)}
           options={mappingFilterOptions}
           value={mappingFilter}
@@ -1574,7 +1594,9 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                     className={styles.panelTitle}
                     text={selectedResource?.name ?? t("knowledgeNetwork.objectTypeResource")}
                   />
-                  <span className={styles.panelCount}>{viewFields.length}</span>
+                  <span className={styles.panelCount}>
+                    {fieldsFailedId ? "—" : viewFields.length}
+                  </span>
                 </div>
                 <div className={styles.panelActions}>
                   {viewFields.length > 0 ? (
@@ -1716,7 +1738,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                   <span className={styles.panelCount}>{validProperties.length}</span>
                 </div>
                 <div className={styles.panelActions}>
-                  {addLocked ? null : (
+                  {addLocked || fieldsFailedId ? null : (
                     <Dropdown menu={dataPanelAddMenuConfig} trigger={["click"]}>
                       <PlusOutlined
                         aria-label={t("knowledgeNetwork.objectTypeAddDataProperty")}
@@ -1724,7 +1746,11 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                       />
                     </Dropdown>
                   )}
-                  <Dropdown menu={dataPanelMoreMenuConfig} trigger={["click"]}>
+                  <Dropdown
+                    disabled={Boolean(fieldsFailedId)}
+                    menu={dataPanelMoreMenuConfig}
+                    trigger={["click"]}
+                  >
                     <EllipsisOutlined
                       aria-label={t("knowledgeNetwork.objectTypeMorePropertyActions")}
                       className={styles.panelActionIcon}
@@ -1760,6 +1786,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                         connectionId !== null && selectedConnectionId === connectionId;
                       const isDimmed = Boolean(selectedConnectionId) && isMapped && !isSelected;
                       const showSectionDivider =
+                        !fieldsFailedId &&
                         mappingFilter === "all" &&
                         row.section === "unmapped" &&
                         (index === 0 || filteredProperties[index - 1]?.section === "mapped");
@@ -1781,7 +1808,11 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                             ]
                               .filter(Boolean)
                               .join(" ")}
-                            onClick={() => handlePropertyClick(property, isMapped)}
+                            onClick={
+                              fieldsFailedId
+                                ? undefined
+                                : () => handlePropertyClick(property, isMapped)
+                            }
                           >
                             <span
                               className={`${styles.panelHandle} ${styles.panelHandleLeft}`}
@@ -1803,7 +1834,16 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                                     className={styles.itemTechNameText}
                                     text={property.name || "-"}
                                   />
-                                  {isBroken && property.mappedField ? (
+                                  {fieldsFailedId && property.mappedField ? (
+                                    <span
+                                      className={styles.itemTechNameText}
+                                      data-testid="saved-mapping-field"
+                                    >
+                                      {t("knowledgeNetwork.objectTypeSavedMappingField", {
+                                        field: property.mappedField.name,
+                                      })}
+                                    </span>
+                                  ) : isBroken && property.mappedField ? (
                                     <Tooltip
                                       title={t("knowledgeNetwork.objectTypeMappingBrokenHint", {
                                         field: property.mappedField.name,
@@ -1839,7 +1879,10 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
                                   <BookOutlined className={styles.infoKeyIconPrimary} />
                                 ) : null}
                               </div>
-                              <div className={styles.itemIconsActions}>
+                              <div
+                                className={styles.itemIconsActions}
+                                hidden={Boolean(fieldsFailedId)}
+                              >
                                 <Tooltip title={t("knowledgeNetwork.objectTypeEditDataProperty")}>
                                   <EditOutlined
                                     className={styles.rowActionIcon}

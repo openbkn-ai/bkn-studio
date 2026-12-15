@@ -32,7 +32,7 @@ import {
   Tooltip,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useCallback, useEffect, useMemo, useState, type Key } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -42,7 +42,7 @@ import { RequireEdition } from "@/framework/entitlement/RequireEdition";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { hasPermissions } from "@/framework/permission/has-permissions";
-import { extractRequestErrorMessage } from "@/framework/request/error-message";
+import { extractRequestErrorMessage, readErrorDetails } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { GrantableRolePicker, GrantableUserPicker } from "@/modules/system-admin";
 import { AuthorizationRegistryFailureAlert } from "@/modules/system-admin/components/AuthorizationRegistryFailureAlert";
@@ -84,11 +84,12 @@ import {
   upsertObjectGrantForObject,
 } from "@/modules/system-admin/services/authz.service";
 import type { AdminUser } from "@/modules/system-admin/types/admin";
-import type { GrantRecord, ObjectGrant } from "@/modules/system-admin/types/authz";
+import type { GrantEffect, GrantRecord, ObjectGrant } from "@/modules/system-admin/types/authz";
 import { HIDDEN_INSTANCE_OPS } from "@/modules/system-admin/utils/authz-catalog";
 import {
   canManageGrantSource,
   grantCreatorUserId,
+  isDelegatedSelfViewDeny,
   isDelegateProtectedGrant,
   isRoleGrantSubject,
   isSelfAuthorizeLockout,
@@ -204,12 +205,18 @@ export function ObjectTypeAuthorizationScene() {
   const [detail, setDetail] = useState<ObjectTypeDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [baseLoading, setBaseLoading] = useState(true);
+  const [baseLoadError, setBaseLoadError] = useState<string>();
+  const [loadedBaseRef, setLoadedBaseRef] = useState<string>();
+  const activeBaseRef = useRef(objectTypeRef);
+  const baseRequestId = useRef(0);
+  const baseReady = !baseLoading && loadedBaseRef === objectTypeRef;
   const [baseBusy, setBaseBusy] = useState(false);
   const [objectGrants, setObjectGrants] = useState<ObjectGrant[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<GrantableRole[]>([]);
   const [candidateUserId, setCandidateUserId] = useState<string>();
   const [candidateSubjectType, setCandidateSubjectType] = useState<"user" | "role">("user");
+  const [candidateEffect, setCandidateEffect] = useState<GrantEffect>("allow");
   const [candidateOperations, setCandidateOperations] = useState<string[]>([]);
   const [sourceAccessorId, setSourceAccessorId] = useState<string>();
   const [activeTab, setActiveTab] = useState<AuthorizationTab>(
@@ -230,33 +237,48 @@ export function ObjectTypeAuthorizationScene() {
 
   const loadBase = useCallback(
     async (signal?: AbortSignal) => {
+      if (activeBaseRef.current !== objectTypeRef) return;
+      const requestId = ++baseRequestId.current;
+      const isCurrent = () =>
+        !signal?.aborted &&
+        activeBaseRef.current === objectTypeRef &&
+        baseRequestId.current === requestId;
       setBaseLoading(true);
+      setBaseLoadError(undefined);
       try {
         const [grantResult, roleResult] = await Promise.all([
           listObjectGrantsForObject("object_type", objectTypeRef),
           listGrantableRolesForObject("object_type", objectTypeRef).catch(() => null),
         ]);
-        if (signal?.aborted) {
-          return;
-        }
+        if (!isCurrent()) return;
         setObjectGrants(grantResult.grants);
         setUsers(grantResult.accounts);
         setRoles(roleResult ?? []);
+        setLoadedBaseRef(objectTypeRef);
       } catch (error) {
-        void message.error(extractRequestErrorMessage(error));
+        if (!isCurrent()) return;
+        setLoadedBaseRef(undefined);
+        setObjectGrants([]);
+        setUsers([]);
+        setRoles([]);
+        setCandidateUserId(undefined);
+        setCandidateOperations([]);
+        setBaseLoadError(extractRequestErrorMessage(error));
       } finally {
-        if (!signal?.aborted) {
-          setBaseLoading(false);
-        }
+        if (isCurrent()) setBaseLoading(false);
       }
     },
-    [message, objectTypeRef],
+    [objectTypeRef],
   );
 
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    activeBaseRef.current = objectTypeRef;
     setLoading(true);
+    setCandidateUserId(undefined);
+    setCandidateOperations([]);
+    setCandidateEffect("allow");
     void getKnowledgeNetworkObjectTypeDetail(networkId, objectTypeId)
       .then((result) => {
         if (!cancelled) {
@@ -278,7 +300,7 @@ export function ObjectTypeAuthorizationScene() {
       cancelled = true;
       controller.abort();
     };
-  }, [loadBase, message, networkId, objectTypeId]);
+  }, [loadBase, message, networkId, objectTypeId, objectTypeRef]);
 
   const selectedSubject = useMemo<PropertyGrantSubject | null>(
     () => (subjectId ? { id: subjectId, type: subjectType } : null),
@@ -671,6 +693,7 @@ export function ObjectTypeAuthorizationScene() {
 
   const canGrant = networkAuthorized || isAdminGrantor;
   const canRevoke = networkAuthorized || isAdminRevoker;
+  const canEditBaseDraft = baseReady && !baseBusy && canGrant;
   const canManageUserPropertyGrants = networkAuthorized || canWriteUserRowFilters;
   const canManageSelectedPropertySubject =
     subjectType === "user" ? canManageUserPropertyGrants : canUseRoleSubjects;
@@ -686,15 +709,17 @@ export function ObjectTypeAuthorizationScene() {
   );
   const candidateRequirements = useMemo(
     () =>
-      baseOps.flatMap((requirement) => {
-        const dependents = baseOps.filter(
-          (operation) =>
-            candidateOperations.includes(operation.key) &&
-            operation.requires.includes(requirement.key),
-        );
-        return dependents.length ? [{ dependents, requirement }] : [];
-      }),
-    [baseOps, candidateOperations],
+      candidateEffect === "deny"
+        ? []
+        : baseOps.flatMap((requirement) => {
+            const dependents = baseOps.filter(
+              (operation) =>
+                candidateOperations.includes(operation.key) &&
+                operation.requires.includes(requirement.key),
+            );
+            return dependents.length ? [{ dependents, requirement }] : [];
+          }),
+    [baseOps, candidateEffect, candidateOperations],
   );
 
   const isProtectedBaseGrant = (grant: ObjectGrant) =>
@@ -717,6 +742,7 @@ export function ObjectTypeAuthorizationScene() {
   const candidateManagedSources = managedObjectGrantSources({
     authoritySource: candidateAuthoritySource,
     createdBy: runtimeConfig.currentUser.id,
+    effect: candidateEffect,
     grant: candidateGrant,
   });
   const candidateManagedOperations = new Set(
@@ -741,13 +767,31 @@ export function ObjectTypeAuthorizationScene() {
       managedObjectGrantOperations({
         authoritySource: candidateAuthoritySource,
         createdBy: runtimeConfig.currentUser.id,
+        effect: candidateEffect,
         grant,
+      }),
+    );
+  };
+
+  const selectCandidateEffect = (effect: GrantEffect) => {
+    setCandidateEffect(effect);
+    setCandidateOperations(
+      managedObjectGrantOperations({
+        authoritySource: candidateAuthoritySource,
+        createdBy: runtimeConfig.currentUser.id,
+        effect,
+        grant: candidateGrant,
       }),
     );
   };
 
   const toggleCandidateOperation = (operationKey: string) => {
     setCandidateOperations((current) => {
+      if (candidateEffect === "deny") {
+        return current.includes(operationKey)
+          ? current.filter((operation) => operation !== operationKey)
+          : [...current, operationKey];
+      }
       if (current.includes(operationKey)) {
         const requiredBySelection = baseOps.some(
           (operation) =>
@@ -766,32 +810,46 @@ export function ObjectTypeAuthorizationScene() {
   const handleAddBaseUser = async () => {
     if (
       !candidateUserId ||
-      !candidateOperations.length ||
+      (!candidateOperations.length && !canClearCandidate) ||
       !candidateHasChanges ||
+      !canEditBaseDraft ||
       candidateWriteLocked ||
-      !detail ||
-      !canGrant
+      !detail
     ) {
       return;
     }
     setBaseBusy(true);
     try {
-      await upsertObjectGrantForObject({
-        accessorId: candidateUserId,
-        accessorType: candidateSubjectType,
-        effect: "allow",
-        objId: objectTypeRef,
-        objName: detail.name,
-        objSub: networkId,
-        objType: "object_type",
-        operations: candidateOperations,
-      });
+      if (candidateOperations.length) {
+        await upsertObjectGrantForObject({
+          accessorId: candidateUserId,
+          accessorType: candidateSubjectType,
+          effect: candidateEffect,
+          objId: objectTypeRef,
+          objName: detail.name,
+          objSub: networkId,
+          objType: "object_type",
+          operations: candidateOperations,
+        });
+      } else {
+        await revokeObjectGrantsForObject(candidateManagedSources.map((source) => source.grantId));
+      }
       setCandidateUserId(undefined);
       setCandidateOperations([]);
       await loadBase();
-      void message.success(t("systemAdmin.objectGrants.toast.granteeAdded"));
+      void message.success(
+        t(
+          candidateOperations.length
+            ? "systemAdmin.objectGrants.toast.grantSaved"
+            : "systemAdmin.objectGrants.toast.revoked",
+        ),
+      );
     } catch (error) {
-      void message.error(extractRequestErrorMessage(error));
+      void message.error(
+        isDelegatedSelfViewDeny(readErrorDetails(error))
+          ? t("systemAdmin.objectGrants.selfViewDenyBlocked")
+          : extractRequestErrorMessage(error),
+      );
     } finally {
       setBaseBusy(false);
     }
@@ -804,6 +862,7 @@ export function ObjectTypeAuthorizationScene() {
         !source.inherited &&
         source.policySource !== "role_permission" &&
         canManageGrantSource({
+          allowDelegatedDeny: true,
           currentUserId: runtimeConfig.currentUser.id,
           isPlatformAuthzAdmin: isPlatformAuthzRevoker,
           source,
@@ -812,8 +871,16 @@ export function ObjectTypeAuthorizationScene() {
         Boolean(source.grantId),
     );
 
+  const revocableCandidateIds = new Set(
+    candidateGrant ? revocableSourcesForGrant(candidateGrant).map((source) => source.grantId) : [],
+  );
+  const canClearCandidate =
+    canRevoke &&
+    candidateManagedSources.length > 0 &&
+    candidateManagedSources.every((source) => revocableCandidateIds.has(source.grantId));
+
   const deleteBaseGrant = (grant: ObjectGrant) => {
-    if (!canRevoke || isProtectedBaseGrant(grant)) {
+    if (!baseReady || !canRevoke || isProtectedBaseGrant(grant)) {
       return;
     }
     const sources = revocableSourcesForGrant(grant);
@@ -821,12 +888,20 @@ export function ObjectTypeAuthorizationScene() {
       return;
     }
     const grantee = grantGranteeLabel(grant, directoryUser(grant.accessorId));
+    const denyCount = sources.filter((source) => source.effect === "deny").length;
     void modal.confirm({
       cancelText: t("common.cancel"),
-      content: t("systemAdmin.objectGrants.deleteGrantConfirm", {
-        count: sources.length || grant.operations.length,
-        name: grantee || t("systemAdmin.objectGrants.granteeUnresolved"),
-      }),
+      content: t(
+        denyCount
+          ? "systemAdmin.objectGrants.deleteGrantWithDenyConfirm"
+          : "systemAdmin.objectGrants.deleteGrantConfirm",
+        {
+          allowCount: sources.length - denyCount,
+          count: sources.length,
+          denyCount,
+          name: grantee || t("systemAdmin.objectGrants.granteeUnresolved"),
+        },
+      ),
       okButtonProps: { danger: true },
       okText: t("systemAdmin.objectGrants.deleteGrant"),
       onOk: async () => {
@@ -904,7 +979,7 @@ export function ObjectTypeAuthorizationScene() {
   };
 
   const handleDeleteSource = (source: GrantSourceRow) => {
-    if (!sourceGrant || !canRevoke || isProtectedBaseGrant(sourceGrant)) {
+    if (!baseReady || !sourceGrant || !canRevoke || isProtectedBaseGrant(sourceGrant)) {
       return;
     }
     const blockingDependents = blockingDependentsForSource(source);
@@ -913,6 +988,7 @@ export function ObjectTypeAuthorizationScene() {
       source.inherited ||
       source.policySource === "role_permission" ||
       !canManageGrantSource({
+        allowDelegatedDeny: true,
         currentUserId: runtimeConfig.currentUser.id,
         isPlatformAuthzAdmin: isPlatformAuthzRevoker,
         source,
@@ -1029,6 +1105,7 @@ export function ObjectTypeAuthorizationScene() {
         const blockingDependents = blockingDependentsForSource(source);
         const protectedGrant = sourceGrant ? isProtectedBaseGrant(sourceGrant) : true;
         const deleteDisabled =
+          !baseReady ||
           baseBusy ||
           !canRevoke ||
           protectedGrant ||
@@ -1036,6 +1113,7 @@ export function ObjectTypeAuthorizationScene() {
           source.inherited ||
           source.policySource === "role_permission" ||
           !canManageGrantSource({
+            allowDelegatedDeny: true,
             currentUserId: runtimeConfig.currentUser.id,
             isPlatformAuthzAdmin: isPlatformAuthzRevoker,
             source,
@@ -1185,7 +1263,8 @@ export function ObjectTypeAuthorizationScene() {
       render: (_value, grant) => {
         const protectedGrant = isProtectedBaseGrant(grant);
         const hasRevocableSource = revocableSourcesForGrant(grant).length > 0;
-        const deleteDisabled = baseBusy || !canRevoke || protectedGrant || !hasRevocableSource;
+        const deleteDisabled =
+          !baseReady || baseBusy || !canRevoke || protectedGrant || !hasRevocableSource;
         return (
           <div className={styles.grantActions}>
             <AppButton
@@ -1234,6 +1313,16 @@ export function ObjectTypeAuthorizationScene() {
         </div>
       </div>
 
+      {baseLoadError ? (
+        <Alert
+          action={<AppButton onClick={() => void loadBase()}>{t("common.retry")}</AppButton>}
+          description={baseLoadError}
+          message={t("common.requestFailed")}
+          showIcon
+          type="error"
+        />
+      ) : null}
+
       <section className={styles.baseGrantComposer}>
         <header className={styles.baseGrantComposerHead}>
           <strong>{t("systemAdmin.objectGrants.newGrantTitle")}</strong>
@@ -1252,6 +1341,7 @@ export function ObjectTypeAuthorizationScene() {
             </label>
             <Segmented
               block
+              disabled={!canEditBaseDraft}
               onChange={(value) => {
                 setCandidateSubjectType(value as "user" | "role");
                 setCandidateUserId(undefined);
@@ -1274,6 +1364,7 @@ export function ObjectTypeAuthorizationScene() {
             {candidateSubjectType === "user" ? (
               <GrantableUserPicker
                 ariaLabel={t("systemAdmin.objectGrants.grantUserLabel")}
+                disabled={!canEditBaseDraft}
                 id="object-type-grant-user"
                 initialUsers={users}
                 onChange={selectCandidateSubject}
@@ -1285,6 +1376,7 @@ export function ObjectTypeAuthorizationScene() {
             ) : (
               <GrantableRolePicker
                 ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
+                disabled={!canEditBaseDraft}
                 id="object-type-grant-user"
                 initialRoles={roles}
                 onChange={selectCandidateSubject}
@@ -1296,12 +1388,28 @@ export function ObjectTypeAuthorizationScene() {
             )}
           </div>
           <div className={styles.baseGrantOperationsField}>
+            <Segmented
+              aria-label={t("systemAdmin.objectGrants.effectLabel")}
+              disabled={!canEditBaseDraft}
+              onChange={selectCandidateEffect}
+              options={[
+                { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
+                { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
+              ]}
+              value={candidateEffect}
+            />
             <div className={styles.baseGrantFieldHead}>
               <div className={styles.baseGrantStepTitle} id="base-grant-operations-label">
                 <span aria-hidden className={styles.baseGrantStepIndex}>
                   2
                 </span>
-                <span>{t("systemAdmin.objectGrants.grantOperationsLabel")}</span>
+                <span>
+                  {t(
+                    candidateEffect === "deny"
+                      ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
+                      : "systemAdmin.objectGrants.grantOperationsLabel",
+                  )}
+                </span>
                 <small className={styles.baseGrantOperationCount}>
                   {t("systemAdmin.objectGrants.selectedOperationCount", {
                     selected: candidateOperations.length,
@@ -1311,7 +1419,11 @@ export function ObjectTypeAuthorizationScene() {
               </div>
               <div>
                 <AppButton
-                  disabled={catalogLoading || candidateOperations.length === baseOps.length}
+                  disabled={
+                    !canEditBaseDraft ||
+                    catalogLoading ||
+                    candidateOperations.length === baseOps.length
+                  }
                   onClick={() => setCandidateOperations(baseOps.map((operation) => operation.key))}
                   size="small"
                   type="link"
@@ -1319,7 +1431,7 @@ export function ObjectTypeAuthorizationScene() {
                   {t("systemAdmin.objectGrants.selectAllOperations")}
                 </AppButton>
                 <AppButton
-                  disabled={catalogLoading || !candidateOperations.length}
+                  disabled={!canEditBaseDraft || catalogLoading || !candidateOperations.length}
                   onClick={() => setCandidateOperations([])}
                   size="small"
                   type="link"
@@ -1346,7 +1458,7 @@ export function ObjectTypeAuthorizationScene() {
                       className={
                         selected ? styles.baseGrantOperationSelected : styles.baseGrantOperation
                       }
-                      disabled={catalogLoading}
+                      disabled={!canEditBaseDraft || catalogLoading}
                       onClick={() => toggleCandidateOperation(operation.key)}
                       type="button"
                     >
@@ -1370,29 +1482,38 @@ export function ObjectTypeAuthorizationScene() {
                     : candidateWriteLocked
                       ? "systemAdmin.objectGrants.delegateLocked"
                       : !candidateOperations.length
-                        ? "systemAdmin.objectGrants.grantNeedsOperation"
+                        ? canClearCandidate
+                          ? "systemAdmin.objectGrants.grantClearReady"
+                          : candidateEffect === "deny"
+                            ? "systemAdmin.objectGrants.grantNeedsDeniedOperation"
+                            : "systemAdmin.objectGrants.grantNeedsOperation"
                         : !candidateHasChanges
                           ? "systemAdmin.objectGrants.grantNoChanges"
-                          : "systemAdmin.objectGrants.grantReady",
-                  { count: candidateOperations.length },
+                          : candidateEffect === "deny"
+                            ? "systemAdmin.objectGrants.grantSetReady"
+                            : "systemAdmin.objectGrants.grantReady",
+                  {
+                    count: candidateOperations.length,
+                    effect: t(`systemAdmin.objectGrants.effect.${candidateEffect}`),
+                  },
                 )}
               </span>
             </div>
             <AppButton
               disabled={
                 !candidateUserId ||
-                !candidateOperations.length ||
+                (!candidateOperations.length && !canClearCandidate) ||
                 !candidateHasChanges ||
+                !canEditBaseDraft ||
                 candidateWriteLocked ||
-                catalogLoading ||
-                !canGrant
+                catalogLoading
               }
               icon={<PlusOutlined />}
               loading={baseBusy}
               onClick={() => void handleAddBaseUser()}
               type="primary"
             >
-              {t("systemAdmin.objectGrants.addGrant")}
+              {t("systemAdmin.objectGrants.saveGrant")}
             </AppButton>
           </footer>
         </div>

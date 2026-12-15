@@ -578,8 +578,8 @@ export function HomeScene() {
                         {action.showDetails !== false ? (
                           <Tooltip
                             autoAdjustOverflow
+                            classNames={{ root: styles.actionDetailsTooltip }}
                             color="var(--color-bg-surface)"
-                            overlayClassName={styles.actionDetailsTooltip}
                             placement="left"
                             title={
                               <div className={styles.actionTooltipContent}>

@@ -104,12 +104,15 @@ export const dataCatalogRoutes: RouteObject[] = [
   {
     path: "data-catalog/catalog/:catalogId/views/new",
     handle: { console: dataCatalogConsole },
-    element: withRouteLoading("catalog:resource_manage", <ViewEditorPage />),
+    element: withRouteLoading(dataCatalogResourceManagePermission, <ViewEditorPage />),
   },
   {
     path: "data-catalog/resource/:resourceId/edit",
     handle: { console: dataCatalogConsole },
-    element: withRouteLoading("catalog:resource_manage", <ViewEditorPage />),
+    element: withRouteLoading(
+      [dataCatalogResourceManagePermission, "resource:view_detail"],
+      <ViewEditorPage />,
+    ),
   },
   {
     path: "data-catalog/resource/:resourceId",

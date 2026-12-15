@@ -559,9 +559,7 @@ describe("ResourcePreviewPanel", () => {
       expect(toggle).toBeDisabled();
       fireEvent.focus(toggle.closest("span[tabindex]")!);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        category === "table"
-          ? "dataCatalog.preview.queryOriginalAlreadyActive"
-          : "dataCatalog.preview.queryOriginalUnavailable",
+        "dataCatalog.preview.queryOriginalAlreadyActive",
       );
       fireEvent.click(toggle);
       expect(previewCatalogResourceMock).toHaveBeenCalledTimes(1);
@@ -642,6 +640,42 @@ describe("ResourcePreviewPanel", () => {
       expect(previewCatalogResourceMock).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("queries a saved SQL view without requiring derived source metadata", async () => {
+    previewCatalogResourceMock.mockResolvedValue({
+      rows: [{ id: 123 }],
+      total: 1,
+      querySource: "source",
+    });
+    render(
+      <ResourcePreviewPanel
+        active
+        resource={{
+          ...resource,
+          category: "logical_view",
+          logicalType: "query",
+          logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{orders}}" },
+          schema: [{ name: "id", type: "integer" }],
+          sourceResources: [{ id: "orders" }],
+        }}
+      />,
+    );
+    expect(await screen.findByRole("cell", { name: "123" })).toBeVisible();
+    expect(screen.getByText("dataCatalog.preview.dataSourceOriginal")).toBeVisible();
+    const toggle = screen.getByRole("checkbox", {
+      name: "dataCatalog.preview.queryOriginalSource",
+    });
+    expect(toggle).toBeDisabled();
+    fireEvent.focus(toggle.closest("span[tabindex]")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "dataCatalog.preview.queryOriginalAlreadyActive",
+    );
+    expect(previewCatalogResourceMock).toHaveBeenCalledWith(
+      resource.id,
+      expect.not.objectContaining({ ignoreLocalIndex: true }),
+    );
+    expect(screen.queryByText("dataCatalog.preview.invalidViewMetadata")).not.toBeInTheDocument();
+  });
 
   it("reports initial preview failure through the query error and allows an explicit retry", async () => {
     const failure = Object.assign(new Error("source unavailable"), {
@@ -1848,44 +1882,54 @@ describe("ResourcePreviewPanel", () => {
     expect(screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" })).toBeDisabled();
   });
 
-  it("can read another ordinary preview page with an unknown total and return from an empty page", async () => {
-    const firstPage = {
-      querySource: "source",
-      rows: Array.from({ length: 10 }, (_, index) => ({ id: 101 + index })),
-    };
-    previewCatalogResourceMock
-      .mockReset()
-      .mockImplementation((_id: string, { offset }: { offset: number }) =>
-        Promise.resolve(offset === 0 ? firstPage : { querySource: "source", rows: [] }),
+  it.each([
+    ["table", resource],
+    ["composite view", { ...resource, category: "logical_view", logicalType: "composite" }],
+  ] as const)(
+    "can page through a %s preview with an unknown total",
+    async (_label, previewResource) => {
+      const firstPage = {
+        querySource: "source",
+        rows: Array.from({ length: 10 }, (_, index) => ({ id: 101 + index })),
+      };
+      previewCatalogResourceMock
+        .mockReset()
+        .mockImplementation((_id: string, { offset }: { offset: number }) =>
+          Promise.resolve(offset === 0 ? firstPage : { querySource: "source", rows: [] }),
+        );
+
+      render(
+        <ResourcePreviewPanel
+          active
+          resource={{
+            ...previewResource,
+            columnCount: 1,
+            schema: [{ name: "id", type: "integer" }],
+          }}
+        />,
       );
 
-    render(
-      <ResourcePreviewPanel
-        active
-        resource={{ ...resource, columnCount: 1, schema: [{ name: "id", type: "integer" }] }}
-      />,
-    );
+      expect(await screen.findByRole("cell", { name: "101" })).toBeVisible();
+      const next = screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" });
+      const previous = screen.getByRole("button", { name: "dataCatalog.apiResource.previousPage" });
+      expect(previous).toBeDisabled();
+      expect(next).toBeEnabled();
+      fireEvent.click(next);
 
-    expect(await screen.findByRole("cell", { name: "101" })).toBeVisible();
-    const next = screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" });
-    const previous = screen.getByRole("button", { name: "dataCatalog.apiResource.previousPage" });
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
-    fireEvent.click(next);
+      expect(await screen.findByText("dataCatalog.preview.empty")).toBeVisible();
+      expect(screen.getByText(/dataCatalog\.apiResource\.unknown/)).toBeVisible();
+      expect(next).toBeDisabled();
+      expect(previous).toBeEnabled();
+      fireEvent.click(previous);
 
-    expect(await screen.findByText("dataCatalog.preview.empty")).toBeVisible();
-    expect(screen.getByText(/dataCatalog\.apiResource\.unknown/)).toBeVisible();
-    expect(next).toBeDisabled();
-    expect(previous).toBeEnabled();
-    fireEvent.click(previous);
-
-    expect(await screen.findByRole("cell", { name: "101" })).toBeVisible();
-    expect(previewCatalogResourceMock.mock.calls).toEqual([
-      [resource.id, { limit: 10, offset: 0 }],
-      [resource.id, { limit: 10, offset: 10 }],
-      [resource.id, { limit: 10, offset: 0 }],
-    ]);
-  });
+      expect(await screen.findByRole("cell", { name: "101" })).toBeVisible();
+      expect(previewCatalogResourceMock.mock.calls).toEqual([
+        [resource.id, { limit: 10, offset: 0 }],
+        [resource.id, { limit: 10, offset: 10 }],
+        [resource.id, { limit: 10, offset: 0 }],
+      ]);
+    },
+  );
 
   it("reloads the first ordinary preview page when an empty continuation reports a smaller total", async () => {
     const firstPage = {

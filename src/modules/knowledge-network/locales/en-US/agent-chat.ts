@@ -54,6 +54,7 @@ export const agentChatPart = {
         modelUnavailable: "The model service is temporarily unavailable. Try again later.",
         modelRejected:
           "The model service rejected this request. Check the model configuration or context length.",
+        modelNoAnswer: "The model did not give a usable answer. Try again.",
         withCause: "{{message}}: {{cause}}",
         failed: "Smart Q&A failed. Try again.",
         timeout: "Smart Q&A timed out. Narrow the question and try again.",
@@ -138,9 +139,6 @@ export const agentChatPart = {
         },
       },
     },
-    managedTurns: {
-      loadSummary: "Load knowledge network summary",
-    },
     placeholders: {
       askAgent: "Ask agent, for example: {{suggestion}}",
     },
@@ -149,6 +147,9 @@ export const agentChatPart = {
       send: "Send",
       settings: "Q&A settings",
       validationOnly: "Smart Q&A is for capability validation only, not for production use.",
+      deepThinking: "Deep thinking",
+      deepThinkingHint:
+        "On, the model thinks before every step, for questions that take several steps of reasoning; answers come more slowly. Off, it thinks only while it plans the queries.",
     },
     chatPane: {
       fallbackSuggestions: {
@@ -171,6 +172,11 @@ export const agentChatPart = {
         request: "Request · tools/call → {{name}}",
         error: "Error",
         response: "Response",
+      },
+      knowledgeHits: {
+        rules: "Business rules",
+        terms: "Terms",
+        termAs: "{{matched}} → {{term}}",
       },
       toolGroup: {
         summary: "Called {{count}} tools",

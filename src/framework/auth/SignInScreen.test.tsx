@@ -5,10 +5,11 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SignInScreen } from "@/framework/auth/SignInScreen";
+import { clearStoredTokens, getStoredAccessToken } from "@/framework/auth/token-store";
 
 const oauth = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -76,6 +77,22 @@ describe("SignInScreen auto-redirect gating", () => {
     render(<SignInScreen onDevTokenSaved={vi.fn()} />);
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the token form without auto-redirecting when configured for local development", () => {
+    vi.stubEnv("VITE_DEV_TOKEN_SIGN_IN", "true");
+    try {
+      render(<SignInScreen onDevTokenSaved={vi.fn()} />);
+
+      const accessToken = screen.getByRole("textbox", { name: "Access Token" });
+      expect(oauth.beginAutoLogin).not.toHaveBeenCalled();
+      fireEvent.change(accessToken, { target: { value: "Bearer development-test-token" } });
+      fireEvent.click(screen.getByRole("button", { name: "auth.devTokenSave" }));
+      expect(getStoredAccessToken()).toBe("development-test-token");
+    } finally {
+      clearStoredTokens();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("redirects to hydra on its own when nothing else owns the flow", () => {

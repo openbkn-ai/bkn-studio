@@ -1,0 +1,128 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.definition {
+  display: grid;
+  gap: 12px;
+}
+
+.definition > h3 {
+  margin: 0;
+}
+
+.sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source {
+  min-inline-size: 0;
+  background: var(--color-interface-panel-bg);
+}
+
+.source h4 {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.operation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.operation::before,
+.operation::after {
+  flex: 1;
+  border-block-start: 1px solid var(--color-border);
+  content: "";
+}
+
+.flowArrow,
+.operationName {
+  color: var(--color-text-link);
+}
+
+.operationName {
+  padding: 4px 10px;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-bg-selected);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tableScroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table caption {
+  caption-side: top;
+  padding-block: 0 8px;
+  color: var(--color-text-primary);
+  text-align: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table th,
+.table td {
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--color-divider);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.table thead th {
+  background: var(--color-interface-panel-bg);
+}
+
+.table tbody th,
+.table thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  max-inline-size: 11rem;
+  border-inline-end: 1px solid var(--color-divider);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.table tbody th {
+  background: var(--color-bg-surface);
+  font-weight: 500;
+}
+
+.table code {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+}
+
+.fixedFilter {
+  min-inline-size: 0;
+}
+
+.fixedFilter summary {
+  padding-block: 4px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}

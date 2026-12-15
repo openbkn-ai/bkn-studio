@@ -135,6 +135,43 @@ describe("object-type.service · getObjectTypeSampleData", () => {
     expect(getMock).not.toHaveBeenCalled();
   });
 
+  it("queries instances with every primary-key part as a constant condition", async () => {
+    postMock.mockResolvedValue({ data: { datas: [{ a: 1, b: "x", c: 2 }], total_count: 1 } });
+    const { queryObjectTypeInstances } =
+      await import("@/modules/knowledge-network/services/object-type.service");
+
+    await expect(
+      queryObjectTypeInstances("kn-1", "ot", {
+        condition: {
+          operation: "and",
+          sub_conditions: [
+            { field: "a", operation: "==", value: 1 },
+            { field: "b", operation: "==", value: "x" },
+          ],
+        },
+        limit: 1,
+      }),
+    ).resolves.toEqual({ rows: [{ a: 1, b: "x", c: 2 }], total: 1 });
+    expect(postMock.mock.calls[0][0]).toBe(
+      "/ontology-query/v1/knowledge-networks/kn-1/object-types/ot",
+    );
+    expect(postMock.mock.calls[0][1]).toEqual({
+      condition: {
+        operation: "and",
+        sub_conditions: [
+          { field: "a", operation: "==", value: 1, value_from: "const" },
+          { field: "b", operation: "==", value: "x", value_from: "const" },
+        ],
+      },
+      limit: 1,
+      need_total: true,
+    });
+    expect(postMock.mock.calls[0][2]).toMatchObject({
+      headers: { "Content-Type": "application/json", "X-HTTP-Method-Override": "GET" },
+      params: { kn_version: "draft" },
+    });
+  });
+
   it("loads every object type page by default", async () => {
     const firstPage = Array.from({ length: 100 }, (_, index) => ({
       id: `object-${index}`,

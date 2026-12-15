@@ -17,7 +17,7 @@ import {
   KeyOutlined,
   QuestionCircleOutlined,
 } from "@ant-design/icons";
-import { App, Select, Tooltip } from "antd";
+import { App, Select, Spin, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -44,8 +44,6 @@ import {
   buildTestData,
   narrowTestDataFill,
   exampleBodyText,
-  fetchKnDetailRest,
-  fetchObjectInstances,
   pickQueryableObjectType,
   requestDataAssistantKindOf,
   listMcpCatalog,
@@ -59,8 +57,6 @@ import {
   type ContextLoaderOp,
   type ContextLoaderResponse,
   type KnDetail,
-  type KnObjectType,
-  type KnRelationType,
   type McpProfile,
   type McpToolDef,
 } from "@/modules/knowledge-network/services/context-loader.service";
@@ -72,6 +68,12 @@ import {
   withManagedTurn,
   type BknTurn,
 } from "@/modules/knowledge-network/services/bkn-lifecycle.service";
+import {
+  loadNetworkBrowseData,
+  loadObjectTypeSampleRows,
+  type BrowseObjectType,
+  type BrowseRelationType,
+} from "@/modules/knowledge-network/services/network-browse.service";
 import { AgentChat } from "@/modules/knowledge-network/components/agent-chat/AgentChat";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import { ContextLoaderIntegrationPanel } from "./ContextLoaderIntegrationPanel";
@@ -279,7 +281,7 @@ export function ExperienceScene({
   const toolsSequenceRef = useRef(0);
   const toolsControllerRef = useRef<AbortController | null>(null);
   // Cache current KN schema so filling test data does not refetch every time.
-  const knDetailRef = useRef<{ knId: string; detail: KnDetail } | null>(null);
+  const knDetailRef = useRef<{ networkId: string; detail: KnDetail } | null>(null);
 
   const invalidateRequest = useCallback(() => {
     requestSequenceRef.current += 1;
@@ -323,6 +325,9 @@ export function ExperienceScene({
   );
 
   const knId = network?.slug ?? "";
+  // The bkn-backend id: the network's model and rows are read there, not through Context Loader.
+  const browseNetworkId = network?.id ?? id;
+  const networkName = network?.name;
   const currentKnIdRef = useRef(knId);
   currentKnIdRef.current = knId;
   const env: ContextLoaderEnv = useMemo(() => ({ base, token, knId }), [base, token, knId]);
@@ -603,16 +608,21 @@ export function ExperienceScene({
     fillControllerRef.current = controller;
     setFillingTest(true);
     try {
-      // Schema and sample rows are helper reads over plain REST; only Send Request is a managed call.
+      // Schema and sample rows are product reads as the signed-in user; only Send Request goes to
+      // Context Loader.
       const fill = await (async () => {
-        const detail =
-          knDetailRef.current?.knId === knId
+        const detail: KnDetail =
+          knDetailRef.current?.networkId === browseNetworkId
             ? knDetailRef.current.detail
-            : await fetchKnDetailRest(env, tokenProvider, controller.signal);
+            : {
+                id: knId,
+                name: networkName,
+                ...(await loadNetworkBrowseData(browseNetworkId, controller.signal)),
+              };
         if (fillSequence !== fillSequenceRef.current) return null;
-        knDetailRef.current = { knId, detail };
+        knDetailRef.current = { networkId: browseNetworkId, detail };
 
-        let ot: KnObjectType | null = null;
+        let ot: BrowseObjectType | null = null;
         let sampleRow: Record<string, unknown> | null = null;
         if (op.id === "query_object_instance") {
           ot = pickQueryableObjectType(detail);
@@ -629,6 +639,7 @@ export function ExperienceScene({
             op,
             mode,
             knId,
+            networkId: browseNetworkId,
             env,
             auth: tokenProvider,
             detail,
@@ -642,7 +653,7 @@ export function ExperienceScene({
           return result ? narrowTestDataFill(result, mode, currentTool?.inputSchema) : null;
         }
         if (op.id === "query_object_instance" && ot) {
-          const rows = await fetchObjectInstances(env, ot.id, 1, tokenProvider, controller.signal);
+          const rows = await loadObjectTypeSampleRows(browseNetworkId, ot.id, 1, controller.signal);
           if (fillSequence !== fillSequenceRef.current) return null;
           sampleRow = rows[0] ?? null;
         }
@@ -672,19 +683,19 @@ export function ExperienceScene({
         setFillingTest(false);
       }
     }
-  }, [env, op, mode, knId, message, tokenProvider, t, currentTool]);
+  }, [env, op, mode, knId, browseNetworkId, networkName, message, tokenProvider, t, currentTool]);
 
   // Whether the current op fetches by object type, controlling data-browser fill action visibility.
   const opFillsFromObjectType = op?.id === "query_object_instance";
 
   // Data-browser Fill Test Request action using the selected object type and real sample row.
   const fillTestFromObjectType = useCallback(
-    async (ot: KnObjectType) => {
+    async (ot: BrowseObjectType) => {
       if (!op) return;
       try {
         let sampleRow: Record<string, unknown> | null = null;
         if (op.id === "query_object_instance") {
-          const rows = await fetchObjectInstances(env, ot.id, 1, tokenProvider);
+          const rows = await loadObjectTypeSampleRows(browseNetworkId, ot.id, 1);
           sampleRow = rows[0] ?? null;
         }
         const detail = knDetailRef.current?.detail ?? {
@@ -711,12 +722,12 @@ export function ExperienceScene({
         );
       }
     },
-    [env, op, mode, knId, message, tokenProvider, t, currentTool],
+    [op, mode, knId, browseNetworkId, message, t, currentTool],
   );
 
   // Data-browser relation card fills relation_type_paths for query_instance_subgraph.
   const fillSubgraphFromRelation = useCallback(
-    (rel: KnRelationType) => {
+    (rel: BrowseRelationType) => {
       const path = subgraphPathFor(rel);
       const body =
         mode === "mcp"
@@ -883,13 +894,22 @@ export function ExperienceScene({
       ) : null}
 
       {mode === "agent" ? (
-        <AgentChat
-          key={env.knId}
-          env={env}
-          networkName={network?.name}
-          tokenProvider={tokenProvider}
-          modelTokenProvider={modelTokenProvider}
-        />
+        // Mount the chat once the network is known: it is keyed by the network, so mounting it
+        // with an empty name first would read the network's outline twice.
+        knId ? (
+          <AgentChat
+            key={knId}
+            env={env}
+            networkId={id}
+            networkName={network?.name}
+            tokenProvider={tokenProvider}
+            modelTokenProvider={modelTokenProvider}
+          />
+        ) : (
+          <div className={styles.agentLoading} aria-busy="true">
+            <Spin />
+          </div>
+        )
       ) : (
         <ContextLoaderIntegrationPanel
           mode={mode}
@@ -948,8 +968,7 @@ export function ExperienceScene({
           dataBrowserPanel={
             <DataBrowserPanel
               active={rightTab === "data"}
-              env={env}
-              permissionNetworkId={network?.id ?? id}
+              networkId={browseNetworkId}
               assistantKind={op ? requestDataAssistantKindOf(op.id) : null}
               onFillField={fillBodyField}
               onFillConceptGroup={fillConceptGroup}
@@ -958,7 +977,6 @@ export function ExperienceScene({
                 op?.id === "query_instance_subgraph" ? fillSubgraphFromRelation : undefined
               }
               copy={copy}
-              auth={tokenProvider}
             />
           }
         />

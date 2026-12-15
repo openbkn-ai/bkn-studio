@@ -56,6 +56,13 @@ export const CAPABILITIES = {
   /** 对象指标的定义、版本、发布、绑定、查询与试算。专业档起。 */
   OBJECT_METRICS: "object_metrics",
   /**
+   * 业务知识:知识网络的业务规则(第二步起含术语表),经 Context Loader 交给 Agent。专业档起。
+   *
+   * 页面在企业版前端镜像里,经扩展注册到工作区侧栏的「业务知识」分组;bkn-safe-ee 登记装配表。
+   * 社区构建保留入口与许可提示页。登记表里目前是 planned,发布时再进能力目录(capability-catalog)。
+   */
+  BUSINESS_KNOWLEDGE: "business_knowledge",
+  /**
    * 知识库:接入文件来源,管理内容版本,解析、切片与原文定位。专业档起。
    *
    * 与图探索同一种做法:页面代码在企业版前端镜像里,经 `@/app/extensions/installed` 注册;

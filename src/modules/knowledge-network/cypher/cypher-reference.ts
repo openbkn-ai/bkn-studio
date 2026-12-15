@@ -41,6 +41,7 @@ const EXAMPLES: string[][] = [
     "MATCH (a:ObjectType)<-[r1:RELATION_A]-(b:OtherType)-[r2:RELATION_B]->(c:ThirdType)\nRETURN a, r1, b, r2, c LIMIT 25",
     "MATCH (a:ObjectType)<-[r1:RELATION_A]-(b:OtherType), (b)-[r2:RELATION_B]->(c:ThirdType)\nRETURN a, r1, b, r2, c LIMIT 25",
     "MATCH (a:ObjectType)\nOPTIONAL MATCH (a)<-[:RELATION]-(b:OtherType)\nRETURN a, count(b) AS n LIMIT 25",
+    "MATCH (a:ObjectType)<-[r:RELATION_A|RELATION_B]-(b:OtherType)\nRETURN a, r, b LIMIT 25",
   ],
   [
     "MATCH (a:ObjectType)\nWHERE a.status <> 'closed' AND a.code IN ['A', 'B']\nRETURN a LIMIT 25",

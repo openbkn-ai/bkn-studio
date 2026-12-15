@@ -29,8 +29,18 @@ const currentPermissions = vi.hoisted(() => ({ value: ["catalog:create"] }));
 
 beforeEach(() => {
   currentPermissions.value = ["catalog:create"];
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 vi.mock("@/shared/catalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/catalog")>()),
@@ -127,10 +137,6 @@ vi.mock("@/framework/ui/common/AppTable", () => ({
   },
 }));
 
-vi.mock("@/framework/ui/common/TablePaginationBar", () => ({
-  TablePaginationBar: () => null,
-}));
-
 vi.mock("@/framework/ui/common/TableSurface", () => ({
   TableSurface: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -147,6 +153,7 @@ vi.mock("@/modules/data-connect/services/data-connect.service", () => ({
   testDataConnectRecord: vi.fn(),
 }));
 
+import { formatCatalogTime } from "../utils/format-catalog-time";
 import { DataConnectListScene } from "./DataConnectListScene";
 
 function record(id: string, operations: string[]): DataConnectRecord {
@@ -238,6 +245,153 @@ describe("DataConnectListScene object permissions", () => {
       expect(onOpenDiscovers).toHaveBeenCalledWith("catalog-manager");
       expect(onEdit).toHaveBeenCalledWith("catalog-manager");
     });
+  });
+
+  it("switches layouts without refetching or resetting the filtered page", async () => {
+    listDataConnectRecordsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({
+        items: [record(`catalog-page-${page}`, ["view_detail"])],
+        total: 30,
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <DataConnectListScene defaultConnectorType="postgresql" />
+      </MemoryRouter>,
+    );
+
+    const listOption = screen.getByRole("radio", { name: "dataConnect.view.list" });
+    const cardsOption = screen.getByRole("radio", { name: "dataConnect.view.cards" });
+    expect(listOption).toBeChecked();
+
+    const search = screen.getByPlaceholderText("dataConnect.searchPlaceholder");
+    fireEvent.change(search, { target: { value: "orders" } });
+    await waitFor(() =>
+      expect(listDataConnectRecordsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ connectorType: "postgresql", keyword: "orders", page: 1 }),
+        { skipErrorToast: true },
+      ),
+    );
+    fireEvent.click(screen.getByTitle("2"));
+    expect(await screen.findByTestId("record-catalog-page-2")).toBeInTheDocument();
+    listDataConnectRecordsMock.mockClear();
+
+    fireEvent.click(cardsOption);
+
+    const cards = screen.getByRole("list", { name: "dataConnect.title" });
+    expect(cardsOption).toBeChecked();
+    expect(within(cards).getByRole("button", { name: "catalog-page-2" })).toBeInTheDocument();
+    expect(screen.queryByTestId("record-catalog-page-2")).not.toBeInTheDocument();
+
+    fireEvent.click(listOption);
+
+    expect(listOption).toBeChecked();
+    expect(screen.queryByRole("list", { name: "dataConnect.title" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("record-catalog-page-2")).toBeInTheDocument();
+    expect(search).toHaveValue("orders");
+    expect(listDataConnectRecordsMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTitle("3"));
+    expect(await screen.findByTestId("record-catalog-page-3")).toBeInTheDocument();
+    expect(listDataConnectRecordsMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        connectorType: "postgresql",
+        keyword: "orders",
+        page: 3,
+        pageSize: 10,
+      }),
+      { skipErrorToast: true },
+    );
+  });
+
+  it("requests the selected sort from page one and shows that time in the card view", async () => {
+    const createTime = Date.UTC(2026, 0, 10, 12);
+    const updateTime = Date.UTC(2026, 4, 20, 9);
+    listDataConnectRecordsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({
+        items: [{ ...record(`catalog-page-${page}`, ["view_detail"]), createTime, updateTime }],
+        total: 30,
+      }),
+    );
+
+    const { container } = render(
+      <MemoryRouter>
+        <DataConnectListScene />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("record-catalog-page-1");
+    expect(listDataConnectRecordsMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ direction: "asc", sort: "name" }),
+      { skipErrorToast: true },
+    );
+
+    const cardsOption = screen.getByRole("radio", { name: "dataConnect.view.cards" });
+    fireEvent.click(cardsOption);
+    const cards = screen.getByRole("list", { name: "dataConnect.title" });
+    expect(within(cards).getByText("dataConnect.updateTime")).toBeInTheDocument();
+    expect(within(cards).getByText(formatCatalogTime(updateTime))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("2"));
+    expect(
+      await within(cards).findByRole("button", { name: "catalog-page-2" }),
+    ).toBeInTheDocument();
+    listDataConnectRecordsMock.mockClear();
+
+    const sort = screen.getByRole("combobox", { name: "dataConnect.sort.label" });
+    fireEvent.mouseDown(sort);
+    fireEvent.click(await screen.findByRole("option", { name: "dataConnect.sort.createOldest" }));
+
+    expect(
+      await within(cards).findByRole("button", { name: "catalog-page-1" }),
+    ).toBeInTheDocument();
+    expect(listDataConnectRecordsMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ direction: "asc", page: 1, sort: "create_time" }),
+      { skipErrorToast: true },
+    );
+    expect(within(cards).getByText("dataConnect.createTime")).toBeInTheDocument();
+    expect(within(cards).getByText(formatCatalogTime(createTime))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "dataConnect.view.list" }));
+    expect(screen.getByTestId("record-catalog-page-1")).toBeInTheDocument();
+    expect(within(container).getByText("dataConnect.sort.createOldest")).toBeInTheDocument();
+    expect(listDataConnectRecordsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the chosen card view when the scene is opened again", async () => {
+    const scene = (
+      <MemoryRouter>
+        <DataConnectListScene />
+      </MemoryRouter>
+    );
+    const firstView = render(scene);
+    await screen.findByTestId("record-catalog-view-only");
+    fireEvent.click(screen.getByRole("radio", { name: "dataConnect.view.cards" }));
+    firstView.unmount();
+
+    render(scene);
+    expect(screen.getByRole("radio", { name: "dataConnect.view.cards" })).toBeChecked();
+    expect(await screen.findByRole("list", { name: "dataConnect.title" })).toBeInTheDocument();
+  });
+
+  it("keeps details and actions gated by record permissions in the card view", async () => {
+    const onOpenDetail = vi.fn();
+    render(
+      <MemoryRouter>
+        <DataConnectListScene onEdit={onEdit} onOpenDetail={onOpenDetail} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("record-catalog-summary-only");
+    fireEvent.click(screen.getByRole("radio", { name: "dataConnect.view.cards" }));
+
+    const cards = screen.getByRole("list", { name: "dataConnect.title" });
+    const [viewOnly, summaryOnly, manager] = within(cards).getAllByRole("listitem");
+    expect(within(summaryOnly).getByText("catalog-summary-only")).toBeInTheDocument();
+    expect(within(summaryOnly).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(viewOnly).queryByRole("button", { name: "common.edit" })).not.toBeInTheDocument();
+    fireEvent.click(within(viewOnly).getByRole("button", { name: "catalog-view-only" }));
+    expect(onOpenDetail).toHaveBeenCalledExactlyOnceWith("catalog-view-only");
+    fireEvent.click(within(manager).getByRole("button", { name: "common.edit" }));
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith("catalog-manager");
   });
 
   it.each([
@@ -407,6 +561,32 @@ describe("DataConnectListScene object permissions", () => {
 
     expect(await screen.findByTestId("record-catalog-refreshed")).toBeInTheDocument();
     expect(listDataConnectRecordsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads the last valid connection page after the total shrinks", async () => {
+    const first = record("first-page-connection", ["view_detail"]);
+    const last = record("last-page-connection", ["view_detail"]);
+    listDataConnectRecordsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({ items: [page === 1 ? first : last], total: 11 }),
+    );
+    render(
+      <MemoryRouter>
+        <DataConnectListScene defaultConnectorType="postgresql" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTitle("2"));
+    await screen.findByTestId("record-last-page-connection");
+    listDataConnectRecordsMock
+      .mockResolvedValueOnce({ items: [], total: 10 })
+      .mockResolvedValue({ items: [first], total: 10 });
+
+    fireEvent.click(screen.getByRole("button", { name: /common\.refresh$/ }));
+
+    expect(await screen.findByTestId("record-first-page-connection")).toBeVisible();
+    expect(listDataConnectRecordsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ connectorType: "postgresql", page: 1, pageSize: 10 }),
+      { skipErrorToast: true },
+    );
   });
 
   it("keeps the active search and connector filter when refreshing connections", async () => {

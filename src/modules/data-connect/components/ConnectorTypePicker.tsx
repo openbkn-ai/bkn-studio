@@ -24,32 +24,11 @@ import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import { atLeast, type Edition } from "@/framework/entitlement/edition";
 import { useEntitlementContext } from "@/framework/entitlement/use-entitlement";
 import { AppButton } from "@/framework/ui/common/AppButton";
-import apiLogo from "@/modules/data-connect/assets/connectors/api.svg";
-import dorisLogo from "@/modules/data-connect/assets/connectors/doris.svg";
-import hanaLogo from "@/modules/data-connect/assets/connectors/hana.png";
-import mariadbLogo from "@/modules/data-connect/assets/connectors/mariadb.png";
-import mysqlLogo from "@/modules/data-connect/assets/connectors/mysql.png";
-import opensearchLogo from "@/modules/data-connect/assets/connectors/opensearch.png";
-import oracleLogo from "@/modules/data-connect/assets/connectors/oracle.png";
-import postgresqlLogo from "@/modules/data-connect/assets/connectors/postgresql.png";
-import sqlserverLogo from "@/modules/data-connect/assets/connectors/sqlserver.png";
 import type { DataConnectConnectorType } from "@/modules/data-connect/types/data-connect";
 
-import styles from "./ConnectorTypePicker.module.css";
+import { ConnectorLogo } from "./ConnectorLogo";
 
-// Database logos use pinned DBeaver assets; HTTP API uses an original OpenBKN icon.
-// Unknown types keep the generic icon.
-const CONNECTOR_LOGOS = new Map([
-  ["doris", dorisLogo],
-  ["hana", hanaLogo],
-  ["http", apiLogo],
-  ["mariadb", mariadbLogo],
-  ["mysql", mysqlLogo],
-  ["opensearch", opensearchLogo],
-  ["oracle", oracleLogo],
-  ["postgresql", postgresqlLogo],
-  ["sqlserver", sqlserverLogo],
-]);
+import styles from "./ConnectorTypePicker.module.css";
 
 type ConnectorTypePickerProps = {
   onChange: (value: string) => void;
@@ -150,7 +129,6 @@ export function ConnectorTypePicker({ onChange, value, options }: ConnectorTypeP
               const active = selectable && item.type === value;
               const templateMeta = getConnectorTemplateMeta(item);
               const description = templateMeta.description || item.description || "-";
-              const logo = CONNECTOR_LOGOS.get(item.type);
               const descriptionId = `${descriptionIdPrefix}-${item.type}`;
 
               return (
@@ -175,9 +153,7 @@ export function ConnectorTypePicker({ onChange, value, options }: ConnectorTypeP
                   >
                     <div className={styles.cardHeader}>
                       <div className={styles.identity}>
-                        <span aria-hidden className={styles.logo}>
-                          {logo ? <img alt="" src={logo} /> : <DatabaseOutlined />}
-                        </span>
+                        <ConnectorLogo className={styles.logo} connectorType={item.type} />
                         <strong className={styles.cardName}>{item.name}</strong>
                       </div>
                       <span className={styles.badgeGroup}>

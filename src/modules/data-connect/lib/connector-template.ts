@@ -109,6 +109,10 @@ const TYPE_TO_TEMPLATE_FALLBACKS: Record<string, { description?: string; label?:
     label: "Analytical database (OLAP)",
     description: "Connect Apache Doris analytical databases (OLAP).",
   },
+  starrocks: {
+    label: "Analytical database (OLAP)",
+    description: "Connect StarRocks analytical databases (OLAP).",
+  },
   opensearch: {
     description: "Connect OpenSearch indexes.",
   },
@@ -125,6 +129,7 @@ const KNOWN_CONNECTOR_TYPES: DataConnectConnectorType[] = [
   knownConnectorType("oracle", "Oracle", "table"),
   knownConnectorType("hana", "SAP HANA", "table"),
   knownConnectorType("doris", "Doris", "table"),
+  knownConnectorType("starrocks", "StarRocks", "table"),
   knownConnectorType("opensearch", "OpenSearch", "index"),
   knownConnectorType("http", "HTTP API", "api"),
 ];
@@ -136,6 +141,7 @@ const LOCAL_CONNECTOR_REQUIRED_EDITIONS = new Map<string, Edition>([
   ["sqlserver", "professional"],
   ["oracle", "professional"],
   ["doris", "professional"],
+  ["starrocks", "professional"],
   ["hana", "enterprise"],
 ]);
 
@@ -174,6 +180,10 @@ const TYPE_FIELD_DEFAULTS: Record<string, Record<string, unknown>> = {
   hana: {
     port: 30015,
   },
+  starrocks: {
+    port: 9030,
+    source_catalog: "default_catalog",
+  },
   opensearch: {
     port: 9200,
   },
@@ -185,6 +195,7 @@ const TYPE_PORT_PLACEHOLDER: Record<string, string> = {
   postgresql: "For example: 5432",
   sqlserver: "For example: 1433",
   oracle: "For example: 1521",
+  starrocks: "For example: 9030",
   hana: "For example: 30015",
   opensearch: "For example: 9200",
 };
@@ -311,6 +322,10 @@ const CONNECTOR_FIELD_TEMPLATES: Record<string, Record<string, ConnectorFieldTem
     database: { label: "Tenant database" },
     schemas: { group: "advanced", label: "Schema list" },
     options: { group: "advanced", label: "Connection options" },
+  },
+  starrocks: {
+    source_catalog: { label: "Source catalog" },
+    databases: { group: "advanced", label: "Database list" },
   },
   opensearch: {
     host: { label: "Host" },
@@ -749,7 +764,14 @@ export function getConnectorFieldHint(fieldName: string, connectorType?: string)
   const normalized = fieldName.trim().toLowerCase();
   const typeKey = connectorType?.trim().toLowerCase() ?? "";
 
-  if (normalized === "databases" && ["mariadb", "mysql"].includes(typeKey)) {
+  if (normalized === "source_catalog" && typeKey === "starrocks") {
+    return dataConnectText(
+      "connectorTemplates.hints.starrocksCatalog",
+      "Use default_catalog for internal tables. Enter database names in the database list.",
+    );
+  }
+
+  if (normalized === "databases" && ["mariadb", "mysql", "starrocks"].includes(typeKey)) {
     return dataConnectText(
       "connectorTemplates.hints.databaseIdentifierCase",
       "When specified, database names must exactly match the database, including case",

@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/app/locales/i18n";
@@ -133,7 +133,7 @@ describe("BuildTaskLaunchPanel", () => {
     expect(createBuildTaskMock).not.toHaveBeenCalled();
   });
 
-  it("keeps streaming disabled and exposes the persisted incremental batch entry", () => {
+  it("offers full and incremental builds in one group and defaults to full", () => {
     expect(STREAMING_BUILD_ENTRY_ENABLED).toBe(false);
 
     render(
@@ -145,9 +145,19 @@ describe("BuildTaskLaunchPanel", () => {
       />,
     );
 
-    expect(screen.getByText("dataCatalog.build.batchLabel")).toBeTruthy();
-    expect(screen.queryByText("dataCatalog.build.streamingLabel")).toBeNull();
-    expect(screen.getByText("dataCatalog.build.executeIncremental")).toBeTruthy();
+    const methods = screen.getByRole("radiogroup", { name: "dataCatalog.build.launchMethod" });
+    expect(within(methods).getAllByRole("radio")).toHaveLength(2);
+    expect(
+      within(methods).getByRole("radio", { name: "dataCatalog.build.executeFullBuildLabel" }),
+    ).toBeChecked();
+    expect(
+      within(methods).getByRole("radio", {
+        name: "dataCatalog.build.executeIncrementalBuildLabel",
+      }),
+    ).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: /dataCatalog\.build\.batchLabel/ })).toBeNull();
+    expect(screen.getByText("dataCatalog.build.executeFullDescription")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.build.executeIncrementalDescription")).toBeNull();
   });
 
   it("queues the selected incremental build using the existing request fields", async () => {
@@ -211,7 +221,10 @@ describe("BuildTaskLaunchPanel", () => {
     fireEvent.click(incremental);
     expect(screen.getByText("dataCatalog.build.incrementalKeyRequired")).toBeVisible();
     expect(incremental).toHaveAccessibleDescription(/dataCatalog\.build\.incrementalKeyRequired/);
+    expect(screen.getByText("dataCatalog.build.executeIncrementalDescription")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.build.executeFullDescription")).toBeNull();
     expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription("dataCatalog.build.incrementalKeyRequired");
     expect(createBuildTaskMock).not.toHaveBeenCalled();
 
     fireEvent.click(full);

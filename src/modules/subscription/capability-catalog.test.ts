@@ -60,7 +60,7 @@ describe("capability catalog", () => {
     expect(capabilitiesIntroducedBy("industry")).toEqual([]);
     expect(capabilityMinEdition(CAPABILITIES.SSO)).toBe("enterprise");
     expect(capabilitiesIntroducedBy("community")).toHaveLength(2);
-    expect(capabilitiesIntroducedBy("professional")).toHaveLength(14);
+    expect(capabilitiesIntroducedBy("professional")).toHaveLength(15);
     expect(capabilitiesIntroducedBy("enterprise")).toHaveLength(10);
     expect(
       CAPABILITY_CATALOG.find((entry) => entry.key === CAPABILITIES.ACTION_GOVERNANCE),
@@ -81,7 +81,8 @@ describe("capability catalog", () => {
    *
    * 与后端装配表对齐(2026-08-08 实测 VM 返回):`connector_certified` 由 vega 登记进来,
    * 加上 bkn-safe 自己的两个。`graph_explorer` 由 bkn-safe-ee 登记(实现在企业版前端镜像)。
-   * `business_provenance` 上游仍是 planned,没有真实现。
+   * `business_provenance` 上游仍是 planned,没有真实现。`business_knowledge` 由 bkn-safe-ee 登记
+   * (实现在 bkn-backend-ee、Context Loader 企业版与企业版前端镜像)。
    */
   it("标为可实测的能力与后端装配表一致", () => {
     const served = CAPABILITY_CATALOG.filter((entry) => entry.reportedByEndpoint).map(
@@ -91,6 +92,7 @@ describe("capability catalog", () => {
     expect(served.sort()).toEqual([
       "analysis_canvas",
       "bkn_project",
+      "business_knowledge",
       "connector_certified",
       "graph_explorer",
       "knowledge_base",
@@ -123,6 +125,7 @@ describe("capability catalog", () => {
     expect(tierOf("bkn_project")).toBe("professional");
     expect(tierOf(CAPABILITIES.KNOWLEDGE_BASE)).toBe("professional");
     expect(tierOf(CAPABILITIES.OBJECT_METRICS)).toBe("professional");
+    expect(tierOf(CAPABILITIES.BUSINESS_KNOWLEDGE)).toBe("professional");
     expect(tierOf("scenario")).toBeUndefined();
     for (const key of [CAPABILITIES.WORKSHOP, "risk_control", "version_mgmt", "analysis_canvas"]) {
       expect(tierOf(key)).toBe("enterprise");

@@ -14,6 +14,7 @@ import { CapabilityUpgradeDialog } from "@/framework/entitlement/CapabilityUpgra
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import type { WorkspaceNavEntry, WorkspaceNavSection } from "@/framework/extension/registry";
 import { buildReturnToState } from "@/framework/navigation/back-navigation";
+import { StageBadge } from "@/framework/ui/common/StageBadge";
 import {
   visibleWorkspaceExtensionEntries,
   type WorkspaceUpgradeEntry,
@@ -86,7 +87,12 @@ function UpgradeNavItem({
           {collapsed ? null : <span>{label}</span>}
         </span>
         {/* Always marked: this build lacks the page even where the licence covers it. */}
-        {collapsed ? null : <EditionBadge alwaysShow edition={minEdition} />}
+        {collapsed ? null : (
+          <span className={styles.sideItemStatus}>
+            {entry.stage ? <StageBadge stage={entry.stage} /> : null}
+            <EditionBadge alwaysShow edition={minEdition} />
+          </span>
+        )}
       </button>
       <CapabilityUpgradeDialog
         capability={entry.capability}
@@ -147,9 +153,10 @@ function ExtensionNavItem({
         {item.icon}
         {collapsed ? null : <span>{label}</span>}
       </span>
-      {!collapsed && minEdition ? (
+      {!collapsed && (item.stage || minEdition) ? (
         <span className={styles.sideItemStatus}>
-          <EditionBadge capability={item.capability} edition={minEdition} />
+          {item.stage ? <StageBadge stage={item.stage} /> : null}
+          {minEdition ? <EditionBadge capability={item.capability} edition={minEdition} /> : null}
         </span>
       ) : null}
     </button>

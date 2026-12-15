@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AxiosError, AxiosHeaders } from "axios";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +66,7 @@ vi.mock("antd", () => ({
     children: ReactNode;
     menu: {
       items: Array<{ key: string; label: ReactNode; disabled?: boolean; onClick?: () => void }>;
+      onClick?: (event: { key: string; domEvent: { stopPropagation: () => void } }) => void;
     };
   }) {
     const [open, setOpen] = useState(false);
@@ -79,8 +80,9 @@ vi.mock("antd", () => ({
                 key={item.key}
                 role="menuitem"
                 disabled={item.disabled}
-                onClick={() => {
+                onClick={(domEvent) => {
                   item.onClick?.();
+                  menu.onClick?.({ key: item.key, domEvent });
                   setOpen(false);
                 }}
               >
@@ -120,13 +122,40 @@ vi.mock("antd", () => ({
     onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
     value?: string;
   }) => <input onChange={onChange} value={value} />,
-  Select: ({ options = [] }: { options?: Array<{ label: ReactNode; value: string }> }) => (
-    <div data-testid="catalog-options">
+  Select: ({
+    "aria-label": label,
+    mode,
+    onChange,
+    options = [],
+    value,
+  }: {
+    "aria-label"?: string;
+    mode?: string;
+    onChange?: (value: string | string[], option?: { label: ReactNode; value: string }) => void;
+    options?: Array<{ label: ReactNode; value: string }>;
+    value?: string | string[];
+  }) => (
+    <select
+      aria-label={label}
+      multiple={mode === "multiple"}
+      onChange={(event) =>
+        onChange?.(
+          mode === "multiple"
+            ? Array.from(event.currentTarget.selectedOptions, (option) => option.value)
+            : event.currentTarget.value,
+          options.find((option) => option.value === event.currentTarget.value),
+        )
+      }
+      value={value}
+    >
       {options.map((option) => (
-        <span key={option.value}>{option.label}</span>
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
       ))}
-    </div>
+    </select>
   ),
+  Tooltip: ({ children }: { children?: ReactNode }) => children,
   Space: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Switch: () => null,
   Tabs: ({
@@ -215,10 +244,11 @@ vi.mock("@/framework/ui/common/AppTable", () => ({
                 (column) =>
                   column.dataIndex === "id" ||
                   column.dataIndex === "status" ||
-                  column.dataIndex === "progress",
+                  column.dataIndex === "progress" ||
+                  column.key === "actions",
               )
               .map((column) => (
-                <div key={column.dataIndex}>
+                <div key={column.dataIndex ?? column.key}>
                   {column.render?.(
                     record[column.dataIndex as "id" | "progress" | "status"],
                     record,
@@ -261,7 +291,26 @@ vi.mock("@/framework/ui/common/AppButton", () => ({
 }));
 
 vi.mock("@/framework/ui/common/TablePaginationBar", () => ({
-  TablePaginationBar: () => null,
+  TablePaginationBar: ({
+    current,
+    onChange,
+    pageSize,
+    total,
+  }: {
+    current: number;
+    onChange: (page: number, pageSize: number) => void;
+    pageSize: number;
+    total: number;
+  }) => (
+    <nav aria-label="pagination">
+      <output aria-label="current page">{current}</output>
+      {total > pageSize && (
+        <button onClick={() => onChange(2, pageSize)} type="button">
+          page 2
+        </button>
+      )}
+    </nav>
+  ),
 }));
 
 vi.mock("@/framework/ui/common/TableSurface", () => ({
@@ -463,7 +512,7 @@ describe("DataConnectDiscoverScene", () => {
     expect(screen.getByText("Check catalog permission 原始说明")).toBeInTheDocument();
   });
 
-  it("opens schedule actions in a menu and preserves View Tasks navigation", async () => {
+  it("opens the selected schedule's tasks and lets the user clear its scope", async () => {
     render(<DataConnectDiscoverScene catalogId="catalog-1" />);
     await waitFor(() => expect(listSchedulesMock).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "dataConnect.discoverTabSchedules" }));
@@ -478,6 +527,21 @@ describe("DataConnectDiscoverScene", () => {
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "dataConnect.discoverViewTasks" }));
     expect(screen.getByRole("button", { name: "dataConnect.discoverRunNow" })).toBeTruthy();
+    await waitFor(() =>
+      expect(listTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ catalogId: "catalog-1", scheduleId: "schedule-1", page: 1 }),
+        { skipErrorToast: true },
+      ),
+    );
+    expect(screen.getByText("dataConnect.discoverSelectedSchedule")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "dataConnect.discoverClearSelection" }));
+    await waitFor(() => {
+      expect(listTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ catalogId: "catalog-1", scheduleId: undefined }),
+        { skipErrorToast: true },
+      );
+    });
+    expect(screen.queryByText("dataConnect.discoverSelectedSchedule")).toBeNull();
     expect(getScheduleMock).not.toHaveBeenCalled();
     expect(triggerDiscoverMock).not.toHaveBeenCalled();
   });
@@ -864,16 +928,70 @@ describe("DataConnectDiscoverScene", () => {
 
     render(<DataConnectDiscoverScene catalogId="catalog-1" />);
 
-    const status = await screen.findByText("dataConnect.discoverTaskStatuses.pending");
+    const table = await screen.findByTestId("app-table");
+    const status = await within(table).findByText("dataConnect.discoverTaskStatuses.pending");
     expect(status).toHaveClass(lightStatusStyles.neutral);
     expect(document.querySelector(`.${taskStyles.progressFillMuted}`)).not.toBeNull();
   });
 
-  it("keeps task header filters available when no task matches", async () => {
+  it("keeps task toolbar filters available when no task matches", async () => {
     render(<DataConnectDiscoverScene catalogId="catalog-1" />);
 
     await waitFor(() => expect(listTasksMock).toHaveBeenCalled());
-    expect(screen.getByTestId("app-table").getAttribute("data-filter-columns")).not.toBe("0");
+    expect(screen.getByTestId("app-table")).toHaveAttribute("data-filter-columns", "0");
+    fireEvent.change(screen.getByRole("combobox", { name: "dataConnect.discoverStrategy" }), {
+      target: { value: "full_sync" },
+    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+      { target: { value: "finish_time:asc" } },
+    );
+    await waitFor(() =>
+      expect(listTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          catalogId: "catalog-1",
+          direction: "asc",
+          page: 1,
+          sort: "finish_time",
+          strategy: "full_sync",
+        }),
+        { skipErrorToast: true },
+      ),
+    );
+  });
+
+  it("sorts schedules by name by default and keeps the filters scoped to this connection", async () => {
+    render(<DataConnectDiscoverScene catalogId="catalog-1" activeTab="schedules" />);
+
+    await waitFor(() =>
+      expect(listSchedulesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ catalogId: "catalog-1", direction: "asc", sort: "name" }),
+        { skipErrorToast: true },
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "dataConnect.discoverStatusFilter" }), {
+      target: { value: "disabled" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "dataConnect.discoverStrategy" }), {
+      target: { value: "create_only" },
+    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "dataCatalog.taskManagement.sort.label" }),
+      { target: { value: "next_run:desc" } },
+    );
+    await waitFor(() =>
+      expect(listSchedulesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          catalogId: "catalog-1",
+          direction: "desc",
+          enabled: false,
+          page: 1,
+          sort: "next_run",
+          strategy: "create_only",
+        }),
+        { skipErrorToast: true },
+      ),
+    );
   });
 
   it("clears selected tasks and task details when the catalog changes", async () => {
@@ -1001,6 +1119,120 @@ describe("DataConnectDiscoverScene", () => {
 
     expect(screen.getByText("run now modal")).toBeTruthy();
     expect(screen.queryByText("drawer:discover-task-stale")).toBeNull();
+  });
+
+  it.each(["single", "batch"] as const)(
+    "refreshes the current task query after a pending %s deletion",
+    async (deletionType) => {
+      const deletion = deferred<void>();
+      deleteTaskMock.mockReturnValueOnce(deletion.promise);
+      const scopedTask = task("catalog-1", "scheduled-task");
+      const otherTask = task("catalog-1", "other-task");
+      let deleted = false;
+      listTasksMock.mockImplementation(({ scheduleId }: { scheduleId?: string }) => {
+        const items = scheduleId ? [] : [otherTask];
+        if (!deleted) items.unshift(scopedTask);
+        return Promise.resolve({ items, total: items.length });
+      });
+      const view = render(
+        <DataConnectDiscoverScene catalogId="catalog-1" taskScheduleId="schedule-1" />,
+      );
+      await screen.findByText(scopedTask.id);
+
+      if (deletionType === "batch") {
+        fireEvent.click(screen.getByRole("button", { name: "select first task" }));
+        fireEvent.click(screen.getByRole("button", { name: "dataCatalog.task.batchDelete (1)" }));
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "dataConnect.moreActions" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "common.delete" }));
+      }
+      const confirmation = appServicesMock.modal.confirm.mock.calls.at(-1)?.[0] as {
+        onOk: () => Promise<void>;
+      };
+      const deletionResult = confirmation.onOk();
+      expect(deleteTaskMock).toHaveBeenCalledWith(scopedTask.id);
+
+      view.rerender(<DataConnectDiscoverScene catalogId="catalog-1" taskScheduleId={null} />);
+      await screen.findByText(otherTask.id);
+      const requestsBeforeDeletion = listTasksMock.mock.calls.length;
+
+      await act(async () => {
+        deleted = true;
+        deletion.resolve();
+        await deletionResult;
+      });
+
+      expect(listTasksMock).toHaveBeenCalledTimes(requestsBeforeDeletion + 1);
+      expect(listTasksMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ catalogId: "catalog-1", scheduleId: undefined }),
+        { skipErrorToast: true },
+      );
+      expect(screen.getByText(otherTask.id)).toBeVisible();
+      expect(screen.queryByText(scopedTask.id)).toBeNull();
+    },
+  );
+
+  it("reloads the last valid schedule page after the total shrinks", async () => {
+    listSchedulesMock.mockResolvedValue({ items: [schedule(100)], total: 11 });
+    render(<DataConnectDiscoverScene catalogId="catalog-1" activeTab="schedules" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "page 2" }));
+    await waitFor(() =>
+      expect(listSchedulesMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), {
+        skipErrorToast: true,
+      }),
+    );
+    listSchedulesMock
+      .mockResolvedValueOnce({ items: [], total: 10 })
+      .mockResolvedValue({ items: [schedule(100)], total: 10 });
+    fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+
+    await waitFor(() =>
+      expect(listSchedulesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ catalogId: "catalog-1", page: 1, pageSize: 10 }),
+        { skipErrorToast: true },
+      ),
+    );
+    expect(screen.getByLabelText("current page")).toHaveTextContent("1");
+  });
+
+  it("loads the last valid page after deleting the only task on the last page", async () => {
+    const firstPage = Array.from({ length: 10 }, (_, index) => task("catalog-1", `task-${index}`));
+    const lastTask = task("catalog-1", "last-task");
+    let deleted = false;
+    deleteTaskMock.mockImplementation(() => {
+      deleted = true;
+      return Promise.resolve();
+    });
+    listTasksMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve({
+        items: page === 1 ? firstPage : deleted ? [] : [lastTask],
+        total: deleted ? firstPage.length : firstPage.length + 1,
+      }),
+    );
+    render(<DataConnectDiscoverScene catalogId="catalog-1" taskScheduleId="schedule-1" />);
+
+    await screen.findByText(firstPage[0].id);
+    fireEvent.click(screen.getByRole("button", { name: "page 2" }));
+    await screen.findByText(lastTask.id);
+    fireEvent.click(screen.getByRole("button", { name: "dataConnect.moreActions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "common.delete" }));
+
+    const confirmation = appServicesMock.modal.confirm.mock.calls.at(-1)?.[0] as {
+      onOk: () => Promise<void>;
+    };
+    await act(async () => {
+      await confirmation.onOk();
+    });
+
+    expect(deleteTaskMock).toHaveBeenCalledWith(lastTask.id);
+    expect(listTasksMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ catalogId: "catalog-1", page: 1, scheduleId: "schedule-1" }),
+      { skipErrorToast: true },
+    );
+    expect(screen.getByLabelText("current page")).toHaveTextContent("1");
+    expect(screen.getByText(firstPage[0].id)).toBeVisible();
+    expect(screen.queryByText(lastTask.id)).toBeNull();
   });
 
   it("does not refresh the previous catalog after a pending mutation completes", async () => {

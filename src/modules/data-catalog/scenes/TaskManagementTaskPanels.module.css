@@ -17,35 +17,6 @@ section.contentSurface {
   padding-block-start: var(--task-panel-gap);
 }
 
-.operationBar {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.toolbarActions {
-  composes: toolbarActions from "../../../framework/ui/common/BusinessPageTemplate.module.css";
-  flex: 0 0 auto;
-  margin-inline-start: auto;
-}
-
-.toolbarFilters {
-  display: flex;
-  flex: 1 1 520px;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  min-width: 0;
-  overflow-x: auto;
-}
-
-.toolbarFilters :global(.ant-space-item) {
-  flex: 0 0 auto;
-}
-
-.select {
-  width: 160px;
-}
-
 /* Long titles wrap instead of spilling over the neighbouring header. */
 .tableSurface :global(.ant-table-thead > tr > th) {
   line-height: 18px;
@@ -104,26 +75,4 @@ section.contentSurface {
 .textLink:hover {
   color: var(--business-color-link-hover);
   text-decoration: underline;
-}
-
-@media (max-width: 1280px) {
-  .operationBar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .toolbarFilters {
-    justify-content: flex-start;
-    width: 100%;
-  }
-}
-
-.taskFilterHeader :global(.ant-table-column-title) {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.taskFilterHeader :global(.ant-table-filter-trigger) {
-  flex-shrink: 0;
 }

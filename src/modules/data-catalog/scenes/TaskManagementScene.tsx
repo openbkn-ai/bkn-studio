@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
+import { linkedTaskParam } from "@/modules/data-catalog/lib/linked-task";
 import { IndexBuildListScene } from "@/modules/data-catalog/scenes/IndexBuildListScene";
 
 import {
@@ -69,6 +70,8 @@ export function TaskManagementScene() {
         onChange={(nextTab) => {
           const nextParams = new URLSearchParams(searchParams);
           nextParams.set("tab", nextTab);
+          // A linked task belongs to the tab it was opened on.
+          nextParams.delete(linkedTaskParam);
           setSearchParams(nextParams, { replace: true });
         }}
       />

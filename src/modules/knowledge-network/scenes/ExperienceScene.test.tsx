@@ -16,9 +16,11 @@ import { ExperienceScene } from "./ExperienceScene";
 import type { ContextLoaderIntegrationPanel } from "./ContextLoaderIntegrationPanel";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
+  loadNetworkBrowseData: vi.fn(),
+  loadObjectTypeSampleRows: vi.fn(),
   listMcpCatalog: vi.fn(),
   sendRequest: vi.fn(),
+  agentChatMounted: vi.fn(),
   writeTextToClipboard: vi.fn(),
   message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   runtimeConfig: {
@@ -48,9 +50,13 @@ vi.mock("@/modules/knowledge-network/services/context-loader.service", async (im
   ...(await importOriginal<
     typeof import("@/modules/knowledge-network/services/context-loader.service")
   >()),
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
   listMcpCatalog: mocks.listMcpCatalog,
   sendRequest: mocks.sendRequest,
+}));
+
+vi.mock("@/modules/knowledge-network/services/network-browse.service", () => ({
+  loadNetworkBrowseData: mocks.loadNetworkBrowseData,
+  loadObjectTypeSampleRows: mocks.loadObjectTypeSampleRows,
 }));
 
 vi.mock("@/modules/knowledge-network/services/bkn-lifecycle.service", async (importOriginal) => ({
@@ -103,6 +109,18 @@ vi.mock("./ContextLoaderIntegrationPanel", () => ({
   ),
 }));
 
+vi.mock("@/modules/knowledge-network/components/agent-chat/AgentChat", async () => {
+  const { useEffect } = await import("react");
+  return {
+    AgentChat: function AgentChatStub(props: { env: { knId: string }; networkId: string }) {
+      useEffect(() => {
+        mocks.agentChatMounted(props.env.knId, props.networkId);
+      }, []); // eslint-disable-line react-hooks/exhaustive-deps -- counts mounts
+      return <p>agent chat for {props.env.knId}</p>;
+    },
+  };
+});
+
 async function renderConsole(mode: "rest" | "mcp") {
   render(
     <MemoryRouter>
@@ -124,12 +142,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.writeTextToClipboard.mockResolvedValue(undefined);
   mocks.listMcpCatalog.mockResolvedValue({ tools: [{ name: "query_object_instance" }] });
-  mocks.fetchKnDetailRest.mockResolvedValue({
-    id: "kn_demo",
+  mocks.loadNetworkBrowseData.mockResolvedValue({
     object_types: [{ id: "order", data_source: { id: "res_orders" } }],
     relation_types: [],
     concept_groups: [],
   });
+  mocks.loadObjectTypeSampleRows.mockResolvedValue([{ order_no: "A-1" }]);
 });
 
 describe("ExperienceScene response display", () => {
@@ -160,19 +178,47 @@ describe("ExperienceScene response display", () => {
   });
 });
 
+describe("ExperienceScene agent chat", () => {
+  it("mounts the chat once, after the network is known", async () => {
+    const scene = (network: ComponentProps<typeof ExperienceScene>["network"]) => (
+      <MemoryRouter>
+        <ExperienceScene
+          embedded
+          lockMode
+          initialMode="agent"
+          networkId="network-1"
+          network={network}
+        />
+      </MemoryRouter>
+    );
+    // The workspace hands the network over once its detail has loaded.
+    const view = render(scene(null));
+    expect(screen.queryByText(/agent chat for/)).toBeNull();
+    expect(mocks.agentChatMounted).not.toHaveBeenCalled();
+
+    view.rerender(scene({ id: "network-1", slug: "kn_demo", name: "Demo" }));
+
+    expect(await screen.findByText("agent chat for kn_demo")).toBeTruthy();
+    expect(mocks.agentChatMounted).toHaveBeenCalledTimes(1);
+    expect(mocks.agentChatMounted).toHaveBeenCalledWith("kn_demo", "network-1");
+  });
+});
+
 describe("ExperienceScene extension test data", () => {
   it("narrows an extension's fill to the arguments the reported tool declares", async () => {
     resetExtensionsForTesting();
+    const fill = vi.fn(() =>
+      Promise.resolve({
+        body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
+        note: "extension fill",
+      }),
+    );
     registerExtension({
       id: "test-fill",
       slots: {
         contextLoaderTestData: {
           opIds: ["query_object_instance"],
-          fill: () =>
-            Promise.resolve({
-              body: JSON.stringify({ kn_id: "kn_demo", extra: 1, undeclared: { instant: true } }),
-              note: "extension fill",
-            }),
+          fill,
         },
       },
     } as unknown as Parameters<typeof registerExtension>[0]);
@@ -190,6 +236,39 @@ describe("ExperienceScene extension test data", () => {
     const body = await renderConsole("mcp");
     fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
     await waitFor(() => expect(JSON.parse(body.value)).toEqual({ kn_id: "kn_demo", extra: 1 }));
+    // The fill reads the product APIs by the bkn-backend id; the request names Context Loader's.
+    expect(fill).toHaveBeenCalledWith(
+      expect.objectContaining({ knId: "kn_demo", networkId: "network-1" }),
+    );
     resetExtensionsForTesting();
+  });
+});
+
+describe("ExperienceScene test data", () => {
+  it("fills a request from product reads of the network, keyed by its bkn-backend id", async () => {
+    const body = await renderConsole("rest");
+    fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
+
+    await waitFor(() =>
+      expect(JSON.parse(body.value)).toEqual({
+        filters: [{ field: "order_no", op: "==", value: "A-1" }],
+        limit: 10,
+        need_total: true,
+        properties: [],
+      }),
+    );
+    expect(mocks.loadNetworkBrowseData).toHaveBeenCalledWith("network-1", expect.any(AbortSignal));
+    expect(mocks.loadObjectTypeSampleRows).toHaveBeenCalledWith(
+      "network-1",
+      "order",
+      1,
+      expect.any(AbortSignal),
+    );
+    // Filling is no Context Loader call; only Send Request is.
+    expect(mocks.sendRequest).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fill test data" }));
+    await waitFor(() => expect(mocks.loadObjectTypeSampleRows).toHaveBeenCalledTimes(2));
+    expect(mocks.loadNetworkBrowseData).toHaveBeenCalledTimes(1);
   });
 });

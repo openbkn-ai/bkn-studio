@@ -73,7 +73,7 @@ describe("BuildTaskDetailDrawer origin", () => {
     expect(screen.getByText("dataCatalog.buildSchedule.scheduled")).toBeInTheDocument();
     expect(screen.getByText("dataCatalog.task.statuses.failed")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(getBuildTaskMock).toHaveBeenCalledWith("task-1");
+    expect(getBuildTaskMock).toHaveBeenCalledWith("task-1", { skipErrorToast: true });
     const nameRow = screen.getByText("dataCatalog.task.fields.buildScheduleName").closest("tr");
     expect(within(nameRow!).getByText("-")).toBeInTheDocument();
   });

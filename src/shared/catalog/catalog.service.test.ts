@@ -448,6 +448,25 @@ describe("catalog.service · mock listCatalogs", () => {
     }
   });
 
+  it("matches only names for data connections and still matches descriptions for catalog callers", async () => {
+    const { listCatalogs } = await import("@/shared/catalog/catalog.service");
+    const { listDataConnectRecords } =
+      await import("@/modules/data-connect/services/data-connect.service");
+    const query = { keyword: "同步基础资料", page: 1, pageSize: 10 };
+
+    await expect(listCatalogs(query)).resolves.toMatchObject({
+      items: [{ name: "customer_master" }],
+      total: 1,
+    });
+    await expect(listDataConnectRecords(query)).resolves.toEqual({ items: [], total: 0 });
+    await expect(
+      listDataConnectRecords({ ...query, keyword: "  CUSTOMER_  " }),
+    ).resolves.toMatchObject({
+      items: [{ name: "customer_master" }],
+      total: 1,
+    });
+  });
+
   it("sorts by name and direction before slicing catalog pages", async () => {
     const { listCatalogs } = await import("@/shared/catalog/catalog.service");
 

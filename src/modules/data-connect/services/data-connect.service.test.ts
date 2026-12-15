@@ -138,6 +138,7 @@ describe("data-connect.service · test connection", () => {
       keyword: "orders",
       page: 2,
       pageSize: 10,
+      searchDescription: false,
       type: "physical",
     });
   });
@@ -173,6 +174,7 @@ describe("data-connect.service · test connection", () => {
       keyword: "",
       page: 1,
       pageSize: 10,
+      searchDescription: false,
       type: "physical",
     });
   });
@@ -391,7 +393,7 @@ describe("data-connect.service · test connection", () => {
       await import("@/modules/data-connect/services/data-connect.service");
 
     const connectorTypes = await listDataConnectConnectorTypes();
-    for (const type of ["sqlserver", "oracle", "doris"]) {
+    for (const type of ["sqlserver", "oracle", "doris", "starrocks"]) {
       expect(connectorTypes.find((connector) => connector.type === type)).toMatchObject({
         available: professionalAvailable,
         enabled: true,

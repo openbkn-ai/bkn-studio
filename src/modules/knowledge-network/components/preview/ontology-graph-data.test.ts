@@ -317,6 +317,21 @@ describe("buildOntologyDecorations", () => {
     });
   });
 
+  it("highlights batch-selected nodes and edges without dimming the rest", () => {
+    const { states } = decorate({
+      selectedNodeIds: new Set(["customer", "product"]),
+      selectedEdgeIds: new Set(["contains"]),
+    });
+
+    expect(states).toMatchObject({
+      "node:customer": ["selected"],
+      "node:order": [],
+      "node:product": ["selected"],
+      "edge:places": [],
+      "edge:contains": ["active"],
+    });
+  });
+
   it("names relations unless hidden, the selected type's relations always", () => {
     expect(decorate().edges.map((edge) => edge.style?.labelText)).toEqual(["Places", "relation"]);
     expect(
@@ -326,7 +341,7 @@ describe("buildOntologyDecorations", () => {
     ).toEqual(["Places", ""]);
   });
 
-  it("leaves out a relation name that would cover one already placed, the selection's first", () => {
+  it("shows colliding relation names when requested and avoids collisions when showing only the selection", () => {
     // "customer" and "product" sit together, so both relations to "order" meet at one midpoint.
     const positions = new Map([
       ["customer", { id: "customer", x: 0, y: 0 }],
@@ -340,21 +355,21 @@ describe("buildOntologyDecorations", () => {
         { id: "contains", name: "Contains", sourceId: "product", targetId: "order" },
       ],
     };
-    const labels = (selectedId: string | null) =>
+    const labels = (selectedId: string | null, edgeLabelsVisible: boolean) =>
       buildOntologyDecorations({
         graph: twin,
         hubId: null,
         positions,
         selectedId,
         indexedIds: new Set(),
-        edgeLabelsVisible: true,
+        edgeLabelsVisible,
         zoom: 1,
         defaultEdgeName: "relation",
       }).edges.map((edge) => edge.style?.labelText);
 
-    expect(labels(null)).toEqual(["Places", ""]);
-    // Selected, "product"'s relation takes the spot.
-    expect(labels("product")).toEqual(["", "Contains"]);
+    expect(labels(null, true)).toEqual(["Places", "Contains"]);
+    expect(labels("order", false)).toEqual(["Places", ""]);
+    expect(labels("product", false)).toEqual(["", "Contains"]);
   });
 
   it("marks indexed types with a badge", () => {

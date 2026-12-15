@@ -53,6 +53,12 @@ const PAID_WORKSPACE_PAGES: PaidWorkspacePage[] = [
     titleKey: "knowledgeNetwork.workspaceMetrics",
     descriptionKey: "subscription.capabilities.object_metrics.description",
   },
+  {
+    capability: CAPABILITIES.BUSINESS_KNOWLEDGE,
+    paths: ["business-rules", "business-rules/*"],
+    titleKey: "knowledgeNetwork.workspaceBusinessRules",
+    descriptionKey: "subscription.capabilities.business_knowledge.description",
+  },
   // Each mount page names itself in the upgrade page, as it did when Studio carried the page.
   ...(["functions", "apis", "mcp", "skills"] as const).map((section) => ({
     capability: CAPABILITIES.KN_TOOL_MOUNTS,

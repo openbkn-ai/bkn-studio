@@ -17,7 +17,7 @@ type KnowledgeNetworkResourceConfigShellProps = PropsWithChildren<{
   loading?: boolean;
   onBack: () => void;
   subtitle?: string;
-  title: string;
+  title: ReactNode;
 }>;
 
 export function KnowledgeNetworkResourceConfigShell({

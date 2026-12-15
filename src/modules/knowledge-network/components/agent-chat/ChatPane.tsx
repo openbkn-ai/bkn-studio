@@ -15,6 +15,7 @@
 import { DownOutlined, RightOutlined, ThunderboltFilled } from "@ant-design/icons";
 import {
   forwardRef,
+  Fragment,
   type RefObject,
   useCallback,
   useEffect,
@@ -23,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import { CodePayloadPreview } from "@/framework/code-preview/CodePayloadPreview";
 import { getCodePayload } from "@/framework/code-preview/code-payload";
@@ -44,6 +46,7 @@ import { knVersionAgentContext } from "@/modules/knowledge-network/services/shar
 import type { ContextLoaderEnv } from "@/modules/knowledge-network/services/context-loader.service";
 
 import styles from "./AgentChat.module.css";
+import { knowledgeHits } from "./business-knowledge-hits";
 
 const FALLBACK_SUGGESTION_KEYS = [
   "knowledgeNetwork.agentChat.chatPane.fallbackSuggestions.relations",
@@ -291,6 +294,61 @@ function ToolCallCard({
 }
 
 /**
+ * The business rules and terms a run of tool calls handed the Agent, listed under the run
+ * and outside its collapsed cards, so a reader sees what applied while the answer forms.
+ */
+function KnowledgeHitsLine({
+  calls,
+  t,
+}: {
+  calls: ToolCallView[];
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  const { rules, terms } = knowledgeHits(
+    calls.map((call) => (call.status === "done" ? call.result : undefined)),
+  );
+  if (rules.length === 0 && terms.length === 0) return null;
+  return (
+    <div className={styles.hits} data-testid="agent-chat-knowledge-hits">
+      {rules.length ? (
+        <div className={styles.hitsRow}>
+          <span className={styles.hitsLabel}>
+            {t("knowledgeNetwork.agentChat.chatPane.knowledgeHits.rules")}
+          </span>
+          {rules.map((rule) => (
+            <Tooltip key={rule.id} title={rule.text || undefined}>
+              <span className={styles.hit}>
+                <span className={styles.hitCode}>{rule.id}</span>
+                {rule.title}
+              </span>
+            </Tooltip>
+          ))}
+        </div>
+      ) : null}
+      {terms.length ? (
+        <div className={styles.hitsRow}>
+          <span className={styles.hitsLabel}>
+            {t("knowledgeNetwork.agentChat.chatPane.knowledgeHits.terms")}
+          </span>
+          {terms.map((term) => (
+            <Tooltip key={term.term} title={term.definition || undefined}>
+              <span className={styles.hit}>
+                {term.matched && term.matched !== term.term
+                  ? t("knowledgeNetwork.agentChat.chatPane.knowledgeHits.termAs", {
+                      matched: term.matched,
+                      term: term.term,
+                    })
+                  : term.term}
+              </span>
+            </Tooltip>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * One run of consecutive tool calls. A lone call stays a bare card; a run collapses
  * into a single closed group so the transcript reads as text, not as a wall of calls.
  *
@@ -450,6 +508,11 @@ export type ChatPaneProps = {
    */
   pageScrollRef: RefObject<HTMLDivElement | null>;
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Deep thinking: the model thinks before every call. Off, it thinks for the first call of a
+   * question only, where it plans the queries, and reads data and writes the answer without.
+   */
+  deepThinking?: boolean;
 };
 
 export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatPane(
@@ -463,6 +526,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
     onPick,
     pageScrollRef,
     onBusyChange,
+    deepThinking = false,
   },
   ref,
 ) {
@@ -749,6 +813,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
           // The version on screen at this turn, so a draft view runs against the draft.
           context: knVersionAgentContext(knId),
           threadId: thread,
+          thinking: deepThinking ? "enabled" : "first",
           signal: controller.signal,
           onEvent: (event) => {
             if (isCurrent()) handleEvent(event);
@@ -829,6 +894,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
       knId,
       threadId,
       tokenProvider,
+      deepThinking,
       handleEvent,
       recover,
       updateAssistant,
@@ -942,25 +1008,31 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
                     {m.role === "user" ? (
                       <div className={styles.txt}>{m.content}</div>
                     ) : (
-                      renderParts.map((part, pi) =>
-                        part.kind === "tools" ? (
-                          <ToolCallSegment
-                            key={pi}
-                            live={busy && isLast && pi === renderParts.length - 1}
-                            calls={part.ids
-                              .map((id) => callById.get(id))
-                              .filter((call): call is ToolCallView => !!call)}
-                            t={t}
-                          />
-                        ) : (
-                          // During streaming, MarkdownText reparses only the tail block.
-                          <MarkdownText
-                            key={pi}
-                            text={part.text}
-                            streaming={busy && isLast && pi === renderParts.length - 1}
-                          />
-                        ),
-                      )
+                      renderParts.map((part, pi) => {
+                        if (part.kind !== "tools") {
+                          return (
+                            // During streaming, MarkdownText reparses only the tail block.
+                            <MarkdownText
+                              key={pi}
+                              text={part.text}
+                              streaming={busy && isLast && pi === renderParts.length - 1}
+                            />
+                          );
+                        }
+                        const calls = part.ids
+                          .map((id) => callById.get(id))
+                          .filter((call): call is ToolCallView => !!call);
+                        return (
+                          <Fragment key={pi}>
+                            <ToolCallSegment
+                              live={busy && isLast && pi === renderParts.length - 1}
+                              calls={calls}
+                              t={t}
+                            />
+                            <KnowledgeHitsLine calls={calls} t={t} />
+                          </Fragment>
+                        );
+                      })
                     )}
                     {m.role === "assistant" &&
                     renderParts.length === 0 &&

@@ -6,6 +6,7 @@
  */
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithoutAntdStyles } from "@/test/render-without-antd-styles";
@@ -56,7 +57,10 @@ vi.mock("./ObjectTypeResourceSelectModal", () => ({
   ),
 }));
 
-import { ObjectTypeDataAttributeEditor } from "./ObjectTypeDataAttributeEditor";
+import {
+  ObjectTypeDataAttributeEditor,
+  type ObjectTypeDataAttributeEditorHandle,
+} from "./ObjectTypeDataAttributeEditor";
 
 const sourceTitle = "来源资源标题_".repeat(12);
 const sourceDisplayName = "来源字段显示名_".repeat(12);
@@ -207,10 +211,12 @@ describe("ObjectTypeDataAttributeEditor with a given resource", () => {
 });
 
 describe("ObjectTypeDataAttributeEditor when the fields cannot be read", () => {
-  it("says so with a retry, and gives no mapped count until they are read", async () => {
+  it("retains saved mappings when a field read is refused and restores the canvas on retry", async () => {
+    const ref = createRef<ObjectTypeDataAttributeEditorHandle>();
+    const onChange = vi.fn();
     const readResourceFields = vi
       .fn()
-      .mockRejectedValueOnce(new Error("401"))
+      .mockRejectedValueOnce(new Error("403"))
       .mockResolvedValue([{ displayName: "Customer", name: "customer_id", type: "string" }]);
     renderWithoutAntdStyles(
       <ObjectTypeDataAttributeEditor
@@ -228,8 +234,9 @@ describe("ObjectTypeDataAttributeEditor when the fields cannot be read", () => {
         ]}
         dataSource={{ id: "res-customers", name: "customers" }}
         networkId="network-1"
-        onChange={vi.fn()}
+        onChange={onChange}
         readResourceFields={readResourceFields}
+        ref={ref}
         resourceFixed
       />,
     );
@@ -238,13 +245,21 @@ describe("ObjectTypeDataAttributeEditor when the fields cannot be read", () => {
       await screen.findByText("knowledgeNetwork.objectTypeResourceFieldsFailed"),
     ).toBeInTheDocument();
     expect(screen.queryByText("knowledgeNetwork.objectTypeMappingSummary")).toBeNull();
+    expect(screen.getByTestId("saved-mapping-field")).toBeInTheDocument();
+    expect(screen.queryByText("knowledgeNetwork.objectTypeMappingSectionUnmapped")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect((await ref.current?.getDataProperties())?.dataProperties[0].mappedField?.name).toBe(
+      "customer_id",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
     await waitFor(() => expect(readResourceFields).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(screen.queryByText("knowledgeNetwork.objectTypeResourceFieldsFailed")).toBeNull(),
     );
+    expect(screen.queryByTestId("saved-mapping-field")).toBeNull();
     expect(screen.getByText("knowledgeNetwork.objectTypeMappingSummary")).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

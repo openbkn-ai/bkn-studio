@@ -20,7 +20,21 @@ export const dataConnectZhCN = {
     editTitle: "编辑数据连接",
     createDescription: "先选择连接器类型，再完成连接配置。",
     editDescription: "更新当前数据连接配置，连接器类型保持不变。",
-    searchPlaceholder: "搜索名称/描述",
+    view: {
+      label: "连接视图",
+      list: "列表",
+      cards: "卡片",
+    },
+    sort: {
+      label: "排序",
+      updateNewest: "更新时间降序",
+      updateOldest: "更新时间升序",
+      createNewest: "创建时间降序",
+      createOldest: "创建时间升序",
+      nameAsc: "名称升序",
+      nameDesc: "名称降序",
+    },
+    searchPlaceholder: "搜索名称",
     connectorTypeFilterPlaceholder: "按连接器类型筛选",
     toolbarHint: "当前模块已接入 Vega 后端的 catalogs 和 connector-types，表单流已经打通。",
     empty: "暂无数据连接",
@@ -176,7 +190,7 @@ export const dataConnectZhCN = {
     discoverSearchPlaceholder: "搜索计划名称",
     discoverCatalog: "数据连接",
     discoverCatalogFilterPlaceholder: "按数据连接筛选",
-    discoverStatusFilter: "状态",
+    discoverStatusFilter: "启停状态",
     discoverScheduleName: "探查计划名称",
     discoverScheduleNamePlaceholder: "例如 每日凌晨全量探查",
     discoverScheduleConfig: "调度配置",
@@ -201,7 +215,6 @@ export const dataConnectZhCN = {
     discoverMessage: "执行信息",
     discoverFinishTime: "结束时间",
     discoverLastProgressTime: "进度更新时间",
-    discoverScheduleTableTitle: "探查计划",
     discoverTaskTableTitle: "近期探查任务",
     discoverSelectedSchedule: "当前已按计划“{{name}}”进行筛选",
     discoverClearSelection: "清除筛选",
@@ -210,7 +223,7 @@ export const dataConnectZhCN = {
     discoverTaskEmpty: "暂无探查任务",
     discoverTaskEmptyDescription: "当前筛选条件下还没有执行记录。",
     discoverTaskEmptyByScheduleDescription:
-      "该计划暂无关联任务。立即探查或立即执行产生的任务为手动触发，不会归属到计划下，可清除筛选查看全部任务。",
+      "当前条件下暂无由该计划自动触发的任务。清除计划筛选后可查看此连接的任务。",
     discoverDeleteConfirmTitle: "删除探查计划",
     discoverDeleteConfirmDescription: "确认删除探查计划“{{name}}”吗？",
     discoverTaskDeleteConfirmTitle: "删除探查任务",
@@ -415,6 +428,10 @@ export const dataConnectZhCN = {
         anyshare: {
           description: "面向文件集 / 文档资源接入。",
         },
+        starrocks: {
+          label: "分析型数据库（OLAP）",
+          description: "连接 StarRocks 分析型数据库（OLAP）。",
+        },
         doris: {
           label: "分析型数据库（OLAP）",
           description: "连接 Apache Doris 分析型数据库（OLAP）。",
@@ -448,6 +465,7 @@ export const dataConnectZhCN = {
         },
       },
       fieldLabels: {
+        starrocks: { source_catalog: "源 Catalog" },
         hana: {
           database: "租户数据库",
         },
@@ -538,6 +556,7 @@ export const dataConnectZhCN = {
         warehouse: "例如 analytics_wh",
       },
       hints: {
+        starrocksCatalog: "内部表使用 default_catalog，数据库名称请填入数据库列表。",
         databaseIdentifierCase: "填写时必须与数据库中的实际名称及大小写完全一致",
         schemaIdentifierCase: "填写时必须与数据库中的实际名称及大小写完全一致",
         oracleSchemaIdentifierCase:
@@ -546,6 +565,7 @@ export const dataConnectZhCN = {
           "按 HANA 中实际存储的 Schema 名称及大小写填写；未加引号的名称通常为大写",
       },
       portPlaceholders: {
+        starrocks: "例如 9030",
         default: "例如 3306",
         mariadb: "例如 3306",
         mysql: "例如 3306",

@@ -12,9 +12,12 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Dropdown, Tooltip, type MenuProps } from "antd";
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
+import { useCapability } from "@/framework/entitlement/use-entitlement";
+import { extensionSlot } from "@/framework/extension/registry";
 import { MarkdownText } from "@/framework/ui/common/MarkdownText";
 import type {
   KnowledgeNetworkExportFormat,
@@ -54,6 +57,30 @@ export function KnowledgeNetworkCard({
   record,
 }: KnowledgeNetworkCardProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const sourceAction = extensionSlot("workspaceRunningVersionSourceAction");
+  const sourceAvailable = useCapability(sourceAction?.capability ?? "") === "available";
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [source, setSource] = useState<{ networkId: string; path: string }>();
+  const sourcePath =
+    menuOpen && sourceAvailable && source?.networkId === record.id ? source.path : undefined;
+
+  useEffect(() => {
+    if (!menuOpen || !sourceAvailable || !sourceAction) return;
+    let active = true;
+    void sourceAction
+      .resolve(record.id)
+      .then((path) => {
+        if (active && path) setSource({ networkId: record.id, path });
+      })
+      .catch(() => {
+        if (active) setSource(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [menuOpen, record.id, sourceAction, sourceAvailable]);
+
   const description = record.description || t("knowledgeNetwork.noDescription");
   const updateTime = formatKnowledgeNetworkUpdateTime(record.updateTime);
   const dropdownItems: MenuProps["items"] = getKnowledgeNetworkCardMenuKeys(
@@ -90,6 +117,9 @@ export function KnowledgeNetworkCard({
         }
       : {}),
   }));
+  if (sourcePath && sourceAction) {
+    dropdownItems.splice(1, 0, { key: "running-version-source", label: t(sourceAction.labelKey) });
+  }
 
   return (
     <article
@@ -99,7 +129,7 @@ export function KnowledgeNetworkCard({
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
           onOpen(record);
         }
@@ -125,6 +155,13 @@ export function KnowledgeNetworkCard({
             items: dropdownItems,
             onClick: ({ key, domEvent }) => {
               domEvent.stopPropagation();
+              setMenuOpen(false);
+              setSource(undefined);
+
+              if (key === "running-version-source") {
+                if (sourcePath) void navigate(sourcePath);
+                return;
+              }
 
               if (key === "edit") {
                 onEdit(record);
@@ -168,6 +205,11 @@ export function KnowledgeNetworkCard({
           // wrapper, opening the export formats would open the workspace instead.
           popupRender={(menu) => <div onClick={(event) => event.stopPropagation()}>{menu}</div>}
           trigger={["click"]}
+          open={menuOpen}
+          onOpenChange={(open) => {
+            setSource(undefined);
+            setMenuOpen(open);
+          }}
         >
           <button
             className={styles.moreButton}

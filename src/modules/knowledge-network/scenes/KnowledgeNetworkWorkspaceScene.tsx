@@ -98,7 +98,8 @@ type WorkspaceNavItem = {
   upgradeCopy?: EditionUpgradeCopy;
 };
 
-type WorkspaceNavGroup = "verification" | "analysis" | "concept" | "dynamic" | "governance";
+type WorkspaceNavGroup =
+  "verification" | "analysis" | "business" | "concept" | "dynamic" | "governance";
 
 function formatNavCount(count?: number) {
   if (count === undefined) {
@@ -396,6 +397,8 @@ export function KnowledgeNetworkWorkspaceScene({
   const extensionEntries = visibleWorkspaceExtensionEntries(hiddenNavigation);
   const activeExtensionKey = section === "extension" ? extensionKey : undefined;
   const analysisEntries = visibleWorkspaceExtensionEntries(hiddenNavigation, "analysis");
+  // Business knowledge pages come from the enterprise build; this one names them for the licence.
+  const businessEntries = visibleWorkspaceExtensionEntries(hiddenNavigation, "business-knowledge");
   // A group whose entries are all hidden loses its divider and title too.
   const hasAbilityVerification =
     experienceNavItems.length > 0 ||
@@ -409,9 +412,11 @@ export function KnowledgeNetworkWorkspaceScene({
         ? "verification"
         : analysisEntries.items.some((item) => item.key === activeExtensionKey)
           ? "analysis"
-          : governanceNavItems.some((item) => item.path === location.pathname)
-            ? "governance"
-            : "verification"
+          : businessEntries.items.some((item) => item.key === activeExtensionKey)
+            ? "business"
+            : governanceNavItems.some((item) => item.path === location.pathname)
+              ? "governance"
+              : "verification"
       : section === "experience-agent" ||
           section === "experience-mcp" ||
           section === "experience-cypher" ||
@@ -428,6 +433,7 @@ export function KnowledgeNetworkWorkspaceScene({
   const [expandedGroups, setExpandedGroups] = useState<Record<WorkspaceNavGroup, boolean>>({
     verification: activeGroup === "verification",
     analysis: activeGroup === "analysis",
+    business: activeGroup === "business",
     concept: activeGroup === "concept",
     dynamic: activeGroup === "dynamic",
     governance: activeGroup === "governance",
@@ -637,6 +643,23 @@ export function KnowledgeNetworkWorkspaceScene({
                 {sideCollapsed || expandedGroups.dynamic ? (
                   <div id="workspace-nav-dynamic">
                     {dynamicNavItems.map((item) => renderSideNavItem(item))}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            {businessEntries.items.length > 0 || businessEntries.upgrades.length > 0 ? (
+              <>
+                <div className={styles.sideDivider} />
+                {renderGroupTitle("business", t("knowledgeNetwork.workspaceBusinessKnowledge"))}
+                {sideCollapsed || expandedGroups.business ? (
+                  <div id="workspace-nav-business">
+                    <WorkspaceExtensionNavItems
+                      activeKey={activeExtensionKey}
+                      collapsed={sideCollapsed}
+                      hiddenKeys={hiddenNavigation}
+                      networkId={activeNetworkId}
+                      section="business-knowledge"
+                    />
                   </div>
                 ) : null}
               </>

@@ -50,6 +50,7 @@ export const agentChatPart = {
       errors: {
         modelUnavailable: "模型服务暂时不可用，请稍后重试",
         modelRejected: "模型服务拒绝了这次请求，请检查模型配置或上下文长度",
+        modelNoAnswer: "模型本次没有给出可用的答案，请重试",
         withCause: "{{message}}：{{cause}}",
         failed: "智能问答执行失败，请重试",
         timeout: "智能问答执行超时，请缩小问题范围后重试",
@@ -131,9 +132,6 @@ export const agentChatPart = {
         },
       },
     },
-    managedTurns: {
-      loadSummary: "载入知识网络摘要",
-    },
     placeholders: {
       askAgent: "向 Agent 提问，例如：{{suggestion}}",
     },
@@ -142,6 +140,9 @@ export const agentChatPart = {
       send: "发送",
       settings: "问答配置",
       validationOnly: "智能问答仅供能力验证使用，不能用于生产。",
+      deepThinking: "深度思考",
+      deepThinkingHint:
+        "打开后，模型在每一步查询和回答之前都先思考，适合需要多步推理的问题，回答会慢一些；关闭时只在开始规划查询时思考。",
     },
     chatPane: {
       fallbackSuggestions: {
@@ -164,6 +165,11 @@ export const agentChatPart = {
         request: "请求 · tools/call → {{name}}",
         error: "错误",
         response: "响应",
+      },
+      knowledgeHits: {
+        rules: "业务规则",
+        terms: "术语",
+        termAs: "{{matched}} → {{term}}",
       },
       toolGroup: {
         summary: "已调用工具 {{count}} 次",

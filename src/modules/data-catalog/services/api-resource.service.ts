@@ -6,7 +6,7 @@
  */
 
 import { http } from "@/framework/request/http";
-import { apiResourceChanges } from "../lib/api-resource";
+import { apiResourceChanges, isInitialApiResourceDefinitionPart } from "../lib/api-resource";
 import {
   parsePrecisionPreservingJSON,
   transformNumberLiteralJSONRequest,
@@ -15,6 +15,7 @@ import {
 import type {
   ApiResource,
   ApiResourceInput,
+  ApiResourcePreview,
   ApiResourceQuery,
   ApiResourceResult,
   ApiResourceValidation,
@@ -60,6 +61,18 @@ function preciseResultResponse(data: unknown): unknown {
   }
 }
 
+function precisePreviewResponse(data: unknown): unknown {
+  if (typeof data !== "string" || !data) return data;
+  try {
+    return parsePrecisionPreservingJSON(data, {
+      allowSpecialKeys: true,
+      preserveNumberLiterals: true,
+    });
+  } catch {
+    return transformPrecisionSafeJSONResponse(data);
+  }
+}
+
 const options = {
   skipErrorToast: true,
   transformRequest: transformNumberLiteralJSONRequest,
@@ -67,6 +80,8 @@ const options = {
 };
 
 const saveOptions = { ...options, headers: { "Content-Type": "application/json" } };
+const API_RESOURCE_UPSTREAM_TIMEOUT_MS = 150_000;
+const upstreamOptions = { ...saveOptions, timeout: API_RESOURCE_UPSTREAM_TIMEOUT_MS };
 
 export async function getApiResourceConnector(type: string, signal?: AbortSignal) {
   if (import.meta.env.VITE_USE_MOCK !== "false") {
@@ -96,19 +111,7 @@ export async function getApiResource(id: string, signal?: AbortSignal): Promise<
 }
 
 /** Explicit allowlist prevents API definitions from leaking into logical/internal storage fields. */
-export function apiResourcePayload(
-  input: ApiResourceInput,
-  previous?: ApiResource,
-  validation?: ApiResourceValidation,
-) {
-  const changes = apiResourceChanges(input, previous);
-  const validationInput = {
-    ...(validation && Object.hasOwn(validation, "filter_condition")
-      ? { filter_condition: validation.filter_condition }
-      : {}),
-    ...(validation && Object.hasOwn(validation, "paging") ? { paging: validation.paging } : {}),
-  };
-  // Omit unchanged sections so the server can reuse the stored definition and credentials.
+function apiResourceMetadata(input: ApiResourceInput) {
   return {
     catalog_id: input.catalog_id,
     name: input.name,
@@ -117,6 +120,28 @@ export function apiResourcePayload(
     category: "api",
     api_effect_type: "read",
     enabled: input.enabled,
+  };
+}
+
+function apiValidationPayload(validation?: ApiResourceValidation): ApiResourceValidation {
+  return {
+    ...(validation && Object.hasOwn(validation, "filter_condition")
+      ? { filter_condition: validation.filter_condition }
+      : {}),
+    ...(validation && Object.hasOwn(validation, "paging") ? { paging: validation.paging } : {}),
+  };
+}
+
+function prepareApiResourceSave(
+  input: ApiResourceInput,
+  previous?: ApiResource,
+  validation?: ApiResourceValidation,
+) {
+  const changes = apiResourceChanges(input, previous);
+  const validationInput = apiValidationPayload(validation);
+  // Omit unchanged sections so the server can reuse the stored definition and credentials.
+  const payload = {
+    ...apiResourceMetadata(input),
     ...(previous ? { expected_update_time: previous.update_time } : {}),
     ...(changes.definition ? { api_definition: input.api_definition } : {}),
     ...(changes.schema ? { schema_definition: input.schema_definition } : {}),
@@ -124,6 +149,55 @@ export function apiResourcePayload(
       ? { validation: validationInput }
       : {}),
   };
+  return { payload, requiresValidation: changes.requiresValidation };
+}
+
+export function apiResourcePayload(
+  input: ApiResourceInput,
+  previous?: ApiResource,
+  validation?: ApiResourceValidation,
+) {
+  return prepareApiResourceSave(input, previous, validation).payload;
+}
+
+export async function previewApiResource(
+  input: ApiResourceInput,
+  previous?: ApiResource,
+  validation?: ApiResourceValidation,
+  signal?: AbortSignal,
+): Promise<ApiResourcePreview> {
+  const validationInput = apiValidationPayload(validation);
+  const changes = apiResourceChanges(input, previous);
+  const definition = changes.definition ? { ...input.api_definition } : undefined;
+  if (definition && !previous) {
+    // The create form's initial response and rule are placeholders for direct saves.
+    for (const key of ["response", "success_rule"] as const) {
+      if (isInitialApiResourceDefinitionPart(input, key)) delete definition[key];
+    }
+  }
+  if (import.meta.env.VITE_USE_MOCK !== "false") {
+    const { previewMockApiResource } = await import("./api-resource-mock");
+    signal?.throwIfAborted();
+    return previewMockApiResource(input, definition, previous?.id, validationInput);
+  }
+  const response = await http.post<ApiResourcePreview>(
+    "/vega-backend/v1/resources/preview",
+    {
+      ...apiResourceMetadata(input),
+      ...(previous ? { id: previous.id } : {}),
+      ...(definition ? { api_definition: definition } : {}),
+      ...(input.schema_definition.length || (previous && changes.schema)
+        ? { schema_definition: input.schema_definition }
+        : {}),
+      ...(Object.keys(validationInput).length ? { validation: validationInput } : {}),
+    },
+    {
+      ...upstreamOptions,
+      transformResponse: precisePreviewResponse,
+      signal,
+    },
+  );
+  return response.data;
 }
 
 /** Creating/changing a definition invokes backend candidate validation before persistence. */
@@ -136,19 +210,19 @@ export async function saveApiResource(
     const { saveMockApiResource } = await import("./api-resource-mock");
     return saveMockApiResource(input, previous, validation);
   }
-  const payload = apiResourcePayload(input, previous, validation);
+  const { payload, requiresValidation } = prepareApiResourceSave(input, previous, validation);
   if (previous) {
     await http.put(
       `/vega-backend/v1/resources/${encodeURIComponent(previous.id)}`,
       payload,
-      saveOptions,
+      requiresValidation ? upstreamOptions : saveOptions,
     );
     return previous.id;
   }
   const response = await http.post<{ id: string }>(
     "/vega-backend/v1/resources",
     payload,
-    saveOptions,
+    upstreamOptions,
   );
   return response.data.id;
 }

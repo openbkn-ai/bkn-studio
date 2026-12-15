@@ -29,7 +29,7 @@ import type { Edition } from "@/framework/entitlement/edition";
  * 「规划中」,不标「新增」——写清楚「还没有」,就不算在卖还没有的东西(2026-11-19)。
  *
  * 反方向的例外与 business_provenance 同一种:产品已经决定按某档在售、页面上已有入口,登记表
- * 还没跟上(2026-11-19 版本划分):knowledge_base / analysis_canvas / version_mgmt 上游仍是
+ * 还没跟上(2026-11-19 版本划分):knowledge_base / analysis_canvas / version_mgmt / business_knowledge 上游仍是
  * planned,risk_control 上游还没有这一行。页面先按在售展示,登记表另行补登记、
  * 转 active。
  *
@@ -147,6 +147,15 @@ export const CAPABILITY_CATALOG: CapabilityCatalogEntry[] = [
     reportedByEndpoint: true,
     minEdition: "professional",
     sinceVersion: "0.2.1",
+  },
+  {
+    // 规则由 bkn-backend-ee 存取、Context Loader 企业版下发,页面在企业版前端镜像;bkn-safe-ee
+    // 提供 display-only 标记,端点报得出。与知识库同一种例外:登记表仍是 planned,页面先按在售展示。
+    category: "semantic",
+    key: CAPABILITIES.BUSINESS_KNOWLEDGE,
+    reportedByEndpoint: true,
+    minEdition: "professional",
+    sinceVersion: "0.3.0",
   },
   {
     // 实现在企业版前端镜像,bkn-safe-ee 登记进装配表,端点报得出。

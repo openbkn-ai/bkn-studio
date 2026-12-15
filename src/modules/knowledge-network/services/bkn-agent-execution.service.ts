@@ -12,6 +12,7 @@
  */
 
 import i18n from "@/app/locales/i18n";
+import { randomUUID } from "@/framework/compat/random-uuid";
 import {
   makeAuthedFetch,
   type AgentTokenProvider,
@@ -194,15 +195,9 @@ async function rejection(response: Response): Promise<BknAgentExecutionError> {
   return new BknAgentExecutionError(message, response.status, code, text || undefined);
 }
 
-/**
- * New idempotency key per send. randomUUID needs a secure context, and plain-HTTP
- * deployments exist, so fall back to getRandomValues.
- */
+/** New idempotency key per send. */
 export function newClientRequestId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  return randomUUID();
 }
 
 export type StartExecutionParams = {
@@ -219,6 +214,13 @@ export type StartExecutionParams = {
   modelId?: string;
   /** More request context beside kn_id, for an Agent that needs it (the graph explorer's canvas). */
   context?: Record<string, unknown>;
+  /**
+   * Whether the model reasons before it answers: `enabled` or `disabled` for the whole run, or
+   * `first` for the first model call of the question only (where it decides what the question
+   * needs), not for the reads and answer after it. Left out, the model's own default decides,
+   * which for a reasoning model is to think, often for minutes between tool calls.
+   */
+  thinking?: "enabled" | "disabled" | "first";
   signal?: AbortSignal;
   onEvent: (event: ExecutionEvent) => void;
 };
@@ -234,7 +236,11 @@ export async function startExecution(
   const fetchFn = makeAuthedFetch(params.tokenProvider);
   const response = await fetchFn(`${params.base}${BKN_AGENT_EXECUTIONS_PATH}`, {
     method: "POST",
-    headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      ...(params.thinking ? { "x-bkn-agent-thinking-mode": params.thinking } : {}),
+    },
     body: JSON.stringify({
       agent_id: params.agentId ?? SMART_QA_AGENT_ID,
       message: params.message,
@@ -296,6 +302,7 @@ const TERMINAL_MESSAGE_KEYS: Record<string, string> = {
   "BknAgent.Chat.Timeout": "knowledgeNetwork.agentChat.execution.errors.timeout",
   "BknAgent.Model.Unavailable": "knowledgeNetwork.agentChat.execution.errors.modelUnavailable",
   "BknAgent.Model.Rejected": "knowledgeNetwork.agentChat.execution.errors.modelRejected",
+  "BknAgent.Model.NoAnswer": "knowledgeNetwork.agentChat.execution.errors.modelNoAnswer",
   "BknAgent.Execution.Unavailable": "knowledgeNetwork.agentChat.execution.errors.unavailable",
   "BknAgent.Execution.Forbidden": "knowledgeNetwork.agentChat.execution.errors.forbidden",
 };
@@ -303,6 +310,7 @@ const TERMINAL_MESSAGE_KEYS: Record<string, string> = {
 const RETRYABLE_TERMINAL_CODES = new Set([
   "BknAgent.Chat.Timeout",
   "BknAgent.Model.Unavailable",
+  "BknAgent.Model.NoAnswer",
   "BknAgent.Chat.Failed",
   "BknAgent.Execution.Failed",
   "BknAgent.Execution.Unavailable",

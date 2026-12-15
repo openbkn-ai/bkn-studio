@@ -9,6 +9,7 @@ import type { HookAPI } from "antd/es/modal/useModal";
 import type { TFunction } from "i18next";
 
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
+import { KnVersionSwitchImpact } from "@/modules/knowledge-network/components/versions/KnVersionImpact";
 import { knVersionName } from "@/modules/knowledge-network/lib/kn-version-format";
 import {
   activateKnVersion,
@@ -113,6 +114,7 @@ export function confirmActivate(context: ActionContext, version: number, rollbac
           })}
         </p>
         <p>{t("knowledgeNetwork.versions.capabilityNote")}</p>
+        <KnVersionSwitchImpact networkId={context.networkId} version={version} />
       </>
     ),
     okText: rollback

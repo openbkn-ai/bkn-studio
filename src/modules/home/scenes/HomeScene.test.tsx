@@ -55,6 +55,19 @@ const ACTION_STEP = "home.platform.stages.model.required.actionType.title";
 const METRIC_STEP = "home.platform.stages.model.required.metric.title";
 
 describe("HomeScene model stage", () => {
+  it("renders action tooltips without the deprecated Ant Design overlay class prop", () => {
+    const consoleError = vi.spyOn(console, "error");
+    try {
+      renderModelStage(entitlement());
+
+      expect(consoleError).not.toHaveBeenCalledWith(
+        expect.stringContaining("[antd: Tooltip] `overlayClassName` is deprecated"),
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("lists no action type or metric step, and describes no Dynamic Model, on Community", () => {
     renderModelStage(entitlement());
 

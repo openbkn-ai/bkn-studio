@@ -14,7 +14,8 @@ import { CypherAgentError } from "@/modules/knowledge-network/cypher/cypher-ai";
 import { CypherQueryScene } from "./CypherQueryScene";
 
 const mocks = vi.hoisted(() => ({
-  fetchKnDetailRest: vi.fn(),
+  listKnowledgeNetworkObjectTypes: vi.fn(),
+  listKnowledgeNetworkRelationTypes: vi.fn(),
   getObjectTypeDisplayKeys: vi.fn(),
   getObjectTypeProperties: vi.fn(),
   cancelExecution: vi.fn(),
@@ -29,22 +30,33 @@ vi.mock("react-i18next", async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock("@/framework/context/use-runtime-config", () => ({
-  useRuntimeConfig: () => ({
-    auth: {
-      tokenManager: {
-        getAccessToken: () => "token-1",
-        refreshAccessToken: () => Promise.resolve("token-2"),
-      },
+// One object for every render, as the real context provides: a fresh one each time would
+// re-run the scene's schema read on every render.
+const runtimeConfig = vi.hoisted(() => ({
+  auth: {
+    tokenManager: {
+      getAccessToken: () => "token-1",
+      refreshAccessToken: () => Promise.resolve("token-2"),
     },
-  }),
+  },
 }));
 
-vi.mock("@/modules/knowledge-network/services/context-loader.service", async (importOriginal) => ({
+vi.mock("@/framework/context/use-runtime-config", () => ({
+  useRuntimeConfig: () => runtimeConfig,
+}));
+
+vi.mock("@/modules/knowledge-network/services/object-type.service", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/modules/knowledge-network/services/context-loader.service")
+    typeof import("@/modules/knowledge-network/services/object-type.service")
   >()),
-  fetchKnDetailRest: mocks.fetchKnDetailRest,
+  listKnowledgeNetworkObjectTypes: mocks.listKnowledgeNetworkObjectTypes,
+}));
+
+vi.mock("@/modules/knowledge-network/services/relation-type.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/modules/knowledge-network/services/relation-type.service")
+  >()),
+  listKnowledgeNetworkRelationTypes: mocks.listKnowledgeNetworkRelationTypes,
 }));
 
 vi.mock("@/modules/knowledge-network/cypher/cypher-query.service", async (importOriginal) => ({
@@ -174,17 +186,20 @@ afterAll(() => {
 
 beforeEach(() => {
   localStorage.clear();
-  mocks.fetchKnDetailRest.mockResolvedValue({
-    id: "worldcup",
-    object_types: [
-      { id: "goals", name: "进球" },
-      { id: "teams", name: "球队" },
-    ],
-    concept_groups: [],
-    relation_types: [
-      { id: "rel_goals_team", name: "进球所属球队", sourceId: "goals", targetId: "teams" },
-    ],
-  });
+  mocks.listKnowledgeNetworkObjectTypes.mockReset();
+  mocks.listKnowledgeNetworkObjectTypes.mockResolvedValue([
+    { id: "goals", name: "进球" },
+    { id: "teams", name: "球队" },
+  ]);
+  mocks.listKnowledgeNetworkRelationTypes.mockReset();
+  mocks.listKnowledgeNetworkRelationTypes.mockResolvedValue([
+    {
+      id: "rel_goals_team",
+      name: "进球所属球队",
+      sourceObjectTypeId: "goals",
+      targetObjectTypeId: "teams",
+    },
+  ]);
   mocks.getObjectTypeDisplayKeys.mockResolvedValue({ teams: "team_name" });
   mocks.getObjectTypeProperties.mockResolvedValue({
     teams: [
@@ -205,6 +220,29 @@ afterEach(() => {
 });
 
 describe("CypherQueryScene", () => {
+  it("lists the network's types from bkn-backend, not from the size-bounded get_kn_detail", async () => {
+    render(<CypherQueryScene knId="worldcup" networkId="kn-1" />);
+
+    expect(await screen.findByTestId("cypher-schema-object-goals")).not.toBeNull();
+    expect(screen.getByTestId("cypher-schema-object-teams")).not.toBeNull();
+    expect(screen.getByTestId("cypher-schema-relation-rel_goals_team")).not.toBeNull();
+    expect(mocks.listKnowledgeNetworkObjectTypes).toHaveBeenCalledWith("kn-1", {
+      skipErrorToast: true,
+    });
+    expect(mocks.listKnowledgeNetworkRelationTypes).toHaveBeenCalledWith("kn-1", {
+      skipErrorToast: true,
+    });
+  });
+
+  it("shows the read failure when a type list cannot be read", async () => {
+    mocks.listKnowledgeNetworkRelationTypes.mockRejectedValue(new Error("forbidden"));
+    render(<CypherQueryScene knId="worldcup" networkId="kn-1" />);
+
+    expect(
+      await screen.findByText("knowledgeNetwork.cypherQuery.schema.loadFailed"),
+    ).not.toBeNull();
+  });
+
   it("runs a sample query from the schema panel and shows a count as a table", async () => {
     mocks.runCypherQuery.mockResolvedValue({
       ok: true,
@@ -217,6 +255,8 @@ describe("CypherQueryScene", () => {
 
     await screen.findByText("79");
     expect(mocks.runCypherQuery.mock.calls[0][0]).toMatchObject({
+      // bkn-backend's network id, not Context Loader's kn_id.
+      networkId: "kn-1",
       query: "MATCH (n:goals) RETURN n LIMIT 25",
       objectProperties: {},
     });
@@ -597,7 +637,7 @@ describe("CypherQueryScene", () => {
       expect(editor().value).toBe("");
       fireEvent.click(mapped);
       await vi.advanceTimersByTimeAsync(10);
-      expect(editor().value).toBe("team_name");
+      await waitFor(() => expect(editor().value).toBe("team_name"));
     } finally {
       vi.useRealTimers();
     }

@@ -11,16 +11,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  fetchKnDetailRest,
-  fetchObjectInstances,
-  type ContextLoaderEnv,
-  type KnDetail,
-  type KnObjectType,
-  type KnRelationType,
-  type McpAuth,
-  type RequestDataAssistantKind,
-} from "@/modules/knowledge-network/services/context-loader.service";
-import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/knowledge-network.service";
+  loadNetworkBrowseData,
+  loadObjectTypeSampleRows,
+  type BrowseObjectType,
+  type BrowseRelationType,
+  type NetworkBrowseData,
+} from "@/modules/knowledge-network/services/network-browse.service";
 import { canQueryDataBrowserObjectType } from "@/modules/knowledge-network/utils/data-browser-access";
 
 import styles from "./ExperienceScene.module.css";
@@ -41,26 +37,24 @@ function formatPreviewValue(value: unknown) {
   }
 }
 
-/** Generates an editable example value from one JSON Schema property. */
+/** What the current request takes from the network, which decides what the browser lists. */
+export type DataBrowserKind = "concept-group" | "object-type" | "relation";
 
 function ObjectTypeCard({
   ot,
+  networkId,
   onFillField,
   onFillTest,
   showObjectType,
   copy,
-  env,
-  auth,
 }: {
-  ot: KnObjectType;
+  ot: BrowseObjectType;
+  networkId: string;
   onFillField: (key: string, value: string) => void;
   /** Fills the current endpoint with a real sample row for this object type; provided only when the endpoint queries by object type. */
-  onFillTest?: (ot: KnObjectType) => Promise<void>;
+  onFillTest?: (ot: BrowseObjectType) => Promise<void>;
   showObjectType: boolean;
   copy: (text: string, label?: string) => void;
-  env: ContextLoaderEnv;
-  /** Used to refresh tokens automatically on 401 through OAuth renewal. */
-  auth?: McpAuth;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -69,7 +63,7 @@ function ObjectTypeCard({
   const props = ot.data_properties ?? [];
   const canQueryData = canQueryDataBrowserObjectType(ot);
 
-  // Sample-row preview, loading query_object_instance on demand.
+  // Sample-row preview, loaded on demand.
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewRows, setPreviewRows] = useState<Record<string, unknown>[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -84,7 +78,7 @@ function ObjectTypeCard({
     if (next && previewRows === null && !previewLoading) {
       setPreviewLoading(true);
       setPreviewError(null);
-      fetchObjectInstances(env, ot.id, 5, auth)
+      loadObjectTypeSampleRows(networkId, ot.id, 5)
         .then((rows) => setPreviewRows(rows))
         .catch((error) =>
           setPreviewError(
@@ -277,76 +271,59 @@ function ObjectTypeCard({
   );
 }
 
+/**
+ * Browses the network the console's requests run against, to fill them with real ids and
+ * values. Reads bkn-backend and ontology-query as the signed-in user: browsing is not an agent
+ * call, and get_kn_detail narrows to a navigation shell on large networks.
+ */
 export function DataBrowserPanel({
   active,
-  env,
-  permissionNetworkId,
+  networkId,
   assistantKind,
   onFillField,
   onFillConceptGroup,
   onFillTest,
   onFillRelation,
   copy,
-  auth,
 }: {
   active: boolean;
-  env: ContextLoaderEnv;
-  /** Stable bkn-backend ID used to enrich Context Loader object types with record operations. */
-  permissionNetworkId?: string;
-  assistantKind: RequestDataAssistantKind | null;
+  /** The network's bkn-backend id. */
+  networkId: string;
+  assistantKind: DataBrowserKind | null;
   onFillField: (key: string, value: string) => void;
   onFillConceptGroup: (groupId: string) => void;
   /** Provided when the endpoint queries by object type, letting each card fill a test request in one action. */
-  onFillTest?: (ot: KnObjectType) => Promise<void>;
+  onFillTest?: (ot: BrowseObjectType) => Promise<void>;
   /** Provided for query_instance_subgraph so relation cards can fill a subgraph path in one action. */
-  onFillRelation?: (rel: KnRelationType) => void;
+  onFillRelation?: (rel: BrowseRelationType) => void;
   copy: (text: string, label?: string) => void;
-  /** Used to refresh tokens automatically on 401 through OAuth renewal. */
-  auth?: McpAuth;
 }) {
   const { t } = useTranslation();
-  const [detail, setDetail] = useState<KnDetail | null>(null);
+  const [detail, setDetail] = useState<NetworkBrowseData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-  const loadedRef = useRef(false);
+  /** The network whose data is loaded or loading; cleared to load again. */
+  const loadedRef = useRef<string | null>(null);
 
   // Lazy load schema on the first Data Browser tab visit, then keep it to preserve preview and filter context.
   useEffect(() => {
-    if (!active || loadedRef.current) return;
-    loadedRef.current = true;
+    if (!active || !networkId || loadedRef.current === networkId) return;
+    loadedRef.current = networkId;
     let cancelled = false;
+    let settled = false;
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), DETAIL_LOAD_TIMEOUT_MS);
     setLoading(true);
     setError(null);
-    // Plain REST reads: browsing the schema is not an agent turn, so no interaction is opened.
-    const detailPromise = fetchKnDetailRest(env, auth, controller.signal);
-    const permissionPromise = permissionNetworkId
-      ? listKnowledgeNetworkObjectTypes(permissionNetworkId, {
-          allPages: true,
-          skipErrorToast: true,
-        }).catch(() => null)
-      : Promise.resolve(null);
-
-    void Promise.all([detailPromise, permissionPromise])
-      .then(([data, permissionRecords]) => {
-        if (!cancelled) {
-          const operationsById = new Map(
-            (permissionRecords ?? []).map((record) => [record.id, record.operations]),
-          );
-          setDetail({
-            ...data,
-            object_types: data.object_types.map((objectType) =>
-              operationsById.has(objectType.id)
-                ? { ...objectType, operations: operationsById.get(objectType.id) }
-                : objectType,
-            ),
-          });
-        }
+    void loadNetworkBrowseData(networkId, controller.signal)
+      .then((data) => {
+        settled = true;
+        if (!cancelled) setDetail(data);
       })
       .catch((err) => {
+        settled = true;
         if (!cancelled) {
           setError(
             controller.signal.aborted
@@ -355,7 +332,7 @@ export function DataBrowserPanel({
                 ? err.message
                 : t("knowledgeNetwork.contextLoaderPanel.dataBrowser.loadFailed"),
           );
-          loadedRef.current = false; // 失败可重试
+          loadedRef.current = null; // A failed load can be retried.
         }
       })
       .finally(() => {
@@ -364,20 +341,22 @@ export function DataBrowserPanel({
       });
     return () => {
       cancelled = true;
+      // A load cut off before it settled has loaded nothing: the next run starts it again.
+      if (!settled) loadedRef.current = null;
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [active, auth, env, permissionNetworkId, reloadKey, t]);
+  }, [active, networkId, reloadKey, t]);
 
   const reload = () => {
-    loadedRef.current = false;
+    loadedRef.current = null;
     setReloadKey((value) => value + 1);
   };
 
   const sections = useMemo(() => {
     if (!detail) return [];
     const needle = q.trim().toLowerCase();
-    const match = (ot: KnObjectType) =>
+    const match = (ot: BrowseObjectType) =>
       !needle ||
       `${ot.id} ${ot.name ?? ""} ${ot.data_source?.id ?? ""} ${ot.data_source?.name ?? ""}`
         .toLowerCase()
@@ -388,7 +367,7 @@ export function DataBrowserPanel({
       title: group.name || group.id,
       ots: (group.object_type_ids ?? [])
         .map((oid) => byId.get(oid))
-        .filter((o): o is KnObjectType => Boolean(o)),
+        .filter((o): o is BrowseObjectType => Boolean(o)),
     }));
     const inGroup = new Set(detail.concept_groups.flatMap((g) => g.object_type_ids ?? []));
     const ungrouped = detail.object_types.filter((o) => !inGroup.has(o.id));
@@ -593,12 +572,11 @@ export function DataBrowserPanel({
                 <ObjectTypeCard
                   key={ot.id}
                   ot={ot}
+                  networkId={networkId}
                   onFillField={onFillField}
                   onFillTest={onFillTest}
                   showObjectType={assistantKind === "object-type"}
                   copy={copy}
-                  env={env}
-                  auth={auth}
                 />
               ))}
             </div>

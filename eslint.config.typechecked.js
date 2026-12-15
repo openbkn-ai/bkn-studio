@@ -7,14 +7,23 @@
 
 import tseslint from "typescript-eslint";
 
-import { createTypeScriptConfig, ignoreConfig } from "./eslint.base.mjs";
+import {
+  contextLoaderBoundaryConfigs,
+  createTypeScriptConfig,
+  ignoreConfig,
+} from "./eslint.base.mjs";
 
 // For CI / pre-merge: full TypeScript-aware lint (slower, overlaps with `tsc -b`).
-export default tseslint.config(ignoreConfig, createTypeScriptConfig({ typeChecked: true }), {
-  files: [
-    "src/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState.ts",
-  ],
-  rules: {
-    "react-hooks/exhaustive-deps": "off",
+export default tseslint.config(
+  ignoreConfig,
+  createTypeScriptConfig({ typeChecked: true }),
+  ...contextLoaderBoundaryConfigs,
+  {
+    files: [
+      "src/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState.ts",
+    ],
+    rules: {
+      "react-hooks/exhaustive-deps": "off",
+    },
   },
-});
+);

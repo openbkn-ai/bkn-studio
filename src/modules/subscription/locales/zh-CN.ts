@@ -72,7 +72,7 @@ export const subscriptionZhCN = {
       },
       connector_certified: {
         bullets: {
-          b1: "SQL Server、Oracle、Doris 直连，并支持以 API 方式连接数据；SAP HANA 需企业版及以上",
+          b1: "SQL Server、Oracle、Doris、StarRocks 直连，并支持以 API 方式连接数据；SAP HANA 需企业版及以上",
           b2: "连接参数、驱动与方言由官方维护并随版本验证",
           b3: "与社区连接器同一套建模、索引与查询链路，切换不改模型",
           b4: "使用连接器需要有效的对应版本授权，以及包含对应连接器实现的 Vega 部署镜像",
@@ -80,11 +80,11 @@ export const subscriptionZhCN = {
         cardBullets: {
           b1: "SQL Server",
           b2: "Oracle",
-          b3: "Doris",
+          b3: "Doris、StarRocks",
           b4: "以 API 方式连接数据",
         },
         description:
-          "认证/高级数据源连接器：专业版支持 SQL Server、Oracle、Doris 与 API 方式连接，企业版增加 SAP HANA；社区版仅开放基础连接器",
+          "认证/高级数据源连接器：专业版支持 SQL Server、Oracle、Doris、StarRocks 与 API 方式连接，企业版增加 SAP HANA；社区版仅开放基础连接器",
         name: "高级数据连接",
       },
       vega_logic_view: {
@@ -141,6 +141,15 @@ export const subscriptionZhCN = {
         },
         description: "按对象类定义、验证、发布并查询原子、衍生和复合对象指标",
         name: "对象指标",
+      },
+      business_knowledge: {
+        bullets: {
+          b1: "以自然语言编写业务规则，保存即生效",
+          b2: "关联对象类与行动类，查询或执行时随之下发",
+          b3: "按问题内容召回相关规则，回答中注明依据",
+        },
+        description: "维护知识网络的业务规则，检索时随对象类、行动类和问题交给 Agent",
+        name: "业务知识",
       },
       workshop: {
         bullets: {

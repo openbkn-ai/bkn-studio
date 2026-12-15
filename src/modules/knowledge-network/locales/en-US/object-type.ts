@@ -31,7 +31,8 @@ export const objecttypePart = {
   objectTypeReplaceResourceFieldsFailed:
     "The chosen table\u2019s fields cannot be read; the table was not changed.",
   objectTypeResourceFieldsFailed:
-    "The table\u2019s fields cannot be read; the mapping cannot be shown or changed for now.",
+    "The table’s full field list could not be loaded. You can view saved mappings and edit them after a successful retry.",
+  objectTypeSavedMappingField: "Saved mapping to {{field}}",
   objectTypeClickToConnect: "Click an object type property on the right to complete the mapping.",
   objectTypeClearMapping: "Clear mapping",
   objectTypeDescriptionFillConfirm: "Fill selected descriptions",
@@ -147,6 +148,10 @@ export const objecttypePart = {
   objectTypeDetailDescription: "Review object type details, data properties, and logic properties.",
   objectTypeDetailTitle: "Object type detail",
   objectTypeDetailTabOverview: "Overview",
+  objectTypePermissionRequestAlreadyGranted:
+    "You already have the permissions requested on this object type.",
+  objectTypePermissionRequestUnavailable:
+    "This edition does not offer permission requests. Contact an administrator for access to this object type.",
   objectTypeDetailTabProperties: "Properties",
   objectTypeDetailTabData: "Data",
   objectTypeDetailTabRelated: "Related",

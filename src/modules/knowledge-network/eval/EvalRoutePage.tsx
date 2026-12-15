@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Spin } from "antd";
 
 import { KnowledgeNetworkResourceConfigStandalonePage } from "@/modules/knowledge-network/pages/KnowledgeNetworkResourceConfigStandalonePage";
@@ -23,6 +23,12 @@ export function EvalRoutePage() {
   const { status, retry } = useEvalAccess(networkId);
   const { t } = useEvalTranslation();
   const [search, setSearch] = useSearchParams();
+  const returnTo = search.get("return_to");
+  const internalReturn =
+    returnTo &&
+    /^\/bkn-project\/construction\/[a-z0-9_-]+\/validation(?:\?[^\r\n#]*)?$/i.test(returnTo)
+      ? returnTo
+      : undefined;
   const activeTab = EVAL_TABS.find((tab) => tab === search.get("tab")) ?? "overview";
   const changeTab = (tab: EvalTab, filters?: Partial<EvalCaseFilters>) => {
     if (tab === activeTab && !filters) return;
@@ -41,6 +47,11 @@ export function EvalRoutePage() {
     <KnowledgeNetworkResourceConfigStandalonePage>
       <div className={styles.routeHost}>
         <KnowledgeNetworkWorkspaceScene networkId={networkId} section="extension">
+          {internalReturn && (
+            <Link to={internalReturn}>
+              {t("knowledgeNetwork.eval.access.backToProjectValidation")}
+            </Link>
+          )}
           {status === "allowed" ? (
             <EvalWorkspaceScene
               key={networkId}
