@@ -28,8 +28,9 @@ export type AppNotification = {
   /**
    * How many times the same thing has happened while the notification stayed unread, this one
    * included; bkn-notify merges the repeats into the newest one. 1 for a single occurrence.
+   * Missing from a bkn-notify that predates merging, which is read as a single occurrence.
    */
-  repeat_count: number;
+  repeat_count?: number;
   created_at: string;
   seen_at: string | null;
   read_at: string | null;

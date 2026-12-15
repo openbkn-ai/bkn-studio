@@ -89,6 +89,13 @@ function note(overrides: Partial<AppNotification>): AppNotification {
   };
 }
 
+/** The notification as a bkn-notify that predates merging sends it, without `repeat_count`. */
+function withoutRepeatCount(notification: AppNotification): AppNotification {
+  const rest: AppNotification = { ...notification };
+  delete rest.repeat_count;
+  return rest;
+}
+
 function page(entries: AppNotification[]): NotificationPage {
   return { entries, next_cursor: null, total: entries.length };
 }
@@ -313,7 +320,7 @@ describe("NotificationBell", () => {
         note({ ...failedBuild, repeat_count: 4 }),
         note({ ...read, id: "9", params: { resource_name: "a" }, repeat_count: 2 }),
         note({ ...read, id: "8", params: { resource_name: "b" } }),
-        note({ ...read, id: "7", params: { resource_name: "c" } }),
+        withoutRepeatCount(note({ ...read, id: "7", params: { resource_name: "c" } })),
       ]),
     );
     renderBell(0);
@@ -330,6 +337,10 @@ describe("NotificationBell", () => {
     ).toBeTruthy();
     expect(
       within(screen.getByText("索引构建任务失败：b").closest("li")!).queryByText(/共 \d+ 次/),
+    ).toBeNull();
+    // A bkn-notify that predates merging sends no count: read as a single occurrence.
+    expect(
+      within(screen.getByText("索引构建任务失败：c").closest("li")!).queryByText(/共 \d+ 次/),
     ).toBeNull();
   });
 
