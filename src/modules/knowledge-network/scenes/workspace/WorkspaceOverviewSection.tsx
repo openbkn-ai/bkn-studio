@@ -96,6 +96,8 @@ export function WorkspaceOverviewSection({
   const { message, runtimeConfig } = useAppServices();
   const CreateActionTypeEntry = extensionSlot("WorkspaceCreateActionTypeEntry");
   const EventClassesEntry = extensionSlot("WorkspaceEventClassesEntry");
+  const VersionSourceLink = extensionSlot("WorkspaceVersionSourceLink");
+  const runningVersion = detail?.versioning?.enabled ? detail.versioning.running_version : 0;
   const [authorizeOpen, setAuthorizeOpen] = useState(false);
   const [authorizeRequested, setAuthorizeRequested] = useState(false);
   // Judged on the record's own operations, not on a platform permission point. bkn-backend writes
@@ -222,6 +224,9 @@ export function WorkspaceOverviewSection({
               <div className={styles.overviewHeaderName}>{detail?.name}</div>
             </div>
             <div className={styles.overviewHeaderTitleRight}>
+              {VersionSourceLink && runningVersion > 0 ? (
+                <VersionSourceLink networkId={networkId} runningVersion={runningVersion} />
+              ) : null}
               {extensionWorkspaceActions().map((action) => (
                 <ExtensionActionButton action={action} key={action.key} networkId={networkId} />
               ))}

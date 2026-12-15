@@ -91,6 +91,12 @@ export type WorkspaceSlots = {
   WorkspaceEventClassesEntry: ComponentType<WorkspaceEventClassesEntryProps>;
   /** Link to a release source the viewer may access. */
   WorkspaceVersionSourceLink: ComponentType<WorkspaceVersionSourceLinkProps>;
+  /** Lazily resolves a link to the current release source for the network list menu. */
+  workspaceRunningVersionSourceAction: {
+    capability: string;
+    labelKey: string;
+    resolve: (networkId: string) => Promise<string | undefined>;
+  };
   /** Loads the examples of actions, metrics and mounted functions for the App development page. */
   workspaceLoadAppDevelopmentExtras: (
     context: WorkspaceAppDevelopmentContext,
