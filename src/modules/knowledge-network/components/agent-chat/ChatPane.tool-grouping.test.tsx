@@ -289,7 +289,7 @@ describe("ChatPane 工具调用折叠", () => {
     expect(response).toContain("object_types:\n  - 产品");
   });
 
-  it("a retried failure in a successful turn does not mark the group failed", async () => {
+  it("a retried failure in a successful turn stays out of the header and reads as retried", async () => {
     streams([
       call("c1", "run_cypher"),
       {
@@ -313,7 +313,71 @@ describe("ChatPane 工具调用折叠", () => {
     });
 
     expect(screen.getByText("已调用工具 2 次")).toBeTruthy();
-    // Visible without expanding, but not as a failed group.
+    // The model got past it, so the collapsed group does not mention it.
+    expect(screen.queryByText(/失败/)).toBeNull();
+    fireEvent.click(screen.getByText("已调用工具 2 次"));
+    expect(screen.getByText("已重试 - 5ms")).toBeTruthy();
+    expect(screen.queryByText(/返回错误/)).toBeNull();
+  });
+
+  it("a returned error no later call got past still reads as an error", async () => {
+    streams([
+      call("c1", "run_cypher"),
+      done("c1", "run_cypher"),
+      call("c2", "run_cypher"),
+      {
+        type: "tool_finished",
+        id: "c2",
+        name: "run_cypher",
+        status: "failed",
+        output: "WITH is not supported",
+        errorKind: "error",
+        durationMs: 5,
+      },
+      token("答复"),
+    ]);
+
+    const ref = renderPane();
+    await act(async () => {
+      ref.current?.send("问一句");
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/失败/)).toBeNull();
+    fireEvent.click(screen.getByText("已调用工具 2 次"));
+    expect(screen.getByText("返回错误 - 5ms")).toBeTruthy();
+    expect(screen.queryByText(/已重试/)).toBeNull();
+  });
+
+  it("a failed turn counts its returned errors in the header", async () => {
+    startExecution.mockImplementation(({ onEvent }) => {
+      onEvent(call("c1", "run_cypher"));
+      onEvent({
+        type: "tool_finished",
+        id: "c1",
+        name: "run_cypher",
+        status: "failed",
+        output: "WITH is not supported",
+        errorKind: "error",
+        durationMs: 5,
+      });
+      onEvent(call("c2", "run_cypher"));
+      onEvent(done("c2", "run_cypher"));
+      const terminal = {
+        type: "terminal" as const,
+        status: "failed" as const,
+        code: "BknAgent.Chat.Failed",
+      };
+      onEvent(terminal);
+      return Promise.resolve(terminal);
+    });
+
+    const ref = renderPane();
+    await act(async () => {
+      ref.current?.send("问一句");
+      await Promise.resolve();
+    });
+
     expect(screen.getByText(/其中 1 次失败/)).toBeTruthy();
     expect(screen.queryByText(/个失败/)).toBeNull();
   });
@@ -382,8 +446,9 @@ describe("ChatPane 工具调用折叠", () => {
     });
 
     expect(screen.getByText("已调用工具 2 次")).toBeTruthy();
-    expect(screen.getByText(/其中 1 次失败/)).toBeTruthy();
     expect(screen.queryByText(/900/)).toBeNull();
+    fireEvent.click(screen.getByText("已调用工具 2 次"));
+    expect(screen.getAllByText(/返回错误/)).toHaveLength(1);
   });
 
   it("an earlier turn's calls reported again are not this turn's calls or failures", async () => {

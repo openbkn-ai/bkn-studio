@@ -163,6 +163,7 @@ export const agentChatPart = {
       },
       toolCall: {
         returnedError: "Returned an error",
+        retried: "Retried",
         running: "Calling...",
         failed: "Failed",
         interrupted: "Interrupted before a result arrived",

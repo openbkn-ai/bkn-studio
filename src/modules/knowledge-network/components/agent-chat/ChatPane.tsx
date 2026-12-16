@@ -186,6 +186,21 @@ function callUnavailable(call: ToolCallView): boolean {
   return call.status === "error" && (call.errorKind ?? "unavailable") === "unavailable";
 }
 
+/**
+ * Errors a tool returned that a later call of the same tool got past: the model's trial
+ * and error, shown quietly. Calls that did not go through stay red even then.
+ */
+function retriedCalls(calls: ToolCallView[]): Set<string> {
+  const retried = new Set<string>();
+  calls.forEach((call, i) => {
+    if (call.status !== "error" || call.clientBlocked || callUnavailable(call)) return;
+    if (calls.slice(i + 1).some((later) => later.name === call.name && later.status === "done")) {
+      retried.add(call.id);
+    }
+  });
+  return retried;
+}
+
 /** Streaming reasoning_content display; live reasoning auto-expands. */
 function ReasoningBlock({ text, live }: { text: string; live: boolean }) {
   const { t } = useTranslation();
@@ -220,11 +235,14 @@ function ReasoningBlock({ text, live }: { text: string; live: boolean }) {
 /** Collapsible tool-call card showing actual request parameters and response. */
 function ToolCallCard({
   call,
+  retried = false,
   open,
   onToggle,
   t,
 }: {
   call: ToolCallView;
+  /** A later call of the same tool succeeded after this one returned an error. */
+  retried?: boolean;
   open: boolean;
   onToggle: () => void;
   t: ReturnType<typeof useTranslation>["t"];
@@ -235,7 +253,9 @@ function ToolCallCard({
       : call.status === "error"
         ? callUnavailable(call)
           ? styles.dotError
-          : styles.dotWarn
+          : retried
+            ? styles.dotMuted
+            : styles.dotWarn
         : styles.dotOk;
   const statusText = call.clientBlocked
     ? t("knowledgeNetwork.agentChat.chatPane.toolCall.clientBlocked")
@@ -245,7 +265,9 @@ function ToolCallCard({
         ? `${t(
             callUnavailable(call)
               ? "knowledgeNetwork.agentChat.chatPane.toolCall.failed"
-              : "knowledgeNetwork.agentChat.chatPane.toolCall.returnedError",
+              : retried
+                ? "knowledgeNetwork.agentChat.chatPane.toolCall.retried"
+                : "knowledgeNetwork.agentChat.chatPane.toolCall.returnedError",
           )}${call.latencyMs === undefined ? "" : ` - ${call.latencyMs}ms`}`
         : `200 - ${call.latencyMs ?? "-"}ms`;
   const requestLabel = call.clientBlocked
@@ -361,11 +383,17 @@ function KnowledgeHitsLine({
 function ToolCallSegment({
   calls,
   live = false,
+  retried,
+  turnFailed = false,
   t,
 }: {
   calls: ToolCallView[];
   /** The turn is still streaming and this is its latest run of calls. */
   live?: boolean;
+  /** Ids of calls whose returned error a later call of the same tool got past. */
+  retried: Set<string>;
+  /** The turn as a whole failed, so its tool errors are worth counting in the header. */
+  turnFailed?: boolean;
   t: ReturnType<typeof useTranslation>["t"];
 }) {
   const [openCalls, setOpenCalls] = useState<Record<string, boolean>>({});
@@ -377,6 +405,7 @@ function ToolCallSegment({
       <div className={styles.calls}>
         <ToolCallCard
           call={calls[0]}
+          retried={retried.has(calls[0].id)}
           open={!!openCalls[calls[0].id]}
           onToggle={() => toggleCall(calls[0].id)}
           t={t}
@@ -390,7 +419,8 @@ function ToolCallSegment({
   const failed = calls.filter((call) => call.status === "error").length;
   // Only calls that did not go through are failures worth flagging; errors a tool
   // returned (bad syntax, say) are trial and error the model works around, and
-  // the card shows them individually.
+  // the card shows them individually. The header counts those only when the turn
+  // failed, where they may be part of why.
   const unavailable = calls.filter(callUnavailable).length;
   const showFailed = unavailable > 0;
   const statusDot = running ? styles.dotRunning : showFailed ? styles.dotError : styles.dotOk;
@@ -399,7 +429,7 @@ function ToolCallSegment({
     ? t("knowledgeNetwork.agentChat.chatPane.toolCall.running")
     : showFailed
       ? t("knowledgeNetwork.agentChat.chatPane.toolGroup.failed", { count: unavailable })
-      : failed > 0
+      : turnFailed && failed > 0
         ? `${totalMs} · ${t("knowledgeNetwork.agentChat.chatPane.toolGroup.someFailed", { count: failed })}`
         : totalMs;
   // Once the user has toggled the group, their choice wins over the expanded-card default.
@@ -425,6 +455,7 @@ function ToolCallSegment({
             <ToolCallCard
               key={call.id}
               call={call}
+              retried={retried.has(call.id)}
               open={!!openCalls[call.id]}
               onToggle={() => toggleCall(call.id)}
               t={t}
@@ -984,6 +1015,7 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
               // Assistant turns render by segment order; user turns are plain text.
               const renderParts = m.role === "assistant" ? (m.parts ?? legacyParts(m)) : [];
               const callById = new Map((m.toolCalls ?? []).map((tc) => [tc.id, tc]));
+              const retried = retriedCalls(m.toolCalls ?? []);
               return (
                 <div
                   key={i}
@@ -1027,6 +1059,8 @@ export const ChatPane = forwardRef<ChatPaneHandle, ChatPaneProps>(function ChatP
                             <ToolCallSegment
                               live={busy && isLast && pi === renderParts.length - 1}
                               calls={calls}
+                              retried={retried}
+                              turnFailed={!!m.errored}
                               t={t}
                             />
                             <KnowledgeHitsLine calls={calls} t={t} />

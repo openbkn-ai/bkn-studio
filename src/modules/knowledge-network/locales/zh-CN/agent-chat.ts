@@ -156,6 +156,7 @@ export const agentChatPart = {
       },
       toolCall: {
         returnedError: "返回错误",
+        retried: "已重试",
         running: "调用中…",
         failed: "失败",
         interrupted: "执行中断，未收到结果",
