@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type { ResourceLocalIndexStatus } from "./data-catalog";
+
 /** Keep server metadata alongside editable fields; unknown schema keywords survive a PUT. */
 export type ApiResourceField = Record<string, unknown> & {
   name: string;
@@ -33,6 +35,7 @@ export type ApiResource = ApiResourceInput & {
   api_effect_type: "read";
   update_time: number;
   status: string;
+  local_status?: ResourceLocalIndexStatus;
   operations: string[];
   create_time?: number;
   creator?: { id?: string; name?: string };

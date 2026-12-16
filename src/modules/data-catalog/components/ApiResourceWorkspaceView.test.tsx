@@ -139,9 +139,9 @@ describe("API Resource table-style workspace", () => {
     query.mockResolvedValue({
       entries: [
         {
-          id: "9007199254740993",
-          order_number: "SO-2026-001",
-          total_amount: "1234567890.123456789",
+          order_id: "9007199254740993",
+          order_no: "SO-2026-001",
+          amount: "1234567890.123456789",
         },
       ],
       total_count: 3,
@@ -340,7 +340,7 @@ describe("API Resource table-style workspace", () => {
     await fillOrderPreviewFilter(panel);
     expect(query).toHaveBeenCalledTimes(2);
     query.mockResolvedValueOnce({
-      entries: [{ order_number: "SO-2026-002", customer: "示例客户 B" }],
+      entries: [{ order_no: "SO-2026-002", customer_name: "示例客户 B" }],
       total_count: 1,
     });
     fireEvent.click(preview.getByRole("button", { name: "dataCatalog.preview.applyFilter" }));
@@ -355,8 +355,8 @@ describe("API Resource table-style workspace", () => {
         filter_condition: {
           operation: "and",
           sub_conditions: [
-            { field: "order_number", operation: "==", value_from: "const", value: "SO-2026-002" },
-            { field: "customer", operation: "==", value_from: "const", value: "示例客户 B" },
+            { field: "order_no", operation: "==", value_from: "const", value: "SO-2026-002" },
+            { field: "customer_name", operation: "==", value_from: "const", value: "示例客户 B" },
           ],
         },
         paging: { mode: "single", offset: 0, limit: 2 },
@@ -429,8 +429,13 @@ describe("API Resource table-style workspace", () => {
         filter_condition: {
           operation: "and",
           sub_conditions: [
-            { field: "order_number", operation: "==", value_from: "const", value: "SO-2026-002" },
-            { field: "customer", operation: operator, value_from: "const", value: "示例客户 B" },
+            { field: "order_no", operation: "==", value_from: "const", value: "SO-2026-002" },
+            {
+              field: "customer_name",
+              operation: operator,
+              value_from: "const",
+              value: "示例客户 B",
+            },
           ],
         },
         paging: { mode: "single", offset: 0, limit: 2 },
@@ -487,7 +492,7 @@ describe("API Resource table-style workspace", () => {
       },
     };
     get.mockResolvedValue(paged);
-    query.mockResolvedValue({ entries: [{ id: "success" }] });
+    query.mockResolvedValue({ entries: [{ order_id: "success" }] });
     show(paged);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     expect(await screen.findByText("success")).toBeVisible();
@@ -511,7 +516,7 @@ describe("API Resource table-style workspace", () => {
       },
     };
     get.mockResolvedValue(detail);
-    query.mockResolvedValue({ entries: [{ id: "9007199254740993" }] });
+    query.mockResolvedValue({ entries: [{ order_id: "9007199254740993" }] });
     show(detail);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     await screen.findByText("9007199254740993");
@@ -534,7 +539,7 @@ describe("API Resource table-style workspace", () => {
     query.mockImplementation(() =>
       query.mock.calls.length <= 2
         ? Promise.reject(failure)
-        : Promise.resolve({ entries: [{ id: "recovered-row" }] }),
+        : Promise.resolve({ entries: [{ order_id: "recovered-row" }] }),
     );
     show(unpaged);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
@@ -553,7 +558,7 @@ describe("API Resource table-style workspace", () => {
   it("clears unpaged preview rows when rereading the resource is forbidden", async () => {
     const unpaged = mockApiResourceFixtures[1];
     get.mockResolvedValue(unpaged);
-    query.mockResolvedValueOnce({ entries: [{ id: "previous-row" }] }).mockRejectedValueOnce({
+    query.mockResolvedValueOnce({ entries: [{ order_id: "previous-row" }] }).mockRejectedValueOnce({
       isAxiosError: true,
       response: { status: 403, data: { error_code: "Forbidden" } },
     });
@@ -573,7 +578,7 @@ describe("API Resource table-style workspace", () => {
     get.mockResolvedValue(pagedWithoutTotal);
     const paging = { next_cursor: null, expires_at_sec: null };
     const first = {
-      entries: [{ id: "first-page-demo" }],
+      entries: [{ order_id: "first-page-demo" }],
       paging,
       warnings: ["Partial result"],
     };
@@ -643,9 +648,9 @@ describe("API Resource table-style workspace", () => {
     };
     get.mockResolvedValue(pageBased);
     query
-      .mockResolvedValueOnce({ entries: [{ id: "first-page-row" }] })
+      .mockResolvedValueOnce({ entries: [{ order_id: "first-page-row" }] })
       .mockResolvedValueOnce({ entries: [] })
-      .mockResolvedValueOnce({ entries: [{ id: "resized-first-page-row" }] });
+      .mockResolvedValueOnce({ entries: [{ order_id: "resized-first-page-row" }] });
     show(pageBased);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
 
@@ -675,7 +680,7 @@ describe("API Resource table-style workspace", () => {
   it("keeps the last successful page and retries the failed offset for an unknown total", async () => {
     get.mockResolvedValue(pagedWithoutTotal);
     query
-      .mockResolvedValueOnce({ entries: [{ id: "first-page-demo" }] })
+      .mockResolvedValueOnce({ entries: [{ order_id: "first-page-demo" }] })
       .mockRejectedValueOnce({
         isAxiosError: true,
         response: {
@@ -683,7 +688,7 @@ describe("API Resource table-style workspace", () => {
           data: { error_code: "VegaBackend.Query.ExecuteFailed", description: "Page failed" },
         },
       })
-      .mockResolvedValue({ entries: [{ id: "second-page-demo" }] });
+      .mockResolvedValue({ entries: [{ order_id: "second-page-demo" }] });
     show(pagedWithoutTotal);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     await screen.findByText("first-page-demo");
@@ -718,7 +723,7 @@ describe("API Resource table-style workspace", () => {
 
   it("keeps the current page and known total until a failed page is successfully retried", async () => {
     query
-      .mockResolvedValueOnce({ entries: [{ id: "first-page-demo" }], total_count: 3 })
+      .mockResolvedValueOnce({ entries: [{ order_id: "first-page-demo" }], total_count: 3 })
       .mockRejectedValueOnce({
         isAxiosError: true,
         response: {
@@ -726,7 +731,7 @@ describe("API Resource table-style workspace", () => {
           data: { error_code: "VegaBackend.Query.ExecuteFailed", description: "Page failed" },
         },
       })
-      .mockResolvedValue({ entries: [{ id: "second-page-demo" }], total_count: 3 });
+      .mockResolvedValue({ entries: [{ order_id: "second-page-demo" }], total_count: 3 });
     show();
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     const preview = within(await screen.findByRole("tabpanel", { name: key("tabPreview") }));
@@ -752,9 +757,9 @@ describe("API Resource table-style workspace", () => {
 
   it.each([0, 1])("synchronizes page and rows when the API total falls to %s", async (total) => {
     query
-      .mockResolvedValueOnce({ entries: [{ id: "old-row" }], total_count: 3 })
+      .mockResolvedValueOnce({ entries: [{ order_id: "old-row" }], total_count: 3 })
       .mockResolvedValueOnce({ entries: [], total_count: total })
-      .mockResolvedValue({ entries: [{ id: "current-row" }], total_count: total });
+      .mockResolvedValue({ entries: [{ order_id: "current-row" }], total_count: total });
     show();
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     const preview = within(await screen.findByRole("tabpanel", { name: key("tabPreview") }));
@@ -791,7 +796,7 @@ describe("API Resource table-style workspace", () => {
 
   it("retries the first page if recovering from an out-of-range offset fails", async () => {
     query
-      .mockResolvedValueOnce({ entries: [{ id: "old-row" }], total_count: 3 })
+      .mockResolvedValueOnce({ entries: [{ order_id: "old-row" }], total_count: 3 })
       .mockResolvedValueOnce({ entries: [], total_count: 1 })
       .mockRejectedValueOnce({
         isAxiosError: true,
@@ -800,7 +805,7 @@ describe("API Resource table-style workspace", () => {
           data: { error_code: "VegaBackend.Query.ExecuteFailed", description: "Recovery failed" },
         },
       })
-      .mockResolvedValue({ entries: [{ id: "current-row" }], total_count: 1 });
+      .mockResolvedValue({ entries: [{ order_id: "current-row" }], total_count: 1 });
     show();
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     const preview = within(await screen.findByRole("tabpanel", { name: key("tabPreview") }));
@@ -817,10 +822,12 @@ describe("API Resource table-style workspace", () => {
 
   it("clears the last page if reading a later page is forbidden", async () => {
     get.mockResolvedValue(pagedWithoutTotal);
-    query.mockResolvedValueOnce({ entries: [{ id: "first-page-demo" }] }).mockRejectedValueOnce({
-      isAxiosError: true,
-      response: { status: 403, data: { error_code: "Forbidden" } },
-    });
+    query
+      .mockResolvedValueOnce({ entries: [{ order_id: "first-page-demo" }] })
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 403, data: { error_code: "Forbidden" } },
+      });
     show(pagedWithoutTotal);
     fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
     await screen.findByText("first-page-demo");
@@ -858,8 +865,8 @@ describe("API Resource table-style workspace", () => {
       finish = resolve;
     });
     query
-      .mockResolvedValueOnce({ entries: [{ id: "initial-row" }], total_count: 3 })
-      .mockResolvedValueOnce({ entries: [{ id: "second-page-row" }], total_count: 3 })
+      .mockResolvedValueOnce({ entries: [{ order_id: "initial-row" }], total_count: 3 })
+      .mockResolvedValueOnce({ entries: [{ order_id: "second-page-row" }], total_count: 3 })
       .mockReturnValueOnce(reopening);
     show();
     const previewTab = screen.getByRole("tab", { name: key("tabPreview") });
@@ -880,7 +887,7 @@ describe("API Resource table-style workspace", () => {
     expect(within(pendingRow).getAllByRole("cell")[0]).toHaveTextContent("3");
 
     await act(async () => {
-      finish({ entries: [{ id: "reopened-row" }], total_count: 3 });
+      finish({ entries: [{ order_id: "reopened-row" }], total_count: 3 });
       await reopening;
     });
     const reopened = await preview.findByRole("row", { name: /reopened-row/ });

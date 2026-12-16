@@ -38,6 +38,11 @@ import {
 } from "@/modules/data-catalog/lib/field-filterability";
 import { parseFilterTree } from "@/modules/data-catalog/lib/filter-tree";
 import { resourceGateOf } from "@/modules/data-catalog/lib/index-state";
+import {
+  isCustomResourceFieldName,
+  isReservedResourceFieldName,
+} from "@/modules/data-catalog/lib/resource-field-names";
+import { duplicateFieldNames } from "@/modules/data-catalog/lib/view-field-names";
 import { isResourceIndexReadOnly } from "@/modules/data-catalog/lib/resource-index-access";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import { canManageDerivedViews } from "@/modules/data-catalog/lib/view-access";
@@ -93,6 +98,7 @@ export function ResourceDetailPanel({
   const [editing, setEditing] = useState<"basic" | "fields" | "combined" | null>(null);
   const [saving, setSaving] = useState(false);
   const [resource, setResource] = useState(resourceProp);
+  const [resourceAfterConflict, setResourceAfterConflict] = useState<CatalogResource | null>(null);
   const [nameDraft, setNameDraft] = useState(resourceProp.name);
   const [tagsDraft, setTagsDraft] = useState(resourceProp.tags ?? []);
   const [descriptionDraft, setDescriptionDraft] = useState(resourceProp.description);
@@ -100,7 +106,7 @@ export function ResourceDetailPanel({
   const [filterSource, setFilterSource] = useState<CatalogResource | null>(null);
   const filterSourceFields = filterSource?.schema ?? [];
   const filterQueryPath = sourceFilterQueryPath(filterSource);
-  const resourceIdentityKey = `${resourceProp.id}:${resourceProp.expectedUpdateTime}`;
+  const resourceIdentityKey = `${resourceProp.id}:${resource.expectedUpdateTime}`;
   const resourceIdentityRef = useRef(resourceIdentityKey);
   resourceIdentityRef.current = resourceIdentityKey;
 
@@ -110,6 +116,18 @@ export function ResourceDetailPanel({
   const splitEditing = resource.category === "table";
   const editingDescription = editing === "basic" || editing === "combined";
   const editingFields = editing === "fields" || editing === "combined";
+  const latestResource =
+    resourceAfterConflict?.id === resourceProp.id &&
+    resourceAfterConflict.expectedUpdateTime > resourceProp.expectedUpdateTime
+      ? resourceAfterConflict
+      : resourceProp;
+  const updatedWhileEditing =
+    editing !== null &&
+    resource.id === latestResource.id &&
+    latestResource.expectedUpdateTime > resource.expectedUpdateTime;
+  const updatedWhileEditingRef = useRef(updatedWhileEditing);
+  updatedWhileEditingRef.current = updatedWhileEditing;
+  const hasDiscoveredFields = resource.category === "table" || resource.category === "index";
   const schemaOffset = (schemaPage - 1) * schemaPageSize;
   const rowCount = resource.rowCount ?? resource.estimatedRowCount;
   const fixedFilter = useMemo(
@@ -153,8 +171,13 @@ export function ResourceDetailPanel({
         : rowCount;
 
   useEffect(() => {
-    setResource(resourceProp);
-  }, [resourceProp]);
+    if (
+      resource.id !== latestResource.id ||
+      (editing === null && latestResource.expectedUpdateTime >= resource.expectedUpdateTime)
+    ) {
+      setResource(latestResource);
+    }
+  }, [editing, resource.id, resource.expectedUpdateTime, latestResource]);
 
   useEffect(() => {
     onEditingChange?.(editing !== null);
@@ -227,6 +250,34 @@ export function ResourceDetailPanel({
   );
 
   const descriptionDirty = descriptionDraft.trim() !== resource.description.trim();
+  const duplicateNames = duplicateFieldNames(schemaDraft.map(({ name }) => name));
+  const fieldNameErrors = editingFields
+    ? schemaDraft.map((field, index) => {
+        const savedField = resource.schema[index];
+        if (duplicateNames.has(field.name)) {
+          return t("dataCatalog.resource.duplicateFieldName", { name: field.name });
+        }
+        let valid = true;
+        if (hasDiscoveredFields) {
+          if (!savedField?.originalName) {
+            return t("dataCatalog.resource.fieldBindingMissing", {
+              name: savedField?.name ?? field.name,
+            });
+          }
+          return isReservedResourceFieldName(field.name)
+            ? t("dataCatalog.resource.fieldNameReserved", { name: field.name })
+            : undefined;
+        } else if (resource.category === "dataset") {
+          valid =
+            (resource.builtIn === true && field.name === "_vector") ||
+            (field.name.includes(".") &&
+              field.name === savedField?.name &&
+              field.name === (savedField.originalName || savedField.name)) ||
+            isCustomResourceFieldName(field.name);
+        }
+        return valid ? undefined : t("dataCatalog.resource.invalidFieldName", { name: field.name });
+      })
+    : [];
   const nameDirty = nameDraft.trim() !== resource.name.trim();
   const tags = resource.tags ?? [];
   const tagsDirty = tagsDraft.length !== tags.length || tagsDraft.some((tag, i) => tag !== tags[i]);
@@ -243,7 +294,10 @@ export function ResourceDetailPanel({
     Array.from(descriptionDraft.trim()).length > 1000
       ? t("dataCatalog.viewEditor.descriptionLengthLimit")
       : undefined;
-  const saveDisabled = !modifiedCount || (editing === "basic" && !!(nameError || descriptionError));
+  const saveDisabled =
+    updatedWhileEditing ||
+    !modifiedCount ||
+    (editing === "basic" && !!(nameError || descriptionError));
 
   const copyValue = async (label: string, value: string) => {
     try {
@@ -298,7 +352,7 @@ export function ResourceDetailPanel({
 
   const handleFieldChange = (
     fieldIndex: number,
-    patch: Pick<ResourceSchemaField, "description" | "displayName" | "filterable">,
+    patch: Partial<Pick<ResourceSchemaField, "description" | "displayName" | "filterable">>,
   ) => {
     setSchemaDraft((current) =>
       current.map((field, index) =>
@@ -332,7 +386,13 @@ export function ResourceDetailPanel({
 
   const handleSave = async () => {
     if (saving || saveDisabled) return;
-    const unsupported = editingFields ? findUnsupportedFilterableField(schemaDraft) : undefined;
+    const schemaChanged = editingFields && modifiedFieldCount > 0;
+    const fieldNameError = schemaChanged ? fieldNameErrors.find(Boolean) : undefined;
+    if (fieldNameError) {
+      void message.error(fieldNameError);
+      return;
+    }
+    const unsupported = schemaChanged ? findUnsupportedFilterableField(schemaDraft) : undefined;
     if (unsupported) {
       void message.error(
         t("dataCatalog.resource.unsupportedFilterableField", {
@@ -355,7 +415,7 @@ export function ResourceDetailPanel({
         expectedUpdateTime: resource.expectedUpdateTime,
         name: editing === "basic" ? nameDraft.trim() : resource.name,
         tags: editing === "basic" ? tagsDraft : tags,
-        ...(editingFields
+        ...(schemaChanged
           ? {
               schema: schemaDraft.map((field) => ({
                 ...field,
@@ -372,12 +432,16 @@ export function ResourceDetailPanel({
     } catch (error) {
       void message.error(extractRequestErrorMessage(error));
 
-      if (isRequestConflict(error)) {
+      if (isRequestConflict(error) && !updatedWhileEditingRef.current) {
         try {
-          const latestResource = await getCatalogResource(submittedResourceId);
-          if (latestResource && resourceIdentityRef.current === submittedResourceIdentity) {
-            setResource(latestResource);
-            onResourceRefreshed?.(latestResource);
+          const refreshedResource = await getCatalogResource(submittedResourceId);
+          if (
+            refreshedResource &&
+            resourceIdentityRef.current === submittedResourceIdentity &&
+            !updatedWhileEditingRef.current
+          ) {
+            setResourceAfterConflict(refreshedResource);
+            onResourceRefreshed?.(refreshedResource);
           }
         } catch (refreshError) {
           if (resourceIdentityRef.current === submittedResourceIdentity) {
@@ -568,6 +632,10 @@ export function ResourceDetailPanel({
 
       {resource.category === "logical_view" && !isEditableView ? (
         <Alert message={t("dataCatalog.resource.logicalViewReadOnly")} showIcon type="info" />
+      ) : null}
+
+      {updatedWhileEditing ? (
+        <Alert message={t("dataCatalog.resource.updatedWhileEditing")} showIcon type="warning" />
       ) : null}
 
       <div className={styles.sectionCard}>

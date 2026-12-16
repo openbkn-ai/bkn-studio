@@ -724,6 +724,9 @@ export const dataCatalogZhCN = {
       estimatedRowCount_other: "约 {{formattedCount}} 条",
       indexState: "本地索引状态",
       indexName: "本地索引名称",
+      localIndexStaleHint: "本地索引已失效。需要继续使用本地索引时，请手动重建。",
+      updatedWhileEditing:
+        "资源在编辑期间发生了变化。请复制要保留的修改，再取消编辑以加载最新版本。",
       localIndexStatuses: {
         available: "可用",
         readonly: "只读",
@@ -771,6 +774,11 @@ export const dataCatalogZhCN = {
       schemaHint:
         "每行一个字段：名称 类型。留空时使用默认 schema（id / name / updated_at），后续可由探查补全。",
       fieldName: "字段名",
+      invalidFieldName:
+        "字段名“{{name}}”无效。自定义字段名须以英文字母开头，只含英文字母、数字和下划线，最多 255 个字符。",
+      duplicateFieldName: "字段名“{{name}}”重复。",
+      fieldBindingMissing: "字段“{{name}}”缺少原始字段绑定，请重新探查资源后再编辑字段。",
+      fieldNameReserved: "字段“{{name}}”使用系统保留名，请重新探查资源后再编辑字段。",
       fieldDisplayName: "业务名称",
       fieldDescription: "描述",
       fieldType: "类型",

@@ -14,7 +14,11 @@ import { useNavigate } from "react-router-dom";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { isCommunityBuild } from "@/framework/entitlement/types";
 import { useEntitlement } from "@/framework/entitlement/use-entitlement";
-import { extractRequestErrorMessage, isRequestForbidden } from "@/framework/request/error-message";
+import {
+  extractRequestErrorMessage,
+  isRequestForbidden,
+  isRequestNotFound,
+} from "@/framework/request/error-message";
 import { hasPermissions } from "@/framework/permission/has-permissions";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { SceneBackButton } from "@/framework/ui/common/SceneBackButton";
@@ -37,7 +41,12 @@ import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/com
 import { canRequestResourcePermission } from "@/modules/knowledge-network/components/shared/resource-permission-request";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
-import { indexStateOf, resourceGateOf, sortTasks } from "@/modules/data-catalog/lib/index-state";
+import {
+  indexStateOf,
+  isLocalIndexReadable,
+  resourceGateOf,
+  sortTasks,
+} from "@/modules/data-catalog/lib/index-state";
 import { listBuildTaskPage } from "@/modules/data-catalog/services/build-task.service";
 import { subscribeMockDb } from "@/modules/data-catalog/services/mock-db";
 import {
@@ -63,6 +72,9 @@ type ResourceWorkspaceSceneProps = {
   resourceId: string;
   tab: ResourceWorkspaceTab;
 };
+
+const DISCOVERY_REFRESH_INTERVAL_MS = 2_000;
+const DISCOVERY_REFRESH_ATTEMPTS = 30;
 
 export function ResourceWorkspaceScene({
   indexView,
@@ -96,6 +108,9 @@ export function ResourceWorkspaceScene({
     null,
   );
   const [authorizeOpen, setAuthorizeOpen] = useState(false);
+  const [pendingDiscovery, setPendingDiscovery] = useState<
+    Pick<CatalogResource, "id" | "lastDiscoverTime"> | undefined
+  >();
   const currentTabRef = useRef(tab);
   const resourceVersionRef = useRef(0);
   const loadRequestIdRef = useRef(0);
@@ -266,6 +281,52 @@ export function ResourceWorkspaceScene({
   }, [refreshResource, tab]);
 
   useEffect(() => {
+    if (
+      pendingDiscovery?.id !== resourceId ||
+      resource?.lastDiscoverTime !== pendingDiscovery.lastDiscoverTime ||
+      resource?.localIndexStatus === "stale"
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let attempts = 0;
+    const schedulePoll = () => window.setTimeout(() => void poll(), DISCOVERY_REFRESH_INTERVAL_MS);
+    let timer = schedulePoll();
+
+    async function poll() {
+      const resourceVersion = resourceVersionRef.current;
+      const latest = await getCatalogResource(resourceId).catch((error: unknown) => {
+        // A missing or forbidden resource ends discovery polling. Retry a transient read failure.
+        return isRequestForbidden(error) || isRequestNotFound(error) ? null : undefined;
+      });
+      if (cancelled) return;
+      if (
+        latest &&
+        resourceVersion === resourceVersionRef.current &&
+        (latest.lastDiscoverTime !== pendingDiscovery?.lastDiscoverTime ||
+          latest.localIndexStatus === "stale")
+      ) {
+        resourceVersionRef.current++;
+        setResource(latest);
+        setPendingDiscovery(undefined);
+        return;
+      }
+      attempts += 1;
+      if (latest !== null && attempts < DISCOVERY_REFRESH_ATTEMPTS) {
+        timer = schedulePoll();
+      } else {
+        setPendingDiscovery(undefined);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pendingDiscovery, resource?.lastDiscoverTime, resource?.localIndexStatus, resourceId]);
+
+  useEffect(() => {
     if (resource?.category === "logical_view" && tab === "index") onTabChange("detail");
   }, [onTabChange, resource?.category, tab]);
 
@@ -331,6 +392,9 @@ export function ResourceWorkspaceScene({
       setResourceAction(strategy === "count_only" ? "count" : "discover");
       try {
         await discoverCatalogResource(resourceId, ...(strategy ? [strategy] : []));
+        if (!strategy && resource && isLocalIndexReadable(resource.localIndexStatus)) {
+          setPendingDiscovery({ id: resource.id, lastDiscoverTime: resource.lastDiscoverTime });
+        }
         void message.success(
           t(
             strategy === "count_only"
@@ -344,7 +408,7 @@ export function ResourceWorkspaceScene({
         setResourceAction(null);
       }
     },
-    [canDiscover, message, resource?.category, resourceId, t],
+    [canDiscover, message, resource, resourceId, t],
   );
 
   const updateResourceEnabled = useCallback(
@@ -635,6 +699,10 @@ export function ResourceWorkspaceScene({
             showIcon
             type="warning"
           />
+        ) : null}
+
+        {resource.localIndexStatus === "stale" ? (
+          <Alert message={t("dataCatalog.resource.localIndexStaleHint")} showIcon type="warning" />
         ) : null}
 
         {discoveryFailed || queryBlockReason ? (

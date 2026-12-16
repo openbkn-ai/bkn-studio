@@ -26,6 +26,7 @@ const createQueryViewMock = vi.hoisted(() => vi.fn());
 const updateQueryViewMock = vi.hoisted(() => vi.fn());
 const writeClipboardMock = vi.hoisted(() => vi.fn());
 const showMessageErrorMock = vi.hoisted(() => vi.fn());
+const showMessageWarningMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn(({ onOk }: { onOk: () => void }) => onOk()));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
 
@@ -54,7 +55,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
-    message: { success: vi.fn(), error: showMessageErrorMock },
+    message: { success: vi.fn(), error: showMessageErrorMock, warning: showMessageWarningMock },
     modal: { confirm: confirmMock },
   }),
 }));
@@ -1692,6 +1693,38 @@ describe("ViewEditorScene", () => {
     );
   });
 
+  it("warns when saving new output names invalidates a readable view index", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "derived",
+      localIndexStatus: "readonly",
+      expectedUpdateTime: 42,
+      logicalViewDefinition: { sourceResourceId: source.id },
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    renderEditor({ resourceId: view.id });
+    const name = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+    fireEvent.change(name, { target: { value: "order_id" } });
+    expect(showMessageWarningMock).not.toHaveBeenCalled();
+    const updated: CatalogResource = { ...view, localIndexStatus: "stale" };
+    updateViewMock.mockImplementationOnce(() => {
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === view.id ? updated : source),
+      );
+      return Promise.resolve({ id: view.id });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(showMessageWarningMock).toHaveBeenCalledExactlyOnceWith(
+        "dataCatalog.resource.localIndexStaleHint",
+      ),
+    );
+  });
+
   it.each([false, true])(
     "guards unsupported view field filtering and permits repairing enabled=%s history",
     async (filterable) => {
@@ -2030,27 +2063,30 @@ describe("ViewEditorScene", () => {
     expect(updateViewMock).not.toHaveBeenCalled();
   });
 
-  it("rejects a persisted output name above the backend limit on save", async () => {
-    const view = {
-      ...source,
-      id: "view-1",
-      category: "logical_view",
-      logicalType: "derived",
-      name: "orders_view",
-      expectedUpdateTime: 42,
-      schema: [{ ...source.schema[0], name: "a".repeat(256) }],
-      logicalViewDefinition: { sourceResourceId: "source-1" },
-    } as CatalogResource;
-    getResourceMock.mockImplementation((id: string) =>
-      Promise.resolve(id === "view-1" ? view : source),
-    );
-    renderEditor({ resourceId: "view-1" });
-    await screen.findByDisplayValue("orders_view");
+  it.each(["a".repeat(256), "order.id", "_score"])(
+    "rejects an invalid persisted output name %j on save",
+    async (outputName) => {
+      const view = {
+        ...source,
+        id: "view-1",
+        category: "logical_view",
+        logicalType: "derived",
+        name: "orders_view",
+        expectedUpdateTime: 42,
+        schema: [{ ...source.schema[0], name: outputName }],
+        logicalViewDefinition: { sourceResourceId: "source-1" },
+      } as CatalogResource;
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === "view-1" ? view : source),
+      );
+      renderEditor({ resourceId: "view-1" });
+      await screen.findByDisplayValue("orders_view");
 
-    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
-    expect(await screen.findByText("dataCatalog.viewEditor.invalidFields")).toBeTruthy();
-    expect(updateViewMock).not.toHaveBeenCalled();
-  });
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+      expect(await screen.findByText("dataCatalog.resource.invalidFieldName")).toBeTruthy();
+      expect(updateViewMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a source moved out of the view Catalog before saving", async () => {
     const view = {

@@ -1279,9 +1279,20 @@ describe("resource.service · logical view contract", () => {
       logical_view_definition: definition,
     });
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
-    expect(postMock.mock.calls[1][1]).toMatchObject({ schema_definition: backendSchema });
-    expect(putMock.mock.calls[0][1]).toMatchObject({
+    expect(postMock.mock.calls[1][1]).toMatchObject({
+      catalog_id: "cat",
+      category: "logical_view",
+      logical_type: "composite",
+      enabled: true,
+      schema_definition: backendSchema,
+    });
+    expect(putMock.mock.calls[0][1]).toEqual({
+      id: "saved",
+      name: draft.name,
+      description: draft.description,
+      tags: draft.tags,
       expected_update_time: 123,
+      logical_view_definition: definition,
       schema_definition: backendSchema,
     });
     const [, body, config] = postMock.mock.calls[1] as [
@@ -1886,10 +1897,13 @@ describe("resource.service · logical view contract", () => {
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
     expect(createdDraft.enabled).toBe(true);
     expect(putMock.mock.calls[0][1]).toEqual({
-      ...createdDraft,
-      enabled: input.enabled,
+      id: "view",
+      name: input.name,
+      description: input.description,
+      tags: input.tags,
       expected_update_time: 123,
       logical_view_definition: updatedDefinition,
+      schema_definition: confirmedSchema,
     });
   });
 
@@ -1996,15 +2010,23 @@ describe("resource.service · logical view contract", () => {
       ],
     });
 
-    expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+    expect(putMock.mock.calls[0]?.[1]).toEqual({
+      id: "view-1",
+      name: "orders_view",
+      description: "",
+      tags: [],
       expected_update_time: 123,
       logical_view_definition: { source_resource_id: "source-1", filter_condition: filter },
       schema_definition: [
-        { name: "order_id", original_name: "id", display_name: "Order ID", features: [] },
+        {
+          name: "order_id",
+          original_name: "id",
+          type: "integer",
+          display_name: "Order ID",
+          features: [],
+        },
       ],
     });
-    expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("logic_definition");
-    expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("logic_type");
   });
 
   it("keeps Index as a real source category", async () => {
@@ -2690,11 +2712,75 @@ describe("resource.service · updateCatalogResource", () => {
 
     expect(putMock).toHaveBeenCalledWith(
       "/vega-backend/v1/resources/res-1",
-      expect.objectContaining({ name: "Order facts", description: "Sales orders", tags: [] }),
+      {
+        id: "res-1",
+        name: "Order facts",
+        description: "Sales orders",
+        tags: [],
+        expected_update_time: 123,
+      },
       { skipErrorToast: undefined },
     );
     expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("schema_definition");
   });
+
+  it.each(["table", "index"])(
+    "preserves the business name when renaming a field on a %s resource",
+    async (category) => {
+      putMock.mockResolvedValue({});
+      getMock.mockResolvedValue({
+        data: {
+          entries: [
+            {
+              id: "res-1",
+              catalog_id: "cat-1",
+              category,
+              name: "orders",
+              update_time: 123,
+              schema_definition: [
+                {
+                  name: "id",
+                  original_name: "source_id",
+                  display_name: "id",
+                  type: "string",
+                  filterable: false,
+                },
+                {
+                  name: "other",
+                  original_name: "source_other",
+                  display_name: "reference",
+                  type: "string",
+                  filterable: false,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const resource = await getCatalogResource("res-1");
+
+      await updateCatalogResource(resource.id, {
+        catalogId: resource.catalogId,
+        category: resource.category,
+        description: resource.description,
+        expectedUpdateTime: resource.expectedUpdateTime,
+        name: resource.name,
+        schema: resource.schema.map((field) =>
+          field.name === "id" ? { ...field, name: "reference" } : field,
+        ),
+        sourceIdentifier: resource.sourceIdentifier,
+        tags: [],
+      });
+
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [
+          { name: "reference", original_name: "source_id", display_name: "id" },
+          { name: "other", original_name: "source_other", display_name: "reference" },
+        ],
+      });
+    },
+  );
 
   it("removes self-referencing feature properties while preserving cross-field references", async () => {
     putMock.mockResolvedValue({});
@@ -2749,8 +2835,7 @@ describe("resource.service · updateCatalogResource", () => {
     expect(putMock).toHaveBeenCalledWith(
       "/vega-backend/v1/resources/res-1",
       {
-        catalog_id: "cat-1",
-        category: "table",
+        id: "res-1",
         description: "",
         expected_update_time: 123,
         name: "orders",
@@ -2772,7 +2857,6 @@ describe("resource.service · updateCatalogResource", () => {
           incremental_fields: ["updated_at", "revision"],
           primary_key_fields: ["tenant_id", "request_no"],
         },
-        source_identifier: "orders",
       },
       { skipErrorToast: undefined },
     );
@@ -2807,6 +2891,54 @@ describe("resource.service · updateCatalogResource", () => {
         { skipErrorToast },
       );
       expect(getMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, "", "source_title", "title"])(
+    "sends the Dataset property name as original_name when the stored value is %j",
+    async (originalName) => {
+      putMock.mockResolvedValue({});
+      getMock.mockResolvedValue({
+        data: {
+          entries: [
+            {
+              id: "dataset-1",
+              catalog_id: "cat-1",
+              category: "dataset",
+              name: "documents",
+              update_time: 123,
+              schema_definition: [
+                {
+                  name: "title",
+                  original_name: originalName,
+                  original_type: "text",
+                  type: "string",
+                  filterable: false,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const resource = await getCatalogResource("dataset-1");
+
+      await updateCatalogResource(resource.id, {
+        catalogId: resource.catalogId,
+        category: resource.category,
+        description: resource.description,
+        expectedUpdateTime: resource.expectedUpdateTime,
+        name: resource.name,
+        schema: resource.schema,
+        sourceIdentifier: resource.sourceIdentifier,
+        tags: [],
+      });
+
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [
+          { name: "title", original_name: "title", original_type: "text", filterable: false },
+        ],
+      });
     },
   );
 
@@ -3763,6 +3895,34 @@ describe("resource.service · field filterability", () => {
       schema_definition: [{ name: "id", filterable: false }],
     });
   });
+
+  it.each(["raw.path", ""])(
+    "serializes a public field rename without replacing the stored source binding %j",
+    async (original) => {
+      const { updateCatalogResource } = await import("./resource.service");
+      getMock.mockResolvedValue({ data: { entries: [{ id: "resource-1" }] } });
+      await updateCatalogResource("resource-1", {
+        tags: [],
+        catalogId: "catalog-1",
+        category: "index",
+        description: "",
+        expectedUpdateTime: 123,
+        name: "orders",
+        sourceIdentifier: "orders",
+        schema: [
+          {
+            name: "public_id",
+            type: "integer",
+            filterable: false,
+            raw: { name: "old_id", original_name: original, type: "integer", filterable: true },
+          },
+        ],
+      });
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [{ name: "public_id", original_name: original, filterable: false }],
+      });
+    },
+  );
 
   it("preserves false in derived view schemas", async () => {
     const { updateDerivedView } = await import("./resource.service");

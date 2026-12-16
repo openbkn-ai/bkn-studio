@@ -770,6 +770,9 @@ export const dataCatalogEnUS = {
       estimatedRowCount_other: "Approximately {{formattedCount}} rows",
       indexState: "Local index status",
       indexName: "Local index name",
+      localIndexStaleHint: "The local index is stale. Rebuild it manually to use it again.",
+      updatedWhileEditing:
+        "The resource changed while you were editing. Copy any changes you want to keep, then cancel editing to load the latest version.",
       localIndexStatuses: {
         available: "Available",
         readonly: "Read-only",
@@ -818,6 +821,13 @@ export const dataCatalogEnUS = {
       schemaHint:
         "One field per line: name type. Leave empty to use the default schema (id / name / updated_at); discovery can populate it later.",
       fieldName: "Field name",
+      invalidFieldName:
+        'Field name "{{name}}" is invalid. Custom names must start with an ASCII letter and use only ASCII letters, digits, and underscores, up to 255 characters.',
+      duplicateFieldName: 'Field name "{{name}}" is duplicated.',
+      fieldBindingMissing:
+        'Field "{{name}}" has no source binding. Run discovery again before editing fields.',
+      fieldNameReserved:
+        "Field “{{name}}” uses a reserved name. Run discovery again before editing the schema.",
       fieldDisplayName: "Business name",
       fieldDescription: "Description",
       fieldType: "Type",

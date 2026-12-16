@@ -128,6 +128,7 @@ export const apiResourceEnUS = {
   deleteTitle: "Delete API resource {{name}}?",
   deleteHint: "Deletes this resource definition. The backend checks dependencies and permissions.",
   errors: {
+    fieldName: "Use the original response key or the system-generated name for a reserved key.",
     variables:
       "Resource variable names must begin with a letter, and each variable requires a non-null value. Sensitive values must be strings. Re-enter protected values before replacing a definition.",
     metadata: "Enter a resource name.",

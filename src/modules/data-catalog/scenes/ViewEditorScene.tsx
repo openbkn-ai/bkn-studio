@@ -43,6 +43,8 @@ import {
 import { FilterTreeEditor } from "@/modules/data-catalog/components/FilterTreeEditor";
 import { FieldIdentity } from "@/modules/data-catalog/components/FieldIdentity";
 import { OutputFieldActions } from "@/modules/data-catalog/components/OutputFieldActions";
+import { isCustomResourceFieldName } from "@/modules/data-catalog/lib/resource-field-names";
+import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
 import {
   canEnableFieldFiltering,
   findUnsupportedFilterableField,
@@ -646,6 +648,11 @@ export function ViewEditorScene({
   const runDerivedPreview = async () => {
     if (!source || source.catalogId !== catalog?.id || !isUsableSource(source) || !fields.length)
       return;
+    const invalidField = fields.find((field) => !isCustomResourceFieldName(field.name.trim()));
+    if (invalidField) {
+      setError(t("dataCatalog.resource.invalidFieldName", { name: invalidField.name }));
+      return;
+    }
     const filterError = filterValidationError(filter, source.schema, sourceFilterQueryPath(source));
     if (filterError) {
       setError(t(`dataCatalog.filter.errors.${filterError}`));
@@ -726,6 +733,13 @@ export function ViewEditorScene({
       setError(t("dataCatalog.viewEditor.invalidFields"));
       return;
     }
+    const invalidField = (derivedMode ? fields : sqlFields).find(
+      (field) => !isCustomResourceFieldName(derivedMode ? field.name.trim() : field.name),
+    );
+    if (invalidField) {
+      setError(t("dataCatalog.resource.invalidFieldName", { name: invalidField.name }));
+      return;
+    }
     if (derivedMode) {
       const unsupported = findUnsupportedFilterableField(fields);
       if (unsupported) {
@@ -741,7 +755,6 @@ export function ViewEditorScene({
       const displayNames = fields.map((field) => field.displayName?.trim() ?? "");
       if (
         !fields.length ||
-        names.some((field) => !field || Array.from(field).length > MAX_OUTPUT_NAME_LENGTH) ||
         new Set(names).size !== names.length ||
         new Set(displayNames).size !== displayNames.length ||
         fields.some(
@@ -849,6 +862,13 @@ export function ViewEditorScene({
             : await createDerivedView(input);
       }
       if (!isActiveSave()) return;
+      if (view?.id === saved.id && isLocalIndexReadable(view.localIndexStatus)) {
+        const latest = await getCatalogResource(saved.id).catch(() => null);
+        if (!isActiveSave()) return;
+        if (latest?.localIndexStatus === "stale") {
+          void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+        }
+      }
       void message.success(t("dataCatalog.viewEditor.saved"));
       void navigate(`/data-catalog/resource/${saved.id}`);
     } catch (cause) {

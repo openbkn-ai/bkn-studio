@@ -40,6 +40,7 @@ import {
   isInitialApiResourceDefinitionPart,
   validateApiResourceInput,
 } from "../lib/api-resource";
+import { isLocalIndexReadable } from "../lib/index-state";
 import {
   getApiResource,
   getApiResourceConnector,
@@ -246,6 +247,9 @@ export function ApiResourceScene({
     const success = t(readback.noticeKey);
     setNotice(success);
     if (onSaved) void message.success(success);
+    if (latest.local_status === "stale" && isLocalIndexReadable(saved?.local_status)) {
+      void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+    }
     setEditing(false);
     onSaved?.(readback.id);
   };
@@ -269,7 +273,7 @@ export function ApiResourceScene({
       if (first) form.scrollToField(first.name, { focus: true });
       return;
     }
-    const validation = validateApiResourceInput(draft, changes);
+    const validation = validateApiResourceInput(draft, changes, saved);
     setShowOutputFieldErrors(changes.schema);
     if (validation || !editorValid || (changes.requiresValidation && !validationInputValid)) {
       setError(t(validation ?? "dataCatalog.apiResource.errors.incomplete"));
@@ -290,6 +294,13 @@ export function ApiResourceScene({
       else if (changes.definition) noticeKey = "dataCatalog.apiResource.savedValidated";
       else if (changes.schema) noticeKey = "dataCatalog.apiResource.savedFields";
       if (onSaveCommitted) {
+        if (isLocalIndexReadable(saved?.local_status)) {
+          const latest = await getApiResource(id).catch(() => undefined);
+          if (!mounted.current || current !== generation.current) return;
+          if (latest?.local_status === "stale") {
+            void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+          }
+        }
         void message.success(t(noticeKey));
         onSaveCommitted(id);
         // Keep the editor disabled until the host replaces it.
@@ -461,6 +472,9 @@ export function ApiResourceScene({
       {available === false ? (
         <Alert type="warning" showIcon message={t("dataCatalog.apiResource.unavailable")} />
       ) : null}
+      {saved?.local_status === "stale" ? (
+        <Alert type="warning" showIcon message={t("dataCatalog.resource.localIndexStaleHint")} />
+      ) : null}
       {!canEdit ? <Alert type="info" message={t("dataCatalog.apiResource.readOnly")} /> : null}
       {enabled === false ? (
         <Alert type="warning" message={t("dataCatalog.apiResource.disabledCatalogHint")} />
@@ -622,6 +636,7 @@ export function ApiResourceScene({
           <ApiResourceDefinitionEditor
             key={saved ? `${saved.id}:${saved.update_time}` : "new"}
             value={draft}
+            savedFields={saved?.schema_definition}
             catalogVariableNames={Object.keys(objectValue(catalog?.connectorConfig?.variables))}
             onChange={change}
             disabled={disabled}
@@ -699,7 +714,9 @@ export function ApiResourceScene({
                 setPreview({ ...preview, responseApplied: true });
               }}
               onApplyFields={() => {
-                setDraft(applyApiResourcePreviewFields(draft, preview.result.schema_definition));
+                setDraft(
+                  applyApiResourcePreviewFields(draft, preview.result.schema_definition, saved),
+                );
                 setPreview({ ...preview, fieldsApplied: true });
               }}
             />
