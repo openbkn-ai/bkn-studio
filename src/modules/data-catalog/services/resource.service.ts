@@ -208,7 +208,10 @@ function mapSchemaFieldToBackend(field: ResourceSchemaField): BackendSchemaField
   };
 }
 
-function mapSchemaFieldUpdateToBackend(field: ResourceSchemaField): BackendSchemaField {
+function mapSchemaFieldUpdateToBackend(
+  field: ResourceSchemaField,
+  category: ResourceCategory,
+): BackendSchemaField {
   const displayName = field.displayName?.trim() || field.name;
   const description = field.description?.trim() || "";
   const base = field.raw
@@ -224,6 +227,8 @@ function mapSchemaFieldUpdateToBackend(field: ResourceSchemaField): BackendSchem
 
   return {
     ...base,
+    name: field.name,
+    ...(category === "dataset" ? { original_name: field.name } : {}),
     filterable: field.filterable,
     description,
     display_name: displayName,
@@ -244,7 +249,7 @@ function mapSchemaField(field: BackendSchemaField): ResourceSchemaField {
     filterable: field.filterable,
     name,
     type: field.type ?? field.original_type ?? "string",
-    displayName: displayName && displayName !== name ? displayName : undefined,
+    displayName: displayName || undefined,
     description: description || undefined,
     features: features.length > 0 ? features : undefined,
     originalDescription: field.original_description,
@@ -255,6 +260,7 @@ function mapSchemaField(field: BackendSchemaField): ResourceSchemaField {
 }
 
 type BackendResourceSummary = {
+  built_in?: boolean;
   catalog_id: string;
   category?: string;
   create_time?: number;
@@ -447,6 +453,7 @@ function mapResource(
   item: BackendResourceSummary & Partial<BackendResourceDetailFields>,
 ): CatalogResource {
   return {
+    ...(item.built_in === undefined ? {} : { builtIn: item.built_in }),
     id: item.id,
     catalogId: item.catalog_id,
     name: item.name,
@@ -1088,21 +1095,23 @@ export async function updateCatalogResource(
     return wait(projectMockResource(nextResource));
   }
 
+  const indexConfig = mapIndexConfigToBackend(input.indexConfig);
   await http.put(
     `/vega-backend/v1/resources/${id}`,
     {
-      catalog_id: input.catalogId,
-      category: input.category,
+      id,
       description: input.description,
-      ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       name: input.name,
       tags: input.tags,
       ...(input.schema
-        ? { schema_definition: input.schema.map(mapSchemaFieldUpdateToBackend) }
+        ? {
+            schema_definition: input.schema.map((field) =>
+              mapSchemaFieldUpdateToBackend(field, input.category),
+            ),
+          }
         : {}),
-      index_config: mapIndexConfigToBackend(input.indexConfig),
+      ...(indexConfig ? { index_config: indexConfig } : {}),
       expected_update_time: input.expectedUpdateTime,
-      source_identifier: input.sourceIdentifier,
     },
     { skipErrorToast: options.skipErrorToast },
   );
@@ -1422,14 +1431,26 @@ export async function updateQueryView(
 
 async function putLogicalView(
   id: string,
-  draft: ReturnType<
-    typeof mapDerivedViewDraft | typeof mapQueryViewSave | typeof mapCompositeViewSave
-  >,
+  {
+    name,
+    description,
+    tags,
+    logical_view_definition,
+    schema_definition,
+  }: ReturnType<typeof mapDerivedViewDraft | typeof mapQueryViewSave | typeof mapCompositeViewSave>,
   expectedUpdateTime: number,
 ) {
   await http.put(
     `/vega-backend/v1/resources/${id}`,
-    { ...draft, expected_update_time: expectedUpdateTime },
+    {
+      id,
+      name,
+      description,
+      tags,
+      logical_view_definition,
+      schema_definition,
+      expected_update_time: expectedUpdateTime,
+    },
     {
       headers: { "Content-Type": "application/json" },
       transformRequest: transformPrecisionSafeJSONRequest,

@@ -10,7 +10,11 @@ import {
   parsePrecisionPreservingJSON,
   transformPrecisionSafeJSONRequest,
 } from "@/framework/request/precision-safe-json";
-import { createApiResourceInput, validateApiResourceInput } from "../lib/api-resource";
+import {
+  applyApiResourcePreviewFields,
+  createApiResourceInput,
+  validateApiResourceInput,
+} from "../lib/api-resource";
 import type { ApiResource } from "../types/api-resource";
 
 type RequestOptions = {
@@ -51,7 +55,7 @@ function saved(): ApiResource {
     schema_definition: [
       {
         name: "amount",
-        original_name: "AMOUNT",
+        original_name: "amount",
         display_name: "Amount",
         type: "decimal",
         attributes: { precision: 30, scale: 0, extension: "keep" },
@@ -75,7 +79,7 @@ describe("API Resource service", () => {
     await getApiResource("resource");
     const transform = get.mock.calls[0][1].transformResponse;
     const raw =
-      '{"entries":[{"id":"resource","category":"api","api_effect_type":"read","update_time":1795000000000000,"api_definition":{"variables":{"amount":{"value":1234567890.123456789},"id":{"value":9007199254740993},"text":{"value":"9007199254740993"}}},"schema_definition":[{"name":"amount","original_name":"AMOUNT","type":"decimal","attributes":{"precision":30,"scale":0},"condition_constraints":{"operations":["eq"],"value":{"minimum":1234567890.123456789}}}]}]}';
+      '{"entries":[{"id":"resource","category":"api","api_effect_type":"read","update_time":1795000000000000,"api_definition":{"variables":{"amount":{"value":1234567890.123456789},"id":{"value":9007199254740993},"text":{"value":"9007199254740993"}}},"schema_definition":[{"name":"AMOUNT","original_name":"AMOUNT","type":"decimal","attributes":{"precision":30,"scale":0},"condition_constraints":{"operations":["eq"],"value":{"minimum":1234567890.123456789}}}]}]}';
     const resource = (transform(raw) as { entries: ApiResource[] }).entries[0];
     const payload = apiResourcePayload(
       {
@@ -92,17 +96,23 @@ describe("API Resource service", () => {
     expect(text).toContain('"minimum":1234567890.123456789');
     expect(text).toContain('"scale":0');
     expect(text).toContain('"original_name":"AMOUNT"');
-    expect(payload.expected_update_time).toBe(1795000000000000);
+    expect(payload).toMatchObject({ expected_update_time: 1795000000000000 });
     expect(payload).not.toHaveProperty("logical_type");
     expect(payload).not.toHaveProperty("logical_view_definition");
   });
 
   it("submits only the changed part of the saved resource with the exact definition", async () => {
-    const previous = saved();
-    await saveApiResource({ ...previous, name: "New name" }, previous);
-    expect(put.mock.calls[0][1]).not.toHaveProperty("api_definition");
-    expect(put.mock.calls[0][1]).not.toHaveProperty("schema_definition");
-    expect(put.mock.calls[0][1]).not.toHaveProperty("source_identifier");
+    const previous = { ...saved(), id: "resource/part" };
+    const draft = { ...previous, id: "stale-draft-id", name: "New name" };
+    await saveApiResource(draft, previous);
+    expect(put.mock.calls[0][0]).toBe("/vega-backend/v1/resources/resource%2Fpart");
+    expect(put.mock.calls[0][1]).toEqual({
+      id: previous.id,
+      name: "New name",
+      description: previous.description,
+      tags: previous.tags,
+      expected_update_time: previous.update_time,
+    });
     expect(put.mock.calls[0][2].timeout).toBeUndefined();
     await saveApiResource(
       {
@@ -114,10 +124,16 @@ describe("API Resource service", () => {
       },
       previous,
     );
-    expect(put.mock.calls[1][1]).toMatchObject({
-      category: "api",
-      api_effect_type: "read",
-      expected_update_time: 100,
+    expect(put.mock.calls[1][1]).toEqual({
+      id: previous.id,
+      name: previous.name,
+      description: previous.description,
+      tags: previous.tags,
+      expected_update_time: previous.update_time,
+      api_definition: {
+        ...previous.api_definition,
+        variables: { amount: { value: parsePrecisionPreservingJSON("1234567890.123456789") } },
+      },
     });
     expect(put.mock.calls[1][1]).not.toHaveProperty("schema_definition");
     expect(put.mock.calls[1][2].timeout).toBe(150_000);
@@ -167,9 +183,16 @@ describe("API Resource service", () => {
   });
 
   it("creates through the existing Resource API and propagates a failed candidate without a second request", async () => {
-    await expect(saveApiResource(saved())).resolves.toBe("new");
+    const paging = { mode: "single" as const, limit: 10 };
+    await expect(saveApiResource(saved(), undefined, { paging })).resolves.toBe("new");
     expect(post.mock.calls[0][0]).toBe("/vega-backend/v1/resources");
-    expect(post.mock.calls[0][1]).toMatchObject({ category: "api", api_effect_type: "read" });
+    expect(post.mock.calls[0][1]).toMatchObject({
+      category: "api",
+      api_effect_type: "read",
+      api_validation: { paging },
+    });
+    expect(post.mock.calls[0][1]).not.toHaveProperty("id");
+    expect(post.mock.calls[0][1]).not.toHaveProperty("validation");
     expect(post.mock.calls[0][1]).not.toHaveProperty("source_identifier");
     expect(post.mock.calls[0][2].headers).toEqual({ "Content-Type": "application/json" });
     expect(post.mock.calls[0][2].timeout).toBe(150_000);
@@ -211,11 +234,12 @@ describe("API Resource service", () => {
       category: "api",
       api_effect_type: "read",
       api_definition: { request: input.api_definition.request },
-      validation: { paging: { mode: "single", offset: 0, limit: 10 } },
+      api_validation: { paging: { mode: "single", offset: 0, limit: 10 } },
     });
     expect(body).not.toHaveProperty("api_definition.response");
     expect(body).not.toHaveProperty("api_definition.success_rule");
-    expect(body).not.toHaveProperty("validation.need_total");
+    expect(body).not.toHaveProperty("validation");
+    expect(body).not.toHaveProperty("api_validation.need_total");
     expect(body).not.toHaveProperty("schema_definition");
     expect(body).not.toHaveProperty("expected_update_time");
     expect(options).toMatchObject({
@@ -238,7 +262,7 @@ describe("API Resource service", () => {
       schema_definition: previous.schema_definition,
     });
     expect(post.mock.calls[0][1]).not.toHaveProperty("api_definition");
-    expect(post.mock.calls[0][1]).not.toHaveProperty("validation");
+    expect(post.mock.calls[0][1]).not.toHaveProperty("api_validation");
 
     const response = { statuses: { "200": { result_rows: "" } } };
     await previewApiResource(
@@ -341,6 +365,270 @@ describe("API Resource service", () => {
     },
   );
 
+  it("validates API source names and protects system names from rebinding", () => {
+    const input = saved();
+    const field = { ...input.schema_definition[0], type: "string" };
+    const changes = { definition: false, schema: true };
+    for (const name of ["raw.path", "long.".repeat(70), "_id", "_score"]) {
+      expect(
+        validateApiResourceInput(
+          {
+            ...input,
+            schema_definition: [{ ...field, name, original_name: name }],
+          },
+          changes,
+          input,
+        ),
+      ).toBeUndefined();
+    }
+    expect(validateApiResourceInput(input, changes, input)).toBeUndefined();
+    const reserved = {
+      ...input,
+      schema_definition: [{ ...field, name: "field_score_3", original_name: "_score" }],
+    };
+    expect(validateApiResourceInput(reserved, changes, reserved)).toBeUndefined();
+    expect(
+      validateApiResourceInput(
+        {
+          ...reserved,
+          schema_definition: [{ ...reserved.schema_definition[0], original_name: "field_score_3" }],
+        },
+        changes,
+        reserved,
+      ),
+    ).toBe("dataCatalog.apiResource.errors.fieldName");
+    expect(
+      validateApiResourceInput(
+        { ...input, schema_definition: [{ ...field, name: "renamed" }] },
+        changes,
+        input,
+      ),
+    ).toBe("dataCatalog.apiResource.errors.fieldName");
+    expect(
+      validateApiResourceInput(
+        { ...input, schema_definition: [{ ...field, name: "renamed", original_name: "source" }] },
+        changes,
+      ),
+    ).toBe("dataCatalog.apiResource.errors.fieldName");
+  });
+
+  it("uses the literal response key for preview and save validation despite an unsupported saved spelling", () => {
+    const input = saved();
+    const field = {
+      ...input.schema_definition[0],
+      name: "preview.total",
+      original_name: "preview.total",
+    };
+    const invalid = {
+      ...input,
+      schema_definition: [{ ...field, name: "preview_total" }],
+    };
+    const preview = applyApiResourcePreviewFields(
+      { ...input, schema_definition: [] },
+      [field],
+      invalid,
+    );
+    const changes = { definition: false, schema: true };
+    expect(preview.schema_definition).toEqual([field]);
+    expect(validateApiResourceInput(preview, changes, invalid)).toBeUndefined();
+    expect(validateApiResourceInput(invalid, changes, invalid)).toBe(
+      "dataCatalog.apiResource.errors.fieldName",
+    );
+  });
+
+  it.each([false, true])(
+    "keeps an existing draft name or applies a new observed name (draft field exists: %s)",
+    async (existingDraftField) => {
+      const input = saved();
+      const reservedField = {
+        name: "field_id_3",
+        original_name: "_id",
+        type: "string",
+        display_name: "Observed identifier",
+      };
+      const rawField = { ...reservedField, name: "_id", display_name: "Custom identifier" };
+      const draft = existingDraftField
+        ? { ...input, schema_definition: [...input.schema_definition, rawField] }
+        : input;
+      const added = applyApiResourcePreviewFields(draft, [reservedField], input);
+      const boundField = existingDraftField ? rawField : reservedField;
+      expect(added.schema_definition).toEqual([input.schema_definition[0], boundField]);
+      expect(
+        validateApiResourceInput(added, { definition: false, schema: true }, input),
+      ).toBeUndefined();
+
+      const validation = {
+        filter_condition: { operation: "eq", field: boundField.name, value: "test-id" },
+      };
+      const submittedSchema = [input.schema_definition[0], { ...boundField, name: "_id" }];
+      const submittedValidation = {
+        filter_condition: { ...validation.filter_condition, field: "_id" },
+      };
+      expect(apiResourcePayload(added, input, validation)).toMatchObject({
+        schema_definition: submittedSchema,
+        api_validation: submittedValidation,
+      });
+      await previewApiResource(added, input, validation);
+      expect(post.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: submittedSchema,
+        api_validation: submittedValidation,
+      });
+    },
+  );
+
+  it("binds temporary filter references to the reserved source after removing a preview collision", async () => {
+    const field = { name: "field_score", original_name: "field_score", type: "integer" };
+    const projected = { ...field, name: "field_score_2", original_name: "_score" };
+    const savedID = { ...field, name: "field_id_2", original_name: "_id" };
+    const previous = { ...saved(), schema_definition: [savedID] };
+    const previewed = applyApiResourcePreviewFields(previous, [field, projected], previous);
+    const selected = {
+      ...previewed,
+      schema_definition: previewed.schema_definition.filter(({ name }) => name !== field.name),
+    };
+    const constant = { field: "field_score_2", operation: "==", value: "field_score_2" };
+    const comparison = {
+      field: savedID.name,
+      operation: "<",
+      value_from: "field",
+      value: constant.field,
+    };
+    const literal = { field: "metrics.cpu", operation: "==", value: "field_score_2" };
+    const filter_condition = {
+      operation: "and",
+      sub_conditions: [{ operation: "or", sub_conditions: [constant, comparison] }, literal],
+    };
+    const paging = { mode: "single" as const, offset: 0, limit: 3 };
+    const expectedFilter = {
+      ...filter_condition,
+      sub_conditions: [
+        {
+          operation: "or",
+          sub_conditions: [
+            { ...constant, field: "_score" },
+            { ...comparison, value: "_score" },
+          ],
+        },
+        literal,
+      ],
+    };
+
+    await previewApiResource(selected, previous, { filter_condition, paging });
+    await saveApiResource(selected, previous, { filter_condition, paging });
+    for (const payload of [post.mock.calls[0][1], put.mock.calls[0][1]]) {
+      expect(payload).toMatchObject({
+        schema_definition: [savedID, { ...projected, name: "_score" }],
+        api_validation: { filter_condition: expectedFilter, paging },
+      });
+    }
+    expect(selected.schema_definition[1].name).toBe("field_score_2");
+    expect(constant.field).toBe("field_score_2");
+    expect(comparison.value).toBe("field_score_2");
+  });
+
+  it("keeps request template bindings aligned with the temporary schema sent to preview and save", async () => {
+    const field = { name: "field_score", original_name: "field_score", type: "integer" };
+    const projected = { ...field, name: "field_score_2", original_name: "_score" };
+    const previewed = applyApiResourcePreviewFields(createApiResourceInput("catalog"), [
+      field,
+      projected,
+    ]);
+    const binding = "{{ __filter_values.field_score_2 }}";
+    const quotedBinding = String.raw`{{ ["__filter_values"]["field_score_\u0032"] }}`;
+    const submittedBinding = "{{ __filter_values._score }}";
+    const other = "{{ __variables.field_score_2 }}";
+    const sql = {
+      type: "string",
+      value: "{{ __filter_condition }}",
+      serialize: "sql",
+      serialize_options: { fields: { field_score_2: "upstream_score" } },
+    };
+    const request = {
+      method: "POST",
+      path: `orders/${binding}`,
+      headers: { "X-Score": `${quotedBinding} ${other}` },
+      parameters: [
+        {
+          name: "field_score_2",
+          value: '{{ __filter_values["field_score_2"] }}',
+          default_value: binding,
+        },
+      ],
+      body: {
+        type: "object",
+        properties: {
+          scores: { type: "array", value: [binding, "field_score_2", other] },
+          metadata: { type: "string", description: binding },
+          sql,
+        },
+      },
+    };
+    const definition = {
+      ...previewed.api_definition,
+      request,
+      variables: { label: { value: binding } },
+      response: {
+        content_type: "application/json",
+        statuses: { "200": { description: binding, schema: true } },
+      },
+    };
+    const selected = {
+      ...previewed,
+      api_definition: definition,
+      schema_definition: previewed.schema_definition.filter(({ name }) => name !== field.name),
+    };
+    const reapplied = applyApiResourcePreviewFields(selected, [
+      { ...projected, name: "field_score" },
+    ]);
+    const filter_condition = { field: projected.name, operation: "==", value: 42 };
+
+    expect(reapplied.schema_definition).toEqual(selected.schema_definition);
+    await previewApiResource(reapplied, undefined, { filter_condition });
+    await saveApiResource(reapplied, undefined, { filter_condition });
+
+    for (const [, payload] of post.mock.calls) {
+      expect(payload).toMatchObject({
+        schema_definition: [{ ...projected, name: "_score" }],
+        api_validation: { filter_condition: { ...filter_condition, field: "_score" } },
+        api_definition: {
+          response: definition.response,
+          variables: definition.variables,
+          request: {
+            ...request,
+            path: `orders/${submittedBinding}`,
+            headers: { "X-Score": `${submittedBinding} ${other}` },
+            parameters: [
+              { name: "field_score_2", value: submittedBinding, default_value: submittedBinding },
+            ],
+            body: {
+              ...request.body,
+              properties: {
+                ...request.body.properties,
+                scores: { type: "array", value: [submittedBinding, "field_score_2", other] },
+                sql: { ...sql, serialize_options: { fields: { _score: "upstream_score" } } },
+              },
+            },
+          },
+        },
+      });
+    }
+    expect(request.path).toBe(`orders/${binding}`);
+    expect(request.body.properties.scores.value).toEqual([binding, "field_score_2", other]);
+    expect(sql.serialize_options.fields).toEqual({ field_score_2: "upstream_score" });
+    const conflictingFields = { field_score_2: "upstream_score", _score: "other_score" };
+    const conflicting = apiResourcePayload({
+      ...selected,
+      api_definition: {
+        ...definition,
+        request: { ...request, body: { ...sql, serialize_options: { fields: conflictingFields } } },
+      },
+    });
+    expect(conflicting).toHaveProperty(
+      "api_definition.request.body.serialize_options.fields",
+      conflictingFields,
+    );
+  });
+
   it("rejects another category/read effect and validates required decimal metadata without replacing scale zero", async () => {
     get.mockResolvedValueOnce({ data: { entries: [{ ...saved(), category: "table" }] } });
     await expect(getApiResource("resource")).rejects.toThrow(
@@ -348,23 +636,33 @@ describe("API Resource service", () => {
     );
     const input = saved();
     input.api_definition = { ...input.api_definition, request: { method: "POST", path: "orders" } };
-    expect(validateApiResourceInput(input)).toBeUndefined();
+    expect(validateApiResourceInput(input, undefined, input)).toBeUndefined();
     for (const [precision, scale] of [
       [2, -3],
       [3, 5],
     ]) {
       expect(
-        validateApiResourceInput({
-          ...input,
-          schema_definition: [{ ...input.schema_definition[0], attributes: { precision, scale } }],
-        }),
+        validateApiResourceInput(
+          {
+            ...input,
+            schema_definition: [
+              { ...input.schema_definition[0], attributes: { precision, scale } },
+            ],
+          },
+          undefined,
+          input,
+        ),
       ).toBeUndefined();
     }
     expect(
-      validateApiResourceInput({
-        ...input,
-        schema_definition: [{ ...input.schema_definition[0], attributes: { precision: 30 } }],
-      }),
+      validateApiResourceInput(
+        {
+          ...input,
+          schema_definition: [{ ...input.schema_definition[0], attributes: { precision: 30 } }],
+        },
+        undefined,
+        input,
+      ),
     ).toBe("dataCatalog.apiResource.errors.decimal");
   });
 
@@ -387,13 +685,17 @@ describe("API Resource service", () => {
       { optional: null, nested: [number] },
       [null, false],
     ]) {
-      expect(validateApiResourceInput(withVariable({ value }))).toBeUndefined();
+      expect(validateApiResourceInput(withVariable({ value }), undefined, input)).toBeUndefined();
     }
     expect(
-      validateApiResourceInput(withVariable({ value: "example", sensitive: true })),
+      validateApiResourceInput(
+        withVariable({ value: "example", sensitive: true }),
+        undefined,
+        input,
+      ),
     ).toBeUndefined();
     expect(
-      validateApiResourceInput(withVariable({ value: false, sensitive: null })),
+      validateApiResourceInput(withVariable({ value: false, sensitive: null }), undefined, input),
     ).toBeUndefined();
     for (const invalid of [
       {},
@@ -402,7 +704,7 @@ describe("API Resource service", () => {
       { value: {}, sensitive: true },
       { sensitive: true },
     ]) {
-      expect(validateApiResourceInput(withVariable(invalid))).toBe(
+      expect(validateApiResourceInput(withVariable(invalid), undefined, input)).toBe(
         "dataCatalog.apiResource.errors.variables",
       );
     }
@@ -426,21 +728,17 @@ describe("API Resource service", () => {
       target: "forbidden",
       credentials: "forbidden",
     } as never);
-    expect(put.mock.calls[0][1]).toMatchObject({ validation });
-    expect((put.mock.calls[0][1] as { validation: unknown }).validation).not.toHaveProperty(
-      "target",
-    );
-    expect((put.mock.calls[0][1] as { validation: unknown }).validation).not.toHaveProperty(
-      "credentials",
-    );
+    const payload = put.mock.calls[0][1];
+    expect(payload).toMatchObject({ api_validation: validation });
+    expect(payload).not.toHaveProperty("validation");
+    expect(payload).not.toHaveProperty("api_validation.target");
+    expect(payload).not.toHaveProperty("api_validation.credentials");
     expect(put.mock.calls[0][2].transformRequest(put.mock.calls[0][1])).toContain(
       '"value":1234567890123456.78',
     );
-    expect((put.mock.calls[0][1] as { api_definition: unknown }).api_definition).not.toHaveProperty(
-      "validation",
-    );
+    expect(payload).not.toHaveProperty("api_definition.api_validation");
     const metadata = apiResourcePayload({ ...previous, name: "Renamed" }, previous, validation);
-    expect(metadata).not.toHaveProperty("validation");
+    expect(metadata).not.toHaveProperty("api_validation");
   });
 
   it("adds timeout and validation for output mapping changes and uses defaults for field labels and descriptions", async () => {
@@ -450,15 +748,56 @@ describe("API Resource service", () => {
     const labels = { ...previous, schema_definition: [field] };
     await saveApiResource(labels, previous, validation);
     expect(put.mock.calls[0][1]).toMatchObject({ schema_definition: [field] });
-    expect(put.mock.calls[0][1]).not.toHaveProperty("validation");
+    expect(put.mock.calls[0][1]).not.toHaveProperty("api_validation");
     expect(put.mock.calls[0][2].timeout).toBeUndefined();
 
     const mapping = { ...labels, schema_definition: [{ ...field, original_name: "COST" }] };
     await saveApiResource(mapping, previous, validation);
     expect(put.mock.calls[1][1]).toMatchObject({
       schema_definition: mapping.schema_definition,
-      validation,
+      api_validation: validation,
     });
     expect(put.mock.calls[1][2].timeout).toBe(150_000);
   });
+
+  it.each([
+    ["_id", true],
+    ["_score", true],
+    ["field_score", false],
+  ])(
+    "validates a field label change when the submitted %s requires a system rename",
+    async (name, requiresValidation) => {
+      const originalName = name === "field_score" ? "_score" : name;
+      const field = { name, original_name: originalName, type: "integer", filterable: true };
+      const previous = {
+        ...saved(),
+        schema_definition: [field],
+        api_definition: {
+          request: { method: "GET", path: `orders/{{ __filter_values.${name} }}` },
+        },
+      };
+      const updatedField = { ...field, display_name: "Updated label" };
+      const validation = { filter_condition: { field: name, operation: "==", value: 42 } };
+
+      await saveApiResource({ ...previous, name: "Renamed resource" }, previous, validation);
+      expect(put.mock.calls[0][1]).not.toHaveProperty("schema_definition");
+      expect(put.mock.calls[0][1]).not.toHaveProperty("api_validation");
+      expect(put.mock.calls[0][2].timeout).toBeUndefined();
+
+      await saveApiResource(
+        { ...previous, schema_definition: [updatedField] },
+        previous,
+        validation,
+      );
+      expect(put.mock.calls[1][1]).toMatchObject({ schema_definition: [updatedField] });
+      expect(put.mock.calls[1][1]).not.toHaveProperty("api_definition");
+      if (requiresValidation) {
+        expect(put.mock.calls[1][1]).toHaveProperty("api_validation", validation);
+        expect(put.mock.calls[1][2].timeout).toBe(150_000);
+      } else {
+        expect(put.mock.calls[1][1]).not.toHaveProperty("api_validation");
+        expect(put.mock.calls[1][2].timeout).toBeUndefined();
+      }
+    },
+  );
 });

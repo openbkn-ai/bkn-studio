@@ -1029,6 +1029,59 @@ describe("ResourceWorkspaceScene", () => {
     );
   });
 
+  it.each([false, true])("shows a stale index after rescan (retry: %s)", async (retry) => {
+    const resource: CatalogResource = {
+      ...staleResource,
+      localIndexStatus: "available",
+      lastDiscoverTime: 10,
+    };
+    getCatalogResourceMock.mockResolvedValue(resource);
+    discoverCatalogResourceMock.mockResolvedValue({ id: "discover-1" });
+    render(
+      <ResourceWorkspaceScene
+        indexView="config"
+        onIndexViewChange={vi.fn()}
+        onTabChange={vi.fn()}
+        resourceId={resource.id}
+        tab="detail"
+      />,
+    );
+    fireEvent.click(await screen.findByText("dataCatalog.resourceWorkspace.refreshMetadata"));
+    const discovery = modalConfirmMock.mock.calls[0]?.[0] as { onOk: () => Promise<void> };
+    vi.useFakeTimers();
+    try {
+      await act(async () => discovery.onOk());
+      expect(
+        screen.queryByText("dataCatalog.resource.localIndexStaleHint"),
+      ).not.toBeInTheDocument();
+      if (retry) {
+        getCatalogResourceMock.mockRejectedValueOnce(
+          new AxiosError("Temporary failure", "ERR_NETWORK"),
+        );
+      }
+      getCatalogResourceMock.mockResolvedValue({
+        ...resource,
+        lastDiscoverTime: 20,
+        localIndexStatus: "stale",
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      if (retry) {
+        expect(
+          screen.queryByText("dataCatalog.resource.localIndexStaleHint"),
+        ).not.toBeInTheDocument();
+        await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      }
+      expect(screen.getByText("dataCatalog.resource.localIndexStaleHint")).toHaveAttribute(
+        "data-alert-type",
+        "warning",
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(getCatalogResourceMock).toHaveBeenCalledTimes(retry ? 3 : 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     { category: "table", sourceMetadata: { objectType: "BASE TABLE" } },
     { category: "table", sourceMetadata: { objectType: "VIEW" } },

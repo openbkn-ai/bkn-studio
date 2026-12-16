@@ -6,7 +6,14 @@
  */
 
 import { http } from "@/framework/request/http";
-import { apiResourceChanges, isInitialApiResourceDefinitionPart } from "../lib/api-resource";
+import {
+  apiResourceChanges,
+  apiResourceDefinitionForSchema,
+  apiResourceFieldNameChanges,
+  apiResourceFilterForSchema,
+  apiResourceSchemaForSave,
+  isInitialApiResourceDefinitionPart,
+} from "../lib/api-resource";
 import {
   parsePrecisionPreservingJSON,
   transformNumberLiteralJSONRequest,
@@ -110,23 +117,35 @@ export async function getApiResource(id: string, signal?: AbortSignal): Promise<
   return resource;
 }
 
-/** Explicit allowlist prevents API definitions from leaking into logical/internal storage fields. */
-function apiResourceMetadata(input: ApiResourceInput) {
+function apiResourceEditableMetadata(input: ApiResourceInput) {
   return {
-    catalog_id: input.catalog_id,
     name: input.name,
     description: input.description,
     tags: input.tags,
+  };
+}
+
+function apiResourceDraftMetadata(input: ApiResourceInput) {
+  return {
+    catalog_id: input.catalog_id,
+    ...apiResourceEditableMetadata(input),
     category: "api",
     api_effect_type: "read",
     enabled: input.enabled,
   };
 }
 
-function apiValidationPayload(validation?: ApiResourceValidation): ApiResourceValidation {
+function apiValidationPayload(
+  validation?: ApiResourceValidation,
+  renamed?: ReadonlyMap<string, string>,
+): ApiResourceValidation {
   return {
     ...(validation && Object.hasOwn(validation, "filter_condition")
-      ? { filter_condition: validation.filter_condition }
+      ? {
+          filter_condition: renamed
+            ? apiResourceFilterForSchema(validation.filter_condition, renamed)
+            : validation.filter_condition,
+        }
       : {}),
     ...(validation && Object.hasOwn(validation, "paging") ? { paging: validation.paging } : {}),
   };
@@ -138,15 +157,26 @@ function prepareApiResourceSave(
   validation?: ApiResourceValidation,
 ) {
   const changes = apiResourceChanges(input, previous);
-  const validationInput = apiValidationPayload(validation);
+  const schema = changes.schema
+    ? apiResourceSchemaForSave(input.schema_definition, previous)
+    : undefined;
+  const renamed = apiResourceFieldNameChanges(input.schema_definition, schema);
+  const validationInput = apiValidationPayload(validation, renamed);
   // Omit unchanged sections so the server can reuse the stored definition and credentials.
   const payload = {
-    ...apiResourceMetadata(input),
-    ...(previous ? { expected_update_time: previous.update_time } : {}),
-    ...(changes.definition ? { api_definition: input.api_definition } : {}),
-    ...(changes.schema ? { schema_definition: input.schema_definition } : {}),
+    ...(previous
+      ? {
+          id: previous.id,
+          ...apiResourceEditableMetadata(input),
+          expected_update_time: previous.update_time,
+        }
+      : apiResourceDraftMetadata(input)),
+    ...(changes.definition
+      ? { api_definition: apiResourceDefinitionForSchema(input.api_definition, renamed) }
+      : {}),
+    ...(schema ? { schema_definition: schema } : {}),
     ...(changes.requiresValidation && Object.keys(validationInput).length
-      ? { validation: validationInput }
+      ? { api_validation: validationInput }
       : {}),
   };
   return { payload, requiresValidation: changes.requiresValidation };
@@ -166,7 +196,6 @@ export async function previewApiResource(
   validation?: ApiResourceValidation,
   signal?: AbortSignal,
 ): Promise<ApiResourcePreview> {
-  const validationInput = apiValidationPayload(validation);
   const changes = apiResourceChanges(input, previous);
   const definition = changes.definition ? { ...input.api_definition } : undefined;
   if (definition && !previous) {
@@ -178,18 +207,29 @@ export async function previewApiResource(
   if (import.meta.env.VITE_USE_MOCK !== "false") {
     const { previewMockApiResource } = await import("./api-resource-mock");
     signal?.throwIfAborted();
-    return previewMockApiResource(input, definition, previous?.id, validationInput);
+    return previewMockApiResource(
+      input,
+      definition,
+      previous?.id,
+      apiValidationPayload(validation),
+    );
   }
+  const schema =
+    input.schema_definition.length || (previous && changes.schema)
+      ? apiResourceSchemaForSave(input.schema_definition, previous)
+      : undefined;
+  const renamed = apiResourceFieldNameChanges(input.schema_definition, schema);
+  const validationInput = apiValidationPayload(validation, renamed);
   const response = await http.post<ApiResourcePreview>(
     "/vega-backend/v1/resources/preview",
     {
-      ...apiResourceMetadata(input),
+      ...apiResourceDraftMetadata(input),
       ...(previous ? { id: previous.id } : {}),
-      ...(definition ? { api_definition: definition } : {}),
-      ...(input.schema_definition.length || (previous && changes.schema)
-        ? { schema_definition: input.schema_definition }
+      ...(definition
+        ? { api_definition: apiResourceDefinitionForSchema(definition, renamed) }
         : {}),
-      ...(Object.keys(validationInput).length ? { validation: validationInput } : {}),
+      ...(schema ? { schema_definition: schema } : {}),
+      ...(Object.keys(validationInput).length ? { api_validation: validationInput } : {}),
     },
     {
       ...upstreamOptions,

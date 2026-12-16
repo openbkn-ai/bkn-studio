@@ -27,7 +27,7 @@ function fixture(): ApiResourceInput {
     schema_definition: [
       {
         name: "amount",
-        original_name: "Amount",
+        original_name: "amount",
         type: "decimal",
         attributes: { precision: 38, scale: 0, untouched: "keep" },
         condition_constraints: {
@@ -63,7 +63,11 @@ function fixture(): ApiResourceInput {
   };
 }
 
-function harness(input = fixture(), disabled = false) {
+function harness(
+  input = fixture(),
+  disabled = false,
+  savedFields?: ApiResourceInput["schema_definition"],
+) {
   const changed = vi.fn();
   const validity = vi.fn();
   function Harness() {
@@ -71,6 +75,7 @@ function harness(input = fixture(), disabled = false) {
     return (
       <ApiResourceDefinitionEditor
         value={value}
+        savedFields={savedFields}
         disabled={disabled}
         onValidityChange={validity}
         onChange={(next) => {
@@ -209,12 +214,12 @@ describe("API Resource graphical definition", () => {
     expect(table).toBeVisible();
   });
 
-  it("shows a required error on each blank output name after leaving its input", () => {
+  it("shows a required error on a blank display name after leaving its input", () => {
     const input = fixture();
     input.schema_definition[0] = { ...input.schema_definition[0], name: " " };
     harness(input);
 
-    for (const name of ["fieldName", "displayName"]) {
+    for (const name of ["displayName"]) {
       const field = screen.getByRole("textbox", { name: key(name) });
       expect(field).toBeRequired();
       expect(field).toHaveAttribute("aria-invalid", "false");
@@ -226,6 +231,36 @@ describe("API Resource graphical definition", () => {
       expect(field).not.toHaveAccessibleDescription();
     }
   });
+
+  it.each([
+    ["_score", "field_score_3", "field_score_3"],
+    ["_score", "field_score_1", "_score"],
+    ["metrics.total", "metrics_total", "metrics.total"],
+  ])(
+    "restores the allowed name for response key %s with saved name %s",
+    (originalName, savedName, name) => {
+      const input = fixture();
+      const savedField = {
+        ...input.schema_definition[0],
+        name: savedName,
+        original_name: originalName,
+      };
+      input.schema_definition = [savedField];
+      const editor = harness(input, false, input.schema_definition);
+      const nameInput = screen.getByRole("textbox", { name: key("fieldName") });
+      expect(nameInput).toHaveValue(savedName);
+      expect(nameInput).toHaveAttribute("readonly");
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.removeField" }));
+      fireEvent.click(screen.getByRole("button", { name: key("addField") }));
+      fireEvent.change(screen.getByRole("textbox", { name: key("originalName") }), {
+        target: { value: originalName },
+      });
+      expect(editor.latest().schema_definition[0]).toMatchObject({
+        original_name: originalName,
+        name,
+      });
+    },
+  );
 
   it("toggles filtering for the selected output field", () => {
     const input = fixture();
@@ -330,14 +365,17 @@ describe("API Resource graphical definition", () => {
     expect(screen.getByRole("button", { name: key("decimalSettings") })).toBeEnabled();
     expect(screen.queryByRole("spinbutton", { name: key("precision") })).toBeNull();
   });
-  it("does not normalize on mount and preserves metadata/scale=0/precise literals when mapping names change", () => {
+  it("derives the public name from the source name and preserves precise mapping metadata", () => {
     const editor = harness();
     expect(editor.changed).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(key("fieldName")), { target: { value: "total" } });
+    expect(screen.getByRole("textbox", { name: key("fieldName") })).toHaveAttribute("readonly");
+    fireEvent.change(screen.getByLabelText(key("originalName")), {
+      target: { value: "metrics.total" },
+    });
     const result = editor.latest();
     expect(result.schema_definition[0]).toMatchObject({
-      name: "total",
-      original_name: "Amount",
+      name: "metrics.total",
+      original_name: "metrics.total",
       attributes: { precision: 38, scale: 0, untouched: "keep" },
     });
     const json = transformPrecisionSafeJSONRequest(result);

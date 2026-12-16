@@ -20,6 +20,10 @@ import { findMockCatalog } from "@/shared/catalog/catalog-mock";
 import { hasCatalogOperation } from "@/shared/catalog/catalog-operations";
 import {
   apiResourceChanges,
+  apiResourceDefinitionForSchema,
+  apiResourceFieldNameChanges,
+  apiResourceFilterForSchema,
+  apiResourceSchemaForSave,
   apiResourcePagingRule,
   apiResourceSupportsTotal,
   validateApiResourceInput,
@@ -186,10 +190,32 @@ export function saveMockApiResource(
     status: current?.status ?? "active",
     update_time: Math.max(Date.now(), (current?.update_time ?? 0) + 1),
   };
-  const invalid = validateApiResourceInput(candidate, changes);
+  const invalid = validateApiResourceInput(candidate, changes, current);
   if (invalid) throwMockRequestError(400, "VegaBackend.Resource.DefinitionInvalid", invalid);
+  if (changes.schema) {
+    const fields = apiResourceSchemaForSave(candidate.schema_definition, current);
+    const usedNames = new Set([
+      ...fields.map((field) => field.name),
+      ...(current?.schema_definition.map((field) => field.name) ?? []),
+    ]);
+    candidate.schema_definition = fields.map((field) => {
+      if (field.name !== "_id" && field.name !== "_score") return field;
+      const base = `field${field.name}`;
+      let name = base;
+      for (let suffix = 2; usedNames.has(name); suffix++) name = `${base}_${suffix}`;
+      usedNames.add(name);
+      return { ...field, name };
+    });
+  }
+  const renamed = apiResourceFieldNameChanges(input.schema_definition, candidate.schema_definition);
+  if (changes.definition) {
+    candidate.api_definition = apiResourceDefinitionForSchema(candidate.api_definition, renamed);
+  }
   if (changes.requiresValidation && (validation?.filter_condition || validation?.paging)) {
-    executeMockApiRequest(candidate, validation);
+    executeMockApiRequest(candidate, {
+      ...validation,
+      filter_condition: apiResourceFilterForSchema(validation.filter_condition, renamed),
+    });
   }
   if (
     mockResources.some(

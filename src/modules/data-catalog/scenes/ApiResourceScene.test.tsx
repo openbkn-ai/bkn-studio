@@ -26,6 +26,7 @@ const {
   translate,
   confirm,
   messageError,
+  messageWarning,
 } = vi.hoisted(() => ({
   get: vi.fn(),
   save: vi.fn(),
@@ -37,6 +38,7 @@ const {
   translate: vi.fn((key: string) => key),
   confirm: vi.fn(),
   messageError: vi.fn(),
+  messageWarning: vi.fn(),
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -45,7 +47,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
     modal: { confirm },
-    message: { success: vi.fn(), error: messageError },
+    message: { success: vi.fn(), error: messageError, warning: messageWarning },
   }),
 }));
 vi.mock("@/shared/catalog", () => ({
@@ -125,7 +127,7 @@ function DefinitionEditorStub({ value, onChange, disabled }: DefinitionEditorPro
             },
             schema_definition: value.schema_definition.length
               ? value.schema_definition
-              : [{ name: "id", original_name: "ID", display_name: "ID", type: "integer" }],
+              : [{ name: "ID", original_name: "ID", display_name: "ID", type: "integer" }],
           })
         }
       >
@@ -160,7 +162,7 @@ const resource: ApiResource = {
   update_time: 10,
   status: "active",
   operations: ["view_detail", "query_data", "modify", "delete"],
-  schema_definition: [{ name: "id", original_name: "ID", type: "integer" }],
+  schema_definition: [{ name: "ID", original_name: "ID", type: "integer" }],
 };
 const catalog = {
   id: "catalog",
@@ -183,10 +185,10 @@ const candidatePreview: ApiResourcePreview = {
     },
   },
   schema_definition: [
-    { name: "id", original_name: "ID", display_name: "Suggested ID", type: "integer" },
-    { name: "amount", original_name: "AMOUNT", type: "integer" },
+    { name: "ID", original_name: "ID", display_name: "Suggested ID", type: "integer" },
+    { name: "AMOUNT", original_name: "AMOUNT", type: "integer" },
   ],
-  entries: [{ id: 12, amount: 35 }],
+  entries: [{ ID: 12, AMOUNT: 35 }],
 };
 
 async function openEditor() {
@@ -410,7 +412,7 @@ describe("API Resource management", () => {
           },
           schema_definition: [
             existingField,
-            { name: "amount", original_name: "AMOUNT", type: "integer", display_name: "amount" },
+            { name: "AMOUNT", original_name: "AMOUNT", type: "integer", display_name: "AMOUNT" },
           ],
         }),
         current,
@@ -687,6 +689,67 @@ describe("API Resource management", () => {
       expect(get).toHaveBeenLastCalledWith(latest.id);
     },
   );
+
+  it.each([true, false])(
+    "warns after readback of a stale API index with hosted save=%s",
+    async (hosted) => {
+      const property = {
+        name: "_score",
+        original_name: "_score",
+        display_name: "Business score",
+        type: "integer",
+      };
+      const previous: ApiResource = {
+        ...resource,
+        local_status: "available",
+        schema_definition: [property],
+      };
+      const latest: ApiResource = {
+        ...previous,
+        local_status: "stale",
+        schema_definition: [{ ...property, name: "field_score", display_name: "Label" }],
+      };
+      const onSaveCommitted = hosted ? vi.fn() : undefined;
+      get.mockResolvedValue(previous);
+      render(
+        <ApiResourceScene
+          resourceId={resource.id}
+          startInEditMode
+          onSaveCommitted={onSaveCommitted}
+        />,
+      );
+      const editLabels = await screen.findByRole("button", { name: "edit output labels" });
+      expect(messageWarning).not.toHaveBeenCalled();
+      fireEvent.click(editLabels);
+      get.mockResolvedValue(latest);
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+      await waitFor(() =>
+        expect(messageWarning).toHaveBeenCalledExactlyOnceWith(
+          "dataCatalog.resource.localIndexStaleHint",
+        ),
+      );
+      if (onSaveCommitted) expect(onSaveCommitted).toHaveBeenCalledExactlyOnceWith(resource.id);
+    },
+  );
+
+  it("hands off a successful API save even when its stale index check fails", async () => {
+    const onSaveCommitted = vi.fn();
+    get.mockResolvedValue({ ...resource, local_status: "available" });
+    render(
+      <ApiResourceScene
+        resourceId={resource.id}
+        startInEditMode
+        onSaveCommitted={onSaveCommitted}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText(key("name")), {
+      target: { value: "Updated orders" },
+    });
+    get.mockRejectedValueOnce(new Error("Readback failed"));
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() => expect(onSaveCommitted).toHaveBeenCalledExactlyOnceWith(resource.id));
+    expect(messageWarning).not.toHaveBeenCalled();
+  });
 
   it.each(["create", "update"])(
     "only retries reading after a successful %s with a failed readback",

@@ -73,6 +73,7 @@ export type ResourceSourceMetadata = {
 };
 
 export type CatalogResource = {
+  builtIn?: boolean;
   catalogId: string;
   category: ResourceCategory;
   /** Field count from a detail schema or list summary; null when the list response omits it. */

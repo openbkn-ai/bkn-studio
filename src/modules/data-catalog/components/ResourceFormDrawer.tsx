@@ -12,6 +12,11 @@ import { useTranslation } from "react-i18next";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
+import {
+  findDatasetFieldPathConflict,
+  isDatasetFieldName,
+} from "@/modules/data-catalog/lib/resource-field-names";
+import { duplicateFieldNames } from "@/modules/data-catalog/lib/view-field-names";
 import { createCatalogResource } from "@/modules/data-catalog/services/resource.service";
 import type { CatalogResource, ResourceCategory } from "@/modules/data-catalog/types/data-catalog";
 import type { CatalogRecord } from "@/shared/catalog";
@@ -74,6 +79,27 @@ export function ResourceFormDrawer({
 
   const handleSubmit = async () => {
     const values = await form.validateFields();
+    const schema = parseSchemaText(values.schemaText);
+    if (values.category === "dataset") {
+      const fieldNames = schema.map(({ name }) => name);
+      const invalid = fieldNames.find((name) => !isDatasetFieldName(name));
+      const [duplicate] = duplicateFieldNames(fieldNames);
+      const conflict = findDatasetFieldPathConflict(fieldNames);
+      const error = invalid
+        ? t("dataCatalog.resource.invalidDatasetFieldName", { name: invalid })
+        : duplicate
+          ? t("dataCatalog.resource.duplicateFieldName", { name: duplicate })
+          : conflict && t("dataCatalog.resource.datasetFieldPathConflict", conflict);
+      if (error) {
+        form.setFields([
+          {
+            name: "schemaText",
+            errors: [error],
+          },
+        ]);
+        return;
+      }
+    }
     setSaving(true);
     try {
       const resource = await createCatalogResource({
@@ -81,7 +107,7 @@ export function ResourceFormDrawer({
         category: values.category,
         description: values.description?.trim() ?? "",
         name: values.name.trim(),
-        schema: parseSchemaText(values.schemaText),
+        schema,
         sourceIdentifier: values.sourceIdentifier.trim(),
       });
       message.success(t("dataCatalog.resource.created", { name: resource.name }));
