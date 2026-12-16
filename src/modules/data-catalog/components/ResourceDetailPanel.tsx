@@ -39,7 +39,7 @@ import {
 import { parseFilterTree } from "@/modules/data-catalog/lib/filter-tree";
 import { resourceGateOf } from "@/modules/data-catalog/lib/index-state";
 import {
-  isCustomResourceFieldName,
+  isDatasetFieldName,
   isReservedResourceFieldName,
 } from "@/modules/data-catalog/lib/resource-field-names";
 import { duplicateFieldNames } from "@/modules/data-catalog/lib/view-field-names";
@@ -257,7 +257,6 @@ export function ResourceDetailPanel({
         if (duplicateNames.has(field.name)) {
           return t("dataCatalog.resource.duplicateFieldName", { name: field.name });
         }
-        let valid = true;
         if (hasDiscoveredFields) {
           if (!savedField?.originalName) {
             return t("dataCatalog.resource.fieldBindingMissing", {
@@ -267,15 +266,20 @@ export function ResourceDetailPanel({
           return isReservedResourceFieldName(field.name)
             ? t("dataCatalog.resource.fieldNameReserved", { name: field.name })
             : undefined;
-        } else if (resource.category === "dataset") {
-          valid =
-            (resource.builtIn === true && field.name === "_vector") ||
-            (field.name.includes(".") &&
-              field.name === savedField?.name &&
-              field.name === (savedField.originalName || savedField.name)) ||
-            isCustomResourceFieldName(field.name);
         }
-        return valid ? undefined : t("dataCatalog.resource.invalidFieldName", { name: field.name });
+        if (resource.category === "dataset") {
+          if (savedField?.originalName && savedField.originalName !== field.name) {
+            return t("dataCatalog.resource.datasetFieldBindingMismatch", { name: field.name });
+          }
+          const valid =
+            (resource.builtIn === true && field.name === "_vector") ||
+            isDatasetFieldName(field.name) ||
+            (field.name.includes(".") && field.name === savedField?.name);
+          return valid
+            ? undefined
+            : t("dataCatalog.resource.invalidDatasetFieldName", { name: field.name });
+        }
+        return undefined;
       })
     : [];
   const nameDirty = nameDraft.trim() !== resource.name.trim();

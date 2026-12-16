@@ -776,6 +776,11 @@ export const dataCatalogZhCN = {
       fieldName: "字段名",
       invalidFieldName:
         "字段名“{{name}}”无效。自定义字段名须以英文字母开头，只含英文字母、数字和下划线，最多 255 个字符。",
+      invalidDatasetFieldName:
+        "数据集字段名“{{name}}”无效。字段路径用点号分隔，每段须以英文字母开头，只能包含英文字母、数字和下划线。完整名称最多 255 个字符。",
+      datasetFieldBindingMismatch: "字段“{{name}}”的原始名称必须与字段名一致。",
+      datasetFieldPathConflict:
+        "字段“{{name}}”与已声明的字段“{{parent}}”冲突。字段名与父路径需使用不同名称。",
       duplicateFieldName: "字段名“{{name}}”重复。",
       fieldBindingMissing: "字段“{{name}}”缺少原始字段绑定，请重新探查资源后再编辑字段。",
       fieldNameReserved: "字段“{{name}}”使用系统保留名，请重新探查资源后再编辑字段。",

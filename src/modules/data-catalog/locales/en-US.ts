@@ -823,6 +823,11 @@ export const dataCatalogEnUS = {
       fieldName: "Field name",
       invalidFieldName:
         'Field name "{{name}}" is invalid. Custom names must start with an ASCII letter and use only ASCII letters, digits, and underscores, up to 255 characters.',
+      invalidDatasetFieldName:
+        'Dataset field name "{{name}}" is invalid. Separate segments with dots. Each segment must start with an ASCII letter and use only ASCII letters, digits, and underscores. The full name can be up to 255 characters.',
+      datasetFieldBindingMismatch: 'The original name of field "{{name}}" must match its name.',
+      datasetFieldPathConflict:
+        'Field "{{name}}" conflicts with the declared field "{{parent}}". Use different names for a field and its parent path.',
       duplicateFieldName: 'Field name "{{name}}" is duplicated.',
       fieldBindingMissing:
         'Field "{{name}}" has no source binding. Run discovery again before editing fields.',

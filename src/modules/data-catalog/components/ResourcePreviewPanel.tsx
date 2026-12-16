@@ -102,6 +102,28 @@ function isTextPreviewType(type: string) {
   return lowered === "string" || lowered === "text";
 }
 
+function readDatasetFieldValue(value: unknown, name: string): unknown {
+  if (Array.isArray(value)) {
+    const matches = value
+      .map((item) => readDatasetFieldValue(item, name))
+      .filter((item) => item !== undefined);
+    return matches.length ? matches : undefined;
+  }
+  if (value === null || typeof value !== "object") return undefined;
+
+  const record = value as Record<string, unknown>;
+  if (Object.hasOwn(record, name)) return record[name];
+
+  for (let dot = name.lastIndexOf("."); dot > 0; dot = name.lastIndexOf(".", dot - 1)) {
+    const parent = name.slice(0, dot);
+    if (!Object.hasOwn(record, parent)) continue;
+
+    const child = readDatasetFieldValue(record[parent], name.slice(dot + 1));
+    if (child !== undefined) return child;
+  }
+  return undefined;
+}
+
 function formatPreviewCell(value: unknown) {
   if (value === null || value === undefined) {
     return "NULL";
@@ -835,8 +857,13 @@ function ResourcePreviewContent({
                   <tr key={offset + rowIndex}>
                     <td className={styles.rowIndex}>{offset + rowIndex + 1}</td>
                     {columns.map((field) => {
-                      const value = row[field.name];
-                      const isNull = Object.hasOwn(row, field.name) && value === null;
+                      const value =
+                        resource.category === "dataset"
+                          ? readDatasetFieldValue(row, field.name)
+                          : Object.hasOwn(row, field.name)
+                            ? row[field.name]
+                            : undefined;
+                      const isNull = value === null;
                       const unavailable =
                         (field.type.trim().toLowerCase() === "binary" ||
                           (field.type.trim().toLowerCase() === "other" &&
@@ -846,7 +873,7 @@ function ResourcePreviewContent({
                         "mode" in value &&
                         value.mode === "unavailable";
                       const stateDisplay: PreviewCellDisplay | undefined =
-                        !Object.hasOwn(row, field.name) || value === undefined
+                        value === undefined
                           ? {
                               text: t("dataCatalog.preview.fieldNotReturned"),
                               tooltip: t("dataCatalog.preview.fieldNotReturnedHint"),

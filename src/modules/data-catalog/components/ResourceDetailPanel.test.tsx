@@ -326,13 +326,21 @@ describe("ResourceDetailPanel", () => {
   );
 
   it.each([
-    { originalName: undefined, allowed: true },
-    { originalName: "", allowed: true },
-    { originalName: "raw.path", allowed: true },
-    { originalName: "other.path", allowed: false },
+    { name: "raw.legacy-path", originalName: undefined },
+    { name: "raw.legacy-path", originalName: "" },
+    { name: "raw.legacy-path", originalName: "raw.legacy-path" },
+    {
+      name: "raw.legacy-path",
+      originalName: "other.path",
+      error: "datasetFieldBindingMismatch",
+    },
+    { name: "raw.path", originalName: "raw.path" },
+    { name: "raw.path", originalName: "other.path", error: "datasetFieldBindingMismatch" },
+    { name: "_vector", originalName: "_vector", builtIn: true },
+    { name: "_vector", originalName: "_vector", builtIn: false, error: "invalidDatasetFieldName" },
   ])(
-    "only allows saving a stored dotted Dataset name with a matching or missing original name ($originalName)",
-    async ({ originalName, allowed }) => {
+    "validates Dataset field $name with original name $originalName (built-in: $builtIn)",
+    async ({ name, originalName, builtIn, error }) => {
       render(
         <MemoryRouter>
           <ResourceDetailPanel
@@ -342,7 +350,15 @@ describe("ResourceDetailPanel", () => {
             resource={{
               ...resource,
               category: "dataset",
-              schema: [{ ...resource.schema[0], name: "raw.path", originalName }],
+              builtIn,
+              schema: [
+                {
+                  ...resource.schema[0],
+                  name,
+                  originalName,
+                  type: name === "_vector" ? "vector" : "string",
+                },
+              ],
             }}
           />
         </MemoryRouter>,
@@ -353,15 +369,51 @@ describe("ResourceDetailPanel", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "common.save" }));
 
-      if (allowed) {
+      if (error) {
+        expect(messageMock.error).toHaveBeenCalledWith(`dataCatalog.resource.${error}`);
+        expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+      } else {
         await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
         expect(updateCatalogResourceMock.mock.calls[0]?.[1]).toMatchObject({
-          schema: [{ name: "raw.path", filterable: false }],
+          schema: [{ name, filterable: false }],
         });
-      } else {
-        expect(messageMock.error).toHaveBeenCalledWith("dataCatalog.resource.invalidFieldName");
-        expect(updateCatalogResourceMock).not.toHaveBeenCalled();
       }
+    },
+  );
+
+  it.each(["string", "json"])(
+    "allows editing a previously stored %s parent and child path",
+    async (type) => {
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{
+              ...resource,
+              category: "dataset",
+              schema: [
+                { name: "profile", type, filterable: false },
+                { name: "profile.city", type: "string", filterable: true },
+              ],
+            }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.editFields" }));
+      fireEvent.click(
+        screen.getAllByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" })[1],
+      );
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      expect(updateCatalogResourceMock.mock.calls[0]?.[1]).toMatchObject({
+        schema: [
+          { name: "profile", filterable: false },
+          { name: "profile.city", filterable: false },
+        ],
+      });
     },
   );
 

@@ -146,6 +146,52 @@ describe("ResourcePreviewPanel", () => {
     Object.assign(testFilterRule, { field: "id", operation: ">", value: "10" });
   });
 
+  it("reads nested Dataset preview fields and prefers literal dotted keys", async () => {
+    previewCatalogResourceMock.mockResolvedValue({
+      rows: [
+        {
+          "profile.name": "Flat name",
+          "profile.nickname": null,
+          "profile.address": { country: "China" },
+          "profile.office": { city: "Shenzhen" },
+          profile: {
+            address: { city: "Shanghai" },
+            office: { city: "Shorter prefix" },
+            name: "Nested name",
+            nickname: "Nested nickname",
+          },
+          items: [{ label: "first" }, {}, { label: null }, { label: "last" }],
+        },
+      ],
+      total: 1,
+      querySource: "source",
+    });
+    render(
+      <ResourcePreviewPanel
+        active
+        resource={{
+          ...resource,
+          category: "dataset",
+          schema: [
+            { name: "profile.name", type: "string" },
+            { name: "profile.nickname", type: "string" },
+            { name: "profile.address.city", type: "string" },
+            { name: "profile.office.city", type: "string" },
+            { name: "items.label", type: "string" },
+            { name: "items.missing", type: "string" },
+          ],
+        }}
+      />,
+    );
+
+    expect(await screen.findByText("Shanghai")).toBeVisible();
+    expect(screen.getByText("Shenzhen")).toBeVisible();
+    expect(screen.getByText("Flat name")).toBeVisible();
+    expect(screen.getByText("NULL")).toBeVisible();
+    expect(screen.getByText('["first",null,"last"]')).toBeVisible();
+    expect(screen.getByText("dataCatalog.preview.fieldNotReturned")).toBeVisible();
+  });
+
   it("renders exact API numeric objects as numbers, retaining nested values and string identifiers", async () => {
     const row = parsePrecisionPreservingJSON(
       '{"id":9007199254740993,"amount":1234567890123456.78,"code":"00123","nested":{"n":9007199254740993}}',

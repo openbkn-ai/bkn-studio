@@ -12,7 +12,10 @@ import { useTranslation } from "react-i18next";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
-import { isCustomResourceFieldName } from "@/modules/data-catalog/lib/resource-field-names";
+import {
+  findDatasetFieldPathConflict,
+  isDatasetFieldName,
+} from "@/modules/data-catalog/lib/resource-field-names";
 import { duplicateFieldNames } from "@/modules/data-catalog/lib/view-field-names";
 import { createCatalogResource } from "@/modules/data-catalog/services/resource.service";
 import type { CatalogResource, ResourceCategory } from "@/modules/data-catalog/types/data-catalog";
@@ -78,17 +81,20 @@ export function ResourceFormDrawer({
     const values = await form.validateFields();
     const schema = parseSchemaText(values.schemaText);
     if (values.category === "dataset") {
-      const invalid = schema.find(({ name }) => !isCustomResourceFieldName(name));
-      const [duplicate] = duplicateFieldNames(schema.map(({ name }) => name));
-      if (invalid || duplicate) {
+      const fieldNames = schema.map(({ name }) => name);
+      const invalid = fieldNames.find((name) => !isDatasetFieldName(name));
+      const [duplicate] = duplicateFieldNames(fieldNames);
+      const conflict = findDatasetFieldPathConflict(fieldNames);
+      const error = invalid
+        ? t("dataCatalog.resource.invalidDatasetFieldName", { name: invalid })
+        : duplicate
+          ? t("dataCatalog.resource.duplicateFieldName", { name: duplicate })
+          : conflict && t("dataCatalog.resource.datasetFieldPathConflict", conflict);
+      if (error) {
         form.setFields([
           {
             name: "schemaText",
-            errors: [
-              invalid
-                ? t("dataCatalog.resource.invalidFieldName", { name: invalid.name })
-                : t("dataCatalog.resource.duplicateFieldName", { name: duplicate }),
-            ],
+            errors: [error],
           },
         ]);
         return;

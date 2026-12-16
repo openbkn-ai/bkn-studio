@@ -2894,7 +2894,7 @@ describe("resource.service · updateCatalogResource", () => {
     },
   );
 
-  it.each([undefined, "", "source_title", "title"])(
+  it.each([undefined, "", "source_title", "document.title"])(
     "sends the Dataset property name as original_name when the stored value is %j",
     async (originalName) => {
       putMock.mockResolvedValue({});
@@ -2909,7 +2909,7 @@ describe("resource.service · updateCatalogResource", () => {
               update_time: 123,
               schema_definition: [
                 {
-                  name: "title",
+                  name: "document.title",
                   original_name: originalName,
                   original_type: "text",
                   type: "string",
@@ -2936,7 +2936,12 @@ describe("resource.service · updateCatalogResource", () => {
 
       expect(putMock.mock.calls[0]?.[1]).toMatchObject({
         schema_definition: [
-          { name: "title", original_name: "title", original_type: "text", filterable: false },
+          {
+            name: "document.title",
+            original_name: "document.title",
+            original_type: "text",
+            filterable: false,
+          },
         ],
       });
     },
@@ -3753,6 +3758,29 @@ describe("resource.service · field filterability", () => {
     putMock.mockResolvedValue({ data: {} });
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  it("uses the full Dataset field path for both names on creation", async () => {
+    postMock.mockResolvedValue({ data: {} });
+    const { createCatalogResource } = await import("./resource.service");
+
+    await createCatalogResource({
+      catalogId: "catalog-1",
+      category: "dataset",
+      description: "",
+      name: "documents",
+      schema: [{ name: "document.title", type: "string" }],
+      sourceIdentifier: "documents",
+    });
+
+    expect(postMock).toHaveBeenCalledWith(
+      "/vega-backend/v1/resources",
+      expect.objectContaining({
+        schema_definition: [
+          expect.objectContaining({ name: "document.title", original_name: "document.title" }),
+        ],
+      }),
+    );
+  });
 
   it.each([undefined, false, true])(
     "preserves real IP filterable=%s without inferring defaults",
