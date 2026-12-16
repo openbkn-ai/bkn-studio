@@ -17,7 +17,7 @@ Rules for agents that pick up or create Issues, open PRs, branch, or commit. The
 
 ## Landing in EE
 
-EE picks up landed Studio changes through its daily repin: the `Repin Studio matching branches` workflow in `openbkn-ee` opens or updates a PR moving the `studio/bkn-studio` pin on `main` and each matching `release/X.Y.Z` once a day (12:17 Asia/Shanghai). Do not open repin PRs yourself. When a change must reach EE sooner, ask the requester to run that workflow, or run it with their approval. Report the EE repin status in the handoff.
+EE picks up landed Studio changes through its daily repin: the `Repin Studio main` workflow in `openbkn-ee` opens or updates a PR moving the `studio/bkn-studio` pin on `main` once a day (12:17 Asia/Shanghai). EE release branches are not repinned automatically. Do not open repin PRs yourself. When a change must reach EE sooner, ask the requester to run that workflow, or run it with their approval. Report the EE repin status in the handoff.
 
 ## Risky operations
 
