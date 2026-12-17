@@ -130,6 +130,65 @@ describe("IndexConfigFormPanel", () => {
     expect(screen.queryByText("dataCatalog.build.configCanBuildYes")).toBeNull();
   });
 
+  it("offers and saves a discovered NUMERIC with zero scale as both build keys", async () => {
+    const numericResource: CatalogResource = {
+      ...resource,
+      indexConfig: { primaryKeyFields: [], incrementalFields: [] },
+      schema: [
+        ...resource.schema,
+        {
+          name: "order_number",
+          originalName: "ORDER_NUMBER",
+          originalType: "numeric",
+          type: "decimal",
+        },
+      ],
+      sourceMetadata: {
+        columns: [{ name: "ORDER_NUMBER", numPrecision: 38, numScale: 0 }],
+      },
+    };
+    getCatalogResourceMock.mockResolvedValue(numericResource);
+    updateCatalogResourceMock.mockResolvedValue(numericResource);
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active resource={numericResource} />
+      </MemoryRouter>,
+    );
+
+    for (const fieldLabel of ["rolePrimaryKey", "roleIncrementalKey"]) {
+      const label = screen
+        .getAllByText(`dataCatalog.build.${fieldLabel}`)
+        .find((node) => node.closest("label"))
+        ?.closest("label") as HTMLElement;
+      const combobox = within(label).getByRole("combobox");
+      await waitFor(() => expect(combobox).toBeEnabled());
+      fireEvent.mouseDown(combobox);
+      const dropdown = document.querySelector(
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+      ) as HTMLElement;
+      fireEvent.click(
+        within(dropdown).getByText(
+          (text, node) => text === "order_number" && node?.tagName === "SMALL",
+        ),
+      );
+      fireEvent.mouseDown(document.body);
+    }
+
+    expect(await screen.findByText("dataCatalog.build.configCanBuildYes")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledTimes(1));
+    const [resourceId, payload] = updateCatalogResourceMock.mock.calls[0] as [
+      string,
+      ResourceUpdateInput,
+    ];
+    expect(resourceId).toBe(numericResource.id);
+    expect(payload.indexConfig).toMatchObject({
+      primaryKeyFields: ["order_number"],
+      incrementalFields: ["order_number"],
+    });
+  });
+
   it("preserves analyzer capabilities when the same resource is refreshed", async () => {
     const { rerender } = render(
       <MemoryRouter>
