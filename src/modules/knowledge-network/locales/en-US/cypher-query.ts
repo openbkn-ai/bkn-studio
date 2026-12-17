@@ -36,7 +36,11 @@ export const cypherQueryPart = {
       modeAsk: "Natural language",
       cypherPlaceholder: "MATCH (n) RETURN n LIMIT 25",
       askPlaceholder:
-        "Name the objects and the relations between them; the more specific, the faster. E.g. goal events (goals) of Brazil (teams), with the scoring players (players)",
+        "Name the objects and the relations between them; the more specific, the faster",
+      askPlaceholderPair:
+        "Name the objects and the relations between them; the more specific, the faster. E.g. show {{subject}} and their related {{related}}",
+      askPlaceholderObject:
+        "Name the objects and the relations between them; the more specific, the faster. E.g. show all {{type}}",
       run: "Run",
       generate: "Generate and run",
       shortcut: "⌘/Ctrl + Enter",

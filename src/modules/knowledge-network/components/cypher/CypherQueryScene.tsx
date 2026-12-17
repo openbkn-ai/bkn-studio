@@ -58,6 +58,7 @@ import {
   generateCypher,
   type CypherAgentTexts,
 } from "@/modules/knowledge-network/cypher/cypher-ai";
+import { pickAskExample } from "@/modules/knowledge-network/cypher/ask-placeholder";
 import type { CypherCompletionSchema } from "@/modules/knowledge-network/cypher/cypher-completion";
 import {
   loadFrames,
@@ -251,6 +252,20 @@ export function CypherQueryScene({
     }),
     [displayKeys, graphStyle, schema],
   );
+
+  const askPlaceholder = useMemo(() => {
+    const example = pickAskExample(schema);
+    if (example?.kind === "pair") {
+      return t("knowledgeNetwork.cypherQuery.editor.askPlaceholderPair", {
+        subject: example.subject,
+        related: example.related,
+      });
+    }
+    if (example?.kind === "object") {
+      return t("knowledgeNetwork.cypherQuery.editor.askPlaceholderObject", { type: example.type });
+    }
+    return t("knowledgeNetwork.cypherQuery.editor.askPlaceholder");
+  }, [schema, t]);
 
   const completionSchema = useMemo<CypherCompletionSchema>(
     () => ({
@@ -1120,7 +1135,7 @@ export function CypherQueryScene({
                     submit();
                   }
                 }}
-                placeholder={t("knowledgeNetwork.cypherQuery.editor.askPlaceholder")}
+                placeholder={askPlaceholder}
                 value={askText}
               />
             )}
