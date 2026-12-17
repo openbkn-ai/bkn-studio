@@ -410,6 +410,8 @@ export const objecttypePart = {
     trial:
       "When trying it with run_cypher, keep the $parameters as written and pass example values in parameters; find a real key value of this object type with search_instance.",
     answer: "Answer with a single cypher code block.",
+    fidelity:
+      "Implement every condition, threshold and unit of the description; never approximate, drop or swap one for something close. If the platform's Cypher cannot express any of them, give no code block and say in one or two sentences what is missing.",
     current:
       "The property's current statement follows, for reference only: start from it only when the description asks to change it; otherwise write anew from the description without keeping its conditions:",
   },

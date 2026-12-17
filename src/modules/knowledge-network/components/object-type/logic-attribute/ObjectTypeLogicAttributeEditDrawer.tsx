@@ -553,7 +553,12 @@ export function ObjectTypeLogicAttributeEditDrawer({
         contract: t(k("contract")),
         current: t(k("current")),
         request: t(k("request"), { description, label }),
-        rules: [t(k("anchor"), { anchor, label, parameters }), t(k("shape")), t(k("trial"))],
+        rules: [
+          t(k("anchor"), { anchor, label, parameters }),
+          t(k("shape")),
+          t(k("trial")),
+          t(k("fidelity")),
+        ],
       },
       statement,
     );
@@ -577,7 +582,8 @@ export function ObjectTypeLogicAttributeEditDrawer({
       if (aiRun.current !== run) return;
       aiRun.current = null;
       if (!generated.query) {
-        setAi({ message: t(k("noQuery")), status: "error" });
+        // An answer with no query may say what the platform's Cypher cannot express.
+        setAi({ message: generated.answer.trim() || t(k("noQuery")), status: "error" });
         return;
       }
       // An answer in one of the form's shapes is shown in the form.
