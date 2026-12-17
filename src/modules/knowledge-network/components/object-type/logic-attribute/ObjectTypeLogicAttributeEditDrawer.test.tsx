@@ -847,7 +847,7 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
   it("shows the Agent's explanation when its answer holds no query", async () => {
     generateCypher.mockResolvedValue({
       answer: "  Cypher has no date arithmetic, so 30 days cannot be expressed.\n",
-      query: null,
+      query: "",
       threadId: "thread",
     });
     await askForUnsupported();
@@ -859,7 +859,7 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
   });
 
   it("keeps the generic message when the answer without a query is empty", async () => {
-    generateCypher.mockResolvedValue({ answer: "  \n", query: null, threadId: "thread" });
+    generateCypher.mockResolvedValue({ answer: "  \n", query: "", threadId: "thread" });
     await askForUnsupported();
 
     expect(await screen.findByText("knowledgeNetwork.objectTypeLogicAi.noQuery")).not.toBeNull();
