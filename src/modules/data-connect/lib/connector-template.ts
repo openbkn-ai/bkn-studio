@@ -252,6 +252,7 @@ export type ConnectorFieldControl =
   | { kind: "options" }
   | { kind: "number" }
   | { kind: "password" }
+  | { kind: "port" }
   | { kind: "select"; options: ConnectorFieldControlOption[] }
   | { kind: "switch" }
   | { kind: "tags" }
@@ -802,11 +803,18 @@ export function getConnectorFieldHint(fieldName: string, connectorType?: string)
   return undefined;
 }
 
+export function isConnectorPortField(fieldName: string) {
+  return fieldName.trim().toLowerCase() === "port";
+}
+
 export function resolveConnectorFieldControl(
   fieldName: string,
   fieldType: string,
   connectorType?: string,
 ): ConnectorFieldControl {
+  if (isConnectorPortField(fieldName)) {
+    return { kind: "port" };
+  }
   const normalized = fieldName.trim().toLowerCase();
   if (
     normalized === "options" &&

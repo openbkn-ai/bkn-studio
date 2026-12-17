@@ -36,6 +36,7 @@ import {
   getConnectorConfigDefaults,
   getConnectorRequiredEdition,
   isConnectorFieldVisible,
+  isConnectorPortField,
   mergeKnownConnectorTypes,
 } from "@/modules/data-connect/lib/connector-template";
 import {
@@ -925,17 +926,24 @@ function normalizeConnectorConfig(
   api = false,
 ) {
   if (api) return config;
+
+  const isPortField = (key: string) => Object.hasOwn(fieldConfig, key) && isConnectorPortField(key);
   return Object.fromEntries(
     Object.entries(config)
       .filter(
         ([key, value]) =>
           isConnectorFieldVisible(connectorType, key, config) &&
-          !shouldOmitConnectorConfigValue(fieldConfig[key], value),
+          !shouldOmitConnectorConfigValue(fieldConfig[key], value) &&
+          !(isPortField(key) && (value === "" || value === null || value === undefined)),
       )
       .map(([key, value]) => {
         if (typeof value === "string") {
           if (fieldConfig[key]?.encrypted) {
             return [key, value];
+          }
+
+          if (isPortField(key)) {
+            return [key, Number(value)];
           }
 
           const trimmed = value.trim();

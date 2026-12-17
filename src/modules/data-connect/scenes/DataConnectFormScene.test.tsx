@@ -1492,6 +1492,111 @@ describe("DataConnectFormScene · connection preflight", () => {
   );
 
   it(
+    "keeps invalid StarRocks port input in the field and blocks creation until corrected",
+    async () => {
+      permissionState.values = new Set(["catalog:create"]);
+      getDataConnectConnectorTypeMock.mockResolvedValue(starrocksConnector);
+      listDataConnectConnectorTypesMock.mockResolvedValue([starrocksConnector]);
+      testDataConnectConfigMock.mockResolvedValue({ success: true });
+      render(<DataConnectFormScene mode="create" />);
+
+      fireEvent.click(await findConnectorCard("StarRocks"));
+      fireEvent.click(getFormAction("common.next"));
+      fireEvent.change(await screen.findByPlaceholderText("dataConnect.namePlaceholder"), {
+        target: { value: "starrocks-orders" },
+      });
+      fireEvent.change(screen.getByPlaceholderText("例如 db.example.internal"), {
+        target: { value: "fe.example.com" },
+      });
+      fireEvent.change(screen.getByPlaceholderText("例如 readonly_user"), {
+        target: { value: "reader" },
+      });
+
+      const port = screen.getByDisplayValue("9030");
+      for (const value of ["abc", "0", "65536", "-1", "1.5", ""]) {
+        const errorKey = value === "" ? "common.required" : "dataConnect.portInvalid";
+        fireEvent.change(port, { target: { value } });
+        fireEvent.blur(port);
+        fireEvent.click(getFormAction("common.confirm"));
+
+        expect(port).toHaveValue(value);
+        await waitFor(() => expect(port).toHaveAccessibleDescription(errorKey));
+        expect(port).toHaveAttribute("aria-invalid", "true");
+        expect(createDataConnectRecordMock).not.toHaveBeenCalled();
+
+        fireEvent.change(port, { target: { value: "9030" } });
+        await waitFor(() => expect(port).not.toHaveAttribute("aria-invalid"));
+      }
+
+      fireEvent.change(port, { target: { value: "1" } });
+      fireEvent.click(getFormAction("common.testConnection"));
+      await waitFor(() => expect(testDataConnectConfigMock).toHaveBeenCalledTimes(1));
+      expect(testDataConnectConfigMock.mock.lastCall?.[0]).toMatchObject({
+        connectorConfig: { port: 1 },
+      });
+
+      fireEvent.change(port, { target: { value: "65535" } });
+      fireEvent.click(getFormAction("common.confirm"));
+      await waitFor(() => expect(createDataConnectRecordMock).toHaveBeenCalledTimes(1));
+      expect(createDataConnectRecordMock.mock.lastCall?.[0]).toMatchObject({
+        connectorConfig: { port: 65535 },
+      });
+    },
+    HEAVY_SCENE_TIMEOUT_MS,
+  );
+
+  it(
+    "validates an optional port on another connector and omits it when cleared",
+    async () => {
+      permissionState.values = new Set(["catalog:create"]);
+      const postgres: DataConnectConnectorType = {
+        available: true,
+        category: "table",
+        description: "",
+        enabled: true,
+        fieldConfig: { port: connectorField("Port", "integer", false) },
+        mode: "local",
+        name: "PostgreSQL",
+        type: "postgresql",
+      };
+      getDataConnectConnectorTypeMock.mockResolvedValue(postgres);
+      listDataConnectConnectorTypesMock.mockResolvedValue([postgres]);
+      testDataConnectConfigMock.mockResolvedValue({ success: true });
+      render(<DataConnectFormScene mode="create" />);
+
+      fireEvent.click(await findConnectorCard("PostgreSQL"));
+      fireEvent.click(getFormAction("common.next"));
+      fireEvent.change(await screen.findByPlaceholderText("dataConnect.namePlaceholder"), {
+        target: { value: "postgres-orders" },
+      });
+
+      const port = screen.getByDisplayValue("5432");
+      fireEvent.change(port, { target: { value: "65536" } });
+      fireEvent.click(getFormAction("common.confirm"));
+      await waitFor(() => expect(port).toHaveAccessibleDescription("dataConnect.portInvalid"));
+      expect(createDataConnectRecordMock).not.toHaveBeenCalled();
+
+      fireEvent.change(port, { target: { value: "" } });
+      fireEvent.click(getFormAction("common.testConnection"));
+      await waitFor(() =>
+        expect(testDataConnectConfigMock).toHaveBeenCalledWith({
+          connectorConfig: {},
+          connectorType: "postgresql",
+        }),
+      );
+
+      fireEvent.change(port, { target: { value: "5433" } });
+      fireEvent.click(getFormAction("common.confirm"));
+      await waitFor(() => expect(createDataConnectRecordMock).toHaveBeenCalledTimes(1));
+      expect(createDataConnectRecordMock.mock.lastCall?.[0]).toMatchObject({
+        connectorConfig: { port: 5433 },
+        connectorType: "postgresql",
+      });
+    },
+    HEAVY_SCENE_TIMEOUT_MS,
+  );
+
+  it(
     "uses the saved StarRocks catalog and database scope when testing an edited connection",
     async () => {
       permissionState.values.add("catalog:create");
