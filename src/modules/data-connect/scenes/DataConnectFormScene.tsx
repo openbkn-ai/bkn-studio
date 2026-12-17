@@ -934,7 +934,12 @@ function normalizeConnectorConfig(
         ([key, value]) =>
           isConnectorFieldVisible(connectorType, key, config) &&
           !shouldOmitConnectorConfigValue(fieldConfig[key], value) &&
-          !(isPortField(key) && (value === "" || value === null || value === undefined)),
+          !(
+            isPortField(key) &&
+            (value === null ||
+              value === undefined ||
+              (typeof value === "string" && value.trim() === ""))
+          ),
       )
       .map(([key, value]) => {
         if (typeof value === "string") {

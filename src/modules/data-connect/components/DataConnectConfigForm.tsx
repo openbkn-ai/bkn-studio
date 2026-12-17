@@ -333,8 +333,10 @@ function ConnectorFieldGroup({
     max: PORT_MAX,
     message: t("dataConnect.portInvalid", { min: PORT_MIN, max: PORT_MAX }),
     transform: (value: unknown) => {
-      if (value === "") return undefined;
-      return typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value;
+      if (typeof value !== "string") return value;
+      const trimmed = value.trim();
+      if (trimmed === "") return undefined;
+      return /^[0-9]+$/.test(trimmed) ? Number(trimmed) : value;
     },
   };
   const visibleFields = group.fields.filter(([fieldName]) =>
@@ -376,7 +378,11 @@ function ConnectorFieldGroup({
               name={["connectorConfig", fieldName]}
               required={required}
               rules={[
-                { message: t("common.required"), required },
+                {
+                  message: t("common.required"),
+                  required,
+                  ...(control.kind === "port" ? { transform: portRule.transform } : {}),
+                },
                 ...(control.kind === "port" ? [portRule] : []),
                 ...(control.kind === "options"
                   ? [

@@ -1513,8 +1513,8 @@ describe("DataConnectFormScene · connection preflight", () => {
       });
 
       const port = screen.getByDisplayValue("9030");
-      for (const value of ["abc", "0", "65536", "-1", "1.5", ""]) {
-        const errorKey = value === "" ? "common.required" : "dataConnect.portInvalid";
+      for (const value of ["abc", "0", "65536", "-1", "1.5", "", "   "]) {
+        const errorKey = value.trim() === "" ? "common.required" : "dataConnect.portInvalid";
         fireEvent.change(port, { target: { value } });
         fireEvent.blur(port);
         fireEvent.click(getFormAction("common.confirm"));
@@ -1535,7 +1535,7 @@ describe("DataConnectFormScene · connection preflight", () => {
         connectorConfig: { port: 1 },
       });
 
-      fireEvent.change(port, { target: { value: "65535" } });
+      fireEvent.change(port, { target: { value: " 65535 " } });
       fireEvent.click(getFormAction("common.confirm"));
       await waitFor(() => expect(createDataConnectRecordMock).toHaveBeenCalledTimes(1));
       expect(createDataConnectRecordMock.mock.lastCall?.[0]).toMatchObject({
@@ -1576,7 +1576,7 @@ describe("DataConnectFormScene · connection preflight", () => {
       await waitFor(() => expect(port).toHaveAccessibleDescription("dataConnect.portInvalid"));
       expect(createDataConnectRecordMock).not.toHaveBeenCalled();
 
-      fireEvent.change(port, { target: { value: "" } });
+      fireEvent.change(port, { target: { value: "   " } });
       fireEvent.click(getFormAction("common.testConnection"));
       await waitFor(() =>
         expect(testDataConnectConfigMock).toHaveBeenCalledWith({
