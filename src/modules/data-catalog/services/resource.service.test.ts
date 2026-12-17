@@ -137,6 +137,116 @@ describe("resource.service · previewCatalogResource", () => {
     expect(result).not.toHaveProperty("total");
   });
 
+  it("opens and continues a preview cursor using Vega's first-page and token-only contracts", async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          query_source: "source",
+          entries: [{ id: 1 }],
+          total_count: "2",
+          paging: { next_cursor: "next/page" },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          query_source: "source",
+          entries: [{ id: 2 }],
+          total_count: "2",
+          paging: { next_cursor: null },
+        },
+      });
+    const { closeCatalogResourcePreviewCursor, previewCatalogResource } =
+      await import("./resource.service");
+    const filterCondition = { field: "id", operation: ">", value: 0 };
+    const query = { limit: 1, offset: 0, filterCondition, ignoreLocalIndex: true };
+
+    const first = await previewCatalogResource("r-1", { ...query, paging: { mode: "cursor" } });
+    expect(first).toMatchObject({ rows: [{ id: 1 }], total: "2", nextCursor: "next/page" });
+    expect(postMock.mock.calls[0]?.slice(0, 2)).toEqual([
+      "/vega-backend/v1/resources/r-1/data",
+      {
+        filter_condition: filterCondition,
+        ignore_local_index: true,
+        need_total: true,
+        paging: { mode: "cursor", limit: 1, keep_alive_sec: 300 },
+      },
+    ]);
+
+    const last = await previewCatalogResource("r-1", {
+      ...query,
+      offset: 1,
+      paging: { mode: "cursor", cursor: first.nextCursor },
+    });
+    expect(postMock.mock.calls[1]?.[1]).toEqual({ paging: { cursor: "next/page" } });
+    expect(last).toMatchObject({ querySource: "source", rows: [{ id: 2 }], total: "2" });
+    expect(last).not.toHaveProperty("nextCursor");
+    await closeCatalogResourcePreviewCursor("next/page");
+    expect(deleteMock).toHaveBeenLastCalledWith("/vega-backend/v1/resources/cursors/next%2Fpage", {
+      adapter: "fetch",
+      fetchOptions: { keepalive: true },
+      skipAuthRefresh: true,
+      skipErrorToast: true,
+    });
+  });
+
+  describe("mock preview cursors", () => {
+    const resourceId = "res-query-source-union-all";
+    const start = Date.parse("2026-11-14T12:00:00Z");
+    const query = { limit: 4, offset: 0, paging: { mode: "cursor" } } as const;
+
+    beforeEach(() => {
+      vi.stubEnv("VITE_USE_MOCK", "true");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(start);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it("expires an idle cursor after five minutes and can reopen the first page", async () => {
+      const { previewCatalogResource } = await import("./resource.service");
+      const first = await previewCatalogResource(resourceId, query);
+      expect(first.nextCursor).toBeTypeOf("string");
+
+      vi.setSystemTime(start + 300_000);
+      await expect(
+        previewCatalogResource(resourceId, {
+          ...query,
+          paging: { mode: "cursor", cursor: first.nextCursor },
+        }),
+      ).rejects.toMatchObject({ response: { status: 404 } });
+
+      const restarted = await previewCatalogResource(resourceId, query);
+      expect(restarted.rows).toEqual(first.rows);
+      expect(restarted.nextCursor).toBeTypeOf("string");
+      expect(restarted.nextCursor).not.toBe(first.nextCursor);
+    });
+
+    it("replaces the consumed cursor and renews the idle lease on continuation", async () => {
+      const { previewCatalogResource } = await import("./resource.service");
+      const first = await previewCatalogResource(resourceId, query);
+      const continuation = {
+        ...query,
+        paging: { mode: "cursor", cursor: first.nextCursor },
+      } as const;
+
+      vi.setSystemTime(start + 299_000);
+      const second = await previewCatalogResource(resourceId, continuation);
+      expect(second.nextCursor).toBeTypeOf("string");
+      expect(second.nextCursor).not.toBe(first.nextCursor);
+      await expect(previewCatalogResource(resourceId, continuation)).rejects.toMatchObject({
+        response: { status: 404 },
+      });
+
+      vi.setSystemTime(start + 301_000);
+      const last = await previewCatalogResource(resourceId, {
+        ...query,
+        paging: { mode: "cursor", cursor: second.nextCursor },
+      });
+      expect(last.rows).toHaveLength(4);
+      expect(last.nextCursor).toBeUndefined();
+    });
+  });
+
   it("preserves a known zero preview total", async () => {
     postMock.mockResolvedValue({ data: { query_source: "source", entries: [], total_count: 0 } });
     const { previewCatalogResource } = await import("./resource.service");

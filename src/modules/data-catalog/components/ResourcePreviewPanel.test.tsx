@@ -18,6 +18,7 @@ import type {
 } from "@/modules/data-catalog/types/data-catalog";
 
 const previewCatalogResourceMock = vi.hoisted(() => vi.fn());
+const closePreviewCursorMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const writeTextToClipboardMock = vi.hoisted(() => vi.fn());
 const messageMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 const testFilterRule = vi.hoisted(
@@ -47,6 +48,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }));
 
 vi.mock("@/modules/data-catalog/services/resource.service", () => ({
+  closeCatalogResourcePreviewCursor: closePreviewCursorMock,
   previewCatalogResource: previewCatalogResourceMock,
 }));
 
@@ -143,7 +145,306 @@ const viewResource: CatalogResource = {
 describe("ResourcePreviewPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    previewCatalogResourceMock.mockReset();
     Object.assign(testFilterRule, { field: "id", operation: ">", value: "10" });
+  });
+
+  it("waits for a SQL preview paging choice and reads cached pages without consuming the cursor", async () => {
+    const union = {
+      ...resource,
+      category: "logical_view" as const,
+      logicalType: "composite" as const,
+      schema: [{ name: "id", type: "integer" }],
+    };
+    const ids = [
+      ...Array.from({ length: 15 }, (_, i) => 3001 + i),
+      ...Array.from({ length: 30 }, (_, i) => 4001 + i),
+    ];
+    for (let offset = 0; offset < ids.length; offset += 10) {
+      previewCatalogResourceMock.mockResolvedValueOnce({
+        rows: ids.slice(offset, offset + 10).map((id) => ({ id })),
+        total: ids.length,
+        nextCursor: offset + 10 < ids.length ? "cursor-1" : undefined,
+      });
+    }
+
+    render(<ResourcePreviewPanel active connectorType="starrocks" resource={union} />);
+
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.preview.paging.sequential" }),
+    ).toBeChecked();
+    expect(previewCatalogResourceMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+
+    expect(await screen.findByText("3001")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(union.id, {
+      limit: 10,
+      offset: 0,
+      paging: { mode: "cursor" },
+    });
+    const previous = screen.getByRole("button", { name: "dataCatalog.apiResource.previousPage" });
+    const next = screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" });
+    expect(previous).toBeDisabled();
+    const visibleIds = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => Number(within(row).getAllByRole("cell")[1].textContent));
+    const allRows = visibleIds();
+    for (let offset = 10; offset < ids.length; offset += 10) {
+      fireEvent.click(next);
+      await screen.findByText(String(ids[offset]));
+      expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(union.id, {
+        limit: 10,
+        offset,
+        paging: { mode: "cursor", cursor: "cursor-1" },
+      });
+      allRows.push(...visibleIds());
+    }
+    expect(allRows).toEqual(ids);
+    expect(next).toBeDisabled();
+    fireEvent.click(previous);
+    expect(await screen.findByText(String(ids[30]))).toBeVisible();
+    fireEvent.click(next);
+    expect(await screen.findByText(String(ids[40]))).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("offers cursor browsing only after switching an indexed SQL table to its source", async () => {
+    const indexedTable: CatalogResource = {
+      ...resource,
+      localIndexStatus: "available",
+      localIndexName: "idx_orders",
+      schema: [{ name: "id", type: "integer" }],
+    };
+    previewCatalogResourceMock
+      .mockResolvedValueOnce({ rows: [], total: 0, querySource: "local_index" })
+      .mockResolvedValueOnce({
+        rows: [{ id: 101 }],
+        total: 11,
+        querySource: "source",
+        nextCursor: "source-1",
+      })
+      .mockResolvedValueOnce({ rows: [], total: 0, querySource: "local_index" });
+    render(<ResourcePreviewPanel active connectorType="mysql" resource={indexedTable} />);
+
+    await screen.findByText("dataCatalog.preview.dataSourceIndex");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(resource.id, {
+      limit: 10,
+      offset: 0,
+    });
+    const source = screen.getByRole("checkbox", {
+      name: "dataCatalog.preview.queryOriginalSource",
+    });
+    fireEvent.click(source);
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.preview.paging.sequential" }),
+    ).toBeChecked();
+    expect(previewCatalogResourceMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    await screen.findByText("dataCatalog.preview.dataSourceOriginal");
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(resource.id, {
+      ignoreLocalIndex: true,
+      limit: 10,
+      offset: 0,
+      paging: { mode: "cursor" },
+    });
+
+    fireEvent.click(source);
+    await screen.findByText("dataCatalog.preview.dataSourceIndex");
+    expect(closePreviewCursorMock).toHaveBeenCalledWith("source-1");
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(resource.id, {
+      limit: 10,
+      offset: 0,
+    });
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("edits filters in place of the paging choice before the first request", async () => {
+    const table: CatalogResource = {
+      ...resource,
+      schema: [{ name: "id", type: "integer", filterable: true }],
+    };
+    previewCatalogResourceMock.mockResolvedValue({ rows: [{ id: 101 }], total: 1 });
+    render(<ResourcePreviewPanel active connectorType="postgresql" resource={table} />);
+    const collapsePaging = screen.getByRole("button", {
+      name: "dataCatalog.preview.paging.collapse",
+      expanded: true,
+    });
+    fireEvent.click(collapsePaging);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(previewCatalogResourceMock).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.preview.paging.change", expanded: false }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.preview.filter", expanded: false }),
+    );
+
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "dataCatalog.preview.collapseFilter", expanded: true }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "set-test-filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.applyFilter" }));
+
+    expect(screen.queryByRole("button", { name: "set-test-filter" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }),
+    ).toBeChecked();
+    expect(previewCatalogResourceMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    expect(await screen.findByText("101")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(table.id, {
+      filterCondition: {
+        operation: "and",
+        sub_conditions: [{ field: "id", operation: ">", value: 10, value_from: "const" }],
+      },
+      limit: 10,
+      offset: 0,
+    });
+  });
+
+  it("restarts filtered cursors at the first page and lets users switch back to numbered paging", async () => {
+    const table: CatalogResource = {
+      ...resource,
+      schema: [{ name: "id", type: "integer", filterable: true }],
+    };
+    previewCatalogResourceMock
+      .mockResolvedValueOnce({ rows: [{ id: 101 }], total: 3, nextCursor: "original" })
+      .mockResolvedValueOnce({ rows: [{ id: 102 }], total: 3, nextCursor: "original" })
+      .mockResolvedValueOnce({ rows: [{ id: 20 }], total: 2, nextCursor: "filtered" })
+      .mockResolvedValueOnce({ rows: [{ id: 30 }], total: 40 })
+      .mockResolvedValueOnce({ rows: [{ id: 40 }], total: 40 });
+    render(<ResourcePreviewPanel active connectorType="postgresql" resource={table} />);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    await screen.findByText("101");
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" }));
+    await screen.findByText("102");
+
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "set-test-filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.applyFilter" }));
+    expect(await screen.findByText("20")).toBeVisible();
+    expect(closePreviewCursorMock).toHaveBeenCalledWith("original");
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(
+      table.id,
+      expect.objectContaining({
+        filterCondition: {
+          operation: "and",
+          sub_conditions: [{ field: "id", operation: ">", value: 10, value_from: "const" }],
+        },
+        limit: 10,
+        offset: 0,
+        paging: { mode: "cursor" },
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "dataCatalog.apiResource.previousPage" }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.change" }));
+    expect(screen.getByText("20")).toBeVisible();
+    expect(closePreviewCursorMock).not.toHaveBeenCalledWith("filtered");
+    fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.preview.paging.collapse", expanded: true }),
+    );
+    expect(screen.getByText("20")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.change" }));
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.preview.paging.sequential" }),
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
+    expect(screen.getByText("dataCatalog.preview.paging.numberedHint")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    await screen.findByText("30");
+    expect(closePreviewCursorMock).toHaveBeenCalledWith("filtered");
+    expect(previewCatalogResourceMock.mock.lastCall?.[1]).not.toHaveProperty("paging");
+    fireEvent.click(screen.getByRole("button", { name: "next-test-page" }));
+    await screen.findByText("40");
+    expect(previewCatalogResourceMock.mock.lastCall?.[1]).toMatchObject({ offset: 10 });
+  });
+
+  it("releases a preview cursor once when the document leaves outside the back-forward cache", async () => {
+    const table: CatalogResource = { ...resource, schema: [{ name: "id", type: "integer" }] };
+    previewCatalogResourceMock.mockResolvedValueOnce({
+      rows: [{ id: 101 }],
+      total: 20,
+      nextCursor: "pagehide-cursor",
+    });
+    const { unmount } = render(
+      <ResourcePreviewPanel active connectorType="starrocks" resource={table} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    await screen.findByText("101");
+
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(closePreviewCursorMock).not.toHaveBeenCalled();
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: false }));
+    expect(closePreviewCursorMock).toHaveBeenCalledWith("pagehide-cursor");
+    unmount();
+    expect(closePreviewCursorMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Retry button", "same paging mode"] as const)(
+    "retries a failed numbered first page through the %s",
+    async (action) => {
+      const table: CatalogResource = { ...resource, schema: [{ name: "id", type: "integer" }] };
+      previewCatalogResourceMock
+        .mockRejectedValueOnce(new Error("First page unavailable"))
+        .mockResolvedValueOnce({ rows: [{ id: 101 }], total: 1 });
+      render(<ResourcePreviewPanel active connectorType="postgresql" resource={table} />);
+      fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+      await screen.findByText("First page unavailable");
+
+      if (action === "Retry button") {
+        fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.change" }));
+        expect(
+          screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }),
+        ).toBeChecked();
+        fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+      }
+
+      expect(await screen.findByText("101")).toBeVisible();
+      expect(previewCatalogResourceMock.mock.calls).toEqual([
+        [table.id, { limit: 10, offset: 0 }],
+        [table.id, { limit: 10, offset: 0 }],
+      ]);
+    },
+  );
+
+  it("requires a fresh first page after a failed cursor continuation", async () => {
+    const table: CatalogResource = { ...resource, schema: [{ name: "id", type: "integer" }] };
+    previewCatalogResourceMock
+      .mockResolvedValueOnce({ rows: [{ id: 101 }], total: 2, nextCursor: "expired" })
+      .mockRejectedValueOnce(new Error("Read failed"))
+      .mockResolvedValueOnce({ rows: [{ id: 201 }], total: 2, nextCursor: "fresh" });
+    render(<ResourcePreviewPanel active connectorType="starrocks" resource={table} />);
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+    await screen.findByText("101");
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" }));
+
+    const restart = await screen.findByRole("button", {
+      name: "dataCatalog.preview.paging.restart",
+    });
+    expect(screen.getByText("101")).toBeVisible();
+    expect(screen.getByRole("button", { name: "dataCatalog.apiResource.nextPage" })).toBeDisabled();
+    expect(closePreviewCursorMock).toHaveBeenCalledWith("expired");
+    fireEvent.click(restart);
+    expect(await screen.findByText("201")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(table.id, {
+      limit: 10,
+      offset: 0,
+      paging: { mode: "cursor" },
+    });
   });
 
   it("reads nested Dataset preview fields and prefers literal dotted keys", async () => {
@@ -1616,7 +1917,7 @@ describe("ResourcePreviewPanel", () => {
         screen.queryByText("dataCatalog.filter.errors.unsupportedOperation"),
       ).not.toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "dataCatalog.preview.filter" }),
+        screen.getByRole("button", { name: "dataCatalog.preview.collapseFilter", expanded: true }),
       ).toBeInTheDocument();
       expect(previewCatalogResourceMock.mock.lastCall?.[1]).not.toHaveProperty("filterCondition");
 
@@ -1625,7 +1926,10 @@ describe("ResourcePreviewPanel", () => {
       expect(screen.getByRole("row", { name: "2 1 invoice copy" })).toBeInTheDocument();
       expect(screen.getByTestId("pagination-total")).toHaveTextContent("2");
       expect(
-        screen.getByRole("button", { name: "dataCatalog.preview.filter (1)" }),
+        screen.getByRole("button", {
+          name: "dataCatalog.preview.collapseFilter (1)",
+          expanded: true,
+        }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(previewCatalogResourceMock.mock.lastCall?.[1]).toEqual({

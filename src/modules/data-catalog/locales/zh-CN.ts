@@ -855,6 +855,20 @@ export const dataCatalogZhCN = {
       goEnable: "去连接页处理",
     },
     preview: {
+      paging: {
+        title: "选择分页方式",
+        sequential: "顺序浏览（推荐）",
+        sequentialHint: "在同一次查询中逐页浏览，可返回已读页面，无法跳页。",
+        numbered: "按页码浏览",
+        numberedHint: "可跳到指定页。当前未指定确定的排序，翻页可能出现重复或漏行。",
+        numberedWarning: "当前未指定确定的排序，按页码翻页可能出现重复或漏行。",
+        start: "查看数据",
+        change: "分页方式",
+        collapse: "收起分页方式",
+        selectToView: "选择分页方式后即可查看数据。",
+        restart: "从首页重新加载",
+        continuationFailed: "无法继续读取本次查询，请从首页重新加载。",
+      },
       keywordLimitExceeded:
         "字段 {{field}} 的筛选值超过关键词最大索引长度（{{limit}} 个 UTF-16 代码单元）。",
       keywordLimitExceededGeneric: "筛选值超过关键词最大索引长度。",
@@ -865,6 +879,7 @@ export const dataCatalogZhCN = {
       unsupportedOutputField: "该资源包含当前查询通道暂不支持读取的字段类型。",
       noQueryableFields: "该资源没有可查询字段。",
       filter: "筛选数据",
+      collapseFilter: "收起筛选",
       applyFilter: "应用筛选",
       clearFilter: "清空筛选",
       apiFilterRequestHint:
