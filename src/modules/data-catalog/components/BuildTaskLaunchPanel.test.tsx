@@ -255,6 +255,38 @@ describe("BuildTaskLaunchPanel", () => {
     expect(screen.getByRole("button", { name: /dataCatalog\.build\.startBuild/ })).toBeDisabled();
   });
 
+  it("starts an incremental build with a negative-scale NUMERIC as both build keys", async () => {
+    const task = { id: "numeric-incremental-task" };
+    createBuildTaskMock.mockResolvedValue(task);
+    const onStarted = vi.fn();
+    render(
+      <BuildTaskLaunchPanel
+        active
+        onGoConfigure={vi.fn()}
+        onStarted={onStarted}
+        resource={{
+          ...publishedResource,
+          schema: publishedResource.schema.map((field) =>
+            field.name === "id"
+              ? { ...field, originalType: "numeric(12,-2)", type: "decimal" }
+              : field,
+          ),
+        }}
+      />,
+    );
+
+    const start = screen.getByRole("button", { name: /dataCatalog\.build\.startBuild/ });
+    fireEvent.click(screen.getByRole("radio", { name: /dataCatalog\.build\.executeIncremental/ }));
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(task));
+    expect(createBuildTaskMock).toHaveBeenCalledExactlyOnceWith({
+      resourceId: publishedResource.id,
+      mode: "batch",
+      executeType: "incremental",
+    });
+  });
+
   it.each([
     { localIndexName: undefined, localIndexStatus: "available" },
     { localIndexName: "orders-local", localIndexStatus: "stale" },

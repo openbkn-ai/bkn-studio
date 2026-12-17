@@ -53,10 +53,9 @@ import {
   type EmbeddingModelsLoadState,
 } from "@/modules/data-catalog/utils/embedding-model-options";
 import {
+  buildKeyFieldValidators,
   decimalBuildSchemaIssues,
   invalidKeyFields,
-  isIncrementalField,
-  isPrimaryKeyField,
 } from "@/modules/data-catalog/lib/build-guards";
 
 import formStyles from "./BuildTaskFormPanel.module.css";
@@ -531,13 +530,18 @@ export function IndexConfigFormPanel({
     }
     return qualified;
   }, [eligibleEmbeddingModelGroups, eligibleFulltextAnalyzerGroups, eligibleKeywordGroups]);
+  const keyFieldValidators = useMemo(() => buildKeyFieldValidators(resource), [resource]);
   const invalidSavedPrimaryKeyFields = useMemo(
-    () => (supportsBuild ? invalidKeyFields(schema, primaryKeyFields, isPrimaryKeyField) : []),
-    [primaryKeyFields, schema, supportsBuild],
+    () =>
+      supportsBuild ? invalidKeyFields(schema, primaryKeyFields, keyFieldValidators.primary) : [],
+    [primaryKeyFields, schema, supportsBuild, keyFieldValidators],
   );
   const invalidSavedIncrementalFields = useMemo(
-    () => (supportsBuild ? invalidKeyFields(schema, incrementalFields, isIncrementalField) : []),
-    [incrementalFields, schema, supportsBuild],
+    () =>
+      supportsBuild
+        ? invalidKeyFields(schema, incrementalFields, keyFieldValidators.incremental)
+        : [],
+    [incrementalFields, schema, supportsBuild, keyFieldValidators],
   );
 
   const getFormValidationError = (includeCapabilityState = true): string | null => {
@@ -773,21 +777,21 @@ export function IndexConfigFormPanel({
 
   const primaryKeyOptions = useMemo(
     () =>
-      schema.filter(isPrimaryKeyField).map((field) => ({
+      schema.filter(keyFieldValidators.primary).map((field) => ({
         label: <FieldIdentity field={field} layout="inline" name={field.name} showNameWhenSame />,
         searchText: `${field.displayName ?? ""} ${field.name} ${field.type}`,
         value: field.name,
       })),
-    [schema],
+    [schema, keyFieldValidators],
   );
   const incrementalFieldOptions = useMemo(
     () =>
-      schema.filter(isIncrementalField).map((field) => ({
+      schema.filter(keyFieldValidators.incremental).map((field) => ({
         label: <FieldIdentity field={field} layout="inline" name={field.name} showNameWhenSame />,
         searchText: `${field.displayName ?? ""} ${field.name} ${field.type}`,
         value: field.name,
       })),
-    [schema],
+    [schema, keyFieldValidators],
   );
 
   const removeInvalidKeyFields = () => {
