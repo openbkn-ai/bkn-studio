@@ -826,7 +826,10 @@ function ResourcePreviewContent({
               aria-expanded={editingPaging}
               className={styles.settingsToggle}
               disabled={invalidViewMetadata}
-              onClick={() => setSettingsPanel(editingPaging ? null : "paging")}
+              onClick={() => {
+                if (!editingPaging && pagingMode) setPagingChoice(pagingMode);
+                setSettingsPanel(editingPaging ? null : "paging");
+              }}
               ref={pagingToggle}
             >
               {t(

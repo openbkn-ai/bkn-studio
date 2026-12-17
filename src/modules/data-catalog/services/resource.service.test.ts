@@ -148,7 +148,12 @@ describe("resource.service · previewCatalogResource", () => {
         },
       })
       .mockResolvedValueOnce({
-        data: { entries: [{ id: 1 }], paging: { next_cursor: null } },
+        data: {
+          query_source: "source",
+          entries: [{ id: 2 }],
+          total_count: "2",
+          paging: { next_cursor: null },
+        },
       });
     const { closeCatalogResourcePreviewCursor, previewCatalogResource } =
       await import("./resource.service");
@@ -173,7 +178,7 @@ describe("resource.service · previewCatalogResource", () => {
       paging: { mode: "cursor", cursor: first.nextCursor },
     });
     expect(postMock.mock.calls[1]?.[1]).toEqual({ paging: { cursor: "next/page" } });
-    expect(last).toMatchObject({ rows: [{ id: 1 }] });
+    expect(last).toMatchObject({ querySource: "source", rows: [{ id: 2 }], total: "2" });
     expect(last).not.toHaveProperty("nextCursor");
     await closeCatalogResourcePreviewCursor("next/page");
     expect(deleteMock).toHaveBeenLastCalledWith("/vega-backend/v1/resources/cursors/next%2Fpage", {

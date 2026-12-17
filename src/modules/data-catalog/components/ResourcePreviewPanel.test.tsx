@@ -348,12 +348,16 @@ describe("ResourcePreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.change" }));
     expect(screen.getByText("20")).toBeVisible();
     expect(closePreviewCursorMock).not.toHaveBeenCalledWith("filtered");
+    fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
     fireEvent.click(
       screen.getByRole("button", { name: "dataCatalog.preview.paging.collapse", expanded: true }),
     );
     expect(screen.getByText("20")).toBeVisible();
     expect(previewCatalogResourceMock).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.change" }));
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.preview.paging.sequential" }),
+    ).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: "dataCatalog.preview.paging.numbered" }));
     expect(screen.getByText("dataCatalog.preview.paging.numberedHint")).toBeVisible();
     expect(previewCatalogResourceMock).toHaveBeenCalledTimes(3);
