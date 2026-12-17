@@ -27,10 +27,9 @@ import type {
 } from "@/modules/data-catalog/types/data-catalog";
 import { extractBuildTaskErrorDetails } from "@/modules/data-catalog/lib/build-task-error";
 import {
+  buildKeyFieldValidators,
   decimalBuildSchemaIssues,
   invalidKeyFields,
-  isIncrementalField,
-  isPrimaryKeyField,
   excludedBuildSchemaFields,
 } from "@/modules/data-catalog/lib/build-guards";
 import {
@@ -131,13 +130,13 @@ export function BuildTaskLaunchPanel({
     () => excludedBuildSchemaFields(resource.schema),
     [resource.schema],
   );
-  const invalidConfiguredKeyFields = useMemo(
-    () => [
-      ...invalidKeyFields(resource.schema, primaryKeyFields, isPrimaryKeyField),
-      ...invalidKeyFields(resource.schema, incrementalFields, isIncrementalField),
-    ],
-    [incrementalFields, primaryKeyFields, resource.schema],
-  );
+  const invalidConfiguredKeyFields = useMemo(() => {
+    const keyFieldValidators = buildKeyFieldValidators(resource);
+    return [
+      ...invalidKeyFields(resource.schema, primaryKeyFields, keyFieldValidators.primary),
+      ...invalidKeyFields(resource.schema, incrementalFields, keyFieldValidators.incremental),
+    ];
+  }, [incrementalFields, primaryKeyFields, resource]);
   const showFullBuildRisk =
     missingBatchIncrementalKey && executeType === "full" && invalidConfiguredKeyFields.length === 0;
   const batchWarning =

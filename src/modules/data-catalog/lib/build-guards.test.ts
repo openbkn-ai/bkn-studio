@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildKeyFieldValidators,
   decimalBuildSchemaIssues,
   invalidKeyFields,
   isIncrementalField,
@@ -34,6 +35,64 @@ describe("build guards", () => {
     expect(invalidKeyFields(schema, ["id", "body", "missing"], isPrimaryKeyField)).toEqual([
       "body",
       "missing",
+    ]);
+  });
+
+  it("uses valid zero- and negative-scale Decimal declarations for both table build keys", () => {
+    const decimalSchema = [
+      ...schema,
+      { name: "zero_scale", originalName: "SOURCE_KEY", type: "decimal" },
+      { name: "negative_scale", originalName: "ROUNDED", type: "decimal" },
+      { name: "declared_attributes", attributes: { precision: 12, scale: -2 }, type: "decimal" },
+      { name: "original_type", originalType: "numeric(12,0)", type: "decimal" },
+      { name: "bare", originalName: "BARE", type: "decimal" },
+      {
+        name: "fraction",
+        originalName: "FRACTION",
+        attributes: { precision: 12, scale: 0 },
+        originalType: "numeric(12,0)",
+        type: "decimal",
+      },
+      {
+        name: "missing_attribute_scale",
+        attributes: { precision: 12 },
+        originalType: "numeric(12,0)",
+        type: "decimal",
+      },
+      { name: "bad_original_type", originalType: "numeric(12,-bad)", type: "decimal" },
+      { name: "SOURCE_KEY", type: "decimal" },
+    ];
+    const sourceMetadata = {
+      columns: [
+        { name: "SOURCE_KEY", numPrecision: 38, numScale: 0 },
+        { name: "ROUNDED", numPrecision: 12, numScale: -2 },
+        { name: "BARE", numPrecision: 0, numScale: 0 },
+        { name: "FRACTION", numPrecision: 12, numScale: 2 },
+      ],
+    };
+
+    const eligibleDecimals = [
+      "zero_scale",
+      "negative_scale",
+      "declared_attributes",
+      "original_type",
+    ];
+    const table = buildKeyFieldValidators({ category: "table", sourceMetadata });
+    expect(decimalSchema.filter(table.primary).map(({ name }) => name)).toEqual([
+      "id",
+      ...eligibleDecimals,
+    ]);
+    expect(decimalSchema.filter(table.incremental).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
+      ...eligibleDecimals,
+    ]);
+
+    const index = buildKeyFieldValidators({ category: "index", sourceMetadata });
+    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual(["id"]);
+    expect(decimalSchema.filter(index.incremental).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
     ]);
   });
 
