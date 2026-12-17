@@ -2104,11 +2104,71 @@ function mockFilterMatches(
   }
 }
 
+const PREVIEW_CURSOR_KEEP_ALIVE_SEC = 5 * 60;
+const mockPreviewCursors = new Map<
+  string,
+  { resourceId: string; query: ResourcePreviewQuery; expiresAt: number }
+>();
+
+async function previewMockCursor(
+  id: string,
+  query: ResourcePreviewQuery,
+): Promise<ResourcePreviewResult> {
+  const cursor = query.paging?.cursor;
+  let session = cursor ? mockPreviewCursors.get(cursor) : undefined;
+  if (cursor && session && session.expiresAt <= Date.now()) {
+    mockPreviewCursors.delete(cursor);
+    session = undefined;
+  }
+  if (cursor && session?.resourceId !== id) {
+    throwMockRequestError(
+      404,
+      "VegaBackend.Query.InvalidParameter",
+      "Cursor not found or expired.",
+    );
+  }
+  const page = session?.query ?? { ...query, paging: undefined };
+  const result = await previewCatalogResource(id, page);
+  const offset = page.offset + result.rows.length;
+  const hasMore =
+    result.total === undefined
+      ? result.rows.length === page.limit
+      : resourceCountForPagination(result.total) > offset;
+  if (cursor) {
+    // A close or another continuation can consume the token while this page is loading.
+    if (mockPreviewCursors.get(cursor) !== session) return result;
+    mockPreviewCursors.delete(cursor);
+  }
+  if (!hasMore) return result;
+
+  const nextCursor = `mock-preview-${mockSlug()}`;
+  mockPreviewCursors.set(nextCursor, {
+    resourceId: id,
+    query: { ...page, offset },
+    expiresAt: Date.now() + PREVIEW_CURSOR_KEEP_ALIVE_SEC * 1000,
+  });
+  return { ...result, nextCursor };
+}
+
+export async function closeCatalogResourcePreviewCursor(cursor: string): Promise<void> {
+  if (useMock) {
+    mockPreviewCursors.delete(cursor);
+    return;
+  }
+  await http.delete(`/vega-backend/v1/resources/cursors/${encodeURIComponent(cursor)}`, {
+    adapter: "fetch",
+    fetchOptions: { keepalive: true },
+    skipAuthRefresh: true,
+    skipErrorToast: true,
+  });
+}
+
 export async function previewCatalogResource(
   id: string,
   query: ResourcePreviewQuery,
 ): Promise<ResourcePreviewResult> {
   if (useMock) {
+    if (query.paging) return previewMockCursor(id, query);
     const resource = mockResources.find((item) => item.id === id);
     if (!resource) {
       return wait({ rows: [], total: 0 });
@@ -2222,19 +2282,20 @@ export async function previewCatalogResource(
     query_source?: "local_index" | "source";
     entries?: Record<string, unknown>[];
     total_count?: number | string;
+    paging?: { next_cursor?: string | null };
   }>(
     `/vega-backend/v1/resources/${id}/data`,
-    {
-      ...(query.ignoreLocalIndex ? { ignore_local_index: true } : {}),
-      ...(query.binaryMode ? { binary_mode: query.binaryMode } : {}),
-      ...(query.filterCondition ? { filter_condition: query.filterCondition } : {}),
-      need_total: true,
-      paging: {
-        limit: query.limit,
-        mode: "single",
-        offset: query.offset,
-      },
-    },
+    query.paging?.cursor
+      ? { paging: { cursor: query.paging.cursor } }
+      : {
+          ...(query.ignoreLocalIndex ? { ignore_local_index: true } : {}),
+          ...(query.binaryMode ? { binary_mode: query.binaryMode } : {}),
+          ...(query.filterCondition ? { filter_condition: query.filterCondition } : {}),
+          need_total: true,
+          paging: query.paging
+            ? { mode: "cursor", limit: query.limit, keep_alive_sec: PREVIEW_CURSOR_KEEP_ALIVE_SEC }
+            : { mode: "single", limit: query.limit, offset: query.offset },
+        },
     {
       headers: { "Content-Type": "application/json", "X-HTTP-Method-Override": "GET" },
       skipErrorToast: true,
@@ -2247,6 +2308,9 @@ export async function previewCatalogResource(
     querySource: response.data.query_source,
     rows: response.data.entries ?? [],
     ...(response.data.total_count !== undefined ? { total: response.data.total_count } : {}),
+    ...(query.paging && response.data.paging?.next_cursor
+      ? { nextCursor: response.data.paging.next_cursor }
+      : {}),
   };
 }
 

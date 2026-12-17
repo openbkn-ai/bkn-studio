@@ -799,6 +799,7 @@ export function ResourceWorkspaceScene({
                 <div className={[styles.tabPanel, styles.tabPanelPreview].join(" ")}>
                   <ResourcePreviewPanel
                     active={tab === "preview"}
+                    connectorType={catalog?.mode === "local" ? catalog.connectorType : undefined}
                     disabled={!gate.ok || !canQueryResource}
                     disabledMessage={
                       canQueryResource

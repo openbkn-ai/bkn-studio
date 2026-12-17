@@ -49,22 +49,108 @@
   gap: 12px;
 }
 
+.previewControls .settingsToggle[aria-expanded="true"] {
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-50);
+  color: var(--color-primary-700);
+}
+
+.previewSettings {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-interface-panel-bg);
+}
+
+.pagingChoices {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pagingTitle {
+  margin-block-end: 10px;
+  padding: 0;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.pagingOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 10px;
+}
+
+.pagingOption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-surface);
+  cursor: pointer;
+}
+
+.pagingOption:hover {
+  border-color: var(--color-primary-border);
+}
+
+.pagingOption:has(input:checked) {
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-50);
+}
+
+.pagingOption:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.pagingOption input {
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--color-primary-600);
+}
+
+.pagingOptionText {
+  display: grid;
+  gap: 4px;
+}
+
+.pagingOptionTitle {
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.pagingHint {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.pagingSubmit {
+  justify-self: end;
+}
+
 .dataSource {
   padding-left: 12px;
   border-left: 1px solid var(--color-border);
   color: var(--color-text-secondary);
 }
 
-.filterPanel {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-fill-secondary);
-}
-
 .filterActions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 

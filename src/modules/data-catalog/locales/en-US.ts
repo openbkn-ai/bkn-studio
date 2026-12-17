@@ -917,6 +917,23 @@ export const dataCatalogEnUS = {
       goEnable: "Open connections",
     },
     preview: {
+      paging: {
+        title: "Choose a paging mode",
+        sequential: "Sequential browsing (recommended)",
+        sequentialHint:
+          "Browse one query result with Previous and Next. Page jumps are unavailable.",
+        numbered: "Page-number browsing",
+        numberedHint:
+          "Jump to a specific page. Without a deterministic order, pages may contain duplicate or missing rows.",
+        numberedWarning:
+          "Without a deterministic order, numbered pages may contain duplicate or missing rows.",
+        start: "View data",
+        change: "Paging mode",
+        collapse: "Hide paging options",
+        selectToView: "Choose a paging mode to view the data.",
+        restart: "Reload from the first page",
+        continuationFailed: "Unable to continue this query. Reload from the first page.",
+      },
       keywordLimitExceeded:
         "The value for {{field}} exceeds the maximum indexed keyword length ({{limit}} UTF-16 code units).",
       keywordLimitExceededGeneric: "The filter value exceeds the maximum indexed keyword length.",
@@ -929,6 +946,7 @@ export const dataCatalogEnUS = {
         "This resource contains field types that this query channel cannot read yet.",
       noQueryableFields: "This resource has no queryable fields.",
       filter: "Filter rows",
+      collapseFilter: "Hide filters",
       applyFilter: "Apply filter",
       clearFilter: "Clear filter",
       apiFilterRequestHint:

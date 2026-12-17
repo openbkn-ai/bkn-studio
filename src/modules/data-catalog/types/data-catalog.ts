@@ -257,12 +257,14 @@ export type ResourcePreviewQuery = {
   binaryMode?: "metadata" | "content";
   limit: number;
   offset: number;
+  paging?: { mode: "cursor"; cursor?: string };
 };
 
 export type ResourcePreviewResult = {
   querySource?: "local_index" | "source";
   rows: Record<string, unknown>[];
   total?: ResourceRowCount;
+  nextCursor?: string;
 };
 
 export type BuildMode = "batch" | "streaming";
