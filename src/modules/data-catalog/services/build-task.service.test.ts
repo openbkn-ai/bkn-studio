@@ -258,7 +258,107 @@ describe("getBuildTask", () => {
   });
 });
 
+describe("mock full-build restart", () => {
+  it.each(["retryBuildTask", "resumeBuildTask"] as const)(
+    "%s rejects a stale index configuration without mutating the task or resource",
+    async (method) => {
+      vi.resetModules();
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const tasks = await import("./build-task.service");
+      const resourceId = "res-api-orders-list";
+      const current = await getCatalogResource(resourceId);
+      if (!current) throw new Error("Expected the mock API resource");
+      const originalConfig = { primaryKeyFields: ["order_id"] };
+      await updateCatalogResource(resourceId, {
+        ...current,
+        tags: current.tags ?? [],
+        indexConfig: originalConfig,
+      });
+      const task = await tasks.createBuildTask({ resourceId, mode: "batch", executeType: "full" });
+      task.status = method === "retryBuildTask" ? "failed" : "stopped";
+      const published = await getCatalogResource(resourceId);
+      if (!published) throw new Error("Expected the published mock API resource");
+      const changed = await updateCatalogResource(resourceId, {
+        ...published,
+        tags: published.tags ?? [],
+        indexConfig: { primaryKeyFields: [] },
+      });
+      const before = { ...task };
+      await expect(tasks[method](task.id)).rejects.toMatchObject({
+        response: { status: 409, data: { error_code: "VegaBackend.BuildTask.IndexConfigChanged" } },
+      });
+      expect(await getCatalogResource(resourceId)).toMatchObject({
+        localIndexStatus: "stale",
+        expectedUpdateTime: changed.expectedUpdateTime,
+      });
+      expect(task).toEqual(before);
+
+      await updateCatalogResource(resourceId, {
+        ...changed,
+        tags: changed.tags ?? [],
+        indexConfig: originalConfig,
+      });
+      await tasks[method](task.id);
+      expect(task.status).toBe("completed");
+      expect((await getCatalogResource(resourceId))?.localIndexStatus).toBe("available");
+    },
+  );
+});
+
 describe("createBuildTask", () => {
+  it.each([
+    ["res-api-orders-list", "order_id"],
+    ["res-orders-with-customer-sql", "order_id"],
+    ["res-query-source-left-join", "record_id"],
+  ])(
+    "requires a full build and a valid primary key before publishing %s in mock mode",
+    async (resourceId, key) => {
+      vi.resetModules();
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const { createBuildTask, listBuildTaskPage } = await import("./build-task.service");
+      const resource = await getCatalogResource(resourceId);
+      if (!resource) throw new Error("Expected the mock resource");
+
+      const fullBuild = { resourceId, mode: "batch", executeType: "full" } as const;
+      const unsupportedBuilds = [
+        { resourceId, mode: "batch", executeType: "incremental" },
+        { resourceId, mode: "streaming" },
+      ] as const;
+      for (const input of unsupportedBuilds) {
+        await expect(createBuildTask(input)).rejects.toMatchObject({
+          response: {
+            status: 400,
+            data: { error_code: "VegaBackend.BuildTask.InvalidExecuteType" },
+          },
+        });
+      }
+      const primaryKeyError = {
+        response: {
+          status: 400,
+          data: { error_code: "VegaBackend.BuildTask.InvalidParameter.PrimaryKeyFields" },
+        },
+      };
+      await expect(createBuildTask(fullBuild)).rejects.toMatchObject(primaryKeyError);
+
+      const invalid = await updateCatalogResource(resourceId, {
+        ...resource,
+        tags: resource.tags ?? [],
+        indexConfig: { primaryKeyFields: ["missing_field"] },
+      });
+      await expect(createBuildTask(fullBuild)).rejects.toMatchObject(primaryKeyError);
+      expect((await listBuildTaskPage({ resourceId })).items).toEqual([]);
+      expect((await getCatalogResource(resourceId))?.localIndexStatus).toBe("unavailable");
+
+      await updateCatalogResource(resourceId, {
+        ...invalid,
+        tags: invalid.tags ?? [],
+        indexConfig: { primaryKeyFields: [key] },
+      });
+      await expect(createBuildTask(fullBuild)).resolves.toMatchObject({ status: "completed" });
+      expect((await getCatalogResource(resourceId))?.localIndexStatus).toBe("available");
+    },
+  );
+
   it("retains the selected incremental type in mock mode", async () => {
     const task = await createBuildTask({
       executeType: "incremental",

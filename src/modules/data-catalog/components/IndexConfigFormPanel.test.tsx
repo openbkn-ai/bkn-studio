@@ -51,11 +51,11 @@ vi.mock("@/modules/data-catalog/utils/analyzer-capabilities", async (importOrigi
   loadAnalyzerCapabilities: loadAnalyzerCapabilitiesMock,
 }));
 
-vi.mock("@/modules/data-catalog/utils/embedding-model-options", () => ({
-  findUnregisteredEmbeddingModel: vi.fn().mockReturnValue(null),
-  isRegisteredEmbeddingModel: vi.fn().mockReturnValue(true),
+vi.mock("@/modules/data-catalog/utils/embedding-model-options", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/modules/data-catalog/utils/embedding-model-options")
+  >()),
   loadEmbeddingModelOptions: loadEmbeddingModelOptionsMock,
-  pickRegisteredEmbeddingModelId: vi.fn().mockReturnValue(undefined),
 }));
 
 import { dataCatalogZhCN } from "@/modules/data-catalog/locales/zh-CN";
@@ -85,7 +85,7 @@ describe("IndexConfigFormPanel", () => {
     translateMock.mockImplementation((key: string, options?: { value?: string }) =>
       options?.value && key.startsWith("common.error.") ? `${key}: ${options.value}` : key,
     );
-    getCatalogResourceMock.mockReset().mockResolvedValue(resource);
+    getCatalogResourceMock.mockReset();
     listBuildTaskPageMock.mockReset().mockResolvedValue({ items: [], total: 0 });
     updateCatalogResourceMock.mockReset();
     loadAnalyzerCapabilitiesMock.mockResolvedValue({
@@ -108,6 +108,84 @@ describe("IndexConfigFormPanel", () => {
       removeEventListener: vi.fn(),
       removeListener: vi.fn(),
     }));
+  });
+
+  it("locks index configuration edits until saving and refreshing finish", async () => {
+    let resolveSave!: (saved: CatalogResource) => void;
+    let resolveRefresh!: () => void;
+    const saveRequest = new Promise<CatalogResource>((resolve) => {
+      resolveSave = resolve;
+    });
+    const refreshRequest = new Promise<void>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    updateCatalogResourceMock.mockReturnValue(saveRequest);
+    const onSaved = vi.fn(() => refreshRequest);
+    const opened: CatalogResource = { ...resource, category: "api" };
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} onSaved={onSaved} resource={opened} />
+      </MemoryRouter>,
+    );
+    const limit = screen.getByRole("spinbutton");
+    const model = await screen.findByRole("combobox", {
+      name: "dataCatalog.build.defaultEmbeddingModel",
+    });
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    fireEvent.change(limit, { target: { value: "512" } });
+    fireEvent.click(save);
+    expect(updateCatalogResourceMock).toHaveBeenCalledOnce();
+    expect(limit).toBeDisabled();
+    expect(model).toBeDisabled();
+
+    await act(async () => {
+      resolveSave({ ...opened, indexConfig: { defaultKeywordIgnoreAbove: 512 } });
+      await saveRequest;
+    });
+    expect(onSaved).toHaveBeenCalledOnce();
+    expect(limit).toBeDisabled();
+    await act(async () => {
+      resolveRefresh();
+      await refreshRequest;
+    });
+    expect(limit).toBeEnabled();
+    expect(limit).toHaveValue(512);
+  });
+
+  it("saves a query view's numeric primary key without requiring search features", async () => {
+    const view: CatalogResource = {
+      ...resource,
+      category: "logical_view",
+      logicalType: "query",
+      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{orders}}" },
+      schema: [{ name: "id", type: "integer" }],
+    };
+    updateCatalogResourceMock.mockResolvedValue(view);
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active resource={view} />
+      </MemoryRouter>,
+    );
+
+    const keyLabel = screen
+      .getAllByText("dataCatalog.build.rolePrimaryKey")
+      .find((node) => node.closest("label"))
+      ?.closest("label") as HTMLElement;
+    const primaryKey = within(keyLabel).getByRole("combobox");
+    await waitFor(() => expect(primaryKey).toBeEnabled());
+    expect(screen.queryByText("dataCatalog.build.roleIncrementalKey")).toBeNull();
+    fireEvent.mouseDown(primaryKey);
+    fireEvent.click(
+      await screen.findByText("id", { selector: ".ant-select-item-option-content small" }),
+    );
+    expect(await screen.findByText("dataCatalog.build.configCanBuildYes")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.indexConfig?.primaryKeyFields).toEqual(["id"]);
+    expect(payload.indexConfig?.incrementalFields).toBeUndefined();
+    expect(payload.logicalViewDefinition).toEqual(view.logicalViewDefinition);
   });
 
   it("marks a resource with an unknown decimal declaration as not buildable", async () => {
@@ -147,7 +225,6 @@ describe("IndexConfigFormPanel", () => {
         columns: [{ name: "ORDER_NUMBER", numPrecision: 38, numScale: 0 }],
       },
     };
-    getCatalogResourceMock.mockResolvedValue(numericResource);
     updateCatalogResourceMock.mockResolvedValue(numericResource);
 
     render(
@@ -220,7 +297,9 @@ describe("IndexConfigFormPanel", () => {
       options: [{ dimensions: 1024, id: modelId, name }],
       state: "ready",
     });
-    updateCatalogResourceMock.mockResolvedValue(resource);
+    updateCatalogResourceMock.mockImplementation((_id: string, payload: ResourceUpdateInput) =>
+      Promise.resolve({ ...resource, indexConfig: payload.indexConfig, schema: payload.schema }),
+    );
     render(
       <MemoryRouter>
         <IndexConfigFormPanel active resource={resource} />
@@ -251,7 +330,53 @@ describe("IndexConfigFormPanel", () => {
     fireEvent.mouseDown(clearButton as HTMLElement);
     await waitFor(() => expect(control?.querySelector(".ant-select-selection-item")).toBeNull());
     expect(select).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledTimes(2));
+    const [, cleared] = updateCatalogResourceMock.mock.calls[1] as [string, ResourceUpdateInput];
+    expect(cleared.indexConfig?.defaultEmbeddingModel).toBeUndefined();
   });
+
+  it.each([
+    { state: "empty", options: [], errorMessage: null, message: "dataCatalog.build.noModels" },
+    {
+      state: "error",
+      options: [],
+      errorMessage: "offline",
+      message: "dataCatalog.build.modelsLoadError",
+    },
+    {
+      state: "ready",
+      options: [{ id: "other-model", name: "Other model", dimensions: 1024 }],
+      errorMessage: null,
+      message: "dataCatalog.build.savedModelUnavailable",
+    },
+  ])(
+    "keeps the saved default model when the registry is $state",
+    async ({ message, ...registry }) => {
+      loadEmbeddingModelOptionsMock.mockResolvedValue(registry);
+      const opened: CatalogResource = {
+        ...resource,
+        category: "api",
+        indexConfig: { defaultEmbeddingModel: "saved-model" },
+        expectedUpdateTime: 100,
+      };
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active canViewTasks={false} resource={opened} />
+        </MemoryRouter>,
+      );
+      await screen.findByText(message);
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+      expect(payload.indexConfig).toMatchObject({
+        defaultKeywordIgnoreAbove: 512,
+        defaultEmbeddingModel: "saved-model",
+      });
+    },
+  );
 
   it("shows capability checking instead of incomplete configuration while analyzers load", () => {
     loadAnalyzerCapabilitiesMock.mockReturnValue(new Promise(() => undefined));
@@ -356,7 +481,6 @@ describe("IndexConfigFormPanel", () => {
       ],
       indexConfig: { primaryKeyFields: ["id"], incrementalFields: ["updated_at"] },
     };
-    getCatalogResourceMock.mockResolvedValue(keyResource);
 
     render(
       <MemoryRouter>
@@ -489,6 +613,71 @@ describe("IndexConfigFormPanel", () => {
     ).toBeNull();
   });
 
+  it("uses the form's resource version when another index configuration has been saved", async () => {
+    const opened: CatalogResource = {
+      ...resource,
+      category: "api",
+      expectedUpdateTime: 100,
+      indexConfig: { defaultKeywordIgnoreAbove: 256 },
+    };
+    const concurrent = {
+      ...opened,
+      expectedUpdateTime: 101,
+      indexConfig: { defaultKeywordIgnoreAbove: 1024 },
+    };
+    getCatalogResourceMock.mockResolvedValue(concurrent);
+    const conflict = new AxiosError("Changed resource", undefined, undefined, undefined, {
+      config: { headers: new AxiosHeaders() },
+      data: { error_code: "VegaBackend.Resource.UpdateConflict" },
+      headers: new AxiosHeaders(),
+      status: 409,
+      statusText: "Conflict",
+    });
+    updateCatalogResourceMock.mockImplementation((_id: string, input: ResourceUpdateInput) =>
+      input.expectedUpdateTime === concurrent.expectedUpdateTime
+        ? Promise.resolve({ ...concurrent, indexConfig: input.indexConfig })
+        : Promise.reject(conflict),
+    );
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={opened} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+
+    expect(await screen.findByText("dataCatalog.build.resourceUpdateConflict")).toBeVisible();
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.expectedUpdateTime).toBe(opened.expectedUpdateTime);
+  });
+
+  it("uses the new resource version after successfully saving the form", async () => {
+    const before = { ...resource, expectedUpdateTime: 100 };
+    updateCatalogResourceMock.mockResolvedValue({
+      ...before,
+      expectedUpdateTime: 101,
+      indexConfig: { defaultKeywordIgnoreAbove: 1024 },
+    });
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={before} />
+      </MemoryRouter>,
+    );
+
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    fireEvent.click(save);
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledTimes(2));
+    const versions = updateCatalogResourceMock.mock.calls.map(
+      (call) => (call[1] as ResourceUpdateInput).expectedUpdateTime,
+    );
+    expect(versions).toEqual([100, 101]);
+    const [, secondSave] = updateCatalogResourceMock.mock.calls[1] as [string, ResourceUpdateInput];
+    expect(secondSave.indexConfig?.defaultKeywordIgnoreAbove).toBe(1024);
+  });
+
   it.each([
     [
       "zh-CN",
@@ -572,7 +761,6 @@ describe("IndexConfigFormPanel", () => {
         options: ["standard", "english"],
         state: "ready",
       });
-      getCatalogResourceMock.mockResolvedValue(dataset);
       const onSaved = vi.fn();
       updateCatalogResourceMock.mockRejectedValue(
         status === 0
@@ -670,7 +858,6 @@ describe("IndexConfigFormPanel", () => {
     "preserves backend diagnostics for conflict %s",
     async (code, summary, description, details) => {
       const dataset: CatalogResource = { ...resource, category: "dataset" };
-      getCatalogResourceMock.mockResolvedValue(dataset);
       updateCatalogResourceMock.mockRejectedValue(
         new AxiosError("Conflict", undefined, undefined, undefined, {
           config: { headers: new AxiosHeaders() },
@@ -881,7 +1068,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(configuredResource);
 
     render(
       <MemoryRouter>
@@ -965,7 +1151,6 @@ describe("IndexConfigFormPanel", () => {
         primaryKeyFields: ["title"],
       },
     };
-    getCatalogResourceMock.mockResolvedValue(datasetResource);
     updateCatalogResourceMock.mockResolvedValue(datasetResource);
 
     render(
@@ -1057,7 +1242,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(textResource);
     updateCatalogResourceMock.mockResolvedValue(textResource);
 
     render(
@@ -1168,7 +1352,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(duplicateNameResource);
 
     render(
       <MemoryRouter>
@@ -1214,7 +1397,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(semanticResource);
     updateCatalogResourceMock.mockResolvedValue(semanticResource);
 
     render(
@@ -1264,7 +1446,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(fulltextResource);
     loadAnalyzerCapabilitiesMock.mockResolvedValue({
       errorMessage: null,
       options: ["standard", "english"],
@@ -1292,7 +1473,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(fulltextResource);
     loadAnalyzerCapabilitiesMock.mockResolvedValue({
       errorMessage: null,
       options: ["standard", "ik_smart"],
@@ -1342,7 +1522,6 @@ describe("IndexConfigFormPanel", () => {
         primaryKeyFields: ["removed_order_no"],
       },
     };
-    getCatalogResourceMock.mockResolvedValue(staleKeyResource);
 
     render(
       <MemoryRouter>
@@ -1373,7 +1552,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(featureOnlyResource);
 
     render(
       <MemoryRouter>
@@ -1389,7 +1567,6 @@ describe("IndexConfigFormPanel", () => {
       ...resource,
       indexConfig: { primaryKeyFields: ["title"], incrementalFields: [] },
     };
-    getCatalogResourceMock.mockResolvedValue(configuredResource);
     updateCatalogResourceMock.mockResolvedValue(configuredResource);
 
     render(
@@ -1489,7 +1666,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(vectorResource);
     loadAnalyzerCapabilitiesMock.mockResolvedValue({
       errorMessage: "capabilities unavailable",
       options: [],
@@ -1523,7 +1699,6 @@ describe("IndexConfigFormPanel", () => {
         },
       ],
     };
-    getCatalogResourceMock.mockResolvedValue(fulltextResource);
     loadAnalyzerCapabilitiesMock.mockResolvedValueOnce({
       errorMessage: "capabilities unavailable",
       options: [],

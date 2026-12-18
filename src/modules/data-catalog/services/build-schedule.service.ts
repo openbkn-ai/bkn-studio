@@ -6,6 +6,7 @@
  */
 
 import { http } from "@/framework/request/http";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import {
   throwMockRequestError,
   validateMockExpectedUpdateTime,
@@ -261,11 +262,11 @@ export async function createBuildSchedule(
     throwMockRequestError(404, "VegaBackend.Resource.NotFound", "Resource not found.");
   }
   await requireMockCatalog(resource.catalogId);
-  if (resource.category !== "table") {
+  if (!supportsIndexBuild(resource, input.executeType)) {
     throwMockRequestError(
       400,
-      "VegaBackend.BuildSchedule.InvalidParameter",
-      "Build schedules require a table resource.",
+      "VegaBackend.BuildSchedule.InvalidExecuteType",
+      "The resource does not support this build execution type.",
     );
   }
   const now = Date.now();
@@ -329,6 +330,14 @@ export async function updateBuildSchedule(
       409,
       "VegaBackend.BuildSchedule.ResourceMismatch",
       "The bound resource cannot be changed.",
+    );
+  }
+  const resource = mockResources.find((item) => item.id === current.resourceId);
+  if (resource && !supportsIndexBuild(resource, input.executeType)) {
+    throwMockRequestError(
+      400,
+      "VegaBackend.BuildSchedule.InvalidExecuteType",
+      "The resource does not support this build execution type.",
     );
   }
   if (input.enabled !== undefined && input.enabled !== current.enabled) {

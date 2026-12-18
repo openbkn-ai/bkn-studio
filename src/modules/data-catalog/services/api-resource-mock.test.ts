@@ -98,6 +98,166 @@ describe("API Resource demo mocks", () => {
     ).toBe(2);
   });
 
+  it("drops an incompatible keyword when previewing and saving a changed API field type", async () => {
+    const api = await services();
+    const original = await api.getApiResource(listId);
+    await api.saveApiResource(
+      {
+        ...original,
+        schema_definition: original.schema_definition.map((field) =>
+          field.name === "amount"
+            ? {
+                ...field,
+                type: "string",
+                features: [
+                  { name: "keyword", feature_type: "keyword", config: { ignore_above: 256 } },
+                ],
+              }
+            : field,
+        ),
+      },
+      original,
+    );
+    const previous = await api.getApiResource(listId);
+    const draft = {
+      ...previous,
+      schema_definition: previous.schema_definition.map((field) =>
+        field.name === "amount" ? { ...field, type: "decimal" } : field,
+      ),
+    };
+    const preview = await api.previewApiResource(draft, previous);
+    await api.saveApiResource(draft, previous);
+    const saved = await api.getApiResource(listId);
+
+    expect(preview.schema_definition.find(({ name }) => name === "amount")?.features).toEqual([]);
+    expect(saved.schema_definition.find(({ name }) => name === "amount")?.features).toEqual([]);
+  });
+
+  it("rejects a full build of an API with a single-object response before creating a task", async () => {
+    const api = await services();
+    const { createBuildTask, listBuildTaskPage } = await import("./build-task.service");
+    const resource = await api.getCatalogResource(detailId);
+    if (!resource) throw new Error("Expected the mock API resource");
+    await api.updateCatalogResource(detailId, {
+      ...resource,
+      tags: resource.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_id"] },
+    });
+
+    await expect(
+      createBuildTask({ resourceId: detailId, mode: "batch", executeType: "full" }),
+    ).rejects.toMatchObject({
+      response: { status: 400, data: { error_code: "VegaBackend.Resource.InvalidParameter" } },
+    });
+    expect((await listBuildTaskPage({ resourceId: detailId })).items).toEqual([]);
+    await expect(api.queryApiResource(detailId, {})).resolves.toMatchObject({
+      query_source: "source",
+    });
+  });
+
+  it("records a failed first full build when the API returns duplicate primary keys", async () => {
+    const api = await services();
+    const { createBuildTask } = await import("./build-task.service");
+    const resource = await api.getCatalogResource(listId);
+    if (!resource) throw new Error("Expected the mock API resource");
+    const configured = await api.updateCatalogResource(listId, {
+      ...resource,
+      tags: resource.tags ?? [],
+      indexConfig: { primaryKeyFields: ["status"] },
+    });
+
+    const task = await createBuildTask({ resourceId: listId, mode: "batch", executeType: "full" });
+    expect(task).toMatchObject({ status: "failed", syncedCount: 0 });
+    expect(task.error).toMatch(/duplicate primary key/i);
+    expect(await api.getCatalogResource(listId)).toMatchObject({
+      localIndexStatus: "unavailable",
+      expectedUpdateTime: configured.expectedUpdateTime,
+    });
+    await expect(api.queryApiResource(listId, {})).resolves.toMatchObject({
+      query_source: "source",
+    });
+  });
+
+  it("keeps published API rows after a failed rebuild and replaces them after a successful retry", async () => {
+    const api = await services();
+    const { createBuildTask, retryBuildTask } = await import("./build-task.service");
+    const { mockApiOrderRows } = await import("./api-resource-mock-data");
+    const resource = await api.getCatalogResource(listId);
+    if (!resource) throw new Error("Expected the mock API resource");
+    await api.updateCatalogResource(listId, {
+      ...resource,
+      tags: resource.tags ?? [],
+      // The repeated status is valid when the complete composite key is unique.
+      indexConfig: { primaryKeyFields: ["status", "order_id"] },
+    });
+    const input = { resourceId: listId, mode: "batch", executeType: "full" } as const;
+    await expect(createBuildTask(input)).resolves.toMatchObject({
+      status: "completed",
+      totalCount: 3,
+    });
+    const before = await api.getCatalogResource(listId);
+    const publishedRows = await api.queryApiResource(listId, { need_total: true });
+    expect(publishedRows).toMatchObject({ query_source: "local_index", total_count: 3 });
+
+    const row = mockApiOrderRows.at(-1)!;
+    const originalId = row.order_id;
+    try {
+      row.order_id = mockApiOrderRows[0].order_id;
+      const failed = await createBuildTask(input);
+      expect(failed.status).toBe("failed");
+      expect(failed.error).toMatch(/duplicate primary key/i);
+      expect(await api.getCatalogResource(listId)).toEqual(before);
+      expect(await api.queryApiResource(listId, { need_total: true })).toEqual(publishedRows);
+      const source = await api.queryApiResource(listId, {
+        ignore_local_index: true,
+        paging: { mode: "single", offset: 2, limit: 1 },
+      });
+      expect(source.entries[0]?.order_id).toBe(row.order_id);
+
+      row.order_id = "9007199254740999";
+      await expect(retryBuildTask(failed.id)).resolves.toMatchObject({
+        status: "completed",
+        totalCount: 3,
+      });
+      const published = await api.queryApiResource(listId, { need_total: true });
+      expect(published.entries.at(-1)?.order_id).toBe(row.order_id);
+    } finally {
+      row.order_id = originalId;
+    }
+  });
+
+  it("rejects unsupported full-text filters on a published mock index", async () => {
+    const api = await services();
+    const { createBuildTask } = await import("./build-task.service");
+    const resource = await api.getCatalogResource(listId);
+    if (!resource) throw new Error("Expected the mock API resource");
+    await api.updateCatalogResource(listId, {
+      ...resource,
+      tags: resource.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_id"] },
+    });
+    await createBuildTask({ resourceId: listId, mode: "batch", executeType: "full" });
+    const baseline = await api.queryApiResource(listId, { need_total: true });
+    expect(baseline).toMatchObject({ query_source: "local_index", total_count: 3 });
+
+    await expect(
+      api.queryApiResource(listId, {
+        filter_condition: {
+          operation: "and",
+          sub_conditions: [
+            {
+              field: "customer_name",
+              operation: "match",
+              value: baseline.entries[0].customer_name,
+            },
+          ],
+        },
+      }),
+    ).rejects.toMatchObject({
+      response: { status: 400, data: { error_code: "VegaBackend.Query.UnsupportedOperation" } },
+    });
+  });
+
   it("rejects nonzero paging on an unpaged resource and accepts explicit zeros", async () => {
     const api = await services();
     for (const paging of [{ limit: 1 }, { offset: 1 }]) {

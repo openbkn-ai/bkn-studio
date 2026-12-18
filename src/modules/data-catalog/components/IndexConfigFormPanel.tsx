@@ -6,8 +6,9 @@
  */
 
 import { Alert, Drawer, Input, Select, Space, Tooltip } from "antd";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import { useNavigate } from "react-router-dom";
 
 import { useAppServices } from "@/framework/context/use-app-services";
@@ -26,10 +27,7 @@ import {
   findUnavailableAnalyzers,
   type AnalyzerCapabilitiesLoadState,
 } from "@/modules/data-catalog/utils/analyzer-capabilities";
-import {
-  getCatalogResource,
-  updateCatalogResource,
-} from "@/modules/data-catalog/services/resource.service";
+import { updateCatalogResource } from "@/modules/data-catalog/services/resource.service";
 import type {
   BuildTask,
   CatalogResource,
@@ -49,7 +47,6 @@ import {
   findUnregisteredEmbeddingModel,
   isRegisteredEmbeddingModel,
   loadEmbeddingModelOptions,
-  pickRegisteredEmbeddingModelId,
   type EmbeddingModelsLoadState,
 } from "@/modules/data-catalog/utils/embedding-model-options";
 import {
@@ -65,7 +62,7 @@ export type IndexConfigFormPanelProps = {
   active: boolean;
   canViewTasks?: boolean;
   hideBuildControls?: boolean;
-  onSaved?: () => void;
+  onSaved?: () => Promise<void> | void;
   readOnly?: boolean;
   resource: CatalogResource;
 };
@@ -145,10 +142,14 @@ export function IndexConfigFormPanel({
     task: BuildTask | null;
   }>({ resourceId: resource.id, status: "loading", task: null });
   const [schema, setSchema] = useState<ResourceSchemaField[]>(resource.schema);
+  const formResource = useRef(resource);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [primaryKeyFields, setPrimaryKeyFields] = useState<string[]>([]);
   const [incrementalFields, setIncrementalFields] = useState<string[]>([]);
   const supportsBuild = resource.category !== "dataset";
+  const supportsIncrementalKey =
+    supportsBuild &&
+    (!supportsIndexBuild(resource, "full") || supportsIndexBuild(resource, "incremental"));
   const [fieldEmbeddingModelGroups, setFieldEmbeddingModelGroups] = useState<
     Record<string, ResourceFeatureDraft[]>
   >({});
@@ -172,7 +173,6 @@ export function IndexConfigFormPanel({
   const [analyzersLoadError, setAnalyzersLoadError] = useState<string | null>(null);
   const analyzerResourceIdRef = useRef<string | null>(null);
   const analyzerRequestIdRef = useRef(0);
-  const [orphanSavedModel, setOrphanSavedModel] = useState<string | null>(null);
   const [defaultModelId, setDefaultModelId] = useState<string>();
   const [error, setError] = useState<RequestErrorDetails | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -230,7 +230,7 @@ export function IndexConfigFormPanel({
   }, [analyzerOptions, defaultFulltextAnalyzer, t]);
 
   const inheritModelOption = useMemo(() => {
-    const configured = defaultModelId ?? orphanSavedModel ?? "";
+    const configured = defaultModelId ?? "";
     const displayValue =
       modelOptions.find((option) => option.value === configured)?.label ?? configured;
     return {
@@ -239,7 +239,26 @@ export function IndexConfigFormPanel({
         : t("dataCatalog.build.inheritDefaultMissing"),
       value: INHERIT_VALUE,
     };
-  }, [defaultModelId, modelOptions, orphanSavedModel, t]);
+  }, [defaultModelId, modelOptions, t]);
+
+  const hydrateFromResource = useCallback((detail: CatalogResource) => {
+    formResource.current = detail;
+    setSchema(detail.schema);
+    const form = indexFormValuesFromResource(detail, { inferEmbeddingModel: false });
+    setPrimaryKeyFields(form.primaryKeyFields ?? []);
+    setIncrementalFields(form.incrementalFields ?? []);
+    setDefaultKeywordIgnoreAbove(String(form.defaultKeywordIgnoreAbove ?? 256));
+    setDefaultModelId(form.embeddingModel || undefined);
+    setFieldEmbeddingModelGroups(
+      coerceFeatureDraftRecord("embedding", form.fieldEmbeddingModelGroups),
+    );
+    setFieldKeywordGroups(coerceFeatureDraftRecord("keyword", form.fieldKeywordGroups));
+    setFieldFulltextAnalyzerGroups(
+      coerceFeatureDraftRecord("fulltext", form.fieldFulltextAnalyzerGroups),
+    );
+    setDefaultFulltextAnalyzer(form.fulltextAnalyzer ?? "");
+    setDirty(false);
+  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -266,36 +285,15 @@ export function IndexConfigFormPanel({
       setAnalyzersLoadError(null);
       setAnalyzers([]);
     }
-    setOrphanSavedModel(null);
     setModels([]);
     setSchema(resource.schema);
     setFeatureFieldsPage(1);
 
-    const hydrateFromResource = (detail: CatalogResource) => {
-      setSchema(detail.schema);
-      const form = indexFormValuesFromResource(detail);
-      setPrimaryKeyFields(form.primaryKeyFields ?? []);
-      setIncrementalFields(form.incrementalFields ?? []);
-      setDefaultKeywordIgnoreAbove(String(form.defaultKeywordIgnoreAbove ?? 256));
-      setFieldEmbeddingModelGroups(
-        coerceFeatureDraftRecord("embedding", form.fieldEmbeddingModelGroups),
-      );
-      setFieldKeywordGroups(coerceFeatureDraftRecord("keyword", form.fieldKeywordGroups));
-      setFieldFulltextAnalyzerGroups(
-        coerceFeatureDraftRecord("fulltext", form.fieldFulltextAnalyzerGroups),
-      );
-      setDirty(false);
-      if (form.fulltextAnalyzer) {
-        setDefaultFulltextAnalyzer(form.fulltextAnalyzer);
-      }
-      return form.embeddingModel;
-    };
-
+    let cancelled = false;
     void (async () => {
-      let preferredModel = "";
       setSchemaLoading(true);
       try {
-        preferredModel = hydrateFromResource(resource) || "";
+        hydrateFromResource(resource);
       } finally {
         setSchemaLoading(false);
       }
@@ -304,27 +302,21 @@ export function IndexConfigFormPanel({
         setModelsLoadState("loading");
         setModelsLoadError(null);
         const loaded = await loadEmbeddingModelOptions();
+        if (cancelled) return;
         setModels(loaded.options);
         setModelsLoadState(loaded.state);
         setModelsLoadError(loaded.errorMessage);
-
-        if (loaded.state === "ready") {
-          const orphan = findUnregisteredEmbeddingModel(loaded.options, [preferredModel]);
-          setOrphanSavedModel(orphan);
-          setDefaultModelId(pickRegisteredEmbeddingModelId(loaded.options, preferredModel));
-        } else {
-          setOrphanSavedModel(preferredModel.trim() ? preferredModel.trim() : null);
-          setDefaultModelId(undefined);
-        }
       } catch (loadError) {
+        if (cancelled) return;
         setModels([]);
         setModelsLoadState("error");
         setModelsLoadError(extractRequestErrorMessage(loadError));
-        setOrphanSavedModel(preferredModel.trim() ? preferredModel.trim() : null);
-        setDefaultModelId(undefined);
       }
     })();
-  }, [active, readOnly, resource]);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, hydrateFromResource, readOnly, resource]);
 
   useEffect(() => {
     if (!active || readOnly || !canViewTasks) {
@@ -392,13 +384,14 @@ export function IndexConfigFormPanel({
     () => models.find((item) => item.id === defaultModelId) ?? null,
     [defaultModelId, models],
   );
+  const orphanSavedModel = findUnregisteredEmbeddingModel(models, [defaultModelId]);
 
   const taskLookupCurrent = activeTaskLookup.resourceId === resource.id;
   const activeTask = taskLookupCurrent ? activeTaskLookup.task : null;
   const taskStatusPending =
     !readOnly && canViewTasks && (!taskLookupCurrent || activeTaskLookup.status !== "ready");
   const activeTaskLocked = isActiveBuildTask(activeTask);
-  const actionsLocked = readOnly || taskStatusPending || activeTaskLocked;
+  const actionsLocked = readOnly || taskStatusPending || activeTaskLocked || saving;
   const streamingActive = activeTask?.mode === "streaming" && isActiveBuildTask(activeTask);
   const featureConfigFieldNames = useMemo(
     () =>
@@ -538,10 +531,10 @@ export function IndexConfigFormPanel({
   );
   const invalidSavedIncrementalFields = useMemo(
     () =>
-      supportsBuild
+      supportsIncrementalKey
         ? invalidKeyFields(schema, incrementalFields, keyFieldValidators.incremental)
         : [],
-    [incrementalFields, schema, supportsBuild, keyFieldValidators],
+    [incrementalFields, schema, supportsIncrementalKey, keyFieldValidators],
   );
 
   const getFormValidationError = (includeCapabilityState = true): string | null => {
@@ -590,7 +583,16 @@ export function IndexConfigFormPanel({
     const hasKeywordFeature = Object.values(eligibleKeywordGroups).some(
       (groups) => groups.length > 0,
     );
-    if (!hasKeywordFeature && embeddingFields.length === 0 && fulltextFields.length === 0) {
+    const requiresSearchFeatures =
+      !supportsBuild ||
+      supportsIncrementalKey ||
+      schema.some((field) => isFeatureConfigField(field.type));
+    if (
+      requiresSearchFeatures &&
+      !hasKeywordFeature &&
+      embeddingFields.length === 0 &&
+      fulltextFields.length === 0
+    ) {
       return t("dataCatalog.build.fieldsRequired");
     }
     const fulltextNeedsDefault = fulltextFields.some((field) =>
@@ -667,7 +669,7 @@ export function IndexConfigFormPanel({
   };
 
   const saveConfig = async () => {
-    if (!validateForm()) {
+    if (saving || !validateForm()) {
       return;
     }
     if (actionsLocked) {
@@ -686,40 +688,30 @@ export function IndexConfigFormPanel({
     setSaving(true);
     setError(null);
     try {
-      const detail =
-        (await getCatalogResource(resource.id)) ??
-        ({
-          ...resource,
-          schema,
-        } satisfies CatalogResource);
+      const detail = formResource.current;
+      const { schema: nextSchema, indexConfig } = applyIndexFormToSchema(detail.schema, {
+        defaultKeywordIgnoreAbove: Number(defaultKeywordIgnoreAbove),
+        primaryKeyFields: supportsBuild ? primaryKeyFields : [],
+        incrementalFields: supportsIncrementalKey ? incrementalFields : [],
+        embeddingFields,
+        embeddingModel: defaultModelId ?? "",
+        fieldEmbeddingModels: {},
+        fieldEmbeddingModelGroups: eligibleEmbeddingModelGroups,
+        fieldKeywordGroups: eligibleKeywordGroups,
+        fieldFulltextAnalyzers: {},
+        fieldFulltextAnalyzerGroups: eligibleFulltextAnalyzerGroups,
+        fulltextFields,
+        fulltextAnalyzer: defaultFulltextAnalyzer,
+      });
+      const nextIndexConfig = {
+        ...indexConfig,
+        ...(!supportsBuild ? { primaryKeyFields: undefined } : {}),
+        ...(!supportsIncrementalKey ? { incrementalFields: undefined } : {}),
+      };
+      const definition = detail.logicalViewDefinition;
 
-      const { schema: nextSchema, indexConfig } = applyIndexFormToSchema(
-        detail.schema.length ? detail.schema : schema,
-        {
-          defaultKeywordIgnoreAbove: Number(defaultKeywordIgnoreAbove),
-          primaryKeyFields: supportsBuild ? primaryKeyFields : [],
-          incrementalFields: supportsBuild ? incrementalFields : [],
-          embeddingFields,
-          embeddingModel: defaultModel?.id ?? "",
-          fieldEmbeddingModels: {},
-          fieldEmbeddingModelGroups: eligibleEmbeddingModelGroups,
-          fieldKeywordGroups: eligibleKeywordGroups,
-          fieldFulltextAnalyzers: {},
-          fieldFulltextAnalyzerGroups: eligibleFulltextAnalyzerGroups,
-          fulltextFields,
-          fulltextAnalyzer: defaultFulltextAnalyzer,
-        },
-      );
-      const nextIndexConfig = supportsBuild
-        ? indexConfig
-        : {
-            ...indexConfig,
-            incrementalFields: undefined,
-            primaryKeyFields: undefined,
-          };
-
-      await updateCatalogResource(
-        resource.id,
+      const saved = await updateCatalogResource(
+        detail.id,
         {
           catalogId: detail.catalogId,
           category: detail.category,
@@ -731,14 +723,23 @@ export function IndexConfigFormPanel({
           sourceIdentifier: detail.sourceIdentifier,
           schema: nextSchema,
           indexConfig: nextIndexConfig,
+          ...(definition && detail.category === "logical_view" && supportsIndexBuild(detail, "full")
+            ? { logicalViewDefinition: definition }
+            : {}),
         },
         { skipErrorToast: true },
       );
 
-      setSchema(nextSchema);
-      setDirty(false);
+      if (formResource.current === detail) {
+        if (saved) {
+          hydrateFromResource(saved);
+        } else {
+          setSchema(nextSchema);
+          setDirty(false);
+        }
+      }
       message.success(t("dataCatalog.build.saveConfigSuccess"));
-      onSaved?.();
+      await onSaved?.();
     } catch (persistError) {
       const backendError = extractRequestErrorDetails(persistError);
       const { code, description } = backendError;
@@ -1240,17 +1241,19 @@ export function IndexConfigFormPanel({
           <div
             className={cx(
               formStyles.configOverview,
-              hideBuildControls && formStyles.configOverviewTwoColumns,
+              (hideBuildControls || !supportsIncrementalKey) && formStyles.configOverviewTwoColumns,
             )}
           >
             <div className={formStyles.configMetric}>
               <span>{t("dataCatalog.build.rolePrimaryKey")}</span>
               {renderKeyFieldSummary(primaryKeyFields)}
             </div>
-            <div className={formStyles.configMetric}>
-              <span>{t("dataCatalog.build.roleIncrementalKey")}</span>
-              {renderKeyFieldSummary(incrementalFields)}
-            </div>
+            {supportsIncrementalKey ? (
+              <div className={formStyles.configMetric}>
+                <span>{t("dataCatalog.build.roleIncrementalKey")}</span>
+                {renderKeyFieldSummary(incrementalFields)}
+              </div>
+            ) : null}
             {!hideBuildControls ? (
               <div className={formStyles.configMetric}>
                 <span>{t("dataCatalog.build.configCanBuild")}</span>
@@ -1410,7 +1413,6 @@ export function IndexConfigFormPanel({
                       disabled={actionsLocked}
                       onChange={(value) => {
                         setDefaultModelId(value);
-                        setOrphanSavedModel(null);
                         markDirty();
                       }}
                       options={modelOptions}
@@ -1444,9 +1446,15 @@ export function IndexConfigFormPanel({
             <div className={formStyles.resourceDefaultsHead}>
               <div>
                 <div className={formStyles.resourceDefaultsTitle}>
-                  {t("dataCatalog.build.keyFields")}
+                  {t(
+                    supportsIncrementalKey
+                      ? "dataCatalog.build.keyFields"
+                      : "dataCatalog.build.rolePrimaryKey",
+                  )}
                 </div>
-                <div className={formStyles.fieldHint}>{t("dataCatalog.build.keyFieldsHint")}</div>
+                {supportsIncrementalKey ? (
+                  <div className={formStyles.fieldHint}>{t("dataCatalog.build.keyFieldsHint")}</div>
+                ) : null}
               </div>
             </div>
             <div className={formStyles.resourceDefaultsGrid}>
@@ -1468,41 +1476,47 @@ export function IndexConfigFormPanel({
                   value={primaryKeyFields}
                 />
                 <span className={formStyles.fieldHint}>
-                  {t("dataCatalog.build.primaryKeyFieldsHint")}
+                  {t(
+                    supportsIncrementalKey
+                      ? "dataCatalog.build.primaryKeyFieldsHint"
+                      : "dataCatalog.build.fullBuildPrimaryKeyFieldsHint",
+                  )}
                 </span>
               </label>
-              <label className={formStyles.resourceDefaultItem}>
-                <span
-                  className={formStyles.resourceDefaultItemHead}
-                  id={`${incrementalFieldsId}-label`}
-                >
-                  {t("dataCatalog.build.roleIncrementalKey")}
-                </span>
-                <Select
-                  aria-describedby={`${incrementalFieldsId}-hint`}
-                  aria-labelledby={`${incrementalFieldsId}-label`}
-                  disabled={actionsLocked}
-                  mode="multiple"
-                  onChange={(values) => {
-                    setIncrementalFields(values);
-                    markDirty();
-                  }}
-                  options={incrementalFieldOptions}
-                  optionFilterProp="searchText"
-                  placeholder={t("dataCatalog.build.incrementalFieldsPlaceholder")}
-                  style={{ width: "100%" }}
-                  value={incrementalFields}
-                />
-                <span className={formStyles.fieldHint} id={`${incrementalFieldsId}-hint`}>
-                  {t("dataCatalog.build.incrementalFieldsHint")}
-                  {incrementalFields.length === 0 ? (
-                    <>
-                      {" "}
-                      <span>{t("dataCatalog.build.fullBuildWithoutIncrementalKey")}</span>
-                    </>
-                  ) : null}
-                </span>
-              </label>
+              {supportsIncrementalKey ? (
+                <label className={formStyles.resourceDefaultItem}>
+                  <span
+                    className={formStyles.resourceDefaultItemHead}
+                    id={`${incrementalFieldsId}-label`}
+                  >
+                    {t("dataCatalog.build.roleIncrementalKey")}
+                  </span>
+                  <Select
+                    aria-describedby={`${incrementalFieldsId}-hint`}
+                    aria-labelledby={`${incrementalFieldsId}-label`}
+                    disabled={actionsLocked}
+                    mode="multiple"
+                    onChange={(values) => {
+                      setIncrementalFields(values);
+                      markDirty();
+                    }}
+                    options={incrementalFieldOptions}
+                    optionFilterProp="searchText"
+                    placeholder={t("dataCatalog.build.incrementalFieldsPlaceholder")}
+                    style={{ width: "100%" }}
+                    value={incrementalFields}
+                  />
+                  <span className={formStyles.fieldHint} id={`${incrementalFieldsId}-hint`}>
+                    {t("dataCatalog.build.incrementalFieldsHint")}
+                    {incrementalFields.length === 0 ? (
+                      <>
+                        {" "}
+                        <span>{t("dataCatalog.build.fullBuildWithoutIncrementalKey")}</span>
+                      </>
+                    ) : null}
+                  </span>
+                </label>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -1762,7 +1776,6 @@ export function IndexConfigFormPanel({
             <AppButton
               disabled={
                 actionsLocked ||
-                saving ||
                 (fulltextFields.length > 0 && analyzerBlocked) ||
                 duplicateUnsupportedFeatureTypes.length > 0 ||
                 (embeddingFields.length > 0 && embeddingBlocked)

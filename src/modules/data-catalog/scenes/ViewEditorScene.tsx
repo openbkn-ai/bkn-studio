@@ -258,14 +258,14 @@ export function ViewEditorScene({
   const previewSchema = (compositeMode ? currentCompositePreview : currentSqlPreview)?.preview
     ?.schema;
   const sqlFields: QueryViewSchemaField[] = (previewSchema ?? fields).map((field) => {
-    const previous =
-      sqlFieldEdits.find((item) => sameQueryField(item, field)) ??
-      fields.find((item) => sameQueryField(item, field));
+    const savedField = fields.find((item) => sameQueryField(item, field));
+    const previous = sqlFieldEdits.find((item) => sameQueryField(item, field)) ?? savedField;
     return {
       name: field.name,
       type: field.type,
       displayName: previous?.displayName ?? field.displayName,
       description: previous?.description ?? field.description,
+      ...(savedField?.features ? { features: savedField.features } : {}),
       filterable:
         canEnableFieldFiltering(field.type) &&
         field.filterable !== false &&

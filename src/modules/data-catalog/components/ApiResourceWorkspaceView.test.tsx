@@ -6,6 +6,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { mockApiResourceFixtures } from "../services/api-resource-mock-data";
@@ -28,7 +29,7 @@ const { get, query, update, ordinaryPreview, message, translate } = vi.hoisted((
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: translate }),
+  useTranslation: () => ({ t: translate, i18n: { language: "en-US" } }),
 }));
 vi.mock("@/framework/context/use-app-services", () => ({ useAppServices: () => ({ message }) }));
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
@@ -47,7 +48,8 @@ vi.mock("../services/api-resource.service", () => ({
   getApiResource: get,
   queryApiResource: query,
 }));
-vi.mock("@/modules/data-catalog/services/resource.service", () => ({
+vi.mock("@/modules/data-catalog/services/resource.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/resource.service")>()),
   getCatalogResource: vi.fn(),
   updateCatalogResource: update,
   previewCatalogResource: ordinaryPreview,
@@ -68,11 +70,13 @@ function show(
   canQuery = true,
   onConflict = vi.fn(),
   onEdit = vi.fn(),
+  onRefresh?: () => Promise<void>,
 ) {
-  return render(
-    <MemoryRouter>
+  function Workspace() {
+    const [current, setCurrent] = useState(value);
+    return (
       <ApiResourceWorkspaceView
-        resource={value}
+        resource={current}
         catalog={catalog}
         canEdit
         canQuery={canQuery}
@@ -80,7 +84,14 @@ function show(
         feedback={null}
         onEdit={onEdit}
         onConflict={onConflict}
+        onIndexPublished={setCurrent}
+        onRefresh={onRefresh}
       />
+    );
+  }
+  return render(
+    <MemoryRouter>
+      <Workspace />
     </MemoryRouter>,
   );
 }
@@ -162,7 +173,7 @@ describe("API Resource table-style workspace", () => {
     expect(focusWarnings).toEqual([]);
   });
 
-  it("uses the shared basic/field panels, exposes exactly detail and preview, and keeps editing explicit", () => {
+  it("uses the shared basic and field panels, exposes the index tab, and keeps editing explicit", () => {
     const edit = vi.fn();
     show(resource, true, vi.fn(), edit);
     const pageTablist = screen.getAllByRole("tablist")[0];
@@ -170,7 +181,7 @@ describe("API Resource table-style workspace", () => {
       within(pageTablist)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual([key("tabDetail"), key("tabPreview")]);
+    ).toEqual([key("tabDetail"), key("tabPreview"), key("tabIndex")]);
     for (const title of [
       "common.basicInfo",
       "dataCatalog.resource.sourceMetadata",
@@ -186,6 +197,193 @@ describe("API Resource table-style workspace", () => {
     expect(update).not.toHaveBeenCalled();
     expect(get).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("pages an unpaged API's local index and can query its original source", async () => {
+    const definition = { ...resource.api_definition };
+    delete definition.paging_rule;
+    const indexed = {
+      ...resource,
+      index_name: "idx-api-orders",
+      local_status: "available" as const,
+      api_definition: definition,
+    };
+    get.mockResolvedValue(indexed);
+    query.mockResolvedValueOnce({
+      entries: [{ order_id: "indexed-1" }],
+      total_count: 1,
+      query_source: "local_index",
+    });
+    query.mockResolvedValueOnce({
+      entries: [{ order_id: "source-1" }],
+      query_source: "source",
+    });
+    show(indexed);
+    fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
+    expect(await screen.findByText("dataCatalog.preview.dataSourceIndex")).toBeVisible();
+    expect(query).toHaveBeenNthCalledWith(
+      1,
+      indexed.id,
+      { paging: { mode: "single", offset: 0, limit: 10 }, need_total: true },
+      expect.any(AbortSignal),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "dataCatalog.preview.queryOriginalSource" }),
+    );
+    expect(await screen.findByText("dataCatalog.preview.dataSourceOriginal")).toBeVisible();
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      indexed.id,
+      { ignore_local_index: true },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("refreshes the resource before querying preview after visiting the index tab", async () => {
+    let finishRefresh!: () => void;
+    const pendingRefresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const onRefresh = vi.fn(() => pendingRefresh);
+    show(resource, true, vi.fn(), vi.fn(), onRefresh);
+
+    fireEvent.click(screen.getByRole("tab", { name: key("tabIndex") }));
+    fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(query).not.toHaveBeenCalled();
+
+    await act(() => {
+      finishRefresh();
+      return pendingRefresh;
+    });
+    await waitFor(() => expect(query).toHaveBeenCalledOnce());
+  });
+
+  it.each(["before", "after"] as const)(
+    "refreshes from the first page when an index publishes %s the preview request",
+    async (publication) => {
+      const indexed: ApiResource = {
+        ...resource,
+        api_definition: Object.fromEntries(Object.entries(resource.api_definition).reverse()),
+        operations: [...resource.operations].reverse(),
+        index_name: "idx-api-orders",
+        local_status: "available",
+        update_time: resource.update_time + 1,
+      };
+      const conflict = vi.fn();
+      show(resource, true, conflict);
+      fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
+      await screen.findByText("dataCatalog.preview.dataSourceOriginal");
+
+      if (publication === "after") {
+        get.mockResolvedValueOnce(resource);
+        query.mockResolvedValueOnce({
+          entries: [{ order_id: "old-page" }],
+          query_source: "source",
+        });
+      }
+      get.mockResolvedValue(indexed);
+      query.mockResolvedValue({
+        entries: [{ order_id: "new-index" }],
+        query_source: "local_index",
+        total_count: 3,
+      });
+      fireEvent.click(screen.getByTitle("2"));
+
+      expect(await screen.findByText("new-index")).toBeVisible();
+      expect(screen.getByText("dataCatalog.preview.dataSourceIndex")).toBeVisible();
+      expect(screen.queryByText("old-page")).not.toBeInTheDocument();
+      expect(conflict).not.toHaveBeenCalled();
+      expect(query).toHaveBeenLastCalledWith(
+        indexed.id,
+        { paging: { mode: "single", offset: 0, limit: 2 }, need_total: true },
+        expect.any(AbortSignal),
+      );
+    },
+  );
+
+  it("keeps a conflict when a definition changes alongside the published index", async () => {
+    const conflict = vi.fn();
+    get.mockResolvedValue({
+      ...resource,
+      api_definition: {
+        ...resource.api_definition,
+        request: { method: "GET", path: "new-orders" },
+      },
+      index_name: "idx-api-orders",
+      local_status: "available",
+      update_time: resource.update_time + 1,
+    });
+    show(resource, true, conflict);
+    fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
+    await waitFor(() => expect(conflict).toHaveBeenCalledOnce());
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original source and applied filter when the index is rebuilt", async () => {
+    const indexed: ApiResource = {
+      ...resource,
+      index_name: "idx-api-orders",
+      local_status: "available",
+    };
+    get.mockResolvedValue(indexed);
+    query.mockResolvedValue({
+      entries: [{ order_no: "SO-2026-001" }],
+      query_source: "local_index",
+      total_count: 15,
+    });
+    const conflict = vi.fn();
+    show(indexed, true, conflict);
+    fireEvent.click(screen.getByRole("tab", { name: key("tabPreview") }));
+    await screen.findByText("dataCatalog.preview.dataSourceIndex");
+
+    const original = screen.getByRole("checkbox", {
+      name: "dataCatalog.preview.queryOriginalSource",
+    });
+    query.mockResolvedValue({
+      entries: [{ order_no: "SO-2026-001" }],
+      query_source: "source",
+      total_count: 15,
+    });
+    fireEvent.click(original);
+    await screen.findByText("dataCatalog.preview.dataSourceOriginal");
+    const panel = screen.getByRole("tabpanel", { name: key("tabPreview") });
+    fireEvent.mouseDown(within(panel).getByRole("combobox"));
+    fireEvent.click(
+      await screen.findByText(/^10\b/, { selector: ".ant-select-item-option-content" }),
+    );
+    await waitFor(() => expect(query.mock.lastCall?.[1].paging?.limit).toBe(10));
+    fireEvent.click(within(panel).getByRole("button", { name: "dataCatalog.preview.filter" }));
+    await fillOrderPreviewFilter(panel);
+    fireEvent.click(within(panel).getByRole("button", { name: "dataCatalog.preview.applyFilter" }));
+    await waitFor(() => expect(query.mock.lastCall?.[1].filter_condition).toBeDefined());
+    const filter = query.mock.lastCall?.[1].filter_condition;
+
+    get.mockResolvedValue({
+      ...indexed,
+      index_name: "idx-api-orders-rebuilt",
+      update_time: indexed.update_time + 1,
+    });
+    query.mockResolvedValue({
+      entries: [{ order_no: "SO-2026-002" }],
+      query_source: "source",
+      total_count: 15,
+    });
+    fireEvent.click(within(panel).getByTitle("2"));
+
+    expect(await within(panel).findByText("SO-2026-002")).toBeVisible();
+    expect(original).toBeChecked();
+    expect(conflict).not.toHaveBeenCalled();
+    expect(query).toHaveBeenLastCalledWith(
+      indexed.id,
+      {
+        filter_condition: filter,
+        ignore_local_index: true,
+        paging: { mode: "single", offset: 0, limit: 10 },
+        need_total: true,
+      },
+      expect.any(AbortSignal),
+    );
   });
 
   it("orders the source metadata tabs independently of definition key order and defaults to the request", () => {

@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type { BackendIndexConfig } from "../services/resource.service";
 import type { ResourceLocalIndexStatus } from "./data-catalog";
 
 /** Keep server metadata alongside editable fields; unknown schema keywords survive a PUT. */
@@ -36,6 +37,8 @@ export type ApiResource = ApiResourceInput & {
   update_time: number;
   status: string;
   local_status?: ResourceLocalIndexStatus;
+  index_name?: string;
+  index_config?: BackendIndexConfig | null;
   operations: string[];
   create_time?: number;
   creator?: { id?: string; name?: string };
@@ -43,6 +46,7 @@ export type ApiResource = ApiResourceInput & {
 };
 
 export type ApiResourceQuery = {
+  ignore_local_index?: boolean;
   filter_condition?: Record<string, unknown>;
   paging?: { mode: "single"; offset?: number; limit?: number };
   need_total?: boolean;
@@ -70,7 +74,7 @@ export type ApiResourcePreview = {
 
 export type ApiResourceResult = {
   entries: Record<string, unknown>[];
-  query_source?: string;
+  query_source?: "local_index" | "source";
   is_approximate?: boolean;
   total_count?: number | string;
   paging?: Record<string, unknown>;

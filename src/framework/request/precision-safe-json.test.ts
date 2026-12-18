@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canonicalNumberLiteralJSON,
   formatPrecisionSafeJSON,
   parsePrecisionSafeJSON,
   parsePrecisionPreservingJSON,
@@ -16,6 +17,15 @@ import {
 } from "@/framework/request/precision-safe-json";
 
 describe("precision-safe JSON", () => {
+  it("orders JSON object keys without changing exact numbers or array order", () => {
+    const value = parsePrecisionPreservingJSON('{"z":1.230000000000000000,"a":[{"b":2,"a":1},0]}', {
+      preserveNumberLiterals: true,
+    });
+    expect(canonicalNumberLiteralJSON(value)).toBe(
+      '{"a":[{"a":1,"b":2},0],"z":1.230000000000000000}',
+    );
+  });
+
   it("keeps an already serialized request body unchanged on retry", () => {
     const first = transformPrecisionSafeJSONRequest({ need_total: true });
     expect(transformPrecisionSafeJSONRequest(first)).toBe(first);

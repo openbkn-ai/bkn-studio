@@ -25,6 +25,7 @@ import type {
   CatalogResource,
 } from "@/modules/data-catalog/types/data-catalog";
 import { extractBuildTaskErrorDetails } from "@/modules/data-catalog/lib/build-task-error";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import {
   buildKeyFieldValidators,
   decimalBuildSchemaIssues,
@@ -81,7 +82,9 @@ export function BuildTaskLaunchPanel({
   const executeHintId = useId();
   const feedbackId = useId();
 
-  const [buildMethod, setBuildMethod] = useState<BuildMethod>("full");
+  const [selectedBuildMethod, setBuildMethod] = useState<BuildMethod>("full");
+  const supportsIncremental = supportsIndexBuild(resource, "incremental");
+  const buildMethod = supportsIncremental ? selectedBuildMethod : "full";
   const [activeTaskLookup, setActiveTaskLookup] = useState<{
     resourceId: string;
     status: "loading" | "ready" | "error";
@@ -105,8 +108,10 @@ export function BuildTaskLaunchPanel({
       : null;
   const config = useMemo(() => indexFormValuesFromResource(resource), [resource]);
   const primaryKeyFields = config.primaryKeyFields ?? EMPTY_KEY_FIELDS;
-  const incrementalFields = config.incrementalFields ?? EMPTY_KEY_FIELDS;
-  const hasResourceConfig = hasPersistedBuildFeatures(resource);
+  const incrementalFields = supportsIncremental
+    ? (config.incrementalFields ?? EMPTY_KEY_FIELDS)
+    : EMPTY_KEY_FIELDS;
+  const hasResourceConfig = hasPersistedBuildFeatures(resource, supportsIncremental);
   const missingBatchPrimaryKey = buildMethod !== "streaming" && primaryKeyFields.length === 0;
   const missingBatchIncrementalKey = buildMethod !== "streaming" && incrementalFields.length === 0;
   const canWritePublishedIndex =
@@ -144,14 +149,19 @@ export function BuildTaskLaunchPanel({
     config.embeddingFields.length > 0
       ? formatEmbeddingModelDisplay(config.embeddingModel, models)
       : "-";
-  const configSummary = t("dataCatalog.indexWorkspace.launchConfigSummary", {
-    analyzer: analyzerLabel,
-    primaryKey: primaryKeyFields.length,
-    incremental: incrementalFields.length,
-    embedding: config.embeddingFields.length,
-    fulltext: config.fulltextFields.length,
-    model: modelLabel,
-  });
+  const configSummary = t(
+    supportsIncremental
+      ? "dataCatalog.indexWorkspace.launchConfigSummary"
+      : "dataCatalog.indexWorkspace.launchFullConfigSummary",
+    {
+      analyzer: analyzerLabel,
+      primaryKey: primaryKeyFields.length,
+      incremental: incrementalFields.length,
+      embedding: config.embeddingFields.length,
+      fulltext: config.fulltextFields.length,
+      model: modelLabel,
+    },
+  );
 
   useEffect(() => {
     if (!active) {
@@ -251,7 +261,7 @@ export function BuildTaskLaunchPanel({
         : { message: t("dataCatalog.build.checkingTaskStatus"), checking: true };
   }
   const fullBuildRisk =
-    !block && buildMethod === "full" && missingBatchIncrementalKey
+    !block && supportsIncremental && buildMethod === "full" && missingBatchIncrementalKey
       ? t("dataCatalog.build.fullBuildWithoutIncrementalKey")
       : undefined;
   const feedback = block?.message ?? fullBuildRisk;
@@ -322,13 +332,15 @@ export function BuildTaskLaunchPanel({
       key: "full",
       label: t("dataCatalog.build.executeFullBuildLabel"),
     },
-    {
+  ];
+  if (supportsIncremental) {
+    executeOptions.push({
       description: t("dataCatalog.build.executeIncrementalDescription"),
       key: "incremental",
       label: t("dataCatalog.build.executeIncrementalBuildLabel"),
-    },
-  ];
-  if (STREAMING_BUILD_ENTRY_ENABLED) {
+    });
+  }
+  if (supportsIncremental && STREAMING_BUILD_ENTRY_ENABLED) {
     executeOptions.push({
       description: t("dataCatalog.build.streamingDescription"),
       key: "streaming",

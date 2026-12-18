@@ -2834,6 +2834,99 @@ describe("resource.service · updateCatalogResource", () => {
     expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("schema_definition");
   });
 
+  it("writes a query view definition together with its index configuration", async () => {
+    putMock.mockResolvedValue({});
+    getMock.mockResolvedValue({
+      data: { entries: [{ id: "view", category: "logical_view" }] },
+    });
+    const { updateCatalogResource } = await import("./resource.service");
+    const query = "SELECT id, region FROM {{orders}}";
+
+    await updateCatalogResource("view", {
+      catalogId: "cat-1",
+      category: "logical_view",
+      name: "Orders",
+      description: "",
+      tags: [],
+      enabled: true,
+      expectedUpdateTime: 123,
+      sourceIdentifier: "orders-view",
+      schema: [
+        { name: "id", type: "integer", filterable: true },
+        {
+          name: "region",
+          type: "string",
+          filterable: true,
+          features: [{ featureType: "keyword" }],
+        },
+      ],
+      logicalViewDefinition: { queryFormat: "sql", query },
+      indexConfig: { primaryKeyFields: ["id"] },
+    });
+
+    expect(putMock).toHaveBeenCalledWith(
+      "/vega-backend/v1/resources/view",
+      expect.objectContaining({
+        expected_update_time: 123,
+        logical_view_definition: { query_format: "sql", query },
+        index_config: { primary_key_fields: ["id"] },
+        schema_definition: [
+          expect.objectContaining({ name: "id" }),
+          expect.objectContaining({
+            name: "region",
+            features: [expect.objectContaining({ feature_type: "keyword" })],
+          }),
+        ],
+      }),
+      expect.objectContaining({ headers: { "Content-Type": "application/json" } }),
+    );
+    expect(putMock.mock.calls[0]?.[2]).toHaveProperty("transformRequest", expect.any(Function));
+  });
+
+  it("preserves API schema number literals across index configuration saves and readback", async () => {
+    const raw = `{"entries":[{
+      "id":"api","category":"api","api_effect_type":"read","api_definition":{},
+      "catalog_id":"cat-1","name":"Orders","update_time":123,"operations":[],
+      "schema_definition":[
+        {"name":"id","original_name":"id","type":"integer"},
+        {"name":"amount","original_name":"amount","type":"decimal",
+         "attributes":{"precision":9007199254740993,"scale":-3,"label":"9007199254740993"}}
+      ]
+    }]}`;
+    getMock.mockImplementation(
+      (_path: string, options: { transformResponse: (data: unknown) => unknown }) =>
+        Promise.resolve({ data: options.transformResponse(raw) }),
+    );
+    const bodies: string[] = [];
+    putMock.mockImplementation(
+      (_path: string, body: unknown, options: { transformRequest?: (data: unknown) => string }) => {
+        bodies.push(options.transformRequest?.(body) ?? JSON.stringify(body));
+        return Promise.resolve({});
+      },
+    );
+    const { getApiResource } = await import("./api-resource.service");
+    const { mapResource, updateCatalogResource } = await import("./resource.service");
+    const resource = mapResource(await getApiResource("api"));
+    const save = (detail: typeof resource) =>
+      updateCatalogResource(detail.id, {
+        ...detail,
+        enabled: detail.enabled ?? true,
+        tags: detail.tags ?? [],
+        indexConfig: { primaryKeyFields: ["id"] },
+      });
+    const saved = await save(resource);
+    if (!saved) throw new Error("Expected the saved API resource");
+    await save(saved);
+
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toContain('"precision":9007199254740993');
+      expect(body).toContain('"scale":-3');
+      expect(body).toContain('"label":"9007199254740993"');
+    }
+    expect(saved.schema[1].attributes?.precision).toEqual(resource.schema[1].attributes?.precision);
+  });
+
   it.each(["table", "index"])(
     "preserves the business name when renaming a field on a %s resource",
     async (category) => {
@@ -3099,6 +3192,119 @@ describe("resource.service · mock update boundaries", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it.each(["res-orders-with-customer-sql", "res-query-source-left-join"])(
+    "preserves a published mock index for metadata edits and marks it stale after editing %s",
+    async (id) => {
+      const {
+        getCatalogResource,
+        previewCatalogResource,
+        updateCatalogResource,
+        updateCompositeView,
+        updateQueryView,
+      } = await import("./resource.service");
+      const { createBuildTask, retryBuildTask } = await import("./build-task.service");
+      const current = await getCatalogResource(id);
+      if (!current) throw new Error("Expected a mock view");
+      await updateCatalogResource(id, {
+        ...current,
+        tags: current.tags ?? [],
+        indexConfig: { primaryKeyFields: [current.schema[0].name] },
+      });
+      const task = await createBuildTask({ resourceId: id, mode: "batch", executeType: "full" });
+      const published = await getCatalogResource(id);
+      if (!published) throw new Error("Expected a published mock view");
+
+      const save = async (current: typeof published, changeDefinition: boolean) => {
+        const input = {
+          ...current,
+          description: "Edited description",
+          enabled: current.enabled ?? true,
+          tags: current.tags ?? [],
+          schema: current.schema.map((field) => ({
+            ...field,
+            filterable: field.filterable === true,
+          })),
+        };
+        const definition = current.logicalViewDefinition;
+        if (definition?.composite) {
+          await updateCompositeView(id, {
+            ...input,
+            definition: changeDefinition
+              ? {
+                  ...definition.composite,
+                  filter_condition: { field: "record_id", operation: ">", value: 3 },
+                }
+              : definition.composite,
+          });
+        } else if (definition && "query" in definition && typeof definition.query === "string") {
+          await updateQueryView(id, {
+            ...input,
+            queryFormat: "sql",
+            query: changeDefinition ? definition.query + " WHERE o.order_id > 0" : definition.query,
+          });
+        } else {
+          throw new Error("Expected a SQL view definition");
+        }
+        const next = await getCatalogResource(id);
+        if (!next) throw new Error("Expected the saved mock view");
+        return next;
+      };
+
+      const edited = await save(published, false);
+      expect(edited.localIndexStatus).toBe("available");
+      await expect(previewCatalogResource(id, { offset: 0, limit: 10 })).resolves.toMatchObject({
+        querySource: "local_index",
+      });
+
+      const changed = await save(edited, true);
+      expect(changed.localIndexStatus).toBe("stale");
+      expect(changed.localIndexName).toBe(published.localIndexName);
+      await expect(previewCatalogResource(id, { offset: 0, limit: 10 })).resolves.toMatchObject({
+        querySource: "source",
+      });
+
+      task.status = "failed";
+      await expect(retryBuildTask(task.id)).resolves.toMatchObject({ status: "completed" });
+      expect((await getCatalogResource(id))?.localIndexStatus).toBe("available");
+    },
+  );
+
+  it("keeps a published API index for metadata edits and falls back after its primary key changes", async () => {
+    vi.stubEnv("VITE_MOCK_EDITION", "professional");
+    const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+    const { queryApiResource } = await import("./api-resource.service");
+    const { createBuildTask } = await import("./build-task.service");
+    const id = "res-api-orders-list";
+    const current = await getCatalogResource(id);
+    if (!current) throw new Error("Expected mock API resource");
+    const configured = await updateCatalogResource(id, {
+      ...current,
+      tags: current.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_id"] },
+    });
+    await createBuildTask({ resourceId: id, mode: "batch", executeType: "full" });
+    const published = await getCatalogResource(id);
+    if (!published) throw new Error("Expected published mock API resource");
+    expect(published.localIndexStatus).toBe("available");
+    expect(published.expectedUpdateTime).toBeGreaterThan(configured.expectedUpdateTime);
+
+    const renamed = await updateCatalogResource(id, {
+      ...published,
+      tags: published.tags ?? [],
+      description: "Updated description",
+    });
+    expect(renamed.localIndexStatus).toBe("available");
+
+    const updated = await updateCatalogResource(id, {
+      ...renamed,
+      tags: renamed.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_no"] },
+    });
+    expect(updated.localIndexStatus).toBe("stale");
+    expect(updated.localIndexName).toBe(published.localIndexName);
+    await expect(queryApiResource(id, {})).resolves.toMatchObject({ query_source: "source" });
   });
 
   it("saves table metadata and preserves the source and schema in mock mode", async () => {

@@ -274,6 +274,24 @@ describe("resource-index-config", () => {
     });
   });
 
+  it("keeps explicit field models when editing a resource without a saved default", () => {
+    const vector = { featureType: "vector" as const, config: { embedding_model: "model-1" } };
+    const resource = {
+      schema: [
+        { name: "title", type: "string", features: [vector] },
+        { name: "description", type: "string", features: [vector] },
+      ],
+    };
+    const values = indexFormValuesFromResource(resource, { inferEmbeddingModel: false });
+    const result = applyIndexFormToSchema(resource.schema, values);
+
+    expect(result.indexConfig.defaultEmbeddingModel).toBeUndefined();
+    for (const { features } of result.schema) {
+      const embedding = features?.find((feature) => feature.featureType === "vector");
+      expect(embedding?.config).toEqual(vector.config);
+    }
+  });
+
   it("adds the default keyword and full-text features implied by field types", () => {
     const values = indexFormValuesFromResource({
       schema: [

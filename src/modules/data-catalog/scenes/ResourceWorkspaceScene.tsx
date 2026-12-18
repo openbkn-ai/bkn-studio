@@ -32,6 +32,10 @@ import type { ResourceIndexView } from "@/modules/data-catalog/lib/index-build-f
 import { formatIndexStateLabel } from "@/modules/data-catalog/lib/format-index-state";
 import { authzPoints } from "@/modules/system-admin/permissions";
 import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-query-availability";
+import {
+  canViewResourceIndexTasks,
+  supportsIndexBuild,
+} from "@/modules/data-catalog/lib/resource-index-access";
 import { ResourceIndexPanel } from "@/modules/data-catalog/components/ResourceIndexPanel";
 import { ResourcePreviewPanel } from "@/modules/data-catalog/components/ResourcePreviewPanel";
 import { ResourceSemanticUnderstandingPanel } from "@/modules/data-catalog/components/ResourceSemanticUnderstandingPanel";
@@ -112,6 +116,7 @@ export function ResourceWorkspaceScene({
     Pick<CatalogResource, "id" | "lastDiscoverTime"> | undefined
   >();
   const currentTabRef = useRef(tab);
+  const currentIndexViewRef = useRef(indexViewExplicit ? indexView : null);
   const resourceVersionRef = useRef(0);
   const loadRequestIdRef = useRef(0);
 
@@ -143,10 +148,15 @@ export function ResourceWorkspaceScene({
           resourceVersionRef.current === resourceVersion &&
           loadRequestIdRef.current === loadRequestId
         ) {
-          const search = currentTabRef.current === "preview" ? "?tab=preview" : "";
-          void navigate(`/data-catalog/api-resource/${encodeURIComponent(detail.id)}${search}`, {
-            replace: true,
-          });
+          const search = new URLSearchParams();
+          if (currentTabRef.current !== "detail") search.set("tab", currentTabRef.current);
+          if (currentTabRef.current === "index" && currentIndexViewRef.current) {
+            search.set("view", currentIndexViewRef.current);
+          }
+          void navigate(
+            `/data-catalog/api-resource/${encodeURIComponent(detail.id)}${search.size ? `?${search}` : ""}`,
+            { replace: true },
+          );
         }
         return;
       }
@@ -161,7 +171,7 @@ export function ResourceWorkspaceScene({
       );
       let latestTasks: BuildTask[] = [];
       let taskLoadFailed = false;
-      if (detail.category !== "logical_view" && hasCatalogOperation(catalogRecord, "task_manage")) {
+      if (canViewResourceIndexTasks(detail, catalogRecord)) {
         try {
           const latestTaskPage = await listBuildTaskPage(
             {
@@ -249,7 +259,7 @@ export function ResourceWorkspaceScene({
   }, [message, resourceId]);
 
   const refreshIndexContext = useCallback(async () => {
-    if (resource?.category === "logical_view") return;
+    if (resource?.category === "logical_view" && !supportsIndexBuild(resource, "full")) return;
     if (!(await refreshResource()) || !hasCatalogOperation(catalog, "task_manage")) return;
     const resourceVersion = resourceVersionRef.current;
     try {
@@ -270,7 +280,11 @@ export function ResourceWorkspaceScene({
         setTaskStatusUnavailable(true);
       }
     }
-  }, [catalog, refreshResource, resource?.category, resourceId]);
+  }, [catalog, refreshResource, resource, resourceId]);
+
+  useEffect(() => {
+    currentIndexViewRef.current = indexViewExplicit ? indexView : null;
+  }, [indexView, indexViewExplicit]);
 
   useEffect(() => {
     const previousTab = currentTabRef.current;
@@ -326,9 +340,10 @@ export function ResourceWorkspaceScene({
     };
   }, [pendingDiscovery, resource?.lastDiscoverTime, resource?.localIndexStatus, resourceId]);
 
+  const hasIndexTab = resource?.category !== "logical_view" || supportsIndexBuild(resource, "full");
   useEffect(() => {
-    if (resource?.category === "logical_view" && tab === "index") onTabChange("detail");
-  }, [onTabChange, resource?.category, tab]);
+    if (!hasIndexTab && tab === "index") onTabChange("detail");
+  }, [hasIndexTab, onTabChange, tab]);
 
   useEffect(() => {
     return subscribeMockDb(() => {
@@ -470,7 +485,7 @@ export function ResourceWorkspaceScene({
 
   const handleTabChange = (key: string) => {
     const nextTab = key as ResourceWorkspaceTab;
-    if (resource?.category === "logical_view" && nextTab === "index") return;
+    if (!hasIndexTab && nextTab === "index") return;
     if (tab === "detail" && nextTab !== "detail" && detailEditing) {
       void modal.confirm({
         cancelText: t("common.cancel"),
@@ -599,7 +614,7 @@ export function ResourceWorkspaceScene({
                   </span>
                 </>
               ) : null}
-              {!catalog?.builtin && resource.category !== "logical_view" ? (
+              {!catalog?.builtin && hasIndexTab ? (
                 <>
                   <span className={styles.contextDivider}>·</span>
                   <span className={styles.contextMeta}>
@@ -811,7 +826,7 @@ export function ResourceWorkspaceScene({
                 </div>
               ),
             },
-            ...(resource.category === "logical_view"
+            ...(!hasIndexTab
               ? []
               : [
                   {

@@ -48,6 +48,7 @@ import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-qu
 import {
   canManageResourceBuildTasks,
   canViewResourceIndexTasks,
+  supportsIndexBuild,
   isResourceIndexReadOnly,
 } from "@/modules/data-catalog/lib/resource-index-access";
 import { getTaskTableColumns } from "@/shared/task-management/task-table-columns";
@@ -216,8 +217,7 @@ export function ResourceIndexPanel({
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const autoPickedRef = useRef(false);
   const historyRequestIdRef = useRef(0);
-  const supportsTaskView = resource.category !== "dataset";
-  const supportsSchedules = resource.category === "table";
+  const supportsTaskView = supportsIndexBuild(resource, "full");
   const canViewTasks = canViewResourceIndexTasks(resource, catalog);
   const resourceChanged = filtersResourceId !== resource.id;
 
@@ -312,12 +312,20 @@ export function ResourceIndexPanel({
     buildDisabledReason = t(RESOURCE_BUILD_BLOCK_MESSAGES[resourceBlockReason]);
   } else if (taskStatusUnavailable) {
     buildDisabledReason = t("dataCatalog.resourceWorkspace.taskStatusUnavailable");
+  } else if (
+    resource.category !== "table" &&
+    !hasCatalogResourceOperation(resource, "query_data")
+  ) {
+    buildDisabledReason = t("dataCatalog.preview.noQueryPermission");
   }
   const buildActionsDisabled = Boolean(buildDisabledReason);
-  const canModifyResource = hasCatalogOperation(catalog, "resource_manage");
+  const canModifyResource =
+    supportsTaskView && resource.category !== "table"
+      ? hasCatalogResourceOperation(resource, "modify")
+      : hasCatalogOperation(catalog, "resource_manage");
   const canViewResourceDetail = hasCatalogResourceOperation(resource, "view_detail");
   const readOnly = isResourceIndexReadOnly(catalog, canModifyResource);
-  const logicalViewReadOnly = resource.category === "logical_view";
+  const logicalViewReadOnly = resource.category === "logical_view" && !supportsTaskView;
   const configReadOnly = readOnly || logicalViewReadOnly;
   const canManageBuildTasks = canManageResourceBuildTasks(resource, catalog);
   const canManageTaskActions = canManageBuildTasks;
@@ -368,13 +376,10 @@ export function ResourceIndexPanel({
   }, [active, indexView, indexViewExplicit, onIndexViewChange]);
 
   useEffect(() => {
-    if (
-      (!supportsTaskView && indexView === "tasks") ||
-      (!supportsSchedules && indexView === "schedules")
-    ) {
+    if (!supportsTaskView && indexView !== "config") {
       onIndexViewChange("config");
     }
-  }, [indexView, onIndexViewChange, supportsTaskView, supportsSchedules]);
+  }, [indexView, onIndexViewChange, supportsTaskView]);
 
   useEffect(() => {
     if (!resourceChanged) return;
@@ -632,9 +637,7 @@ export function ResourceIndexPanel({
             active={active && indexView === "config"}
             canViewTasks={canViewTasks}
             hideBuildControls={configReadOnly}
-            onSaved={() => {
-              void onRefresh();
-            }}
+            onSaved={onRefresh}
             readOnly={configReadOnly}
             resource={resource}
           />
@@ -820,7 +823,7 @@ export function ResourceIndexPanel({
               >
                 {t("dataCatalog.indexWorkspace.viewTasks")}
               </button>
-            ) : (
+            ) : resource.category === "dataset" ? (
               <Tooltip title={t("dataCatalog.indexWorkspace.tasksUnavailableForDataset")}>
                 <span className={panelStyles.viewTabTooltipWrapper}>
                   <button
@@ -834,8 +837,8 @@ export function ResourceIndexPanel({
                   </button>
                 </span>
               </Tooltip>
-            )}
-            {supportsSchedules ? (
+            ) : null}
+            {supportsTaskView ? (
               <button
                 className={
                   indexView === "schedules" ? panelStyles.viewTabActive : panelStyles.viewTab
@@ -850,7 +853,7 @@ export function ResourceIndexPanel({
           </div>
         </div>
 
-        {indexView === "schedules" && supportsSchedules ? (
+        {indexView === "schedules" && supportsTaskView ? (
           canViewTasks ? (
             <BuildSchedulePanel active={active} catalog={catalog} resource={resource} />
           ) : (

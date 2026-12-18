@@ -13,7 +13,9 @@ import {
   validateMockExpectedUpdateTime,
 } from "@/framework/request/mock-error";
 import {
+  canonicalNumberLiteralJSON,
   parsePrecisionPreservingJSON,
+  transformNumberLiteralJSONRequest,
   transformPrecisionSafeJSONRequest,
   transformPrecisionSafeJSONResponse,
 } from "@/framework/request/precision-safe-json";
@@ -29,6 +31,7 @@ import { temporalFilterValue } from "@/modules/data-catalog/lib/filter-temporal"
 import i18n from "@/app/locales/i18n";
 import { postCatalogDiscover } from "@/shared/catalog";
 import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import { resourceCountForPagination } from "@/modules/data-catalog/lib/resource-count";
 import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-query-availability";
 import { analyzeSqlQuery } from "@/modules/data-catalog/lib/sql-query-context";
@@ -39,6 +42,7 @@ import {
 import { compositeSources } from "@/modules/data-catalog/lib/composite-view";
 import { isUsableSource } from "@/modules/data-catalog/lib/view-query-source";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
+import { getApiResource } from "./api-resource.service";
 import {
   emitMockChange,
   formatMockTimestamp,
@@ -46,8 +50,10 @@ import {
   mockBuildSchedules,
   mockResources,
   mockApiDefinitions,
+  mockApiIndexes,
   mockDiscoverRecords,
   mockDiscoveringCatalogs,
+  mockIndexConfigSnapshot,
   mockSlug,
   mockStartScan,
   mockQuerySourceRows,
@@ -107,7 +113,7 @@ type BackendSchemaField = {
   type?: string;
 };
 
-type BackendIndexConfig = {
+export type BackendIndexConfig = {
   default_keyword_ignore_above?: number;
   incremental_fields?: string[];
   primary_key_fields?: string[];
@@ -155,7 +161,9 @@ function mapFeatureFromBackend(feature: BackendFieldFeature): ResourceFieldFeatu
   };
 }
 
-function mapIndexConfigToBackend(config?: ResourceIndexConfig): BackendIndexConfig | undefined {
+export function mapIndexConfigToBackend(
+  config?: ResourceIndexConfig,
+): BackendIndexConfig | undefined {
   if (!config) {
     return undefined;
   }
@@ -208,7 +216,7 @@ function mapSchemaFieldToBackend(field: ResourceSchemaField): BackendSchemaField
   };
 }
 
-function mapSchemaFieldUpdateToBackend(
+export function mapSchemaFieldUpdateToBackend(
   field: ResourceSchemaField,
   category: ResourceCategory,
 ): BackendSchemaField {
@@ -449,7 +457,7 @@ function mapSourceMetadata(
   };
 }
 
-function mapResource(
+export function mapResource(
   item: BackendResourceSummary & Partial<BackendResourceDetailFields>,
 ): CatalogResource {
   return {
@@ -594,6 +602,9 @@ function mapCombinedViewFields(schema: QueryViewInput["schema"]) {
       display_name: usesSpacedAlias ? "" : displayName,
       description: field.description?.trim() || "",
       filterable: field.filterable,
+      ...(field.features
+        ? { features: field.features.map((feature) => mapFeatureToBackend(feature, field.name)) }
+        : {}),
     };
   });
 }
@@ -1077,7 +1088,7 @@ export async function updateCatalogResource(
         "Resource has been updated. Reload it and try again.",
       );
     }
-    const expectedUpdateTime = Date.now();
+    const expectedUpdateTime = Math.max(Date.now(), current.expectedUpdateTime + 1);
     const nextResource: CatalogResource = {
       ...current,
       description: input.description,
@@ -1089,6 +1100,7 @@ export async function updateCatalogResource(
       expectedUpdateTime,
       updateTime: formatMockTimestamp(expectedUpdateTime),
     };
+    nextResource.localIndexStatus = mockLocalIndexStatusAfterUpdate(current, nextResource);
 
     mockResources[index] = nextResource;
     emitMockChange();
@@ -1096,6 +1108,18 @@ export async function updateCatalogResource(
   }
 
   const indexConfig = mapIndexConfigToBackend(input.indexConfig);
+  const definition = input.category === "logical_view" ? input.logicalViewDefinition : undefined;
+  const sqlDefinition =
+    definition?.composite ??
+    (definition && "queryFormat" in definition && definition.queryFormat === "sql"
+      ? { query_format: definition.queryFormat, query: definition.query }
+      : undefined);
+  const isApiResource = input.category === "api";
+  const transformRequest = isApiResource
+    ? transformNumberLiteralJSONRequest
+    : sqlDefinition
+      ? transformPrecisionSafeJSONRequest
+      : undefined;
   await http.put(
     `/vega-backend/v1/resources/${id}`,
     {
@@ -1111,12 +1135,32 @@ export async function updateCatalogResource(
           }
         : {}),
       ...(indexConfig ? { index_config: indexConfig } : {}),
+      ...(sqlDefinition ? { logical_view_definition: sqlDefinition } : {}),
       expected_update_time: input.expectedUpdateTime,
     },
-    { skipErrorToast: options.skipErrorToast },
+    {
+      skipErrorToast: options.skipErrorToast,
+      ...(transformRequest
+        ? {
+            headers: { "Content-Type": "application/json" },
+            transformRequest,
+          }
+        : {}),
+    },
   );
 
-  return getCatalogResource(id);
+  return isApiResource ? mapResource(await getApiResource(id)) : getCatalogResource(id);
+}
+
+function mockLocalIndexStatusAfterUpdate(current: CatalogResource, next: CatalogResource) {
+  return isLocalIndexReadable(current.localIndexStatus) &&
+    supportsIndexBuild(current, "full") &&
+    !supportsIndexBuild(current, "incremental") &&
+    (mockIndexConfigSnapshot(current) !== mockIndexConfigSnapshot(next) ||
+      canonicalNumberLiteralJSON(current.logicalViewDefinition) !==
+        canonicalNumberLiteralJSON(next.logicalViewDefinition))
+    ? "stale"
+    : current.localIndexStatus;
 }
 
 type LogicalViewWriteResult = Pick<CatalogResource, "id">;
@@ -1253,6 +1297,7 @@ function writeMockCompositeView(input: CompositeViewInput, current?: CatalogReso
       mockResources.find((resource) => resource.id === sourceId),
     ),
   );
+  const savedFields = new Map(current?.schema.map((field) => [field.name, field]));
   const view: CatalogResource = {
     ...current,
     id,
@@ -1268,15 +1313,24 @@ function writeMockCompositeView(input: CompositeViewInput, current?: CatalogReso
     operations: current?.operations ?? ["view_detail", "query_data", "modify", "delete"],
     sourceIdentifier: id,
     sourceResources,
-    schema: input.schema,
+    schema: input.schema.map((field) => {
+      const saved = savedFields.get(field.name);
+      return saved?.type === field.type
+        ? { ...saved, ...field, features: field.features ?? saved.features }
+        : field;
+    }),
     columnCount: input.schema.length,
     rowCount: null,
     expectedUpdateTime: timestamp,
     createTime: current?.createTime ?? formatMockTimestamp(timestamp),
     updateTime: formatMockTimestamp(timestamp),
   };
-  if (current) mockResources[mockResources.indexOf(current)] = view;
-  else mockResources.unshift(view);
+  if (current) {
+    view.localIndexStatus = mockLocalIndexStatusAfterUpdate(current, view);
+    mockResources[mockResources.indexOf(current)] = view;
+  } else {
+    mockResources.unshift(view);
+  }
   emitMockChange();
   return wait({ id });
 }
@@ -1417,11 +1471,13 @@ export async function updateQueryView(
         displayName: queryViewFieldDisplayName(input.schema[index]),
         description: input.schema[index].description?.trim() || undefined,
         filterable: input.schema[index].filterable,
+        features: input.schema[index].features ?? field.features,
       })),
       sourceResources,
       tags: input.tags,
       updateTime: formatMockTimestamp(timestamp),
     };
+    updated.localIndexStatus = mockLocalIndexStatusAfterUpdate(current, updated);
     mockResources[index] = updated;
     emitMockChange();
     return wait({ id });
@@ -1504,6 +1560,7 @@ export async function deleteCatalogResource(
     if (index >= 0) {
       mockResources.splice(index, 1);
       mockApiDefinitions.delete(id);
+      mockApiIndexes.delete(id);
     }
     for (let cursor = mockBuildSchedules.length - 1; cursor >= 0; cursor -= 1) {
       if (mockBuildSchedules[cursor].resourceId === id) {
@@ -1656,7 +1713,7 @@ function mockResourcePreviewCell(
 
 function mockUsesLocalIndex(source: CatalogResource) {
   return (
-    source.category === "table" &&
+    supportsIndexBuild(source, "full") &&
     isLocalIndexReadable(source.localIndexStatus) &&
     Boolean(source.localIndexName)
   );
@@ -1971,7 +2028,7 @@ function assertMockSearchValues(condition: unknown, errorCode: string): void {
   }
 }
 
-function assertMockFilterSupported(condition: unknown): void {
+export function assertMockFilterSupported(condition: unknown): void {
   if (!condition || typeof condition !== "object" || Array.isArray(condition)) return;
   const node = condition as Record<string, unknown>;
   if (
@@ -2001,7 +2058,7 @@ function assertMockFilterSupported(condition: unknown): void {
   }
 }
 
-function mockFilterMatches(
+export function mockFilterMatches(
   condition: unknown,
   row: Record<string, unknown>,
   fields: ResourceSchemaField[],
@@ -2193,7 +2250,8 @@ export async function previewCatalogResource(
       return wait({
         rows,
         total,
-        querySource: "source",
+        querySource:
+          !query.ignoreLocalIndex && mockUsesLocalIndex(resource) ? "local_index" : "source",
       });
     }
     const source = resource.logicalViewDefinition?.sourceResourceId

@@ -14,6 +14,7 @@ import { dataCatalogEnUS } from "@/modules/data-catalog/locales/en-US";
 import { dataCatalogZhCN } from "@/modules/data-catalog/locales/zh-CN";
 import type {
   CatalogResource,
+  ResourcePreviewQuery,
   ResourcePreviewResult,
 } from "@/modules/data-catalog/types/data-catalog";
 
@@ -72,7 +73,11 @@ vi.mock("@/framework/ui/common/TablePaginationBar", () => ({
   }) => (
     <>
       <span data-testid="pagination-total">{total}</span>
+      <span data-testid="pagination-size">{pageSize}</span>
       <button onClick={() => onChange(2, 10)}>next-test-page</button>
+      <button onClick={() => onChange(Math.ceil(total / pageSize), pageSize)}>
+        last-test-page
+      </button>
       <button onClick={() => onChange(Math.floor(total / pageSize), pageSize)}>
         last-full-test-page
       </button>
@@ -178,6 +183,7 @@ describe("ResourcePreviewPanel", () => {
 
     expect(await screen.findByText("3001")).toBeVisible();
     expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(union.id, {
+      ignoreLocalIndex: true,
       limit: 10,
       offset: 0,
       paging: { mode: "cursor" },
@@ -259,6 +265,34 @@ describe("ResourcePreviewPanel", () => {
       offset: 0,
     });
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("keeps a query view's initial SQL cursor on the source if an index publishes before it starts", async () => {
+    const view: CatalogResource = {
+      ...resource,
+      category: "logical_view",
+      logicalType: "query",
+      schema: [{ name: "id", type: "integer" }],
+    };
+    let published = false;
+    previewCatalogResourceMock.mockImplementation((_id: string, request: ResourcePreviewQuery) =>
+      published && !request.ignoreLocalIndex
+        ? Promise.reject(new Error("sort is required for index cursor paging"))
+        : Promise.resolve({ rows: [{ id: 123 }], total: 1, querySource: "source" }),
+    );
+    render(<ResourcePreviewPanel active connectorType="mariadb" resource={view} />);
+    expect(previewCatalogResourceMock).not.toHaveBeenCalled();
+
+    published = true;
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.paging.start" }));
+
+    expect(await screen.findByText("123")).toBeVisible();
+    expect(previewCatalogResourceMock).toHaveBeenCalledWith(view.id, {
+      ignoreLocalIndex: true,
+      limit: 10,
+      offset: 0,
+      paging: { mode: "cursor" },
+    });
   });
 
   it("edits filters in place of the paging choice before the first request", async () => {
@@ -3046,6 +3080,37 @@ describe("ResourcePreviewPanel", () => {
 
     expect(await screen.findByTestId("pagination-total")).toHaveTextContent("12000");
     expect(screen.queryByText("dataCatalog.preview.indexPageLimit")).toBeNull();
+  });
+
+  it("clips the last local-index API request without changing the preview page size", async () => {
+    previewCatalogResourceMock.mockResolvedValue({
+      querySource: "local_index",
+      rows: [],
+      total: 12000,
+    });
+    render(
+      <ResourcePreviewPanel
+        active
+        apiPagingEnabled
+        initialPageSize={30}
+        resource={{
+          ...resource,
+          category: "api",
+          localIndexName: "idx-orders",
+          localIndexStatus: "available",
+          schema: [{ name: "id", type: "integer" }],
+        }}
+      />,
+    );
+    expect(await screen.findByTestId("pagination-total")).toHaveTextContent("10000");
+    fireEvent.click(screen.getByRole("button", { name: "last-test-page" }));
+    await waitFor(() =>
+      expect(previewCatalogResourceMock).toHaveBeenLastCalledWith(resource.id, {
+        offset: 9990,
+        limit: 10,
+      }),
+    );
+    expect(screen.getByTestId("pagination-size")).toHaveTextContent("30");
   });
 
   it("ignores a late source Binary-content response after returning to the local index", async () => {
