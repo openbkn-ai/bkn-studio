@@ -6,13 +6,10 @@
  */
 
 import { lazy, Suspense } from "react";
-import { Navigate, createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
 
-import {
-  defaultModuleRoutePath,
-  moduleRoutes,
-  standaloneModuleRoutes,
-} from "@/app/router/module-routes";
+import { DefaultLanding } from "@/app/router/DefaultLanding";
+import { moduleRoutes, standaloneModuleRoutes } from "@/app/router/module-routes";
 import { DEFAULT_APP_ENTRY_PATH } from "@/app/router/app-paths";
 import { NotFoundPage } from "@/app/router/NotFoundPage";
 import { RouteErrorPage } from "@/app/router/RouteErrorPage";
@@ -25,10 +22,12 @@ import {
 } from "@/app/router/paid-page-license-routes";
 import { knowledgeBaseLicenseRoutes } from "@/modules/data-catalog/routes";
 import {
+  extensionAccountSectionRoutes,
   extensionRoutes,
   extensionStandaloneRoutes,
   extensionWorkspacePageRoutes,
 } from "@/framework/extension/registry";
+import { accountExtensionSectionRoute } from "@/modules/account/routes";
 import { workspaceExtensionPageRoute } from "@/modules/knowledge-network/routes";
 
 const AppShell = lazy(async () => {
@@ -40,6 +39,8 @@ export function createAppRouter(basename?: string) {
   return createBrowserRouter(
     [
       ...[
+        // The app root, outside the shell: a top-level index route outranks the shell's path.
+        { index: true, element: <DefaultLanding /> },
         ...standaloneModuleRoutes,
         ...extensionStandaloneRoutes(),
         ...dynamicModelLicenseRoutes(),
@@ -57,11 +58,8 @@ export function createAppRouter(basename?: string) {
           </Suspense>
         ),
         children: [
-          {
-            index: true,
-            element: <Navigate replace to={defaultModuleRoutePath} />,
-          },
           ...moduleRoutes,
+          ...extensionAccountSectionRoutes(accountExtensionSectionRoute),
           ...knowledgeBaseLicenseRoutes(),
           ...bknProjectLicenseRoutes(),
           ...executionFactoryLicenseRoutes(),

@@ -11,7 +11,7 @@ export const accountEnUS = {
     description: "View your profile, change your password, and manage API keys.",
     navigation: {
       title: "Account settings",
-      backToWorkspace: "Back to workspace",
+      back: "Back",
     },
     sections: {
       profile: {

@@ -19,16 +19,21 @@ import {
 } from "@ant-design/icons";
 import { Modal } from "antd";
 import type { MenuProps } from "antd";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatches, useNavigate, useParams } from "react-router-dom";
 
 import { capabilitySatisfied } from "@/framework/entitlement/upgrade-reason";
-import { extensionAccountPendingCount } from "@/framework/extension/registry";
+import {
+  extensionAccountPendingCount,
+  extensionCapabilityReady,
+  extensionTopBarActions,
+} from "@/framework/extension/registry";
 import {
   capabilityMinEdition,
   capabilityReportedByEndpoint,
 } from "@/modules/subscription/capability-catalog";
+import { noteAccountReturn } from "@/app/shell/account-return";
 import { getConsoleNavTrail } from "@/app/shell/console-navigation";
 import { UserPill } from "@/app/shell/UserPill";
 import { ShellTrailSlotContext } from "@/app/shell/workspace-slots-context";
@@ -67,7 +72,30 @@ async function readProjectName(projectId: string): Promise<string> {
   return response.data.name;
 }
 
-export function TopBar() {
+/**
+ * What a full page of an extension's changes when it shows the shell's top bar. Every prop is
+ * optional; the shell itself passes none.
+ */
+export type TopBarProps = {
+  /** Where the logo goes; the home page by default. */
+  homePath?: string;
+  /**
+   * The path after the logo, in place of the menu path of the page on screen. An entry with a
+   * path links there, except the last, which is the page on screen.
+   */
+  trail?: { label: string; path?: string }[];
+  /** Buttons before the bell, in place of those extensions add to the shell's top bar. */
+  actions?: ReactNode;
+  /** What the bell's todo entry does, in place of opening the personal centre's todos. */
+  onOpenTodo?: () => void;
+};
+
+export function TopBar({
+  actions,
+  homePath = "/home",
+  onOpenTodo,
+  trail: trailOverride,
+}: TopBarProps = {}) {
   const { t } = useTranslation();
   const { modal } = useAppServices();
   const trailSlot = useContext(ShellTrailSlotContext);
@@ -106,6 +134,14 @@ export function TopBar() {
     ),
   );
   const summaryLoader = summaryEnabled ? workOrderSummary?.load : undefined;
+  const extensionActions = extensionTopBarActions().filter((action) =>
+    extensionCapabilityReady(action.capability, snapshot),
+  );
+
+  useEffect(() => {
+    noteAccountReturn(location);
+  }, [location]);
+
   useEffect(() => {
     if (!permissionRequestsAvailable) {
       setPendingPermissionRequestCount(null);
@@ -197,7 +233,7 @@ export function TopBar() {
     isKnowledgeNetworkRoute && networkId
       ? resolveKnowledgeNetworkListPath(location.state)
       : undefined;
-  const trail = [
+  const menuTrail = [
     ...rawTrail.map((item) => ({
       label: t(item.labelKey),
       path:
@@ -217,6 +253,9 @@ export function TopBar() {
       : []),
     ...(projectName ? [{ label: projectName, path: undefined, title: projectName }] : []),
   ];
+  const trail = trailOverride
+    ? trailOverride.map((item) => ({ ...item, title: item.label }))
+    : menuTrail;
 
   const installStatusUrl = getInstallStatusUrl();
   const canViewInstallStatus = runtimeConfig.currentUser.isAdmin && installStatusUrl !== null;
@@ -375,7 +414,7 @@ export function TopBar() {
           aria-label={t("shell.items.home")}
           className="console-brand-home"
           onClick={() => {
-            void navigate("/home");
+            void navigate(homePath);
           }}
           title={t("shell.items.home")}
           type="button"
@@ -418,7 +457,9 @@ export function TopBar() {
       </div>
 
       <div className="console-topbar-actions">
+        {actions ?? extensionActions.map(({ component: Action, key }) => <Action key={key} />)}
         <NotificationBell
+          onOpenTodo={onOpenTodo}
           todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
           todoPath="/account/permission-requests?tab=todo"
           userId={runtimeConfig.currentUser.id}

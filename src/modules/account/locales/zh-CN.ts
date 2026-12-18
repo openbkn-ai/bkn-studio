@@ -11,7 +11,7 @@ export const accountZhCN = {
     description: "查看个人资料、修改密码与管理 API 密钥。",
     navigation: {
       title: "账户设置",
-      backToWorkspace: "返回业务工作台",
+      back: "返回",
     },
     sections: {
       profile: {
