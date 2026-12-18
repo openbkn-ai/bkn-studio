@@ -34,6 +34,7 @@ import {
   type FilterQueryPath,
 } from "@/modules/data-catalog/lib/filter-tree";
 import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import {
   resourceCountAsBigInt,
   resourceCountForPagination,
@@ -67,7 +68,7 @@ type ResourcePreviewPanelProps = {
     id: string,
     query: ResourcePreviewQuery,
     signal: AbortSignal,
-  ) => Promise<ResourcePreviewData>;
+  ) => Promise<ResourcePreviewData | null>;
   initialPageSize?: number;
   pageSizeOptions?: string[];
   apiPagingEnabled?: boolean;
@@ -261,6 +262,7 @@ function ResourcePreviewContent({
   const { t } = useTranslation();
   const { message } = useAppServices();
   const [pageSize, setPageSize] = useState(initialPageSize);
+  const acceptedPageSize = useRef(initialPageSize);
   const [page, setPage] = useState(1);
   const [pagingChoice, setPagingChoice] = useState<PreviewPagingMode>("cursor");
   const [pagingMode, setPagingMode] = useState<PreviewPagingMode | null>(null);
@@ -301,11 +303,8 @@ function ResourcePreviewContent({
   const previewUnavailable = queryBlockReason !== null;
   const canQueryData = hasCatalogResourceOperation(resource, "query_data");
   const isApiResource = resource.category === "api";
-  const apiFilterUnavailable =
-    isApiResource &&
-    !resource.schema.some((field) => apiFilterOperationsForField(field).length > 0);
   const hasLocalIndex =
-    resource.category === "table" &&
+    supportsIndexBuild(resource, "full") &&
     isLocalIndexReadable(resource.localIndexStatus) &&
     Boolean(resource.localIndexName);
   const isDerivedView = resource.category === "logical_view" && resource.logicalType === "derived";
@@ -355,19 +354,22 @@ function ResourcePreviewContent({
     resource.category === "table" &&
     resource.schema.some((field) => field.type.trim().toLowerCase() === "binary");
   const queriesSource = !hasLocalIndex || ignoreLocalIndex;
+  const isApiSource = isApiResource && queriesSource;
+  const apiFilterUnavailable =
+    isApiSource && !resource.schema.some((field) => apiFilterOperationsForField(field).length > 0);
   // Field-configured derived views use a separate paging runner that can reissue offsets.
   const isSQLView =
     resource.category === "logical_view" &&
     (resource.logicalType === "composite" || resource.logicalType === "query");
   const sqlReadSession = Boolean(connectorType && SQL_READ_SESSION_CONNECTORS.has(connectorType));
   const canChoosePaging =
-    sqlReadSession && (isSQLView || (resource.category === "table" && queriesSource));
+    sqlReadSession && queriesSource && (isSQLView || resource.category === "table");
   const choosingPaging = canChoosePaging && pagingMode === null;
   const cursorPaging = canChoosePaging && pagingMode === "cursor";
   const editingFilters = settingsPanel === "filter" && !apiFilterUnavailable;
   const editingPaging = settingsPanel === "paging" && canChoosePaging && !invalidViewMetadata;
   const queryPath: FilterQueryPath =
-    (resource.category === "table" && !queriesSource) ||
+    !queriesSource ||
     (resource.category === "dataset" &&
       isLocalIndexReadable(resource.localIndexStatus) &&
       Boolean(resource.localIndexName)) ||
@@ -383,14 +385,20 @@ function ResourcePreviewContent({
         : "source";
   const activeFilter =
     !apiFilterUnavailable &&
-    filterValidationError(appliedFilter, resource.schema, queryPath) === null
+    filterValidationError(appliedFilter, resource.schema, queryPath, isApiSource) === null
       ? appliedFilter
       : EMPTY_APPLIED_FILTER;
   // An unfiltered request does not depend on the query path learned from its response.
   const filterQueryPath = activeFilter.children.length ? queryPath : "source";
 
   const load = useCallback(
-    async (nextOffset: number, nextLimit: number, pendingPage?: number, cursor?: string) => {
+    async (
+      nextOffset: number,
+      nextLimit: number,
+      pendingPage?: number,
+      cursor?: string,
+      limitToIndexWindow = hasLocalIndex && !ignoreLocalIndex,
+    ) => {
       if (invalidViewMetadata || (cursor && requestController.current)) return;
       const requestVersion = ++requestVersionRef.current;
       requestController.current?.abort();
@@ -407,7 +415,10 @@ function ResourcePreviewContent({
           ...(hasBinaryField && queriesSource
             ? { binaryMode: binaryContent ? "content" : "metadata" }
             : {}),
-          ...(ignoreLocalIndex ? { ignoreLocalIndex: true } : {}),
+          // The index can become readable between choosing a source cursor and opening it.
+          ...(ignoreLocalIndex || (isSQLView && cursorPaging && !cursor)
+            ? { ignoreLocalIndex: true }
+            : {}),
           ...(hasFilter
             ? { filterCondition: filterToBackend(activeFilter, resource.schema, filterQueryPath) }
             : {}),
@@ -415,11 +426,20 @@ function ResourcePreviewContent({
           offset: nextOffset,
           ...(cursorPaging ? { paging: { mode: "cursor", ...(cursor ? { cursor } : {}) } } : {}),
         };
-        const readPage = (pageQuery: ResourcePreviewQuery) =>
-          loadPreview
-            ? loadPreview(resource.id, pageQuery, controller.signal)
-            : previewCatalogResource(resource.id, pageQuery);
+        const readPage = (pageQuery: ResourcePreviewQuery) => {
+          const request =
+            limitToIndexWindow && !cursorPaging
+              ? {
+                  ...pageQuery,
+                  limit: Math.min(pageQuery.limit, INDEX_PREVIEW_PAGE_LIMIT - pageQuery.offset),
+                }
+              : pageQuery;
+          return loadPreview
+            ? loadPreview(resource.id, request, controller.signal)
+            : previewCatalogResource(resource.id, request);
+        };
         let data = await readPage(query);
+        if (!data) return;
         if (requestVersion !== requestVersionRef.current) {
           // The request can still open or advance a cursor after the client changes views.
           if (cursorPaging && data.nextCursor) {
@@ -440,7 +460,7 @@ function ResourcePreviewContent({
             // The first page also stays in range if the source shrinks again.
             if (total > 0n) {
               data = await readPage({ ...query, offset: 0 });
-              if (requestVersion !== requestVersionRef.current) return;
+              if (!data || requestVersion !== requestVersionRef.current) return;
             } else {
               data = { ...data, rows: [] };
             }
@@ -457,6 +477,7 @@ function ResourcePreviewContent({
         }
         setResult(data);
         if (targetPage !== undefined) {
+          acceptedPageSize.current = nextLimit;
           setPage(targetPage);
           setPageSize(nextLimit);
         }
@@ -573,6 +594,7 @@ function ResourcePreviewContent({
       invalidViewMetadata,
       isApiResource,
       isDerivedView,
+      isSQLView,
       isTableView,
       sourceBlockReason,
       queriesSource,
@@ -594,10 +616,15 @@ function ResourcePreviewContent({
     // Recheck existing feedback without validating an untouched draft or applying it automatically.
     setFilterError((current) => {
       if (current === null) return null;
-      const validation = filterValidationError(filterDraft, resource.schema, queryPath);
+      const validation = filterValidationError(
+        filterDraft,
+        resource.schema,
+        queryPath,
+        isApiSource,
+      );
       return validation ? t(`dataCatalog.filter.errors.${validation}`) : null;
     });
-  }, [filterDraft, queryPath, resource.schema, t]);
+  }, [filterDraft, isApiSource, queryPath, resource.schema, t]);
 
   useEffect(() => {
     if (!appliedFilter.children.length || activeFilter.children.length) return;
@@ -643,7 +670,12 @@ function ResourcePreviewContent({
       closeLiveCursor();
     };
     if (cursorPaging) window.addEventListener("pagehide", closeOnPageHide);
-    void load(0, initialPageSize, isApiResource || cursorPaging ? 1 : undefined);
+    const firstPageSize =
+      isApiResource &&
+      (!pageSizeOptions || pageSizeOptions.includes(String(acceptedPageSize.current)))
+        ? acceptedPageSize.current
+        : initialPageSize;
+    void load(0, firstPageSize, isApiResource || cursorPaging ? 1 : undefined);
     return () => {
       if (cursorPaging) window.removeEventListener("pagehide", closeOnPageHide);
       requestVersionRef.current += 1;
@@ -656,6 +688,7 @@ function ResourcePreviewContent({
     active,
     isApiResource,
     initialPageSize,
+    pageSizeOptions,
     canQueryData,
     choosingPaging,
     cursorPaging,
@@ -732,7 +765,8 @@ function ResourcePreviewContent({
     !resource.logicalViewDefinition?.filterCondition &&
     rows.length === pageSize &&
     resourceCountAsBigInt(backendTotal) < BigInt(fetched);
-  const total = apiPagingEnabled
+  const usesApiPaging = isApiSource && apiPagingEnabled;
+  const total = usesApiPaging
     ? resourceCountForPagination(backendTotal)
     : resourceCountForPagination(backendTotal, fetched, totalUnreliable ? resource.rowCount : null);
   const usesIndexPaging =
@@ -743,7 +777,7 @@ function ResourcePreviewContent({
   const indexWindowLimited =
     usesIndexPaging && result?.total !== undefined && total > INDEX_PREVIEW_PAGE_LIMIT;
   const paginationTotal = indexWindowLimited ? INDEX_PREVIEW_PAGE_LIMIT : total;
-  const unknownTotalPagingEnabled = !isApiResource || apiPagingEnabled;
+  const unknownTotalPagingEnabled = !isApiSource || apiPagingEnabled;
   const nextPageExceedsIndexWindow =
     usesIndexPaging && offset + 2 * pageSize > INDEX_PREVIEW_PAGE_LIMIT;
   const warnAboutNumberedPaging =
@@ -752,18 +786,20 @@ function ResourcePreviewContent({
     !cursorPaging &&
     !invalidViewMetadata &&
     (resource.category === "table" || resource.category === "logical_view" || usesIndexPaging);
-  const canReadNextPage = isApiResource
+  const canReadNextPage = isApiSource
     ? !isEmptyPage
     : rows.length === pageSize && !nextPageExceedsIndexWindow;
   const showTotal = (count: number) =>
-    t("common.total", { total: apiPagingEnabled ? backendTotal : count });
+    t("common.total", { total: usesApiPaging ? backendTotal : count });
   const columns = resource.schema;
 
   const handlePaginationChange = (nextPage: number, nextPageSize: number) => {
     const resolvedPageSize = nextPageSize || pageSize;
     const resolvedPage = resolvedPageSize !== pageSize ? 1 : nextPage;
     const nextOffset = (resolvedPage - 1) * resolvedPageSize;
-    void load(nextOffset, resolvedPageSize, resolvedPage);
+    const limitToIndexWindow = !ignoreLocalIndex && usesIndexPaging;
+    if (limitToIndexWindow && nextOffset >= INDEX_PREVIEW_PAGE_LIMIT) return;
+    void load(nextOffset, resolvedPageSize, resolvedPage, undefined, limitToIndexWindow);
   };
 
   const handleCursorPageChange = (nextPage: number) => {
@@ -860,7 +896,7 @@ function ResourcePreviewContent({
               {t("dataCatalog.apiResource.invocation.noFilterableFields")}
             </span>
           ) : null}
-          {!isApiResource ? (
+          {!isApiResource || hasLocalIndex ? (
             <Tooltip
               title={sourceSwitchHintKey ? t(sourceSwitchHintKey) : undefined}
               trigger={["hover", "focus"]}
@@ -904,7 +940,7 @@ function ResourcePreviewContent({
       {editingFilters ? (
         <div className={styles.previewSettings} id={filterPanelId}>
           <FilterTreeEditor
-            apiFilter={isApiResource}
+            apiFilter={isApiSource}
             fields={resource.schema}
             queryPath={queryPath}
             onChange={(next) => {
@@ -918,7 +954,12 @@ function ResourcePreviewContent({
             <Button
               type="primary"
               onClick={() => {
-                const validation = filterValidationError(filterDraft, resource.schema, queryPath);
+                const validation = filterValidationError(
+                  filterDraft,
+                  resource.schema,
+                  queryPath,
+                  isApiSource,
+                );
                 if (validation) {
                   setFilterError(t(`dataCatalog.filter.errors.${validation}`));
                   return;
@@ -1267,11 +1308,11 @@ function ResourcePreviewContent({
             />
           ) : null}
         </div>
-      ) : result && apiPagingEnabled && paginationTotal === 0 ? (
+      ) : result && usesApiPaging && paginationTotal === 0 ? (
         <div className={styles.metaRow} role="status">
           {showTotal(0)}
         </div>
-      ) : paginationTotal > 0 && (!apiPagingEnabled || result) ? (
+      ) : paginationTotal > 0 && (!usesApiPaging || result) ? (
         <TablePaginationBar
           current={page}
           onChange={handlePaginationChange}

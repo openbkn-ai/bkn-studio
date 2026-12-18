@@ -71,6 +71,8 @@ export const dataCatalogZhCN = {
       editConfigLink: "去修改",
       launchConfigSummary:
         "主键 {{primaryKey}} · 增量键 {{incremental}} · 向量 {{embedding}} · 全文 {{fulltext}} · 模型 {{model}} · 分词器 {{analyzer}}",
+      launchFullConfigSummary:
+        "主键 {{primaryKey}} · 向量 {{embedding}} · 全文 {{fulltext}} · 模型 {{model}} · 分词器 {{analyzer}}",
       viewConfig: "配置索引",
       viewTasks: "索引任务",
       tasksUnavailableForDataset: "Dataset 资源暂不支持索引任务。",
@@ -1002,6 +1004,7 @@ export const dataCatalogZhCN = {
       incrementalFieldsPlaceholder: "选择增量键",
       primaryKeyFieldsHint:
         "选择能唯一标识一条源数据的字段；组合主键按标签顺序拼接。未包含在增量键中的主键会自动追加到内部批量游标。",
+      fullBuildPrimaryKeyFieldsHint: "选择能唯一标识一条源数据的字段，组合主键按标签顺序拼接。",
       incrementalFieldsHint:
         "选择用于批量构建游标推进的字段；请自行保证按标签顺序可稳定排序。未包含的主键会自动追加到内部游标。",
       fieldFeatureConfig: "字段特征配置",

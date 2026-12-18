@@ -15,6 +15,7 @@ import type {
   BuildScheduleInput,
 } from "@/modules/data-catalog/types/build-schedule";
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
 import { isHourlyCron } from "@/shared/schedule";
 
 type FormValues = {
@@ -48,6 +49,7 @@ export function BuildScheduleFormModal({
 }: BuildScheduleFormModalProps) {
   const { t } = useTranslation();
   const [form] = Form.useForm<FormValues>();
+  const supportsIncremental = supportsIndexBuild(resource, "incremental");
   useEffect(() => {
     if (!open) return;
     form.resetFields();
@@ -55,12 +57,12 @@ export function BuildScheduleFormModal({
       resourceId: initialValue?.resourceId ?? resource.id,
       name: initialValue?.name ?? "",
       cronExpr: initialValue?.cronExpr ?? "0 2 * * *",
-      executeType: initialValue?.executeType ?? "full",
+      executeType: supportsIncremental ? (initialValue?.executeType ?? "full") : "full",
       enabled: initialValue?.enabled ?? false,
       startTime: initialValue?.startTime ? dayjs(initialValue.startTime) : undefined,
       endTime: initialValue?.endTime ? dayjs(initialValue.endTime) : undefined,
     });
-  }, [form, initialValue, open, resource.id]);
+  }, [form, initialValue, open, resource.id, supportsIncremental]);
 
   return (
     <Modal
@@ -84,7 +86,7 @@ export function BuildScheduleFormModal({
             resourceId: values.resourceId,
             name: values.name.trim(),
             cronExpr: values.cronExpr.trim(),
-            executeType: values.executeType,
+            executeType: supportsIncremental ? values.executeType : "full",
             enabled: values.enabled,
             startTime: values.startTime?.valueOf() ?? 0,
             endTime: values.endTime?.valueOf() ?? 0,
@@ -112,9 +114,12 @@ export function BuildScheduleFormModal({
           rules={[{ required: true }]}
         >
           <Select
+            disabled={!supportsIncremental}
             options={[
               { label: t("dataCatalog.build.executeFull"), value: "full" },
-              { label: t("dataCatalog.build.executeIncremental"), value: "incremental" },
+              ...(supportsIncremental
+                ? [{ label: t("dataCatalog.build.executeIncremental"), value: "incremental" }]
+                : []),
             ]}
           />
         </Form.Item>

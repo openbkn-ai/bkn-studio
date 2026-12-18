@@ -5,7 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-export type ApiResourceTab = "detail" | "preview";
+import type { ResourceIndexView } from "../lib/index-build-filters";
+
+export type ApiResourceTab = "detail" | "preview" | "index";
 
 export type ApiResourceSceneProps = {
   catalogId?: string;
@@ -13,6 +15,9 @@ export type ApiResourceSceneProps = {
   startInEditMode?: boolean;
   tab?: ApiResourceTab;
   onTabChange?: (tab: ApiResourceTab) => void;
+  indexView?: ResourceIndexView;
+  indexViewExplicit?: boolean;
+  onIndexViewChange?: (view: ResourceIndexView) => void;
   onEdit?: () => void;
   /** The host takes over loading the saved resource after a successful write. */
   onSaveCommitted?: (resourceId: string) => void;

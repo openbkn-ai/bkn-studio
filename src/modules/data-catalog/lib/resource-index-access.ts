@@ -5,8 +5,24 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
+import type {
+  BuildTaskExecuteType,
+  CatalogResource,
+} from "@/modules/data-catalog/types/data-catalog";
 import { hasCatalogOperation, type CatalogRecord } from "@/shared/catalog";
+
+export function supportsIndexBuild(
+  resource: Pick<CatalogResource, "category" | "logicalType">,
+  executeType: BuildTaskExecuteType,
+) {
+  return (
+    resource.category === "table" ||
+    (executeType === "full" &&
+      (resource.category === "api" ||
+        (resource.category === "logical_view" &&
+          (resource.logicalType === "query" || resource.logicalType === "composite"))))
+  );
+}
 
 export function isResourceIndexReadOnly(catalog: CatalogRecord | null, canModifyResource = true) {
   return Boolean(catalog?.builtin) || !canModifyResource;
@@ -17,7 +33,7 @@ export function canManageResourceBuildTasks(
   catalog: CatalogRecord | null,
 ) {
   return (
-    resource.category !== "dataset" &&
+    supportsIndexBuild(resource, "full") &&
     !isResourceIndexReadOnly(catalog) &&
     hasCatalogOperation(catalog, "task_manage")
   );
@@ -27,5 +43,5 @@ export function canViewResourceIndexTasks(
   resource: CatalogResource,
   catalog?: CatalogRecord | null,
 ) {
-  return resource.category !== "dataset" && hasCatalogOperation(catalog, "task_manage");
+  return supportsIndexBuild(resource, "full") && hasCatalogOperation(catalog, "task_manage");
 }

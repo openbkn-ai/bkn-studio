@@ -43,7 +43,10 @@ export type ResourceFeatureDraft = {
 export type ResourceFeatureDraftInput = ResourceFeatureDraft | string;
 
 /** Reports whether persisted features satisfy the backend build contract. */
-export function hasPersistedBuildFeatures(resource: { schema: ResourceSchemaField[] }): boolean {
+export function hasPersistedBuildFeatures(
+  resource: { schema: ResourceSchemaField[] },
+  requireSearchFeature = true,
+): boolean {
   let hasIndexFeature = false;
   for (const field of resource.schema) {
     const features = field.features ?? [];
@@ -66,7 +69,7 @@ export function hasPersistedBuildFeatures(resource: { schema: ResourceSchemaFiel
       return false;
     }
   }
-  return hasIndexFeature;
+  return hasIndexFeature || !requireSearchFeature;
 }
 
 function readStringConfig(config: Record<string, unknown> | undefined, key: string): string {
@@ -223,10 +226,10 @@ export function applyIndexFormToSchema(
 }
 
 /** Derive flat field lists from resource schema features for form/display. */
-export function indexFormValuesFromResource(resource: {
-  indexConfig?: ResourceIndexConfig;
-  schema: ResourceSchemaField[];
-}): ResourceIndexFormValues {
+export function indexFormValuesFromResource(
+  resource: { indexConfig?: ResourceIndexConfig; schema: ResourceSchemaField[] },
+  { inferEmbeddingModel = true } = {},
+): ResourceIndexFormValues {
   const embeddingFields: string[] = [];
   const fulltextFields: string[] = [];
   const fieldEmbeddingModels: Record<string, string> = {};
@@ -270,11 +273,11 @@ export function indexFormValuesFromResource(resource: {
             value: model && model !== embeddingModel ? model : "",
           },
         ];
-        if (model) {
-          if (embeddingModel && model !== embeddingModel) {
-            fieldEmbeddingModels[field.name] = model;
-          } else if (!embeddingModel) {
+        if (model && model !== embeddingModel) {
+          if (inferEmbeddingModel && !embeddingModel) {
             embeddingModel = model;
+          } else {
+            fieldEmbeddingModels[field.name] = model;
           }
         }
       }

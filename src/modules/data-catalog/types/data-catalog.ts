@@ -151,6 +151,7 @@ export type ResourceUpdateInput = Omit<ResourceCreateInput, "schema"> & {
   /** Preserved by full PUT; changes use the enable/disable action endpoints. */
   enabled?: boolean;
   expectedUpdateTime: number;
+  logicalViewDefinition?: CatalogResource["logicalViewDefinition"];
   schema?: ResourceSchemaField[];
   /** Full updates replace tags. Include existing tags when editing other fields. */
   tags: string[];
@@ -227,7 +228,7 @@ export type CompositeViewDraftInput = LogicalViewMetadataInput & {
 
 export type QueryViewSchemaField = Pick<
   ResourceSchemaField,
-  "name" | "type" | "displayName" | "description"
+  "name" | "type" | "displayName" | "description" | "features"
 > & { filterable: boolean };
 
 export type QueryViewInput = QueryViewDraftInput & {

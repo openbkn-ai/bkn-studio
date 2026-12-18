@@ -46,10 +46,19 @@ describe("resource index access", () => {
     ).toBe(false);
   });
 
-  it("allows future non-dataset resource categories to manage build tasks", () => {
-    expect(canManageResourceBuildTasks(resource("logical_view"), catalog(false))).toBe(true);
+  it("allows published SQL views and APIs to manage full build tasks", () => {
+    for (const target of [
+      resource("api"),
+      { ...resource("logical_view"), logicalType: "query" as const },
+      { ...resource("logical_view"), logicalType: "composite" as const },
+    ]) {
+      expect(canManageResourceBuildTasks(target, catalog(false))).toBe(true);
+      expect(canViewResourceIndexTasks(target, catalog(false))).toBe(true);
+    }
+    const derived = { ...resource("logical_view"), logicalType: "derived" as const };
+    expect(canManageResourceBuildTasks(derived, catalog(false))).toBe(false);
+    expect(canViewResourceIndexTasks(derived, catalog(false))).toBe(false);
     expect(canManageResourceBuildTasks(resource("table"), catalog(true))).toBe(false);
-    expect(canViewResourceIndexTasks(resource("logical_view"), catalog(false))).toBe(true);
-    expect(canViewResourceIndexTasks(resource("logical_view"), catalog(false, []))).toBe(false);
+    expect(canViewResourceIndexTasks(resource("api"), catalog(false, []))).toBe(false);
   });
 });

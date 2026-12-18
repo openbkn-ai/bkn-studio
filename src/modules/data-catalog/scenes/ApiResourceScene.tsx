@@ -71,6 +71,9 @@ export function ApiResourceScene({
   startInEditMode = false,
   tab,
   onTabChange,
+  indexView,
+  indexViewExplicit,
+  onIndexViewChange,
   onEdit,
   onSaveCommitted,
   onSaved,
@@ -508,10 +511,36 @@ export function ApiResourceScene({
         catalog={catalog}
         tab={tab}
         onTabChange={onTabChange}
+        indexView={indexView}
+        indexViewExplicit={indexViewExplicit}
+        onIndexViewChange={onIndexViewChange}
+        onIndexPublished={(latest) => {
+          setSaved((current) =>
+            current?.id === latest.id && latest.update_time > current.update_time
+              ? latest
+              : current,
+          );
+        }}
+        onRefresh={async () => {
+          const current = generation.current;
+          try {
+            const latest = await getApiResource(saved.id);
+            if (mounted.current && current === generation.current) {
+              setSaved((previous) =>
+                previous?.id === latest.id && previous.update_time > latest.update_time
+                  ? previous
+                  : latest,
+              );
+            }
+          } catch (failure) {
+            if (mounted.current && current === generation.current) showError(failure);
+          }
+        }}
         canEdit={canEdit && available !== false && !conflict}
         canQuery={
           canQuery &&
-          available !== false &&
+          (available !== false ||
+            (isLocalIndexReadable(saved.local_status) && Boolean(saved.index_name))) &&
           enabled !== false &&
           saved.enabled &&
           saved.status === "active" &&
@@ -521,7 +550,14 @@ export function ApiResourceScene({
         actions={headerActions}
         feedback={feedback}
         onBack={onBack ? () => onBack(catalog?.id) : undefined}
-        onEdit={onEdit ?? (() => setEditing(true))}
+        onEdit={
+          onEdit ??
+          (() => {
+            setDraft(saved);
+            initialDraft.current = saved;
+            setEditing(true);
+          })
+        }
         onConflict={() => setConflict(true)}
       />
     );

@@ -105,6 +105,19 @@ export function apiResourceSavedFieldNames(fields: readonly ApiResourceField[] =
   return names;
 }
 
+function isApiFieldFeatureSupported(type: string, feature: unknown): boolean {
+  const { feature_type: featureType } = objectValue(feature);
+  switch (type) {
+    case "string":
+    case "text":
+      return featureType === "keyword" || featureType === "fulltext" || featureType === "vector";
+    case "large_integer":
+      return featureType === "keyword";
+    default:
+      return false;
+  }
+}
+
 export function apiResourceSchemaForSave(
   schema: ApiResourceInput["schema_definition"],
   saved?: ApiResource,
@@ -113,9 +126,21 @@ export function apiResourceSchemaForSave(
   // The final submitted schema determines which aliases are available on the server.
   return schema.map((field) => {
     const publishedName = savedNames.get(field.original_name) ?? field.original_name;
-    return isGeneratedApiFieldName(field.name, publishedName)
+    const submitted = isGeneratedApiFieldName(field.name, publishedName)
       ? { ...field, name: publishedName }
       : field;
+    const features =
+      submitted.features ??
+      saved?.schema_definition.find(
+        (item) => item.name === submitted.name && item.original_name === submitted.original_name,
+      )?.features;
+    if (!Array.isArray(features)) return submitted;
+    return {
+      ...submitted,
+      features: features.filter((feature: unknown) =>
+        isApiFieldFeatureSupported(submitted.type, feature),
+      ),
+    };
   });
 }
 
@@ -273,7 +298,7 @@ export function apiResourcePagingRule(
   return mode === "offset" || mode === "page" ? { ...rule, mode } : undefined;
 }
 
-function statusResponse(responses: Record<string, unknown>, status: number) {
+export function apiResourceStatusResponse(responses: Record<string, unknown>, status: number) {
   const exact = String(status);
   const statusClass = `${Math.floor(status / 100)}XX`;
   if (Object.hasOwn(responses, exact)) return objectValue(responses[exact]);
@@ -297,7 +322,7 @@ export function applyApiResourcePreviewResponse(
   const statuses = objectValue(response.statuses);
   const status = preview.api_preview.status_code;
   const candidate = preview.api_definition?.response;
-  const current = statusResponse(statuses, status);
+  const current = apiResourceStatusResponse(statuses, status);
   const suggested = candidate?.statuses[status];
   if (!selection && !suggested) return input;
 
@@ -356,7 +381,7 @@ export function apiResourceSupportsTotal(definition: ApiResourceInput["api_defin
       return false;
 
     // Match the server's exact, class, and default precedence, including explicitly empty entries.
-    const { schema, result_total: totalPath } = statusResponse(responses, status);
+    const { schema, result_total: totalPath } = apiResourceStatusResponse(responses, status);
     return (schema === true || isDefinitionObject(schema)) && typeof totalPath === "string";
   });
 }

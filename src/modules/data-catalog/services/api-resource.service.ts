@@ -204,30 +204,31 @@ export async function previewApiResource(
       if (isInitialApiResourceDefinitionPart(input, key)) delete definition[key];
     }
   }
-  if (import.meta.env.VITE_USE_MOCK !== "false") {
-    const { previewMockApiResource } = await import("./api-resource-mock");
-    signal?.throwIfAborted();
-    return previewMockApiResource(
-      input,
-      definition,
-      previous?.id,
-      apiValidationPayload(validation),
-    );
-  }
   const schema =
     input.schema_definition.length || (previous && changes.schema)
       ? apiResourceSchemaForSave(input.schema_definition, previous)
       : undefined;
   const renamed = apiResourceFieldNameChanges(input.schema_definition, schema);
+  const submittedDefinition = definition
+    ? apiResourceDefinitionForSchema(definition, renamed)
+    : undefined;
   const validationInput = apiValidationPayload(validation, renamed);
+  if (import.meta.env.VITE_USE_MOCK !== "false") {
+    const { previewMockApiResource } = await import("./api-resource-mock");
+    signal?.throwIfAborted();
+    return previewMockApiResource(
+      schema ? { ...input, schema_definition: schema } : input,
+      submittedDefinition,
+      previous?.id,
+      validationInput,
+    );
+  }
   const response = await http.post<ApiResourcePreview>(
     "/vega-backend/v1/resources/preview",
     {
       ...apiResourceDraftMetadata(input),
       ...(previous ? { id: previous.id } : {}),
-      ...(definition
-        ? { api_definition: apiResourceDefinitionForSchema(definition, renamed) }
-        : {}),
+      ...(submittedDefinition ? { api_definition: submittedDefinition } : {}),
       ...(schema ? { schema_definition: schema } : {}),
       ...(Object.keys(validationInput).length ? { api_validation: validationInput } : {}),
     },
@@ -280,6 +281,7 @@ export async function queryApiResource(
   const response = await http.post<ApiResourceResult>(
     `/vega-backend/v1/resources/${encodeURIComponent(id)}/data`,
     {
+      ...(query.ignore_local_index ? { ignore_local_index: true } : {}),
       ...(Object.hasOwn(query, "filter_condition")
         ? { filter_condition: query.filter_condition }
         : {}),

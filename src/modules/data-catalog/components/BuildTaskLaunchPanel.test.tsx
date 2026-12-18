@@ -160,6 +160,41 @@ describe("BuildTaskLaunchPanel", () => {
     expect(screen.queryByText("dataCatalog.build.executeIncrementalDescription")).toBeNull();
   });
 
+  it.each([
+    { category: "api" as const },
+    { category: "logical_view" as const, logicalType: "query" as const },
+    { category: "logical_view" as const, logicalType: "composite" as const },
+  ])("offers and submits only full builds for %j", async (target) => {
+    createBuildTaskMock.mockResolvedValue({ id: "build-1" });
+    render(
+      <BuildTaskLaunchPanel
+        active
+        onGoConfigure={vi.fn()}
+        onStarted={vi.fn()}
+        resource={{
+          ...resource,
+          ...target,
+          indexConfig: { primaryKeyFields: ["id"] },
+          schema: [{ name: "id", type: "integer" }],
+        }}
+      />,
+    );
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(
+      screen.getByRole("radio", { name: "dataCatalog.build.executeFullBuildLabel" }),
+    ).toBeChecked();
+    const start = screen.getByRole("button", { name: /dataCatalog.build.startBuild/ });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() =>
+      expect(createBuildTaskMock).toHaveBeenCalledWith({
+        mode: "batch",
+        resourceId: resource.id,
+        executeType: "full",
+      }),
+    );
+  });
+
   it("queues the selected incremental build using the existing request fields", async () => {
     const queuedTask = {
       id: "incremental-task",

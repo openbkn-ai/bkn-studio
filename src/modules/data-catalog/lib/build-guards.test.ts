@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
 
 import {
   buildKeyFieldValidators,
@@ -103,6 +104,27 @@ describe("build guards", () => {
 });
 
 describe("decimal build readiness", () => {
+  it.each([
+    ["9007199254740993", "2", true],
+    ["9223372036854775807", "308", true],
+    ["9223372036854775808", "2", false],
+    ["9007199254740993.0", "2", false],
+    ['"9007199254740993"', "2", false],
+    ["9007199254740993", "-2147483648", true],
+    ["9007199254740993", "-2147483649", false],
+    ["9007199254740993", "309", false],
+  ])("validates exact decimal precision %s and scale %s", (precision, scale, supported) => {
+    const field = {
+      name: "price",
+      type: "decimal",
+      attributes: {
+        precision: parsePrecisionPreservingJSON(precision, { preserveNumberLiterals: true }),
+        scale: parsePrecisionPreservingJSON(scale, { preserveNumberLiterals: true }),
+      },
+    };
+    expect(decimalBuildSchemaIssues({ schema: [field] })).toEqual(supported ? [] : [field]);
+  });
+
   it.each([
     "decimal(12,2)",
     "NUMERIC(38,0)",

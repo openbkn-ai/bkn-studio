@@ -241,7 +241,7 @@ describe("ResourceWorkspaceScene", () => {
   it.each([
     ["detail", ""],
     ["preview", "?tab=preview"],
-    ["index", ""],
+    ["index", "?tab=index"],
   ] as const)(
     "preserves the supported tab when redirecting an API %s link",
     async (tab, search) => {
@@ -880,8 +880,42 @@ describe("ResourceWorkspaceScene", () => {
     }
   });
 
-  it("keeps a view out of index tasks, including a direct index tab link", async () => {
-    getCatalogResourceMock.mockResolvedValue({ ...staleResource, category: "logical_view" });
+  it.each(["query", "composite"] as const)(
+    "loads index tasks for a %s view",
+    async (logicalType) => {
+      getCatalogResourceMock.mockResolvedValue({
+        ...staleResource,
+        category: "logical_view",
+        logicalType,
+      });
+      const onTabChange = vi.fn();
+
+      render(
+        <ResourceWorkspaceScene
+          indexView="tasks"
+          indexViewExplicit
+          onIndexViewChange={vi.fn()}
+          onTabChange={onTabChange}
+          resourceId={staleResource.id}
+          tab="index"
+        />,
+      );
+
+      expect(await screen.findByTestId("index-task-status-unavailable")).toHaveTextContent("false");
+      expect(listBuildTaskPageMock).toHaveBeenCalledWith(
+        { direction: "desc", limit: 1, resourceId: staleResource.id, sort: "create_time" },
+        { skipErrorToast: true },
+      );
+      expect(onTabChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a derived view out of index tasks, including a direct index tab link", async () => {
+    getCatalogResourceMock.mockResolvedValue({
+      ...staleResource,
+      category: "logical_view",
+      logicalType: "derived",
+    });
     const onTabChange = vi.fn();
 
     render(

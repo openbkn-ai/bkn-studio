@@ -76,6 +76,8 @@ export const dataCatalogEnUS = {
       editConfigLink: "Edit",
       launchConfigSummary:
         "Primary key {{primaryKey}} · incremental key {{incremental}} · vector {{embedding}} · full-text {{fulltext}} · model {{model}} · analyzer {{analyzer}}",
+      launchFullConfigSummary:
+        "Primary key {{primaryKey}} · vector {{embedding}} · full-text {{fulltext}} · model {{model}} · analyzer {{analyzer}}",
       viewConfig: "Configure index",
       viewTasks: "Index tasks",
       tasksUnavailableForDataset: "Dataset resources do not support index tasks yet.",
@@ -1089,6 +1091,8 @@ export const dataCatalogEnUS = {
       incrementalFieldsPlaceholder: "Select incremental key",
       primaryKeyFieldsHint:
         "Choose fields that uniquely identify a source row; composite keys follow tag order. Primary-key fields not covered by the incremental key are appended to the internal batch cursor.",
+      fullBuildPrimaryKeyFieldsHint:
+        "Choose fields that uniquely identify a source row. Composite keys follow tag order.",
       incrementalFieldsHint:
         "Choose fields that advance batch-build cursors; ensure they can be stably sorted in tag order. Missing primary-key fields are appended internally.",
       fieldFeatureConfig: "Field feature configuration",

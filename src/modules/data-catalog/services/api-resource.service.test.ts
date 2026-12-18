@@ -182,6 +182,43 @@ describe("API Resource service", () => {
     expect(put.mock.calls[0][1]).not.toHaveProperty("api_definition");
   });
 
+  it.each([
+    { type: "decimal", supportedTypes: [], hasDraftFeatures: true },
+    { type: "large_integer", supportedTypes: ["keyword"], hasDraftFeatures: true },
+    { type: "large_integer", supportedTypes: ["keyword"], hasDraftFeatures: false },
+    { type: "text", supportedTypes: ["keyword", "fulltext", "vector"], hasDraftFeatures: true },
+  ])(
+    "sends only supported features when changing an API field to $type (draft features: $hasDraftFeatures)",
+    async ({ type, supportedTypes, hasDraftFeatures }) => {
+      const original = saved();
+      const features = [
+        { name: "search_key", feature_type: "keyword", config: { ignore_above: 512 } },
+        { name: "search_text", feature_type: "fulltext", config: { analyzer: "standard" } },
+        { name: "semantic", feature_type: "vector", config: { embedding_model: "model-1" } },
+      ];
+      const field = { ...original.schema_definition[0], type: "string" };
+      const previous = { ...original, schema_definition: [{ ...field, features }] };
+      const draft = {
+        ...previous,
+        schema_definition: [{ ...field, type, ...(hasDraftFeatures ? { features } : {}) }],
+      };
+      const expected = [
+        {
+          ...field,
+          type,
+          features: features.filter(({ feature_type }) => supportedTypes.includes(feature_type)),
+        },
+      ];
+
+      await previewApiResource(draft, previous);
+      await saveApiResource(draft, previous);
+
+      expect(post.mock.calls[0][1]).toMatchObject({ schema_definition: expected });
+      expect(put.mock.calls[0][1]).toMatchObject({ schema_definition: expected });
+      expect(previous.schema_definition[0].features).toHaveLength(3);
+    },
+  );
+
   it("creates through the existing Resource API and propagates a failed candidate without a second request", async () => {
     const paging = { mode: "single" as const, limit: 10 };
     await expect(saveApiResource(saved(), undefined, { paging })).resolves.toBe("new");
@@ -292,6 +329,7 @@ describe("API Resource service", () => {
         filter_condition: filter,
         paging: { mode: "single", offset: 0, limit: 0 },
         need_total: true,
+        ignore_local_index: true,
         target: "forbidden",
         credentials: "forbidden",
       } as never,
@@ -303,6 +341,7 @@ describe("API Resource service", () => {
       filter_condition: filter,
       paging: { mode: "single", offset: 0, limit: 0 },
       need_total: true,
+      ignore_local_index: true,
     });
     expect(config).toMatchObject({ signal, headers: { "X-HTTP-Method-Override": "GET" } });
     expect(config.transformRequest(body)).toContain("1234567890.123456789");
