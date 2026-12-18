@@ -51,6 +51,7 @@ export const agentChatPart = {
         modelUnavailable: "模型服务暂时不可用，请稍后重试",
         modelRejected: "模型服务拒绝了这次请求，请检查模型配置或上下文长度",
         modelNoAnswer: "模型本次没有给出可用的答案，请重试",
+        unreadableStep: "这一步的结果不是合法的 JSON，无法读取，因此没有显示",
         withCause: "{{message}}：{{cause}}",
         failed: "智能问答执行失败，请重试",
         timeout: "智能问答执行超时，请缩小问题范围后重试",

@@ -256,6 +256,103 @@ describe("startExecution", () => {
     ).resolves.toBeNull();
   });
 
+  // openbkn-ee#1763: an order number the server wrote as Infinity made a query's whole
+  // tool_finished frame invalid JSON; it was dropped unseen and the run still ended
+  // "succeeded" with that step missing.
+  const BROKEN_STEP =
+    'event: tool_finished\ndata: {"tool_call_id": "call-\\"7\\"", "name": "run_cypher", "status": "succeeded",' +
+    ' "output": {"table": {"rows": [{"o": Infinity}]}}, "sequence": 3}\n\n';
+
+  async function run(body: string): Promise<{
+    terminal: Awaited<ReturnType<typeof startExecution>>;
+    events: ExecutionEvent[];
+    logged: unknown[][];
+  }> {
+    fetchMock.mockResolvedValue(streamResponse([body]));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const events: ExecutionEvent[] = [];
+    try {
+      const terminal = await startExecution({
+        base: "",
+        tokenProvider,
+        knId: "kn-1",
+        message: "问题",
+        clientRequestId: "req-1",
+        onEvent: (event) => events.push(event),
+      });
+      return { terminal, events, logged: error.mock.calls };
+    } finally {
+      error.mockRestore();
+    }
+  }
+
+  it("shows a tool result it cannot read as a failed call and logs it", async () => {
+    const { terminal, events, logged } = await run(
+      sse("meta", { run_id: "run-9", thread_id: "t", sequence: 1 }) +
+        sse("tool_started", {
+          tool_call_id: 'call-"7"',
+          name: "run_cypher",
+          input: {},
+          sequence: 2,
+        }) +
+        BROKEN_STEP +
+        sse("result", { content: { answer: "答" }, sequence: 4 }) +
+        sse("terminal", { status: "succeeded", sequence: 5 }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      "meta",
+      "tool_started",
+      "tool_finished",
+      "result",
+      "terminal",
+    ]);
+    expect(events[2]).toEqual({
+      type: "tool_finished",
+      id: 'call-"7"',
+      name: "run_cypher",
+      status: "failed",
+      output: undefined,
+      error: "这一步的结果不是合法的 JSON，无法读取，因此没有显示",
+      errorKind: "error",
+    });
+    expect(terminal?.status).toBe("succeeded");
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0][0])).toContain("bkn-agent run run-9: its tool_finished event");
+  });
+
+  it("reads the committed run when the result itself cannot be read", async () => {
+    const { terminal, events, logged } = await run(
+      sse("meta", { run_id: "run-9", thread_id: "t", sequence: 1 }) +
+        'event: result\ndata: {"content": {"answer": "答", "n": NaN}, "sequence": 2}\n\n' +
+        sse("terminal", { status: "succeeded", sequence: 3 }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual(["meta", "terminal"]);
+    // Null sends the caller to getExecution, as for a stream that dropped.
+    expect(terminal).toBeNull();
+    expect(logged).toHaveLength(1);
+  });
+
+  it("keeps a failed run's own terminal when its result cannot be read", async () => {
+    const { terminal } = await run(
+      'event: result\ndata: {"content": {"n": Infinity}}\n\n' +
+        sse("terminal", { status: "failed", error: { code: "BknAgent.Chat.Timeout" } }),
+    );
+
+    expect(terminal).toMatchObject({ status: "failed", code: "BknAgent.Chat.Timeout" });
+  });
+
+  it("only logs other events it cannot read", async () => {
+    const { terminal, events, logged } = await run(
+      "event: token\ndata: {not json\n\n" + sse("terminal", { status: "succeeded" }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual(["terminal"]);
+    expect(terminal?.status).toBe("succeeded");
+    expect(String(logged[0][0])).toContain("bkn-agent run (unknown): its token event");
+  });
+
   it("throws the server's localized envelope for a rejected request", async () => {
     fetchMock.mockResolvedValue(
       new Response(

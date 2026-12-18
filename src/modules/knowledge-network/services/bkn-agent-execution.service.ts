@@ -103,21 +103,29 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Maps one SSE frame to a typed event; unknown or malformed frames are ignored. */
-export function parseExecutionFrame(frame: string): ExecutionEvent | null {
+/** One SSE frame's event name and data text; null for a frame without data. */
+function frameParts(frame: string): { name: string; text: string } | null {
   let name = "message";
   const dataLines: string[] = [];
   for (const line of frame.split("\n")) {
     if (line.startsWith("event:")) name = line.slice(6).trim();
     else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
   }
-  if (dataLines.length === 0) return null;
-  let data: Record<string, unknown> | null;
+  return dataLines.length ? { name, text: dataLines.join("\n") } : null;
+}
+
+/** Maps one SSE frame to a typed event; unknown or malformed frames are ignored. */
+export function parseExecutionFrame(frame: string): ExecutionEvent | null {
+  const parts = frameParts(frame);
+  if (!parts) return null;
   try {
-    data = asRecord(JSON.parse(dataLines.join("\n")));
+    return eventOf(parts.name, asRecord(JSON.parse(parts.text)));
   } catch {
     return null;
   }
+}
+
+function eventOf(name: string, data: Record<string, unknown> | null): ExecutionEvent | null {
   if (!data) return null;
   switch (name) {
     case "meta":
@@ -179,6 +187,46 @@ export function parseExecutionFrame(frame: string): ExecutionEvent | null {
   }
 }
 
+/** A leading string field of an event's data, read from the raw text. */
+function leadingString(text: string, key: string): string | undefined {
+  const match = new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(text.slice(0, 2048));
+  if (!match) return undefined;
+  try {
+    return str(JSON.parse(match[1]));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A frame whose data is not JSON (a value the server wrote as `Infinity`, say) is not dropped
+ * unseen. It is logged; a lost tool result stands as a failed call, so the step shows it
+ * failed instead of vanishing; and a lost result sends the caller to the committed run.
+ */
+function unreadable(
+  name: string,
+  text: string,
+  error: unknown,
+  runId: string,
+): ExecutionEvent | null {
+  console.error(
+    `bkn-agent run ${runId || "(unknown)"}: its ${name} event (${text.length} characters) is not JSON and could not be read: ${
+      error instanceof Error ? error.message : String(error)
+    }`,
+  );
+  if (name !== "tool_finished") return null;
+  return {
+    type: "tool_finished",
+    // The server writes the call id and tool name first, ahead of any output that could break.
+    id: leadingString(text, "tool_call_id") ?? "",
+    name: leadingString(text, "name") ?? "",
+    status: "failed",
+    output: undefined,
+    error: i18n.t("knowledgeNetwork.agentChat.execution.errors.unreadableStep"),
+    errorKind: "error",
+  };
+}
+
 async function rejection(response: Response): Promise<BknAgentExecutionError> {
   const text = await response.text().catch(() => "");
   let envelope: Record<string, unknown> | null = null;
@@ -228,7 +276,8 @@ export type StartExecutionParams = {
 /**
  * Starts one execution and streams its events until the connection closes. Returns the
  * terminal event, or null when the stream ended without one (for example a dropped
- * connection); callers then read the committed state with getExecution.
+ * connection) or without a result it could read; callers then read the committed state
+ * with getExecution.
  */
 export async function startExecution(
   params: StartExecutionParams,
@@ -258,18 +307,31 @@ export async function startExecution(
   const decoder = new TextDecoder();
   let buffer = "";
   let terminal: Extract<ExecutionEvent, { type: "terminal" }> | null = null;
+  let runId = "";
+  let resultLost = false;
   for (;;) {
     const { done, value } = await reader.read();
     buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
     const frames = buffer.split("\n\n");
     buffer = done ? "" : (frames.pop() ?? "");
     for (const frame of frames) {
-      const event = parseExecutionFrame(frame);
+      const parts = frameParts(frame);
+      if (!parts) continue;
+      let event: ExecutionEvent | null;
+      try {
+        event = eventOf(parts.name, asRecord(JSON.parse(parts.text)));
+      } catch (error) {
+        resultLost ||= parts.name === "result";
+        event = unreadable(parts.name, parts.text, error, runId);
+      }
       if (!event) continue;
+      if (event.type === "meta") runId = event.runId;
       if (event.type === "terminal") terminal = event;
       params.onEvent(event);
     }
-    if (done) return terminal;
+    // A run that succeeded but whose result could not be read ends as if the stream had
+    // dropped: the caller reads the committed result instead of going without one.
+    if (done) return resultLost && terminal?.status === "succeeded" ? null : terminal;
   }
 }
 
