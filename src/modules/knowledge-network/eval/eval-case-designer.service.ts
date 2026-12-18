@@ -12,6 +12,7 @@ import { REGRESSION_SUITE_TAG } from "./types";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import {
   EVAL_ASSISTANT_AGENT_ID,
+  getExecution,
   newClientRequestId,
   startExecution,
 } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
@@ -576,6 +577,7 @@ export async function runEvalAssistant(
   let answer = "";
   let structured: unknown;
   let threadId = params.threadId;
+  let runId = "";
   const readOnlyContext =
     params.workspace.repairContext || params.actionInput
       ? { context: { purpose: "eval_root_cause" as const } }
@@ -593,7 +595,10 @@ export async function runEvalAssistant(
     threadId: params.threadId,
     signal: params.signal,
     onEvent: (event) => {
-      if (event.type === "meta" && event.threadId) threadId = event.threadId;
+      if (event.type === "meta") {
+        runId = event.runId;
+        if (event.threadId) threadId = event.threadId;
+      }
       if (event.type === "token") params.onText?.(event.content);
       if (event.type === "result") {
         answer = event.answer;
@@ -601,8 +606,24 @@ export async function runEvalAssistant(
       }
     },
   });
-  if (terminal?.status !== "succeeded") {
-    throw new Error(terminal?.detail || assistantText("incomplete"));
+  let succeeded = terminal?.status === "succeeded";
+  let detail = terminal?.detail;
+  if (!terminal && runId) {
+    // The stream ended without its terminal or lost its result; the committed run has both.
+    const committed = await getExecution({
+      base: params.base,
+      tokenProvider: params.tokenProvider,
+      runId,
+    }).catch(() => null);
+    succeeded = committed?.status === "succeeded";
+    detail = committed?.error?.detail;
+    if (succeeded) {
+      answer = committed?.result?.answer ?? "";
+      structured = committed?.result ?? undefined;
+    }
+  }
+  if (!succeeded) {
+    throw new Error(detail || assistantText("incomplete"));
   }
   if (params.workspace.repairContext) {
     let candidate = record(record(structured)?.repair ?? structured);

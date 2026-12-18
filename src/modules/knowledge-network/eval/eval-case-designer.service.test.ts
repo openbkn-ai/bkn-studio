@@ -13,13 +13,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type ExecutionModule =
   typeof import("@/modules/knowledge-network/services/bkn-agent-execution.service");
 
-const { startExecution } = vi.hoisted(() => ({
+const { startExecution, getExecution } = vi.hoisted(() => ({
   startExecution: vi.fn<ExecutionModule["startExecution"]>(),
+  getExecution: vi.fn<ExecutionModule["getExecution"]>(),
 }));
 
 vi.mock(
   "@/modules/knowledge-network/services/bkn-agent-execution.service",
-  async (importOriginal) => ({ ...(await importOriginal<ExecutionModule>()), startExecution }),
+  async (importOriginal) => ({
+    ...(await importOriginal<ExecutionModule>()),
+    startExecution,
+    getExecution,
+  }),
 );
 
 import {
@@ -174,6 +179,63 @@ it("uses a valid proposal from answer text when result metadata is unrelated", a
   expect(result.proposal?.suggestions).toEqual([
     expect.objectContaining({ resource_key: "objectType:order", rule_id: "object-definition" }),
   ]);
+});
+
+const lostResult = (params: Parameters<ExecutionModule["startExecution"]>[0]) => {
+  // The run started, then the stream ended without a readable result and terminal.
+  params.onEvent?.({ type: "meta", runId: "run-1", threadId: "thread-1" });
+  return Promise.resolve(null);
+};
+
+it("reads the committed run when the stream loses the result", async () => {
+  startExecution.mockImplementationOnce(lostResult);
+  getExecution.mockResolvedValueOnce({
+    run_id: "run-1",
+    thread_id: "thread-1",
+    status: "succeeded",
+    result: {
+      answer:
+        '{"kind":"eval_case_recommendation","summary":"检查订单","suggestions":[{"resource_key":"objectType:order","rule_id":"object-definition","reason":"订单是核心对象","confidence":"high"}]}',
+    },
+  });
+
+  const result = await runEvalAssistant({
+    base: "https://example.test",
+    tokenProvider: { getToken: () => "token", refresh: () => Promise.resolve("token") },
+    knId: "network-1",
+    goal: "为订单生成用例",
+    resources,
+    rules,
+    workspace: { activeSection: "测试集管理" },
+  });
+
+  expect(getExecution).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-1" }));
+  expect(result.threadId).toBe("thread-1");
+  expect(result.proposal?.suggestions).toEqual([
+    expect.objectContaining({ resource_key: "objectType:order", rule_id: "object-definition" }),
+  ]);
+});
+
+it("reports a committed run that failed after the stream ended", async () => {
+  startExecution.mockImplementationOnce(lostResult);
+  getExecution.mockResolvedValueOnce({
+    run_id: "run-1",
+    thread_id: "thread-1",
+    status: "failed",
+    error: { code: "model_timeout", detail: "模型响应超时" },
+  });
+
+  await expect(
+    runEvalAssistant({
+      base: "https://example.test",
+      tokenProvider: { getToken: () => "token", refresh: () => Promise.resolve("token") },
+      knId: "network-1",
+      goal: "为订单生成用例",
+      resources,
+      rules,
+      workspace: { activeSection: "测试集管理" },
+    }),
+  ).rejects.toThrow("模型响应超时");
 });
 
 it.each([
