@@ -15,12 +15,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatches, useNavigate } from "react-router-dom";
 
+import { useRuntimeConfig } from "@/framework/context/use-runtime-config";
 import { EditionBadge } from "@/framework/entitlement/EditionBadge";
 import { isCommunityBuild } from "@/framework/entitlement/types";
-import { useEntitlement } from "@/framework/entitlement/use-entitlement";
+import { useEntitlement, useEntitlementContext } from "@/framework/entitlement/use-entitlement";
+import { extensionAccountSections, extensionCapabilityReady } from "@/framework/extension/registry";
 
+import { accountReturnPath, isAccountPath } from "@/app/shell/account-return";
 import { consoleNavigation, findConsoleNavItemByPath } from "@/app/shell/console-navigation";
 import { shouldAlwaysShowEditionBadge } from "@/app/shell/navigation/edition-badge";
+import type { ConsoleNavItem } from "@/app/shell/navigation/types";
 import { useConsoleNavigation } from "@/app/shell/navigation/use-console-navigation";
 import type { AppRouteHandle } from "@/app/shell/route-meta";
 import { accountSideNavigation } from "@/modules/account/navigation";
@@ -38,30 +42,45 @@ type SideNavProps = {
 export function SideNav({ collapsed, onToggleCollapsed }: SideNavProps) {
   const { t } = useTranslation();
   const entitlement = useEntitlement();
+  const { snapshot } = useEntitlementContext();
+  const { currentUser } = useRuntimeConfig();
   const consoleNavigationItems = useConsoleNavigation();
   const location = useLocation();
   const matches = useMatches();
   const navigate = useNavigate();
   const routeHandle = matches[matches.length - 1]?.handle as AppRouteHandle | undefined;
   const routeMenuKey = routeHandle?.console?.menuKey;
-  const isAccountRoute = location.pathname.startsWith("/account");
+  const isAccountRoute = isAccountPath(location.pathname);
 
-  const navigationItems = useMemo(
-    () =>
-      isAccountRoute
-        ? accountSideNavigation.filter(
-            (item) => !isCommunityBuild(entitlement) || item.key !== "account-permission-requests",
-          )
-        : consoleNavigationItems,
-    [consoleNavigationItems, entitlement, isAccountRoute],
+  const accountItems = useMemo<ConsoleNavItem[]>(
+    () => [
+      ...accountSideNavigation.filter(
+        (item) => !isCommunityBuild(entitlement) || item.key !== "account-permission-requests",
+      ),
+      ...extensionAccountSections()
+        .filter(
+          (section) =>
+            extensionCapabilityReady(section.capability, snapshot) &&
+            (!section.visible || section.visible(currentUser)),
+        )
+        .map((section) => ({
+          icon: section.icon,
+          key: section.key,
+          labelKey: section.labelKey,
+          path: `/account/${section.id}`,
+        })),
+    ],
+    [currentUser, entitlement, snapshot],
   );
+
+  const navigationItems = isAccountRoute ? accountItems : consoleNavigationItems;
 
   const selectedItem = useMemo(
     () =>
       isAccountRoute
-        ? findSelectedAccountItem(location.pathname)
+        ? findSelectedAccountItem(accountItems, location.pathname)
         : findSelectedItem(routeMenuKey, location.pathname),
-    [isAccountRoute, location.pathname, routeMenuKey],
+    [accountItems, isAccountRoute, location.pathname, routeMenuKey],
   );
 
   const [expandedKeys, setExpandedKeys] = useState<string[]>(() =>
@@ -91,17 +110,15 @@ export function SideNav({ collapsed, onToggleCollapsed }: SideNavProps) {
           <>
             <button
               className="console-sidenav-return"
-              onClick={() => void navigate("/home")}
-              title={t("account.navigation.backToWorkspace")}
+              onClick={() => void navigate(accountReturnPath())}
+              title={t("account.navigation.back")}
               type="button"
             >
               <span className="console-sidenav-icon" aria-hidden>
                 <LeftOutlined />
               </span>
               {!collapsed ? (
-                <span className="console-sidenav-label">
-                  {t("account.navigation.backToWorkspace")}
-                </span>
+                <span className="console-sidenav-label">{t("account.navigation.back")}</span>
               ) : null}
             </button>
           </>
@@ -291,8 +308,11 @@ export function SideNav({ collapsed, onToggleCollapsed }: SideNavProps) {
   );
 }
 
-function findSelectedAccountItem(pathname: string): SelectedItem | undefined {
-  const matched = accountSideNavigation
+function findSelectedAccountItem(
+  items: ConsoleNavItem[],
+  pathname: string,
+): SelectedItem | undefined {
+  const matched = items
     .filter((item) => item.path && pathname.startsWith(item.path))
     .sort((left, right) => (right.path?.length ?? 0) - (left.path?.length ?? 0))[0];
 

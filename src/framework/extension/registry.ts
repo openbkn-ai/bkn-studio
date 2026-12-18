@@ -9,11 +9,17 @@ import i18n from "i18next";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import type { RouteObject } from "react-router-dom";
 
+import { capabilityState } from "@/framework/entitlement/capability-state";
 import { RequireCapability } from "@/framework/entitlement/RequireCapability";
 import { RequireEdition } from "@/framework/entitlement/RequireEdition";
+import type { EntitlementView } from "@/framework/entitlement/types";
+import { capabilitySatisfied } from "@/framework/entitlement/upgrade-reason";
 import type { StudioSlots } from "@/framework/extension/slots";
-import type { SupportedLocale } from "@/framework/runtime/types";
-import { capabilityMinEdition } from "@/modules/subscription/capability-catalog";
+import type { RuntimeUser, SupportedLocale } from "@/framework/runtime/types";
+import {
+  capabilityMinEdition,
+  capabilityReportedByEndpoint,
+} from "@/modules/subscription/capability-catalog";
 
 /**
  * What another build adds to Studio without this repository knowing about it: routes, the
@@ -87,6 +93,20 @@ export type StudioExtension = {
    * the instances selected on screen.
    */
   instanceHandOvers?: InstanceHandOver[];
+  /**
+   * Where the app root sends the signed-in user, or undefined to leave it to Studio (the home
+   * page). Asked only while the licence covers the extension's capability; the first extension
+   * that answers wins. The page it names receives `{ fromLanding: true }` as location state (see
+   * cameFromLanding), so it can tell a landing from a link someone followed.
+   */
+  landingPath?: (user: RuntimeUser) => string | undefined;
+  /**
+   * Buttons in the shell's top bar, before the bell. Shown only while the licence covers the
+   * extension's capability; a page that renders the top bar with its own actions replaces them.
+   */
+  topBarActions?: ComponentType[];
+  /** Sections of the personal centre, listed in its sidebar after the built-in ones. */
+  accountSections?: AccountSectionEntry[];
   /** Copy merged into the translation resources, by locale. */
   locales?: Partial<Record<SupportedLocale, Record<string, unknown>>>;
   /**
@@ -216,6 +236,58 @@ export type InstanceHandOver = {
   url: (pageUrl: string, instanceIds: string[], objectTypeIds: string[]) => string;
 };
 
+/**
+ * A section of the personal centre at `/account/<id>`. Studio routes it inside the shell behind
+ * the extension's capability and frames the component with the section's title and description,
+ * like the built-in sections.
+ */
+export type AccountSectionEntry = {
+  /** Unique within the build; also the last segment of the path. */
+  id: string;
+  icon?: ReactNode;
+  /** Translation key of the sidebar entry and the section title. */
+  labelKey: string;
+  /** Translation key of the line under the title. */
+  descriptionKey: string;
+  component: ComponentType;
+  /**
+   * Whether the signed-in user has the section; absent means everyone. A user without it is
+   * not offered the entry, and opening its path goes to the profile instead.
+   */
+  visible?: (user: RuntimeUser) => boolean;
+};
+
+/** Location state of the page the app root lands on through an extension's landingPath. */
+export const LANDING_STATE = { fromLanding: true } as const;
+
+/** Whether the page was opened by the app root's landing rather than a link. */
+export function cameFromLanding(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as { fromLanding?: unknown }).fromLanding === true
+  );
+}
+
+/**
+ * Whether the licence covers an extension's capability, by the rule its routes are guarded by
+ * (see gated): the edition catalog's for a capability it knows, else the capability list's.
+ */
+export function extensionCapabilityReady(
+  capability: string,
+  snapshot: EntitlementView | null,
+): boolean {
+  const minEdition = capabilityMinEdition(capability);
+  return minEdition
+    ? capabilitySatisfied(
+        capability,
+        snapshot,
+        minEdition,
+        capabilityReportedByEndpoint(capability),
+      )
+    : capabilityState(capability, snapshot) === "available";
+}
+
 /** The most instances a hand-over takes right now. */
 export function handOverLimit(handOver: InstanceHandOver): number {
   return typeof handOver.maxInstances === "function"
@@ -299,6 +371,57 @@ export function extensionActionExecutionGate() {
 
 export function extensionActionControlSummary() {
   return installed.find((extension) => extension.actionControlSummary)?.actionControlSummary;
+}
+
+/** The extensions that choose where the app root lands, in registration order. */
+export function extensionLandings(): {
+  capability: string;
+  landingPath: (user: RuntimeUser) => string | undefined;
+}[] {
+  return installed.flatMap((extension) =>
+    extension.landingPath
+      ? [{ capability: extension.capability, landingPath: extension.landingPath }]
+      : [],
+  );
+}
+
+export function extensionTopBarActions(): {
+  capability: string;
+  component: ComponentType;
+  key: string;
+}[] {
+  return installed.flatMap((extension) =>
+    (extension.topBarActions ?? []).map((component, index) => ({
+      capability: extension.capability,
+      component,
+      key: `${extension.id}:${index}`,
+    })),
+  );
+}
+
+export function extensionAccountSections(): (AccountSectionEntry & {
+  capability: string;
+  key: string;
+})[] {
+  return installed.flatMap((extension) =>
+    (extension.accountSections ?? []).map((section) => ({
+      ...section,
+      capability: extension.capability,
+      key: `${extension.id}:${section.id}`,
+    })),
+  );
+}
+
+/**
+ * The routes of the personal-centre sections extensions registered. `toRoute` makes the route
+ * from a section; each is gated by its extension's capability.
+ */
+export function extensionAccountSectionRoutes(
+  toRoute: (section: AccountSectionEntry) => RouteObject,
+): RouteObject[] {
+  return installed.flatMap((extension) =>
+    gated(extension, (extension.accountSections ?? []).map(toRoute)),
+  );
 }
 
 const installed: StudioExtension[] = [];

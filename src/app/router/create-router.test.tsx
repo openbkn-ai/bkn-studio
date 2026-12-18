@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { createMemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_APP_ENTRY_PATH } from "@/app/router/app-paths";
@@ -31,6 +32,32 @@ describe("createAppRouter", () => {
     expect(shell?.children?.some((route) => route.path === "demo-shell")).toBe(true);
     // The catch-all stays last so an extension route is not shadowed by the 404 page.
     expect(shell?.children?.at(-1)?.path).toBe("*");
+  });
+
+  it("lands the app root outside the shell, and the module pages inside it", () => {
+    const routes = createAppRouter().routes;
+    const matched = (path: string) =>
+      createMemoryRouter(routes, { initialEntries: [path] }).state.matches.map(
+        (match) => match.route,
+      );
+
+    expect(matched("/")).toHaveLength(1);
+    expect(matched("/")[0]?.index).toBe(true);
+    expect(matched("/home")[0]?.path).toBe(DEFAULT_APP_ENTRY_PATH);
+  });
+
+  it("routes an extension's personal-centre section inside the shell", () => {
+    registerExtension({
+      accountSections: [
+        { component: () => null, descriptionKey: "d", id: "preferences", labelKey: "l" },
+      ],
+      capability: "demo_capability",
+      id: "demo",
+    });
+
+    const shell = createAppRouter().routes.find((route) => route.path === DEFAULT_APP_ENTRY_PATH);
+
+    expect(shell?.children?.some((route) => route.path === "account/preferences")).toBe(true);
   });
 
   it("routes a sidebar entry's workspace page beside the standalone routes", () => {
