@@ -616,13 +616,14 @@ describe("IndexConfigFormPanel", () => {
   it("uses the form's resource version when another index configuration has been saved", async () => {
     const opened: CatalogResource = {
       ...resource,
-      category: "api",
       expectedUpdateTime: 100,
       indexConfig: { defaultKeywordIgnoreAbove: 256 },
     };
-    const concurrent = {
+    const concurrent: CatalogResource = {
       ...opened,
       expectedUpdateTime: 101,
+      localIndexName: "orders-v2",
+      localIndexStatus: "available",
       indexConfig: { defaultKeywordIgnoreAbove: 1024 },
     };
     getCatalogResourceMock.mockResolvedValue(concurrent);
@@ -647,8 +648,113 @@ describe("IndexConfigFormPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
 
     expect(await screen.findByText("dataCatalog.build.resourceUpdateConflict")).toBeVisible();
+    expect(updateCatalogResourceMock).toHaveBeenCalledOnce();
     const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
     expect(payload.expectedUpdateTime).toBe(opened.expectedUpdateTime);
+  });
+
+  it.each(["first build", "rebuild", "second conflict", "query view"] as const)(
+    "retries a save with the new resource version after an index publication (%s)",
+    async (publication) => {
+      const opened: CatalogResource = {
+        ...resource,
+        expectedUpdateTime: 100,
+        indexConfig: { defaultKeywordIgnoreAbove: 256 },
+        ...(publication === "rebuild"
+          ? { localIndexName: "orders-v1", localIndexStatus: "available" }
+          : {}),
+        ...(publication === "query view"
+          ? {
+              category: "logical_view",
+              logicalType: "query",
+              logicalViewDefinition: { queryFormat: "sql", query: "SELECT title FROM {{orders}}" },
+            }
+          : {}),
+      };
+      const published: CatalogResource = {
+        ...opened,
+        expectedUpdateTime: 101,
+        updateTime: "2026-08-11T00:00:01Z",
+        localIndexName: "orders-v2",
+        localIndexStatus: "available",
+      };
+      const conflict = new AxiosError("Changed resource", undefined, undefined, undefined, {
+        config: { headers: new AxiosHeaders() },
+        data: { error_code: "VegaBackend.Resource.UpdateConflict" },
+        headers: new AxiosHeaders(),
+        status: 409,
+        statusText: "Conflict",
+      });
+      getCatalogResourceMock.mockResolvedValue(published);
+      updateCatalogResourceMock
+        .mockRejectedValueOnce(conflict)
+        .mockImplementation((_id: string, input: ResourceUpdateInput) =>
+          publication === "second conflict"
+            ? Promise.reject(conflict)
+            : Promise.resolve({
+                ...published,
+                expectedUpdateTime: 102,
+                indexConfig: input.indexConfig,
+              }),
+        );
+      const onSaved = vi.fn();
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active canViewTasks={false} onSaved={onSaved} resource={opened} />
+        </MemoryRouter>,
+      );
+
+      const limit = screen.getByRole("spinbutton");
+      fireEvent.change(limit, { target: { value: "512" } });
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+
+      if (publication === "second conflict") {
+        expect(await screen.findByText("dataCatalog.build.resourceUpdateConflict")).toBeVisible();
+        expect(onSaved).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+        expect(messageErrorMock).not.toHaveBeenCalled();
+      }
+      expect(getCatalogResourceMock).toHaveBeenCalledExactlyOnceWith(opened.id);
+      expect(updateCatalogResourceMock).toHaveBeenCalledTimes(2);
+      const [[, initial], [, retry]] = updateCatalogResourceMock.mock.calls as [
+        string,
+        ResourceUpdateInput,
+      ][];
+      expect(initial.expectedUpdateTime).toBe(100);
+      expect(retry).toEqual({ ...initial, expectedUpdateTime: 101 });
+      expect(retry.indexConfig?.defaultKeywordIgnoreAbove).toBe(512);
+      expect(limit).toHaveValue(512);
+    },
+  );
+
+  it("keeps native index field configuration editable with its saved build keys hidden", async () => {
+    const nativeIndex: CatalogResource = {
+      ...resource,
+      category: "index",
+      indexConfig: { primaryKeyFields: ["title"], incrementalFields: ["updated_at"] },
+    };
+    updateCatalogResourceMock.mockResolvedValue(nativeIndex);
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active resource={nativeIndex} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("dataCatalog.build.rolePrimaryKey")).toBeNull();
+    expect(screen.queryByText("dataCatalog.build.roleIncrementalKey")).toBeNull();
+    expect(screen.queryByText("dataCatalog.build.configCanBuild")).toBeNull();
+    expect(listBuildTaskPageMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.indexConfig).toMatchObject({
+      defaultKeywordIgnoreAbove: 512,
+      primaryKeyFields: ["title"],
+      incrementalFields: ["updated_at"],
+    });
   });
 
   it("uses the new resource version after successfully saving the form", async () => {

@@ -6,6 +6,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AxiosError, AxiosHeaders } from "axios";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
@@ -13,6 +14,7 @@ import { mockApiResourceFixtures } from "../services/api-resource-mock-data";
 import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
 import { findMockCatalog } from "@/shared/catalog/catalog-mock";
 import type { ApiResource, ApiResourceResult } from "../types/api-resource";
+import type { ResourceUpdateInput } from "../types/data-catalog";
 import { ApiResourceWorkspaceView } from "./ApiResourceWorkspaceView";
 
 const { get, query, update, ordinaryPreview, message, translate } = vi.hoisted(() => ({
@@ -47,6 +49,10 @@ vi.mock("@/framework/entitlement/use-entitlement", () => ({
 vi.mock("../services/api-resource.service", () => ({
   getApiResource: get,
   queryApiResource: query,
+}));
+vi.mock("../services/build-task.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/build-task.service")>()),
+  listBuildTaskPage: vi.fn().mockResolvedValue({ items: [], total: 0 }),
 }));
 vi.mock("@/modules/data-catalog/services/resource.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/resource.service")>()),
@@ -258,6 +264,51 @@ describe("API Resource table-style workspace", () => {
     });
     await waitFor(() => expect(query).toHaveBeenCalledOnce());
   });
+
+  it.each([false, true])(
+    "checks the API definition before retrying a save after publication (changed: %s)",
+    async (definitionChanged) => {
+      const latest: ApiResource = {
+        ...resource,
+        index_name: "idx-api-orders",
+        local_status: "available",
+        update_time: resource.update_time + 1,
+        api_definition: definitionChanged
+          ? { ...resource.api_definition, paging_rule: { mode: "offset", default_limit: 5 } }
+          : resource.api_definition,
+      };
+      get.mockResolvedValue(latest);
+      update.mockRejectedValueOnce(
+        new AxiosError("Changed resource", undefined, undefined, undefined, {
+          config: { headers: new AxiosHeaders() },
+          data: { error_code: "VegaBackend.Resource.UpdateConflict" },
+          headers: new AxiosHeaders(),
+          status: 409,
+          statusText: "Conflict",
+        }),
+      );
+      if (!definitionChanged) update.mockResolvedValueOnce(null);
+      const onRefresh = vi.fn().mockResolvedValue(undefined);
+      show(resource, true, vi.fn(), vi.fn(), onRefresh);
+      fireEvent.click(screen.getByRole("tab", { name: key("tabIndex") }));
+      const save = await screen.findByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
+      fireEvent.click(save);
+
+      if (definitionChanged) {
+        expect(await screen.findByText("dataCatalog.build.resourceUpdateConflict")).toBeVisible();
+        expect(update).toHaveBeenCalledOnce();
+      } else {
+        await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce());
+        expect(update).toHaveBeenCalledTimes(2);
+        const [, retry] = update.mock.calls[1] as [string, ResourceUpdateInput];
+        expect(retry.expectedUpdateTime).toBe(latest.update_time);
+        expect(retry.indexConfig?.defaultKeywordIgnoreAbove).toBe(512);
+      }
+      expect(get).toHaveBeenCalledExactlyOnceWith(resource.id);
+    },
+  );
 
   it.each(["before", "after"] as const)(
     "refreshes from the first page when an index publishes %s the preview request",

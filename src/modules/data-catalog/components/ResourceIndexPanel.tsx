@@ -25,7 +25,10 @@ import { BuildStatusTag } from "@/modules/data-catalog/components/BuildStatusTag
 import { BuildTaskDetailDrawer } from "@/modules/data-catalog/components/BuildTaskDetailDrawer";
 import { BuildSchedulePanel } from "@/modules/data-catalog/components/BuildSchedulePanel";
 import { BuildTaskLaunchPanel } from "@/modules/data-catalog/components/BuildTaskLaunchPanel";
-import { IndexConfigFormPanel } from "@/modules/data-catalog/components/IndexConfigFormPanel";
+import {
+  IndexConfigFormPanel,
+  type IndexConfigFormPanelProps,
+} from "@/modules/data-catalog/components/IndexConfigFormPanel";
 import {
   TaskManagementToolbar,
   type TaskFilterValues,
@@ -76,6 +79,7 @@ export type { ResourceIndexView };
 type ResourceIndexPanelProps = {
   active: boolean;
   catalog: CatalogRecord | null;
+  getPublishedIndexVersion?: IndexConfigFormPanelProps["getPublishedIndexVersion"];
   /** When false, panel opens the configuration view once after resource loads. */
   indexViewExplicit?: boolean;
   indexView: ResourceIndexView;
@@ -188,6 +192,7 @@ function renderBuildFailureAlert(task: BuildTask, language: string, rawErrorLabe
 export function ResourceIndexPanel({
   active,
   catalog,
+  getPublishedIndexVersion,
   indexView,
   indexViewExplicit = false,
   onIndexViewChange,
@@ -636,6 +641,7 @@ export function ResourceIndexPanel({
           <IndexConfigFormPanel
             active={active && indexView === "config"}
             canViewTasks={canViewTasks}
+            getPublishedIndexVersion={getPublishedIndexVersion}
             hideBuildControls={configReadOnly}
             onSaved={onRefresh}
             readOnly={configReadOnly}

@@ -277,6 +277,16 @@ export function ApiResourceWorkspaceView({
                 <ResourceIndexPanel
                   active={tab === "index"}
                   catalog={catalog}
+                  getPublishedIndexVersion={async (current) => {
+                    if (
+                      current.id !== resource.id ||
+                      current.expectedUpdateTime !== resource.update_time
+                    ) {
+                      return;
+                    }
+                    const latest = await getApiResource(current.id);
+                    return isIndexPublication(resource, latest) ? latest.update_time : undefined;
+                  }}
                   indexView={requestedIndexView ?? localIndexView}
                   indexViewExplicit={indexViewExplicit}
                   onIndexViewChange={onIndexViewChange ?? setLocalIndexView}

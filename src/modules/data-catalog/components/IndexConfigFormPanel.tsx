@@ -17,22 +17,28 @@ import {
   extractRequestErrorMessage,
   type RequestErrorDetails,
 } from "@/framework/request/error-message";
+import { canonicalNumberLiteralJSON } from "@/framework/request/precision-safe-json";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { RequestErrorAlert } from "@/framework/ui/common/RequestErrorAlert";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { FieldIdentity } from "@/modules/data-catalog/components/FieldIdentity";
+import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
 import { listBuildTaskPage } from "@/modules/data-catalog/services/build-task.service";
 import {
   loadAnalyzerCapabilities,
   findUnavailableAnalyzers,
   type AnalyzerCapabilitiesLoadState,
 } from "@/modules/data-catalog/utils/analyzer-capabilities";
-import { updateCatalogResource } from "@/modules/data-catalog/services/resource.service";
+import {
+  getCatalogResource,
+  updateCatalogResource,
+} from "@/modules/data-catalog/services/resource.service";
 import type {
   BuildTask,
   CatalogResource,
   EmbeddingModelOption,
   ResourceSchemaField,
+  ResourceUpdateInput,
 } from "@/modules/data-catalog/types/data-catalog";
 import {
   applyIndexFormToSchema,
@@ -62,6 +68,7 @@ export type IndexConfigFormPanelProps = {
   active: boolean;
   canViewTasks?: boolean;
   hideBuildControls?: boolean;
+  getPublishedIndexVersion?: (current: CatalogResource) => Promise<number | undefined>;
   onSaved?: () => Promise<void> | void;
   readOnly?: boolean;
   resource: CatalogResource;
@@ -123,10 +130,40 @@ function coerceFeatureDraftRecord(
   );
 }
 
+async function getCatalogPublishedIndexVersion(current: CatalogResource) {
+  const latest = await getCatalogResource(current.id);
+  if (
+    !latest ||
+    latest.expectedUpdateTime <= current.expectedUpdateTime ||
+    !latest.localIndexName ||
+    !isLocalIndexReadable(latest.localIndexStatus) ||
+    (latest.localIndexName === current.localIndexName &&
+      isLocalIndexReadable(current.localIndexStatus))
+  ) {
+    return;
+  }
+
+  const beforePublication = {
+    ...latest,
+    expectedUpdateTime: current.expectedUpdateTime,
+    updateTime: current.updateTime,
+    localIndexName: current.localIndexName,
+    localIndexStatus: current.localIndexStatus,
+    operations: latest.operations?.slice().sort(),
+  };
+  if (
+    canonicalNumberLiteralJSON(beforePublication) ===
+    canonicalNumberLiteralJSON({ ...current, operations: current.operations?.slice().sort() })
+  ) {
+    return latest.expectedUpdateTime;
+  }
+}
+
 export function IndexConfigFormPanel({
   active,
-  canViewTasks = true,
+  canViewTasks: canViewBuildTasks = true,
   hideBuildControls = false,
+  getPublishedIndexVersion,
   onSaved,
   readOnly = false,
   resource,
@@ -146,10 +183,9 @@ export function IndexConfigFormPanel({
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [primaryKeyFields, setPrimaryKeyFields] = useState<string[]>([]);
   const [incrementalFields, setIncrementalFields] = useState<string[]>([]);
-  const supportsBuild = resource.category !== "dataset";
-  const supportsIncrementalKey =
-    supportsBuild &&
-    (!supportsIndexBuild(resource, "full") || supportsIndexBuild(resource, "incremental"));
+  const supportsBuild = supportsIndexBuild(resource, "full");
+  const supportsIncrementalKey = supportsIndexBuild(resource, "incremental");
+  const canViewTasks = supportsBuild && canViewBuildTasks;
   const [fieldEmbeddingModelGroups, setFieldEmbeddingModelGroups] = useState<
     Record<string, ResourceFeatureDraft[]>
   >({});
@@ -703,31 +739,55 @@ export function IndexConfigFormPanel({
         fulltextFields,
         fulltextAnalyzer: defaultFulltextAnalyzer,
       });
+      const savedIndexKeys = detail.category === "index" ? detail.indexConfig : undefined;
       const nextIndexConfig = {
         ...indexConfig,
-        ...(!supportsBuild ? { primaryKeyFields: undefined } : {}),
-        ...(!supportsIncrementalKey ? { incrementalFields: undefined } : {}),
+        primaryKeyFields: supportsBuild
+          ? indexConfig.primaryKeyFields
+          : savedIndexKeys?.primaryKeyFields,
+        incrementalFields: supportsIncrementalKey
+          ? indexConfig.incrementalFields
+          : savedIndexKeys?.incrementalFields,
       };
       const definition = detail.logicalViewDefinition;
 
-      const saved = await updateCatalogResource(
-        detail.id,
-        {
-          catalogId: detail.catalogId,
-          category: detail.category,
-          description: detail.description,
-          enabled: detail.enabled ?? true,
-          expectedUpdateTime: detail.expectedUpdateTime,
-          name: detail.name,
-          tags: detail.tags ?? [],
-          sourceIdentifier: detail.sourceIdentifier,
-          schema: nextSchema,
-          indexConfig: nextIndexConfig,
-          ...(definition && detail.category === "logical_view" && supportsIndexBuild(detail, "full")
-            ? { logicalViewDefinition: definition }
-            : {}),
+      const input: ResourceUpdateInput = {
+        catalogId: detail.catalogId,
+        category: detail.category,
+        description: detail.description,
+        enabled: detail.enabled ?? true,
+        expectedUpdateTime: detail.expectedUpdateTime,
+        name: detail.name,
+        tags: detail.tags ?? [],
+        sourceIdentifier: detail.sourceIdentifier,
+        schema: nextSchema,
+        indexConfig: nextIndexConfig,
+        ...(definition && detail.category === "logical_view" && supportsIndexBuild(detail, "full")
+          ? { logicalViewDefinition: definition }
+          : {}),
+      };
+      const loadPublishedVersion =
+        detail.category === "api" ? getPublishedIndexVersion : getCatalogPublishedIndexVersion;
+      const saved = await updateCatalogResource(detail.id, input, { skipErrorToast: true }).catch(
+        async (error: unknown) => {
+          if (
+            !loadPublishedVersion ||
+            !supportsIndexBuild(detail, "full") ||
+            extractRequestStatus(error) !== 409 ||
+            extractRequestErrorDetails(error).code !== "VegaBackend.Resource.UpdateConflict"
+          ) {
+            throw error;
+          }
+
+          const expectedUpdateTime = await loadPublishedVersion(detail).catch(() => undefined);
+          if (expectedUpdateTime === undefined || formResource.current !== detail) throw error;
+
+          return updateCatalogResource(
+            detail.id,
+            { ...input, expectedUpdateTime },
+            { skipErrorToast: true },
+          );
         },
-        { skipErrorToast: true },
       );
 
       if (formResource.current === detail) {
