@@ -52,6 +52,35 @@ const decorate = (overrides: Partial<Parameters<typeof buildOntologyDecorations>
   });
 
 describe("buildOntologyStructure", () => {
+  it("renders colored business path nodes with legible labels and lightweight connectors", () => {
+    const structure = buildOntologyStructure({
+      graph: {
+        ...graph,
+        nodes: graph.nodes.map((node) =>
+          node.id === "customer" ? { ...node, marked: true, name: "起点 · 客户" } : node,
+        ),
+      },
+      layout,
+      renderMode: "force",
+      tokens,
+      ungroupedLabel: "Ungrouped",
+      pathPresentation: "flow",
+    });
+    expect(structure.nodes[0].style).toMatchObject({
+      fill: "#2563eb",
+      size: 46,
+      labelPlacement: "bottom",
+      labelFontSize: 14,
+      halo: true,
+    });
+    expect(structure.nodes[1].style).toMatchObject({ fill: "#16a34a", size: 40 });
+    expect(structure.edges[0].style).toMatchObject({
+      stroke: tokens.primary,
+      labelFontSize: 12,
+      labelBackgroundFill: tokens.surface,
+    });
+  });
+
   it("draws a faded type faint and a faded relation faint and dashed", () => {
     const structure = buildOntologyStructure({
       graph: {

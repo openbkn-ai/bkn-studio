@@ -1,0 +1,156 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { KnowledgeNetworkPreviewGraph } from "../../../types/knowledge-network";
+import {
+  enumerateBusinessPaths,
+  type BusinessPath,
+  type PathWorkerRequest,
+  type PathWorkerResponse,
+} from "../../../utils/business-path-search";
+
+const graph: KnowledgeNetworkPreviewGraph = {
+  nodes: [
+    { id: "order", name: "Order" },
+    { id: "detail", name: "Detail" },
+    { id: "product", name: "Product" },
+    { id: "plan", name: "Plan" },
+    { id: "material", name: "Material" },
+    { id: "unrelated", name: "Unrelated" },
+  ].map((node) => ({ ...node, color: "#1677ff" })),
+  edges: [
+    { id: "belongs", name: "belongs", sourceId: "detail", targetId: "order" },
+    { id: "product", name: "product", sourceId: "detail", targetId: "product" },
+    { id: "plan", name: "plan", sourceId: "detail", targetId: "plan" },
+    { id: "uses", name: "uses", sourceId: "product", targetId: "material" },
+    { id: "needs", name: "needs", sourceId: "plan", targetId: "material" },
+    { id: "other", name: "other", sourceId: "unrelated", targetId: "product" },
+  ],
+};
+
+vi.mock("@/framework/context/use-runtime-config", () => ({
+  useRuntimeConfig: () => ({ currentUser: { id: "user", permissions: [], roles: [] } }),
+}));
+vi.mock("../../../services/business-path-topology.service", () => ({
+  loadBusinessPathTopology: () => Promise.resolve({ graph, versionToken: "version", loadedAt: 0 }),
+}));
+vi.mock("../OntologyGraphView", () => ({
+  OntologyGraphView: ({
+    graph: visible,
+    onSelect,
+  }: {
+    graph: KnowledgeNetworkPreviewGraph;
+    onSelect: (id: string) => void;
+  }) => (
+    <div data-testid="graph">
+      {visible.nodes.map((node) => (
+        <button key={node.id} data-testid={`node-${node.id}`} onClick={() => onSelect(node.id)}>
+          {node.name}
+        </button>
+      ))}
+      {visible.edges.map((edge) => (
+        <span key={edge.id} data-testid={`edge-${edge.id}`}>
+          {edge.name}
+        </span>
+      ))}
+    </div>
+  ),
+}));
+vi.mock("./BusinessPathDetail", () => ({ BusinessPathDetail: () => null }));
+
+import { BusinessPathExplorer } from "./BusinessPathExplorer";
+
+class TestWorker {
+  onmessage?: (event: MessageEvent<PathWorkerResponse>) => void;
+  onerror?: () => void;
+  cancelled = false;
+
+  postMessage(request: PathWorkerRequest) {
+    if (request.kind !== "start") return;
+    const paths = [...enumerateBusinessPaths(request.graph, request.query)].filter(
+      (path): path is BusinessPath => Boolean(path),
+    );
+    queueMicrotask(() => {
+      if (!this.cancelled)
+        this.onmessage?.(new MessageEvent("message", { data: { paths, status: "complete" } }));
+    });
+  }
+
+  terminate() {
+    this.cancelled = true;
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal("Worker", TestWorker);
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const k = "knowledgeNetwork.businessPath";
+
+describe("BusinessPathExplorer", () => {
+  it("picks endpoints from the canvas, explores both paths, switches to one path and restores context", async () => {
+    const onExit = vi.fn();
+    function Harness() {
+      const [maximized, setMaximized] = useState(true);
+      return (
+        <BusinessPathExplorer
+          networkId="net"
+          preview={graph}
+          onExit={onExit}
+          maximized={maximized}
+          onMaximizedChange={setMaximized}
+        />
+      );
+    }
+    const { container } = render(<Harness />);
+    expect(container.querySelector("[data-maximized=true]")).toBeInTheDocument();
+    await screen.findByTestId("node-order");
+    fireEvent.click(screen.getByRole("button", { name: `${k}.pickStart` }));
+    fireEvent.click(screen.getByTestId("node-order"));
+    fireEvent.click(screen.getByRole("button", { name: `${k}.pickEnd` }));
+    fireEvent.click(screen.getByTestId("node-material"));
+    fireEvent.click(screen.getByRole("button", { name: `${k}.explore` }));
+
+    await screen.findByText("Order → Detail → Product → Material");
+    expect(screen.getByTestId("node-plan")).toBeInTheDocument();
+    expect(screen.queryByTestId("node-unrelated")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("edge-other")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector("[data-maximized=true]")).not.toBeInTheDocument();
+    expect(screen.getByText("Order → Detail → Product → Material")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Order → Detail → Product → Material"));
+    await waitFor(() => expect(screen.queryByTestId("node-plan")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("edge-needs")).not.toBeInTheDocument();
+    expect(screen.getByTestId("edge-uses")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(`${k}.context`));
+    expect(screen.getByTestId("node-unrelated")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(`${k}.all`));
+    expect(screen.getByTestId("node-plan")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("graph")).queryByTestId("node-unrelated"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: `${k}.exit` }));
+    expect(onExit).toHaveBeenCalledOnce();
+  });
+});

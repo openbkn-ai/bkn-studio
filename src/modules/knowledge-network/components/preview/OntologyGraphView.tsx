@@ -19,7 +19,17 @@ import {
   ZoomOutOutlined,
 } from "@ant-design/icons";
 import { Dropdown } from "antd";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { useResolvedTheme } from "@/app/theme/theme-context";
@@ -29,6 +39,7 @@ import {
   layoutOntologyGraph,
   renderModeOf,
   type OntologyLayoutMode,
+  type OntologyLayout,
 } from "@/modules/knowledge-network/utils/ontology-graph-layout";
 
 import {
@@ -47,6 +58,14 @@ const OntologyG6Canvas = lazy(async () => ({
 type OntologyGraphViewProps = {
   graph: KnowledgeNetworkPreviewGraph;
   responsiveFit?: boolean;
+  layoutOverride?: OntologyLayout;
+  defaultEdgeLabels?: boolean;
+  preserveViewport?: boolean;
+  hideMaximize?: boolean;
+  pathPresentation?: "flow" | "context";
+  maximized?: boolean;
+  onMaximizedChange?: (maximized: boolean) => void;
+  maximizedAction?: ReactNode;
   indexedIds: Set<string>;
   /** Node ID to concept-group ID for logical-group clustering. */
   groupOf?: Map<string, string>;
@@ -80,6 +99,14 @@ export function OntologyGraphView({
   graph,
   indexedIds,
   responsiveFit = false,
+  layoutOverride,
+  defaultEdgeLabels = false,
+  preserveViewport = false,
+  hideMaximize = false,
+  pathPresentation,
+  maximized: maximizedProp,
+  onMaximizedChange,
+  maximizedAction,
   groupOf,
   groupNames,
   selectedId,
@@ -96,19 +123,26 @@ export function OntologyGraphView({
   const [mode, setMode] = useState<OntologyLayoutMode>("force");
   // Relation names are off at first: on a graph of dozens of types they cover it; the selected
   // type's relations are named anyway.
-  const [showEdgeLabels, setShowEdgeLabels] = useState(false);
+  const [showEdgeLabels, setShowEdgeLabels] = useState(defaultEdgeLabels);
   const [showNodeLabels, setShowNodeLabels] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [tokens, setTokens] = useState<GraphTokens>(() => readGraphTokens());
   const canvasRef = useRef<OntologyCanvasHandle | null>(null);
-  const [maximized, setMaximized] = useState(false);
+  const [uncontrolledMaximized, setUncontrolledMaximized] = useState(false);
+  const maximized = maximizedProp ?? uncontrolledMaximized;
+  const setMaximized = useCallback(
+    (value: boolean) => {
+      if (maximizedProp === undefined) setUncontrolledMaximized(value);
+      onMaximizedChange?.(value);
+    },
+    [maximizedProp, onMaximizedChange],
+  );
   const wrapRef = useRef<HTMLDivElement | null>(null);
   /** The colour behind the graph where it sits, kept when it is maximized over the window. */
   const [maximizedBackground, setMaximizedBackground] = useState<string | undefined>(undefined);
-  const toggleMaximized = () => {
-    if (!maximized) setMaximizedBackground(backgroundBehind(wrapRef.current));
-    setMaximized((value) => !value);
-  };
+  useLayoutEffect(() => {
+    if (maximized) setMaximizedBackground(backgroundBehind(wrapRef.current?.parentElement ?? null));
+  }, [maximized]);
 
   // Esc leaves the maximized view; the canvas refits itself to the space it now has.
   useEffect(() => {
@@ -118,12 +152,14 @@ export function OntologyGraphView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [maximized]);
+  }, [maximized, setMaximized]);
 
   const logicalGroupingAvailable = Boolean(groupOf?.size);
   const selectedMode: OntologyLayoutMode =
     mode === "group" && !logicalGroupingAvailable ? "force" : mode;
-  const renderMode = renderModeOf(graph.nodes.length, mode, logicalGroupingAvailable);
+  const renderMode = layoutOverride
+    ? "force"
+    : renderModeOf(graph.nodes.length, mode, logicalGroupingAvailable);
   const edgeLabelsVisible = showEdgeLabels;
 
   // The theme's tokens are read after it is applied to the document.
@@ -136,8 +172,8 @@ export function OntologyGraphView({
   const arranged = useMemo(() => arrangedGraph(graph), [graph]);
   // The arrangement is deterministic: the same types and relations land in the same places.
   const layout = useMemo(
-    () => layoutOntologyGraph(arranged, renderMode, groupOf),
-    [arranged, groupOf, renderMode],
+    () => layoutOverride ?? layoutOntologyGraph(arranged, renderMode, groupOf),
+    [arranged, groupOf, renderMode, layoutOverride],
   );
   const ungroupedLabel = t("knowledgeNetwork.previewUngrouped");
   const structure = useMemo(
@@ -150,8 +186,9 @@ export function OntologyGraphView({
         groupNames,
         tokens,
         ungroupedLabel,
+        pathPresentation,
       }),
-    [graph, groupNames, groupOf, layout, renderMode, tokens, ungroupedLabel],
+    [graph, groupNames, groupOf, layout, renderMode, tokens, ungroupedLabel, pathPresentation],
   );
   const defaultEdgeName = t("knowledgeNetwork.defaultEdgeName");
   const decorations = useMemo(
@@ -164,6 +201,8 @@ export function OntologyGraphView({
         selectedEdgeId,
         selectedNodeIds,
         selectedEdgeIds,
+        fullNodeNames: Boolean(layoutOverride),
+        pathPresentation,
         indexedIds,
         markColor: tokens.primary,
         edgeLabelsVisible,
@@ -177,6 +216,8 @@ export function OntologyGraphView({
       showNodeLabels,
       graph,
       indexedIds,
+      layoutOverride,
+      pathPresentation,
       tokens.primary,
       layout.hubId,
       layout.positions,
@@ -196,37 +237,40 @@ export function OntologyGraphView({
       style={maximized ? { background: maximizedBackground } : undefined}
     >
       <div className={styles.toolbar}>
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            selectedKeys: [selectedMode],
-            items: [
-              {
-                key: "force",
-                label: t("knowledgeNetwork.previewLayoutForce"),
-              },
-              { key: "circle", label: t("knowledgeNetwork.previewLayoutCircle") },
-              ...(logicalGroupingAvailable
-                ? [{ key: "group", label: t("knowledgeNetwork.previewLayoutGroup") }]
-                : []),
-            ],
-            onClick: ({ key }) => setMode(key as OntologyLayoutMode),
-          }}
-        >
-          <button
-            type="button"
-            className={styles.arrange}
-            title={t("knowledgeNetwork.previewRearrange")}
+        {maximized ? maximizedAction : null}
+        {!layoutOverride ? (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              selectedKeys: [selectedMode],
+              items: [
+                {
+                  key: "force",
+                  label: t("knowledgeNetwork.previewLayoutForce"),
+                },
+                { key: "circle", label: t("knowledgeNetwork.previewLayoutCircle") },
+                ...(logicalGroupingAvailable
+                  ? [{ key: "group", label: t("knowledgeNetwork.previewLayoutGroup") }]
+                  : []),
+              ],
+              onClick: ({ key }) => setMode(key as OntologyLayoutMode),
+            }}
           >
-            <RetweetOutlined />
-            {selectedMode === "circle"
-              ? t("knowledgeNetwork.previewLayoutCircle")
-              : selectedMode === "group"
-                ? t("knowledgeNetwork.previewLayoutGroup")
-                : t("knowledgeNetwork.previewLayoutForce")}
-            <DownOutlined className={styles.arrangeCaret} />
-          </button>
-        </Dropdown>
+            <button
+              type="button"
+              className={styles.arrange}
+              title={t("knowledgeNetwork.previewRearrange")}
+            >
+              <RetweetOutlined />
+              {selectedMode === "circle"
+                ? t("knowledgeNetwork.previewLayoutCircle")
+                : selectedMode === "group"
+                  ? t("knowledgeNetwork.previewLayoutGroup")
+                  : t("knowledgeNetwork.previewLayoutForce")}
+              <DownOutlined className={styles.arrangeCaret} />
+            </button>
+          </Dropdown>
+        ) : null}
         <button
           type="button"
           className={`${styles.edgeToggle} ${showNodeLabels ? styles.edgeToggleOn : ""}`}
@@ -260,6 +304,8 @@ export function OntologyGraphView({
           decorations={decorations}
           maximized={maximized}
           responsiveFit={responsiveFit}
+          preserveViewport={preserveViewport}
+          pathPresentation={pathPresentation}
           onBlankClick={() => onSelect(null)}
           onNodeClick={(id) => {
             if (leaveMaximizedOnSelect) setMaximized(false);
@@ -304,16 +350,20 @@ export function OntologyGraphView({
         >
           <CompressOutlined />
         </button>
-        <button
-          type="button"
-          aria-pressed={maximized}
-          onClick={toggleMaximized}
-          title={t(
-            maximized ? "knowledgeNetwork.previewRestoreView" : "knowledgeNetwork.previewMaximize",
-          )}
-        >
-          {maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-        </button>
+        {!hideMaximize ? (
+          <button
+            type="button"
+            aria-pressed={maximized}
+            onClick={() => setMaximized(!maximized)}
+            title={t(
+              maximized
+                ? "knowledgeNetwork.previewRestoreView"
+                : "knowledgeNetwork.previewMaximize",
+            )}
+          >
+            {maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+          </button>
+        ) : null}
       </div>
     </div>
   );

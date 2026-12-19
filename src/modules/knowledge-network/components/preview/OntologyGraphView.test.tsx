@@ -185,6 +185,26 @@ describe("OntologyGraphView", () => {
     expect(wrap.dataset.maximized).toBeUndefined();
   });
 
+  it("shows the exploration action in the maximized toolbar and supports controlled restoration", () => {
+    const onMaximizedChange = vi.fn();
+    const props = {
+      graph,
+      indexedIds: new Set<string>(),
+      onSelect: vi.fn(),
+      selectedId: null,
+      onMaximizedChange,
+      maximizedAction: <button type="button">Business path exploration</button>,
+    };
+    const { rerender } = render(<OntologyGraphView {...props} maximized={false} />);
+    expect(screen.queryByRole("button", { name: "Business path exploration" })).toBeNull();
+    fireEvent.click(screen.getByTitle("knowledgeNetwork.previewMaximize"));
+    expect(onMaximizedChange).toHaveBeenLastCalledWith(true);
+    rerender(<OntologyGraphView {...props} maximized />);
+    expect(screen.getByRole("button", { name: "Business path exploration" })).toBeVisible();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onMaximizedChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("leaves the maximized view on a click that opens something over the page, and only then", async () => {
     const onSelect = vi.fn();
     const { container, rerender } = render(
