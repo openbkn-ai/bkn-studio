@@ -20,6 +20,7 @@ import {
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { randomUUID } from "@/framework/compat/random-uuid";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { GrantableUserPicker, GrantableRolePicker } from "@/modules/system-admin";
@@ -38,49 +39,14 @@ import {
   type DimensionIdentity,
   type ObjectMapping,
   type PermissionPreview,
-  type PermissionRelease,
-  type PermissionScope,
   type PublishedDataPermissions,
   type PublishedPermissionModel,
   type Selector,
 } from "@/modules/knowledge-network/services/data-permission.service";
 
-const serialize = (config: DataPermissionConfiguration) => JSON.stringify(config, null, 2);
+import { buildRowRule, parseConfig, releasesFor } from "./data-permission-config";
 
-function parseConfig(text: string): DataPermissionConfiguration | undefined {
-  try {
-    const parsed = JSON.parse(text) as DataPermissionConfiguration;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.objects) ||
-      !Array.isArray(parsed.templates) ||
-      !Array.isArray(parsed.bindings)
-    )
-      return undefined;
-    if (
-      !parsed.objects.every(
-        (object) =>
-          object &&
-          typeof object.object_type_ref === "string" &&
-          object.namespace &&
-          object.dimensions &&
-          object.property_categories,
-      ) ||
-      !parsed.templates.every((template) => template && typeof template.id === "string") ||
-      !parsed.bindings.every(
-        (binding) =>
-          binding &&
-          typeof binding.id === "string" &&
-          Array.isArray(binding.object_type_refs) &&
-          binding.subject,
-      )
-    )
-      return undefined;
-    return parsed;
-  } catch {
-    return undefined;
-  }
-}
+const serialize = (config: DataPermissionConfiguration) => JSON.stringify(config, null, 2);
 
 function makeMapping(model: PublishedPermissionModel): ObjectMapping {
   const dimensions: ObjectMapping["dimensions"] = {};
@@ -112,24 +78,6 @@ function makeMapping(model: PublishedPermissionModel): ObjectMapping {
     dimensions,
     property_categories: {},
   };
-}
-
-function scopeFor(identity: DimensionIdentity): PermissionScope {
-  if (identity === "user_id" || identity === "external_user_id") return "current_user";
-  if (identity === "organization_id") return "member_organizations";
-  return "direct_departments";
-}
-
-function releasesFor(
-  previous: PublishedDataPermissions,
-  config: DataPermissionConfiguration,
-): PermissionRelease[] {
-  return previous.configuration.objects.flatMap((object) => {
-    const next = config.objects.find((item) => item.object_type_ref === object.object_type_ref);
-    const rows = object.row_managed && !next?.row_managed;
-    const columns = object.column_managed && !next?.column_managed;
-    return rows || columns ? [{ object_type_ref: object.object_type_ref, rows, columns }] : [];
-  });
 }
 
 export function DataPermissionPanel({
@@ -214,6 +162,7 @@ export function DataPermissionPanel({
   };
   const replaceMapping = (next: ObjectMapping) => {
     if (!config) return;
+    if (rowDimensions.some((dimension) => !next.dimensions[dimension])) setRowDimensions([]);
     edit({
       ...config,
       objects: [
@@ -278,24 +227,8 @@ export function DataPermissionPanel({
       config.templates.some((template) => template.id === templateId)
     )
       return;
-    const rows = allData
-      ? { all_data: true }
-      : rowDimensions.length
-        ? {
-            groups: [
-              rowDimensions
-                .filter((dimension) => mapping.dimensions[dimension])
-                .map((dimension) => ({
-                  dimension,
-                  scope:
-                    rowDescendants &&
-                    scopeFor(mapping.dimensions[dimension].identity) === "direct_departments"
-                      ? "department_descendants"
-                      : scopeFor(mapping.dimensions[dimension].identity),
-                })),
-            ],
-          }
-        : undefined;
+    const rows = buildRowRule(mapping, rowDimensions, allData, rowDescendants);
+    if (!allData && rowDimensions.length && !rows) return;
     const columns =
       Object.keys(columnGrants).length || Object.keys(categoryGrants).length
         ? { properties: columnGrants, categories: categoryGrants }
@@ -318,7 +251,7 @@ export function DataPermissionPanel({
       bindings: [
         ...config.bindings,
         {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           template_id: bindingTemplate,
           object_type_refs: [objectTypeRef],
           subject: { type: subjectType, id: subjectId, descendants: member && descendants },
@@ -767,6 +700,7 @@ export function DataPermissionPanel({
                 !templateId ||
                 !templateName ||
                 config?.templates.some((template) => template.id === templateId) ||
+                (!allData && rowDimensions.some((dimension) => !mapping.dimensions[dimension])) ||
                 (!allData &&
                   !rowDimensions.length &&
                   !Object.keys(columnGrants).length &&

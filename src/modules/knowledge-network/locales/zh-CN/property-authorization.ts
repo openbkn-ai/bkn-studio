@@ -246,6 +246,10 @@ export const propertyAuthorizationPart = {
   dataPermissionPublish: "发布配置",
   dataPermissionPublishConfirm:
     "本次发布将影响全部已绑定对象，并显式解除 {{count}} 个对象的受控权限范围。确认后生效。",
+  dataPermissionPublishConfirm_one:
+    "本次发布将影响全部已绑定对象，并显式解除 {{count}} 个对象的受控权限范围。确认后生效。",
+  dataPermissionPublishConfirm_other:
+    "本次发布将影响全部已绑定对象，并显式解除 {{count}} 个对象的受控权限范围。确认后生效。",
   dataPermissionLoadFailed: "无法加载自动化权限配置或已发布对象模型",
   dataPermissionDraftVersion: "草稿版本",
   dataPermissionPublishedVersion: "生效版本",

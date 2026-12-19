@@ -256,6 +256,10 @@ export const propertyAuthorizationPart = {
   dataPermissionPublish: "Publish configuration",
   dataPermissionPublishConfirm:
     "This publication affects all bound objects and explicitly releases controlled dimensions on {{count}} objects.",
+  dataPermissionPublishConfirm_one:
+    "This publication affects all bound objects and explicitly releases controlled dimensions on {{count}} object.",
+  dataPermissionPublishConfirm_other:
+    "This publication affects all bound objects and explicitly releases controlled dimensions on {{count}} objects.",
   dataPermissionLoadFailed: "Could not load automatic permissions or the published object model",
   dataPermissionDraftVersion: "Draft revision",
   dataPermissionPublishedVersion: "Published revision",
