@@ -78,6 +78,7 @@ function BusinessPathSession({ networkId, preview, onExit, maximized, onMaximize
   const [page, setPage] = useState(1);
   const [windowIndex, setWindowIndex] = useState(0);
   const [listOpen, setListOpen] = useState(true);
+  const [edgeLabelsVisible, setEdgeLabelsVisible] = useState(true);
   const [detail, setDetail] = useState<PathDetailTarget>();
   const [modelChanged, setModelChanged] = useState(false);
   useEffect(() => {
@@ -506,7 +507,8 @@ function BusinessPathSession({ networkId, preview, onExit, maximized, onMaximize
                   pathPresentation={
                     showInitial ? undefined : displayMode === "context" ? "context" : "flow"
                   }
-                  defaultEdgeLabels={displayMode === "single"}
+                  edgeLabelsVisible={showInitial ? undefined : edgeLabelsVisible}
+                  onEdgeLabelsVisibleChange={showInitial ? undefined : setEdgeLabelsVisible}
                   preserveViewport={!showInitial}
                   responsiveFit
                   hideMaximize

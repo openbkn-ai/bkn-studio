@@ -415,7 +415,8 @@ class Occupancy {
  * relations a type has; each relation name follows, the selection's first. A name whose box would
  * cover a name already placed is left out, so important ones stay when the view zooms out.
  * Explicitly enabling relation names shows all of them. In the selection-only view, relation
- * names also keep off other types' dots. Without positions every eligible name is drawn.
+ * names also keep off other types' dots. Path exploration hides every relation name when
+ * the label switch is off. Without positions every eligible name is drawn.
  */
 export function buildOntologyDecorations(input: OntologyDecorationInput): OntologyDecorations {
   const { graph, selectedId, indexedIds, positions } = input;
@@ -495,7 +496,10 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
     (degree.get(edge.sourceId) ?? 0) + (degree.get(edge.targetId) ?? 0);
   const relationNames = new Map<string, string>();
   graph.edges
-    .filter((edge) => input.edgeLabelsVisible || isActive(edge) || edge.preview)
+    .filter(
+      (edge) =>
+        input.edgeLabelsVisible || (!input.pathPresentation && (isActive(edge) || edge.preview)),
+    )
     .sort(
       (a, b) =>
         Number(Boolean(b.preview)) - Number(Boolean(a.preview)) ||

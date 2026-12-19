@@ -370,6 +370,19 @@ describe("buildOntologyDecorations", () => {
     ).toEqual(["Places", ""]);
   });
 
+  it.each(["flow", "context"] as const)(
+    "hides all relation labels in the %s path view while preserving highlights",
+    (pathPresentation) => {
+      const options = { pathPresentation, selectedEdgeIds: new Set(["places", "contains"]) };
+      const hidden = decorate({ ...options, edgeLabelsVisible: false });
+      expect(hidden.edges.map((edge) => edge.style?.labelText)).toEqual(["", ""]);
+      expect(hidden.states["edge:places"]).toEqual(["active"]);
+      expect(hidden.states["edge:contains"]).toEqual(["active"]);
+      const visible = decorate({ ...options, edgeLabelsVisible: true });
+      expect(visible.edges.map((edge) => edge.style?.labelText)).toEqual(["Places", "relation"]);
+    },
+  );
+
   it("shows colliding relation names when requested and avoids collisions when showing only the selection", () => {
     // "customer" and "product" sit together, so both relations to "order" meet at one midpoint.
     const positions = new Map([

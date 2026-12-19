@@ -46,11 +46,21 @@ vi.mock("../OntologyGraphView", () => ({
   OntologyGraphView: ({
     graph: visible,
     onSelect,
+    edgeLabelsVisible,
+    onEdgeLabelsVisibleChange,
   }: {
     graph: KnowledgeNetworkPreviewGraph;
     onSelect: (id: string) => void;
+    edgeLabelsVisible?: boolean;
+    onEdgeLabelsVisibleChange?: (visible: boolean) => void;
   }) => (
     <div data-testid="graph">
+      <button
+        type="button"
+        aria-label="Relation labels"
+        aria-pressed={edgeLabelsVisible}
+        onClick={() => onEdgeLabelsVisibleChange?.(!edgeLabelsVisible)}
+      />
       {visible.nodes.map((node) => (
         <button key={node.id} data-testid={`node-${node.id}`} onClick={() => onSelect(node.id)}>
           {node.name}
@@ -133,6 +143,15 @@ describe("BusinessPathExplorer", () => {
     expect(screen.getByTestId("node-plan")).toBeInTheDocument();
     expect(screen.queryByTestId("node-unrelated")).not.toBeInTheDocument();
     expect(screen.queryByTestId("edge-other")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Relation labels" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Relation labels" }));
+    expect(screen.getByRole("button", { name: "Relation labels" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     fireEvent.keyDown(window, { key: "Escape" });
     expect(container.querySelector("[data-maximized=true]")).not.toBeInTheDocument();
     expect(screen.getByText("Order → Detail → Product → Material")).toBeInTheDocument();
@@ -141,11 +160,24 @@ describe("BusinessPathExplorer", () => {
     await waitFor(() => expect(screen.queryByTestId("node-plan")).not.toBeInTheDocument());
     expect(screen.queryByTestId("edge-needs")).not.toBeInTheDocument();
     expect(screen.getByTestId("edge-uses")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Relation labels" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
 
     fireEvent.click(screen.getByText(`${k}.context`));
     expect(screen.getByTestId("node-unrelated")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Relation labels" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Relation labels" }));
     fireEvent.click(screen.getByText(`${k}.all`));
     expect(screen.getByTestId("node-plan")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Relation labels" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(
       within(screen.getByTestId("graph")).queryByTestId("node-unrelated"),
     ).not.toBeInTheDocument();

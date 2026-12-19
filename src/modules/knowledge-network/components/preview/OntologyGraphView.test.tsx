@@ -252,4 +252,28 @@ describe("OntologyGraphView", () => {
     await waitFor(() => expect(canvas.props?.decorations.nodes[0].style?.labelText).toBe(""));
     expect(screen.getByTitle("knowledgeNetwork.previewShowNodeLabels")).toBeTruthy();
   });
+
+  it("toggles highlighted relation labels independently of the path edges", async () => {
+    render(
+      <OntologyGraphView
+        graph={graph}
+        indexedIds={new Set()}
+        onSelect={vi.fn()}
+        selectedId={null}
+        selectedEdgeIds={new Set(["places"])}
+        pathPresentation="flow"
+      />,
+    );
+    await screen.findByTestId("ontology-graph-canvas");
+    expect(canvas.props?.decorations.edges[0].style?.labelText).toBe("");
+    expect(
+      screen.getByRole("button", { name: "knowledgeNetwork.previewShowEdgeLabels" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByTitle("knowledgeNetwork.previewShowEdgeLabels"));
+    await waitFor(() => expect(canvas.props?.decorations.edges[0].style?.labelText).toBe("Places"));
+    fireEvent.click(screen.getByTitle("knowledgeNetwork.previewHideEdgeLabels"));
+    await waitFor(() => expect(canvas.props?.decorations.edges[0].style?.labelText).toBe(""));
+    expect(canvas.props?.decorations.states["edge:places"]).toEqual(["active"]);
+    expect(canvas.props?.structure.edges).toHaveLength(1);
+  });
 });

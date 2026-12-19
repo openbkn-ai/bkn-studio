@@ -59,7 +59,8 @@ type OntologyGraphViewProps = {
   graph: KnowledgeNetworkPreviewGraph;
   responsiveFit?: boolean;
   layoutOverride?: OntologyLayout;
-  defaultEdgeLabels?: boolean;
+  edgeLabelsVisible?: boolean;
+  onEdgeLabelsVisibleChange?: (visible: boolean) => void;
   preserveViewport?: boolean;
   hideMaximize?: boolean;
   pathPresentation?: "flow" | "context";
@@ -100,7 +101,8 @@ export function OntologyGraphView({
   indexedIds,
   responsiveFit = false,
   layoutOverride,
-  defaultEdgeLabels = false,
+  edgeLabelsVisible: edgeLabelsVisibleProp,
+  onEdgeLabelsVisibleChange,
   preserveViewport = false,
   hideMaximize = false,
   pathPresentation,
@@ -123,7 +125,7 @@ export function OntologyGraphView({
   const [mode, setMode] = useState<OntologyLayoutMode>("force");
   // Relation names are off at first: on a graph of dozens of types they cover it; the selected
   // type's relations are named anyway.
-  const [showEdgeLabels, setShowEdgeLabels] = useState(defaultEdgeLabels);
+  const [showEdgeLabels, setShowEdgeLabels] = useState(false);
   const [showNodeLabels, setShowNodeLabels] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [tokens, setTokens] = useState<GraphTokens>(() => readGraphTokens());
@@ -160,7 +162,12 @@ export function OntologyGraphView({
   const renderMode = layoutOverride
     ? "force"
     : renderModeOf(graph.nodes.length, mode, logicalGroupingAvailable);
-  const edgeLabelsVisible = showEdgeLabels;
+  const edgeLabelsVisible = edgeLabelsVisibleProp ?? showEdgeLabels;
+  const edgeLabelAction = t(
+    edgeLabelsVisible
+      ? "knowledgeNetwork.previewHideEdgeLabels"
+      : "knowledgeNetwork.previewShowEdgeLabels",
+  );
 
   // The theme's tokens are read after it is applied to the document.
   useEffect(() => {
@@ -287,13 +294,13 @@ export function OntologyGraphView({
         <button
           type="button"
           className={`${styles.edgeToggle} ${edgeLabelsVisible ? styles.edgeToggleOn : ""}`}
-          title={t(
-            edgeLabelsVisible
-              ? "knowledgeNetwork.previewHideEdgeLabels"
-              : "knowledgeNetwork.previewShowEdgeLabels",
-          )}
+          title={edgeLabelAction}
+          aria-label={edgeLabelAction}
           aria-pressed={edgeLabelsVisible}
-          onClick={() => setShowEdgeLabels((value) => !value)}
+          onClick={() => {
+            if (edgeLabelsVisibleProp === undefined) setShowEdgeLabels(!edgeLabelsVisible);
+            onEdgeLabelsVisibleChange?.(!edgeLabelsVisible);
+          }}
         >
           <LinkOutlined />
         </button>
