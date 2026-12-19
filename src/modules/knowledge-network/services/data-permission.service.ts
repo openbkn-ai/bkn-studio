@@ -28,6 +28,7 @@ export type Namespace = {
   max_age_seconds?: number;
 };
 export type DataPermissionRelationPath = {
+  strategy?: "auto" | "same_source";
   start_object_type_id: string;
   start_property: string;
   start_type: "string" | "integer";
