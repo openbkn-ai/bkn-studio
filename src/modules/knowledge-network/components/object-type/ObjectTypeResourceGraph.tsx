@@ -27,7 +27,11 @@ import { isDeprecated } from "@/modules/knowledge-network/utils/definition-decla
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 
 import styles from "./ObjectTypeResourceGraph.module.css";
-import { parallelRelationOffsets } from "./relation-graph-geometry";
+import {
+  parallelRelationOffsets,
+  placeRelationLabel,
+  relationGeometry,
+} from "./relation-graph-geometry";
 
 const DEPRECATED_TAG = "knowledgeNetwork.definitionDeclarations.deprecatedTag";
 
@@ -196,36 +200,6 @@ function layoutRelations(neighbors: GraphNeighbor[], overview: boolean, center =
     });
   });
   return positions;
-}
-
-function relationGeometry(
-  center: Point,
-  neighbor: Point,
-  outgoing: boolean,
-  parallelOffset: number,
-) {
-  const dx = neighbor.x - center.x;
-  const dy = neighbor.y - center.y;
-  const distance = Math.hypot(dx, dy) || 1;
-  const unitX = dx / distance;
-  const unitY = dy / distance;
-  const nearCenter = { x: center.x + unitX * 32, y: center.y + unitY * 32 };
-  const nearNeighbor = { x: neighbor.x - unitX * 24, y: neighbor.y - unitY * 24 };
-  const from = outgoing ? nearCenter : nearNeighbor;
-  const to = outgoing ? nearNeighbor : nearCenter;
-  const control = {
-    x: (from.x + to.x) / 2 - unitY * parallelOffset,
-    y: (from.y + to.y) / 2 + unitX * parallelOffset,
-  };
-  return {
-    control,
-    from,
-    label: {
-      x: (from.x + to.x + control.x * 2) / 4,
-      y: (from.y + to.y + control.y * 2) / 4,
-    } satisfies Point,
-    to,
-  };
 }
 
 function RelationObjectTypeResourceGraph({
@@ -437,44 +411,16 @@ function RelationObjectTypeResourceGraph({
           relation.sourceObjectTypeId === objectType.id,
           parallelOffset,
         );
-        const width = relationLabelWidth(relation.name);
-        const candidates = [
-          baseGeometry.label,
-          ...[0, -35, 35, -70, 70, -105, 105, -140, 140, -175, 175, -210, 210].flatMap((along) =>
-            [0, 36, -36, 72, -72, 108, -108, 144, -144].map((perpendicular) => ({
-              x: baseGeometry.label.x + unitX * along - unitY * perpendicular,
-              y: baseGeometry.label.y + unitY * along + unitX * perpendicular,
-            })),
+        return [
+          relation.id,
+          placeRelationLabel(
+            baseGeometry,
+            { width: relationLabelWidth(relation.name), height: 28 },
+            { width: graphWidth, height: graphHeight },
+            occupiedRelationLabels,
+            occupiedRelationNodes,
           ),
-        ];
-        const isInsideGraph = (candidate: Point) =>
-          candidate.x - width / 2 >= 0 &&
-          candidate.x + width / 2 <= graphWidth &&
-          candidate.y - 14 >= 0 &&
-          candidate.y + 14 <= graphHeight;
-        const doesNotOverlap = (
-          candidate: Point,
-          occupiedItems: Array<{ height: number; width: number; x: number; y: number }>,
-        ) =>
-          occupiedItems.every(
-            (occupied) =>
-              Math.abs(candidate.x - occupied.x) >= (width + occupied.width) / 2 ||
-              Math.abs(candidate.y - occupied.y) >= (28 + occupied.height) / 2,
-          );
-        const label =
-          candidates.find(
-            (candidate) =>
-              isInsideGraph(candidate) &&
-              doesNotOverlap(candidate, occupiedRelationLabels) &&
-              doesNotOverlap(candidate, occupiedRelationNodes),
-          ) ??
-          candidates.find(
-            (candidate) =>
-              isInsideGraph(candidate) && doesNotOverlap(candidate, occupiedRelationLabels),
-          ) ??
-          baseGeometry.label;
-        occupiedRelationLabels.push({ height: 28, width, ...label });
-        return [relation.id, { ...baseGeometry, label }] as const;
+        ] as const;
       });
     }),
   );
