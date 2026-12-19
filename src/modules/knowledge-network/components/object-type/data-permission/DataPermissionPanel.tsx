@@ -180,6 +180,36 @@ export function DataPermissionPanel({
       ],
     });
   };
+  const addDimension = async () => {
+    if (!mapping || !model || !dimensionProperty) return;
+    const type = model.properties[dimensionProperty]?.type;
+    if (type !== "string" && type !== "integer") return;
+    const dimension: ObjectMapping["dimensions"][string] = {
+      property: dimensionProperty,
+      identity: dimensionIdentity,
+      type,
+    };
+    if (dimensionMode === "relation_path") {
+      setBusy(true);
+      try {
+        const { version } = await validateDataPermissionRelation({
+          object_type_ref: objectTypeRef,
+          property: dimensionProperty,
+          type,
+          path: relationPath,
+        });
+        dimension.execution_mode = "relation_path";
+        dimension.relation_path = { ...relationPath, version };
+      } finally {
+        setBusy(false);
+      }
+    }
+    replaceMapping({
+      ...mapping,
+      dimensions: { ...mapping.dimensions, [dimensionName]: dimension },
+    });
+    setDimensionName("");
+  };
   const saveDraft = async () => {
     if (!draft || !config) return;
     setBusy(true);
@@ -700,36 +730,7 @@ export function DataPermissionPanel({
                     !relationPath.start_property ||
                     relationPath.edges.some((edge) => !edge.relation_type_id)))
               }
-              onClick={async () => {
-                if (!dimensionProperty) return;
-                const type = model.properties[dimensionProperty]?.type;
-                if (type !== "string" && type !== "integer") return;
-                const dimension: ObjectMapping["dimensions"][string] = {
-                  property: dimensionProperty,
-                  identity: dimensionIdentity,
-                  type,
-                };
-                if (dimensionMode === "relation_path") {
-                  setBusy(true);
-                  try {
-                    const { version } = await validateDataPermissionRelation({
-                      object_type_ref: objectTypeRef,
-                      property: dimensionProperty,
-                      type,
-                      path: relationPath,
-                    });
-                    dimension.execution_mode = "relation_path";
-                    dimension.relation_path = { ...relationPath, version };
-                  } finally {
-                    setBusy(false);
-                  }
-                }
-                replaceMapping({
-                  ...mapping,
-                  dimensions: { ...mapping.dimensions, [dimensionName]: dimension },
-                });
-                setDimensionName("");
-              }}
+              onClick={() => void addDimension()}
             >
               {t("knowledgeNetwork.dataPermissionAdd")}
             </AppButton>
