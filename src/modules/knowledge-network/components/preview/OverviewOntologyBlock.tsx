@@ -10,7 +10,7 @@
  * ontology-structure table only after expansion to avoid fetching every object-type detail at once.
  */
 
-import { DownOutlined, RightOutlined } from "@ant-design/icons";
+import { DownOutlined, RightOutlined, NodeIndexOutlined } from "@ant-design/icons";
 import { Button, Spin, Table, Tabs, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { CSSProperties } from "react";
@@ -36,6 +36,7 @@ import type {
   ObjectTypeDetail,
 } from "@/modules/knowledge-network/types/knowledge-network";
 
+import { BusinessPathExplorer } from "./business-path/BusinessPathExplorer";
 import styles from "./OverviewOntologyBlock.module.css";
 
 type OverviewOntologyBlockProps = {
@@ -104,6 +105,8 @@ export function OverviewOntologyBlock({
 }: OverviewOntologyBlockProps) {
   const { t } = useTranslation();
 
+  const [exploring, setExploring] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const [graph, setGraph] = useState<KnowledgeNetworkPreviewGraph>(EMPTY_GRAPH);
   const [objectTypeTotal, setObjectTypeTotal] = useState(0);
   const [relationTypeTotal, setRelationTypeTotal] = useState(0);
@@ -123,6 +126,8 @@ export function OverviewOntologyBlock({
 
   useEffect(() => {
     let cancelled = false;
+    setExploring(false);
+    setMaximized(false);
     setPreviewLoading(true);
     setGraph(EMPTY_GRAPH);
     setObjectTypeTotal(0);
@@ -522,23 +527,46 @@ export function OverviewOntologyBlock({
 
   return (
     <div className={styles.block}>
-      <Spin spinning={previewLoading}>
-        <OntologyGraphCard
-          eventClassIds={eventClassIds}
-          loadConceptGroups={false}
+      <div hidden={exploring}>
+        <Spin spinning={previewLoading}>
+          <OntologyGraphCard
+            headerAction={
+              <Button
+                icon={<NodeIndexOutlined />}
+                aria-label={t("knowledgeNetwork.businessPath.title")}
+                disabled={previewLoading || objectTypeTotal < 2}
+                onClick={() => setExploring(true)}
+              >
+                {t("knowledgeNetwork.businessPath.title")}
+              </Button>
+            }
+            eventClassIds={eventClassIds}
+            maximized={maximized && !exploring}
+            onMaximizedChange={setMaximized}
+            loadConceptGroups={false}
+            networkId={networkId}
+            objectTypes={objectTypes}
+            onExpandNode={(id) => {
+              void expandNode(id);
+            }}
+            // Relations between the same two types, such as one and the deprecated one it replaces,
+            // each show as their own line.
+            parallelEdges
+            relationTypes={relationTypes}
+          />
+        </Spin>
+      </div>
+      {exploring ? (
+        <BusinessPathExplorer
           networkId={networkId}
-          objectTypes={objectTypes}
-          onExpandNode={(id) => {
-            void expandNode(id);
-          }}
-          // Relations between the same two types, such as one and the deprecated one it replaces,
-          // each show as their own line.
-          parallelEdges
-          relationTypes={relationTypes}
+          preview={graph}
+          maximized={maximized}
+          onMaximizedChange={setMaximized}
+          onExit={() => setExploring(false)}
         />
-      </Spin>
+      ) : null}
 
-      {!previewLoading && objectTypeTotal > 0 ? (
+      {!exploring && !previewLoading && objectTypeTotal > 0 ? (
         <div className={styles.graphSummary}>
           <span>
             {t("knowledgeNetwork.previewGraphSummary", {
