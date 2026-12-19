@@ -292,6 +292,7 @@ export const propertyAuthorizationPart = {
   dataPermissionSaveDraft: "Save draft",
   dataPermissionPreviewUser: "Select preview user",
   dataPermissionPreview: "Permission preview",
+  dataPermissionDiscardTitle: "Discard unsaved automatic permission draft?",
   dataPermissionDiscard: "The automatic permission draft has unsaved changes. Discard them?",
   dataPermissionLevels: {
     no_grant: "No grant",

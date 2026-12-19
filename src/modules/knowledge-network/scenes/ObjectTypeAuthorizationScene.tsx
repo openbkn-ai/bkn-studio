@@ -380,8 +380,9 @@ export function ObjectTypeAuthorizationScene() {
           setRowFilterDiscardNonce((current) => current + 1);
           next();
         },
-        title:
-          rowFilterDirty || dataPermissionDirty
+        title: dataPermissionDirty
+          ? t("knowledgeNetwork.dataPermissionDiscardTitle")
+          : rowFilterDirty
             ? t("knowledgeNetwork.rowFilterDiscardTitle")
             : t("knowledgeNetwork.propertyAuthorizationDiscardTitle"),
       });

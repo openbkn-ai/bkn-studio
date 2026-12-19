@@ -280,6 +280,7 @@ export const propertyAuthorizationPart = {
   dataPermissionSaveDraft: "保存草稿",
   dataPermissionPreviewUser: "选择预览用户",
   dataPermissionPreview: "权限预览",
+  dataPermissionDiscardTitle: "放弃未保存的自动化权限草稿？",
   dataPermissionDiscard: "自动化权限草稿有未保存的修改，确认放弃？",
   dataPermissionLevels: {
     no_grant: "未授予",
