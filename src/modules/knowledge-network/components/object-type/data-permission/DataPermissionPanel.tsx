@@ -33,6 +33,8 @@ import {
   previewDataPermission,
   publishDataPermission,
   saveDataPermissionDraft,
+  validateDataPermissionRelation,
+  type DataPermissionRelationPath,
   type DataPermissionConfiguration,
   type DataPermissionDraft,
   type DataPermissionLevel,
@@ -106,6 +108,13 @@ export function DataPermissionPanel({
   const [failed, setFailed] = useState(false);
   const [preview, setPreview] = useState<PermissionPreview>();
   const [previewUser, setPreviewUser] = useState<string>();
+  const [dimensionMode, setDimensionMode] = useState<"direct" | "relation_path">("direct");
+  const [relationPath, setRelationPath] = useState<DataPermissionRelationPath>({
+    start_object_type_id: "",
+    start_property: "",
+    start_type: "string",
+    edges: [{ relation_type_id: "", direction: "forward" }],
+  });
   const [dimensionName, setDimensionName] = useState("");
   const [rootId, setRootId] = useState("");
   const [namespaceProperty, setNamespaceProperty] = useState<string>();
@@ -170,6 +179,36 @@ export function DataPermissionPanel({
         next,
       ],
     });
+  };
+  const addDimension = async () => {
+    if (!mapping || !model || !dimensionProperty) return;
+    const type = model.properties[dimensionProperty]?.type;
+    if (type !== "string" && type !== "integer") return;
+    const dimension: ObjectMapping["dimensions"][string] = {
+      property: dimensionProperty,
+      identity: dimensionIdentity,
+      type,
+    };
+    if (dimensionMode === "relation_path") {
+      setBusy(true);
+      try {
+        const { version } = await validateDataPermissionRelation({
+          object_type_ref: objectTypeRef,
+          property: dimensionProperty,
+          type,
+          path: relationPath,
+        });
+        dimension.execution_mode = "relation_path";
+        dimension.relation_path = { ...relationPath, version };
+      } finally {
+        setBusy(false);
+      }
+    }
+    replaceMapping({
+      ...mapping,
+      dimensions: { ...mapping.dimensions, [dimensionName]: dimension },
+    });
+    setDimensionName("");
   };
   const saveDraft = async () => {
     if (!draft || !config) return;
@@ -508,6 +547,29 @@ export function DataPermissionPanel({
                 { title: t("knowledgeNetwork.dataPermissionProperty"), dataIndex: "property" },
                 { title: t("knowledgeNetwork.dataPermissionIdentity"), dataIndex: "identity" },
                 {
+                  title: t("knowledgeNetwork.dataPermissionExecutionMode"),
+                  render: (_, row) =>
+                    row.relation_path ? (
+                      <Space direction="vertical" size={0}>
+                        {t("knowledgeNetwork.dataPermissionRelationPath")}
+                        <span>
+                          {row.relation_path.start_object_type_id}.
+                          {row.relation_path.start_property}
+                        </span>
+                        <span>
+                          {row.relation_path.edges
+                            .map(
+                              (edge) =>
+                                `${edge.direction === "forward" ? "→" : "←"} ${edge.relation_type_id}`,
+                            )
+                            .join(" ")}
+                        </span>
+                      </Space>
+                    ) : (
+                      t("knowledgeNetwork.dataPermissionDirect")
+                    ),
+                },
+                {
                   title: t("common.delete"),
                   render: (_, row) => (
                     <AppButton
@@ -556,29 +618,122 @@ export function DataPermissionPanel({
                 ).map((value) => ({ value, label: value }))}
                 style={{ minWidth: 180 }}
               />
-              <AppButton
-                disabled={!editable || !dimensionName || !dimensionProperty}
-                onClick={() => {
-                  if (!dimensionProperty) return;
-                  const type = model.properties[dimensionProperty]?.type;
-                  if (type !== "string" && type !== "integer") return;
-                  replaceMapping({
-                    ...mapping,
-                    dimensions: {
-                      ...mapping.dimensions,
-                      [dimensionName]: {
-                        property: dimensionProperty,
-                        identity: dimensionIdentity,
-                        type,
-                      },
-                    },
-                  });
-                  setDimensionName("");
-                }}
-              >
-                {t("knowledgeNetwork.dataPermissionAdd")}
-              </AppButton>
+              <Select
+                disabled={!editable}
+                value={dimensionMode}
+                onChange={setDimensionMode}
+                options={[
+                  { value: "direct", label: t("knowledgeNetwork.dataPermissionDirect") },
+                  {
+                    value: "relation_path",
+                    label: t("knowledgeNetwork.dataPermissionRelationPath"),
+                  },
+                ]}
+              />
             </Space>
+            {dimensionMode === "relation_path" && (
+              <Space direction="vertical" style={{ width: "100%" }}>
+                <Space wrap>
+                  <Input
+                    disabled={!editable}
+                    value={relationPath.start_object_type_id}
+                    placeholder={t("knowledgeNetwork.dataPermissionStartObject")}
+                    onChange={(event) =>
+                      setRelationPath({ ...relationPath, start_object_type_id: event.target.value })
+                    }
+                  />
+                  <Input
+                    disabled={!editable}
+                    value={relationPath.start_property}
+                    placeholder={t("knowledgeNetwork.dataPermissionStartProperty")}
+                    onChange={(event) =>
+                      setRelationPath({ ...relationPath, start_property: event.target.value })
+                    }
+                  />
+                  <Select
+                    disabled={!editable}
+                    value={relationPath.start_type}
+                    options={[
+                      { value: "string", label: "string" },
+                      { value: "integer", label: "integer" },
+                    ]}
+                    onChange={(start_type) => setRelationPath({ ...relationPath, start_type })}
+                  />
+                </Space>
+                {relationPath.edges.map((edge, index) => (
+                  <Space key={index} wrap>
+                    <Input
+                      disabled={!editable}
+                      value={edge.relation_type_id}
+                      placeholder={t("knowledgeNetwork.dataPermissionRelationId")}
+                      onChange={(event) =>
+                        setRelationPath({
+                          ...relationPath,
+                          edges: relationPath.edges.map((item, i) =>
+                            i === index ? { ...item, relation_type_id: event.target.value } : item,
+                          ),
+                        })
+                      }
+                    />
+                    <Select
+                      disabled={!editable}
+                      value={edge.direction}
+                      options={[
+                        { value: "forward", label: t("knowledgeNetwork.dataPermissionForward") },
+                        { value: "reverse", label: t("knowledgeNetwork.dataPermissionReverse") },
+                      ]}
+                      onChange={(direction) =>
+                        setRelationPath({
+                          ...relationPath,
+                          edges: relationPath.edges.map((item, i) =>
+                            i === index ? { ...item, direction } : item,
+                          ),
+                        })
+                      }
+                    />
+                    <AppButton
+                      disabled={!editable || relationPath.edges.length === 1}
+                      onClick={() =>
+                        setRelationPath({
+                          ...relationPath,
+                          edges: relationPath.edges.filter((_, i) => index !== i),
+                        })
+                      }
+                    >
+                      {t("common.delete")}
+                    </AppButton>
+                  </Space>
+                ))}
+                <AppButton
+                  disabled={!editable || relationPath.edges.length >= 3}
+                  onClick={() =>
+                    setRelationPath({
+                      ...relationPath,
+                      edges: [
+                        ...relationPath.edges,
+                        { relation_type_id: "", direction: "forward" },
+                      ],
+                    })
+                  }
+                >
+                  {t("knowledgeNetwork.dataPermissionAddHop")}
+                </AppButton>
+              </Space>
+            )}
+            <AppButton
+              disabled={
+                !editable ||
+                !dimensionName ||
+                !dimensionProperty ||
+                (dimensionMode === "relation_path" &&
+                  (!relationPath.start_object_type_id ||
+                    !relationPath.start_property ||
+                    relationPath.edges.some((edge) => !edge.relation_type_id)))
+              }
+              onClick={() => void addDimension()}
+            >
+              {t("knowledgeNetwork.dataPermissionAdd")}
+            </AppButton>
           </Space>
         )}
       </Card>

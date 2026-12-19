@@ -27,6 +27,21 @@ export type Namespace = {
   organization_roots?: Record<string, string>;
   max_age_seconds?: number;
 };
+export type DataPermissionRelationPath = {
+  start_object_type_id: string;
+  start_property: string;
+  start_type: "string" | "integer";
+  edges: Array<{ relation_type_id: string; direction: "forward" | "reverse" }>;
+  version?: string;
+};
+
+export type ValidateDataPermissionRelationInput = {
+  object_type_ref: string;
+  property: string;
+  type: "string" | "integer";
+  path: DataPermissionRelationPath;
+};
+
 export type ObjectMapping = {
   object_type_ref: string;
   model_version: string;
@@ -38,7 +53,8 @@ export type ObjectMapping = {
   dimensions: Record<
     string,
     {
-      execution_mode?: "direct";
+      execution_mode?: "direct" | "relation_path";
+      relation_path?: DataPermissionRelationPath;
       property: string;
       identity: DimensionIdentity;
       type: "string" | "integer";
@@ -162,3 +178,6 @@ export const previewDataPermission = async (draftRevision: number, userId: strin
       object_type_ref: ref,
     })
   ).data;
+
+export const validateDataPermissionRelation = async (input: ValidateDataPermissionRelationInput) =>
+  (await http.post<{ version: string }>(`${root}/relation-model`, input)).data;
