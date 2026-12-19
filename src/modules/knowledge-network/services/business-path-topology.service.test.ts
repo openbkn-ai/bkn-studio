@@ -102,4 +102,22 @@ describe("loadBusinessPathTopology", () => {
     });
     await expect(loadBusinessPathTopology("network", signal())).rejects.toThrow();
   });
+
+  it("matches the overview's object visibility even when the relation list has a broader scope", async () => {
+    const entries = [
+      ...Array.from({ length: 100 }, (_, index) => ({
+        ...relation,
+        id: `reference-only-${index}`,
+        targetObjectTypeId: "hidden",
+      })),
+      relation,
+    ];
+    mocks.relations.mockImplementation((_id: string, { offset }: { offset: number }) =>
+      Promise.resolve({ entries: entries.slice(offset, offset + 100), totalCount: entries.length }),
+    );
+    const result = await loadBusinessPathTopology("network", signal());
+    expect(result.graph.edges.map((edge) => edge.id)).toEqual([relation.id]);
+    expect(result.graph.nodes).toHaveLength(101);
+    expect(mocks.relations).toHaveBeenCalledTimes(2);
+  });
 });

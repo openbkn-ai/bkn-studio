@@ -74,7 +74,15 @@ vi.mock("../OntologyGraphView", () => ({
     </div>
   ),
 }));
-vi.mock("./BusinessPathDetail", () => ({ BusinessPathDetail: () => null }));
+vi.mock("./BusinessPathDetail", () => ({
+  BusinessPathDetail: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog">
+      <button type="button" onClick={onClose}>
+        Close detail
+      </button>
+    </div>
+  ),
+}));
 
 import { BusinessPathExplorer } from "./BusinessPathExplorer";
 
@@ -116,6 +124,50 @@ afterEach(() => vi.unstubAllGlobals());
 const k = "knowledgeNetwork.businessPath";
 
 describe("BusinessPathExplorer", () => {
+  it("keeps the maximized view while Escape is handled by an open popup or detail drawer", async () => {
+    const onMaximizedChange = vi.fn();
+    render(
+      <BusinessPathExplorer
+        networkId="net"
+        preview={graph}
+        onExit={vi.fn()}
+        maximized
+        onMaximizedChange={onMaximizedChange}
+      />,
+    );
+    await screen.findByTestId("node-order");
+
+    const start = screen.getByRole("combobox", { name: `${k}.start` });
+    fireEvent.mouseDown(start);
+    await waitFor(() => expect(start).toHaveAttribute("aria-expanded", "true"));
+    fireEvent.keyDown(start, { key: "Escape", keyCode: 27, which: 27 });
+    await waitFor(() => expect(start).toHaveAttribute("aria-expanded", "false"));
+    expect(onMaximizedChange).not.toHaveBeenCalled();
+
+    const advanced = screen.getByRole("button", { name: `${k}.advanced` });
+    fireEvent.click(advanced);
+    const maximum = await screen.findByLabelText(`${k}.maxHops`);
+    fireEvent.keyDown(maximum, { key: "Escape", keyCode: 27, which: 27 });
+    expect(onMaximizedChange).not.toHaveBeenCalled();
+    fireEvent.click(advanced);
+    fireEvent.keyDown(advanced, { key: "Escape", keyCode: 27, which: 27 });
+    expect(onMaximizedChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("node-order"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onMaximizedChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close detail" }));
+
+    const handled = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    expect(onMaximizedChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onMaximizedChange).toHaveBeenCalledOnce();
+    expect(onMaximizedChange).toHaveBeenCalledWith(false);
+  });
+
   it("picks endpoints from the canvas, explores both paths, switches to one path and restores context", async () => {
     const onExit = vi.fn();
     function Harness() {

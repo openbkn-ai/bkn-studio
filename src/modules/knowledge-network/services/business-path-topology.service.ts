@@ -36,19 +36,23 @@ function isComplete(graph: KnowledgeNetworkPreviewGraph, nodes: number, edges: n
 
 async function readPages<T extends { id: string }>(
   load: (offset: number) => Promise<{ entries: T[]; totalCount: number }>,
-  expectedTotal: number,
   signal: AbortSignal,
+  expectedTotal?: number,
 ): Promise<T[]> {
   const records: T[] = [];
   const ids = new Set<string>();
+  let total = expectedTotal;
   // Even a zero-count projection is checked against a real list response.
   do {
     signal.throwIfAborted();
     const page = await load(records.length);
     signal.throwIfAborted();
+    total ??= page.totalCount;
     if (
-      page.totalCount !== expectedTotal ||
-      (!page.entries.length && records.length < expectedTotal)
+      !Number.isSafeInteger(total) ||
+      total < 0 ||
+      page.totalCount !== total ||
+      (!page.entries.length && records.length < total)
     ) {
       throw new Error("Incomplete model topology");
     }
@@ -57,8 +61,8 @@ async function readPages<T extends { id: string }>(
       ids.add(record.id);
       records.push(record);
     }
-    if (records.length > expectedTotal) throw new Error("Model topology changed");
-  } while (records.length < expectedTotal);
+    if (records.length > total) throw new Error("Model topology changed");
+  } while (records.length < total);
   return records;
 }
 
@@ -89,15 +93,17 @@ export async function loadBusinessPathTopology(
   const [objects, relations] = await Promise.all([
     readPages(
       (offset) => listKnowledgeNetworkObjectTypePage(networkId, { ...pageQuery, offset }),
-      overview.objectTypeTotal,
       signal,
+      overview.objectTypeTotal,
     ),
     readPages(
       (offset) => listKnowledgeNetworkRelationTypePage(networkId, { ...pageQuery, offset }),
-      overview.relationTypeTotal,
       signal,
     ),
   ]);
+  // Relation summaries may expose endpoints with any effective operation, whereas the overview
+  // contains only object types with view_detail. Match the overview's authorized node scope.
+  const objectIds = new Set(objects.map((object) => object.id));
   const graph: KnowledgeNetworkPreviewGraph = {
     nodes: objects.map((object) => ({
       id: object.id,
@@ -111,14 +117,19 @@ export async function loadBusinessPathTopology(
         name: object.conceptGroupNames[index] ?? id,
       })),
     })),
-    edges: relations.map((relation) => ({
-      id: relation.id,
-      name: relation.name,
-      sourceId: relation.sourceObjectTypeId,
-      targetId: relation.targetObjectTypeId,
-      mappingMode: relation.mappingMode,
-      declarations: relation.definitionDeclarations,
-    })),
+    edges: relations
+      .filter(
+        (relation) =>
+          objectIds.has(relation.sourceObjectTypeId) && objectIds.has(relation.targetObjectTypeId),
+      )
+      .map((relation) => ({
+        id: relation.id,
+        name: relation.name,
+        sourceId: relation.sourceObjectTypeId,
+        targetId: relation.targetObjectTypeId,
+        mappingMode: relation.mappingMode,
+        declarations: relation.definitionDeclarations,
+      })),
   };
   const after = await getKnowledgeNetworkOverviewGraph(networkId, overviewQuery);
   signal.throwIfAborted();

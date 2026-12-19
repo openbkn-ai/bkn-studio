@@ -80,15 +80,26 @@ function BusinessPathSession({ networkId, preview, onExit, maximized, onMaximize
   const [listOpen, setListOpen] = useState(true);
   const [edgeLabelsVisible, setEdgeLabelsVisible] = useState(true);
   const [detail, setDetail] = useState<PathDetailTarget>();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modelChanged, setModelChanged] = useState(false);
   useEffect(() => {
     if (!maximized) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onMaximizedChange(false);
+      if (event.key !== "Escape" || event.defaultPrevented || detail) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="combobox"][aria-expanded="true"]')
+      )
+        return;
+      if (advancedOpen) {
+        setAdvancedOpen(false);
+        return;
+      }
+      onMaximizedChange(false);
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [maximized, onMaximizedChange]);
+  }, [maximized, onMaximizedChange, detail, advancedOpen]);
 
   const graph = topology?.graph ?? EMPTY_GRAPH;
   const colors = useMemo(() => {
@@ -365,6 +376,11 @@ function BusinessPathSession({ networkId, preview, onExit, maximized, onMaximize
         </div>
         <Popover
           trigger="click"
+          open={advancedOpen}
+          onOpenChange={(open, event) => {
+            if (!open && advancedOpen && event?.type === "keydown") event.preventDefault();
+            setAdvancedOpen(open);
+          }}
           title={t(`${key}.advanced`)}
           content={
             <div className={styles.advanced}>
