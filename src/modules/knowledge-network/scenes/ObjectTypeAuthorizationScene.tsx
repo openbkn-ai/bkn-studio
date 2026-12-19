@@ -47,6 +47,7 @@ import { AppButton } from "@/framework/ui/common/AppButton";
 import { GrantableRolePicker, GrantableUserPicker } from "@/modules/system-admin";
 import { AuthorizationRegistryFailureAlert } from "@/modules/system-admin/components/AuthorizationRegistryFailureAlert";
 import { ObjectTypeDataAttributeFormDrawer } from "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypeDataAttributeFormDrawer";
+import { DataPermissionPanel } from "@/modules/knowledge-network/components/object-type/data-permission/DataPermissionPanel";
 import { RowFilterAuthorizationPanel } from "@/modules/knowledge-network/components/object-type/row-filter/RowFilterAuthorizationPanel";
 import { KnowledgeNetworkResourceConfigShell } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkResourceConfigShell";
 import { useKnowledgeNetworkCanOperate } from "@/modules/knowledge-network/hooks/useKnowledgeNetworkCanModify";
@@ -102,7 +103,7 @@ import { useAuthorizationRegistry } from "@/modules/system-admin/hooks/use-autho
 
 import styles from "./ObjectTypeAuthorizationScene.module.css";
 
-type AuthorizationTab = "base" | "row-filter" | "property";
+type AuthorizationTab = "base" | "row-filter" | "property" | "data-permission";
 type PropertyFilter = "all" | "explicit" | "inherit" | "invalid";
 
 type PropertyRow = ObjectTypeDataProperty & {
@@ -201,6 +202,10 @@ export function ObjectTypeAuthorizationScene() {
     });
   const canUseRoleSubjects = canReadRoleRowFilters && canWriteRoleRowFilters;
   const canReadAnyRowFilters = canReadUserRowFilters || canReadRoleRowFilters;
+  const canReadDataPermissions = hasPermissions({
+    currentPermissions,
+    requiredPermissions: authzPoints.review,
+  });
 
   const [detail, setDetail] = useState<ObjectTypeDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -233,6 +238,7 @@ export function ObjectTypeAuthorizationScene() {
   const [draft, setDraft] = useState<Map<string, PropertyAccessSelection>>(new Map());
   const [editingMaskProperty, setEditingMaskProperty] = useState<ObjectTypeDataProperty>();
   const [rowFilterDirty, setRowFilterDirty] = useState(false);
+  const [dataPermissionDirty, setDataPermissionDirty] = useState(false);
   const [rowFilterDiscardNonce, setRowFilterDiscardNonce] = useState(0);
 
   const loadBase = useCallback(
@@ -343,40 +349,44 @@ export function ObjectTypeAuthorizationScene() {
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (draft.size) {
+      if (draft.size || dataPermissionDirty) {
         event.preventDefault();
       }
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [draft.size]);
+  }, [draft.size, dataPermissionDirty]);
 
   const confirmDiscard = useCallback(
     (next: () => void) => {
-      if (!draft.size && !rowFilterDirty) {
+      if (!draft.size && !rowFilterDirty && !dataPermissionDirty) {
         next();
         return;
       }
       void modal.confirm({
         cancelText: t("common.cancel"),
-        content: rowFilterDirty
-          ? t("knowledgeNetwork.rowFilterDiscardDescription")
-          : t("knowledgeNetwork.propertyAuthorizationDiscardDescription", { count: draft.size }),
+        content: dataPermissionDirty
+          ? t("knowledgeNetwork.dataPermissionDiscard")
+          : rowFilterDirty
+            ? t("knowledgeNetwork.rowFilterDiscardDescription")
+            : t("knowledgeNetwork.propertyAuthorizationDiscardDescription", { count: draft.size }),
         okButtonProps: { danger: true },
-        okText: rowFilterDirty
-          ? t("knowledgeNetwork.rowFilterDiscard")
-          : t("knowledgeNetwork.propertyAuthorizationDiscard"),
+        okText:
+          rowFilterDirty || dataPermissionDirty
+            ? t("knowledgeNetwork.rowFilterDiscard")
+            : t("knowledgeNetwork.propertyAuthorizationDiscard"),
         onOk: () => {
           setDraft(new Map());
           setRowFilterDiscardNonce((current) => current + 1);
           next();
         },
-        title: rowFilterDirty
-          ? t("knowledgeNetwork.rowFilterDiscardTitle")
-          : t("knowledgeNetwork.propertyAuthorizationDiscardTitle"),
+        title:
+          rowFilterDirty || dataPermissionDirty
+            ? t("knowledgeNetwork.rowFilterDiscardTitle")
+            : t("knowledgeNetwork.propertyAuthorizationDiscardTitle"),
       });
     },
-    [draft.size, modal, rowFilterDirty, t],
+    [draft.size, modal, rowFilterDirty, dataPermissionDirty, t],
   );
 
   const userMap = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
@@ -1901,6 +1911,29 @@ export function ObjectTypeAuthorizationScene() {
                 </span>
               ),
             },
+            ...(canReadDataPermissions
+              ? [
+                  {
+                    key: "data-permission",
+                    label: t("knowledgeNetwork.dataPermissionTab"),
+                    children: (
+                      <RequireEdition
+                        capability={CAPABILITIES.PERM_OBJECT_LEVEL}
+                        minEdition="enterprise"
+                      >
+                        <DataPermissionPanel
+                          objectTypeRef={objectTypeRef}
+                          canWrite={isAdminGrantor && isAdminRevoker}
+                          users={users}
+                          roles={roles}
+                          onDirtyChange={setDataPermissionDirty}
+                          discardNonce={rowFilterDiscardNonce}
+                        />
+                      </RequireEdition>
+                    ),
+                  },
+                ]
+              : []),
             ...(canReadAnyRowFilters
               ? [
                   {
