@@ -553,6 +553,13 @@ export function DataPermissionPanel({
                       <Space direction="vertical" size={0}>
                         {t("knowledgeNetwork.dataPermissionRelationPath")}
                         <span>
+                          {t(
+                            row.relation_path.strategy === "same_source"
+                              ? "knowledgeNetwork.dataPermissionSameSourceStrategy"
+                              : "knowledgeNetwork.dataPermissionAutoStrategy",
+                          )}
+                        </span>
+                        <span>
                           {row.relation_path.start_object_type_id}.
                           {row.relation_path.start_property}
                         </span>
@@ -660,6 +667,20 @@ export function DataPermissionPanel({
                     onChange={(start_type) => setRelationPath({ ...relationPath, start_type })}
                   />
                 </Space>
+                <Select
+                  disabled={!editable}
+                  value={relationPath.strategy ?? "auto"}
+                  onChange={(strategy) => setRelationPath({ ...relationPath, strategy })}
+                  aria-label={t("knowledgeNetwork.dataPermissionRelationStrategy")}
+                  options={[
+                    { value: "auto", label: t("knowledgeNetwork.dataPermissionAutoStrategy") },
+                    {
+                      value: "same_source",
+                      label: t("knowledgeNetwork.dataPermissionSameSourceStrategy"),
+                    },
+                  ]}
+                  style={{ minWidth: 180 }}
+                />
                 {relationPath.edges.map((edge, index) => (
                   <Space key={index} wrap>
                     <Input
