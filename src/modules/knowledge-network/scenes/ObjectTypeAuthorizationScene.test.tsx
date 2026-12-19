@@ -95,6 +95,17 @@ vi.mock("@/modules/system-admin/services/authz.service", () => ({
 }));
 
 vi.mock(
+  "@/modules/knowledge-network/components/object-type/data-permission/DataPermissionPanel",
+  () => ({
+    DataPermissionPanel: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => (
+      <button type="button" onClick={() => onDirtyChange(true)}>
+        Edit automatic permission
+      </button>
+    ),
+  }),
+);
+
+vi.mock(
   "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypeDataAttributeFormDrawer",
   () => ({ ObjectTypeDataAttributeFormDrawer: () => null }),
 );
@@ -174,6 +185,37 @@ describe("ObjectTypeAuthorizationScene", () => {
     expect(screen.getByTestId("authorization-shell").dataset.loading).toBe("true");
     expect(screen.getByText("knowledgeNetwork.propertyAuthorizationAction")).not.toBeNull();
     expect(screen.getByText("network-1 / object-1")).not.toBeNull();
+  });
+
+  it("uses the automatic permission discard confirmation for a dirty template draft", async () => {
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+      "admin-authz:revoke",
+    ];
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["view_detail"],
+      dataProperties: [],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    render(<ObjectTypeAuthorizationScene />);
+    fireEvent.click(await screen.findByRole("tab", { name: "knowledgeNetwork.dataPermissionTab" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit automatic permission" }));
+    fireEvent.click(
+      screen.getByRole("tab", { name: /knowledgeNetwork.propertyAuthorizationTabBase/ }),
+    );
+    expect(mocks.appServices.modal.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "knowledgeNetwork.dataPermissionDiscardTitle",
+        content: "knowledgeNetwork.dataPermissionDiscard",
+      }),
+    );
   });
 
   // This integration path mounts the directory picker and the authorization
