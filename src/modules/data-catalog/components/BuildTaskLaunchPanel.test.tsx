@@ -28,6 +28,7 @@ vi.mock("@/framework/context/use-app-services", () => ({
 const createBuildTaskMock = vi.hoisted(() => vi.fn());
 const listBuildTaskPageMock = vi.hoisted(() => vi.fn());
 const resumeBuildTaskMock = vi.hoisted(() => vi.fn());
+const loadAnalyzerCapabilitiesMock = vi.hoisted(() => vi.fn());
 const modalConfirmMock = vi.hoisted(() => vi.fn<(config: { onOk: () => Promise<void> }) => void>());
 
 vi.mock("@/modules/data-catalog/services/build-task.service", () => ({
@@ -39,6 +40,11 @@ vi.mock("@/modules/data-catalog/services/build-task.service", () => ({
 
 vi.mock("@/modules/model-resources/services/small-model.service", () => ({
   listSmallModels: vi.fn().mockResolvedValue({ items: [] }),
+}));
+
+vi.mock("@/modules/data-catalog/utils/analyzer-capabilities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/data-catalog/utils/analyzer-capabilities")>()),
+  loadAnalyzerCapabilities: loadAnalyzerCapabilitiesMock,
 }));
 
 const resource: CatalogResource = {
@@ -79,6 +85,11 @@ describe("BuildTaskLaunchPanel", () => {
     listBuildTaskPageMock.mockReset();
     listBuildTaskPageMock.mockResolvedValue({ items: [], total: 0 });
     resumeBuildTaskMock.mockReset();
+    loadAnalyzerCapabilitiesMock.mockReset().mockResolvedValue({
+      errorMessage: null,
+      options: ["standard"],
+      state: "ready",
+    });
     modalConfirmMock.mockReset();
     modalConfirmMock.mockImplementation(({ onOk }) => {
       void onOk();
@@ -194,6 +205,88 @@ describe("BuildTaskLaunchPanel", () => {
       }),
     );
   });
+
+  it.each([
+    { category: "api" },
+    { category: "logical_view", logicalType: "query" },
+    { category: "logical_view", logicalType: "composite" },
+  ] as const)("allows full builds using the index default analyzer for %j", async (target) => {
+    const defaultAnalyzerResource: CatalogResource = {
+      ...publishedResource,
+      ...target,
+      indexConfig: { primaryKeyFields: ["id"] },
+      schema: [
+        { name: "id", type: "integer" },
+        {
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword" },
+            { config: {}, featureType: "fulltext" },
+          ],
+          name: "content",
+          type: "text",
+        },
+      ],
+    };
+
+    render(
+      <BuildTaskLaunchPanel
+        active
+        onGoConfigure={vi.fn()}
+        onStarted={vi.fn()}
+        resource={defaultAnalyzerResource}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /dataCatalog\.build\.startBuild/ })).toBeEnabled(),
+    );
+    expect(screen.queryByText("dataCatalog.build.needConfigFirst")).toBeNull();
+    expect(loadAnalyzerCapabilitiesMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "field override", fieldAnalyzer: "ik_smart", defaultAnalyzer: "standard" },
+    { label: "resource default", fieldAnalyzer: undefined, defaultAnalyzer: "ik_smart" },
+  ])(
+    "blocks full builds using an unavailable $label analyzer",
+    async ({ fieldAnalyzer, defaultAnalyzer }) => {
+      const configured: CatalogResource = {
+        ...publishedResource,
+        category: "api",
+        indexConfig: { defaultFulltextAnalyzer: defaultAnalyzer, primaryKeyFields: ["id"] },
+        schema: [
+          { name: "id", type: "integer" },
+          {
+            features: [
+              { config: { ignore_above: 256 }, featureType: "keyword" },
+              { config: { analyzer: fieldAnalyzer }, featureType: "fulltext" },
+            ],
+            name: "content",
+            type: "text",
+          },
+        ],
+      };
+      const onGoConfigure = vi.fn();
+
+      render(
+        <BuildTaskLaunchPanel
+          active
+          onGoConfigure={onGoConfigure}
+          onStarted={vi.fn()}
+          resource={configured}
+        />,
+      );
+
+      expect(await screen.findByText("dataCatalog.build.savedAnalyzerUnavailable")).toBeVisible();
+      expect(screen.getByRole("button", { name: /dataCatalog\.build\.startBuild/ })).toBeDisabled();
+      expect(loadAnalyzerCapabilitiesMock).toHaveBeenCalledOnce();
+      expect(createBuildTaskMock).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "dataCatalog.indexWorkspace.viewConfig" }),
+      );
+      expect(onGoConfigure).toHaveBeenCalledOnce();
+    },
+  );
 
   it("queues the selected incremental build using the existing request fields", async () => {
     const queuedTask = {
