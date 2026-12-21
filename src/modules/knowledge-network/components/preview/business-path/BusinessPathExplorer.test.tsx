@@ -6,8 +6,10 @@
  */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createInstance } from "i18next";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { initReactI18next } from "react-i18next";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { KnowledgeNetworkPreviewGraph } from "../../../types/knowledge-network";
 import {
@@ -106,6 +108,10 @@ class TestWorker {
     this.cancelled = true;
   }
 }
+
+beforeAll(async () => {
+  await createInstance().use(initReactI18next).init({ lng: "cimode" });
+});
 
 beforeEach(() => {
   vi.stubGlobal("Worker", TestWorker);
