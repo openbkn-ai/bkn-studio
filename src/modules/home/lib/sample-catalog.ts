@@ -34,6 +34,7 @@ export type SampleKnowledgeNetwork = {
 };
 
 export type SampleCatalogItem = {
+  businessSystemUrl?: string;
   source?: "official" | "offline";
   language?: string;
   catalogId?: string;
@@ -265,6 +266,13 @@ function parseSample(payload: unknown): SampleCatalogItem | null {
           ];
         })
       : undefined,
+    businessSystemUrl:
+      status === "installed" &&
+      typeof payload.businessSystemUrl === "string" &&
+      (/^\/[a-z0-9][a-z0-9-]*\/$/.test(payload.businessSystemUrl) ||
+        /^https:\/\/[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?$/.test(payload.businessSystemUrl))
+        ? payload.businessSystemUrl
+        : undefined,
     knowledgeNetwork: {
       displayName: optionalString(network?.displayName) ?? networkId ?? "",
       id: networkId ?? "",
