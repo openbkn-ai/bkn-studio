@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ExperienceScene } from "@/modules/knowledge-network/scenes/ExperienceScene";
+import { McpQuerySetting } from "@/modules/knowledge-network/scenes/McpQuerySetting";
 import { NetworkPickerGuide } from "@/modules/knowledge-network/scenes/NetworkPickerGuide";
 import { NetworkSelect } from "@/modules/knowledge-network/scenes/NetworkSelect";
 import { getKnowledgeNetwork } from "@/modules/knowledge-network/services/network.service";
@@ -107,6 +108,13 @@ export function McpIntegrationWorkspace() {
     [searchParams, setSearchParams],
   );
 
+  // A save that finishes after another network was picked must not replace that network.
+  const updateSavedNetwork = useCallback((network: KnowledgeNetworkRecord) => {
+    setCheck((previous) =>
+      previous?.id === network.id ? { id: network.id, status: "ready", network } : previous,
+    );
+  }, []);
+
   const selectedNetworkUnavailable = current?.status === "unavailable";
 
   const networkPickerGuide = (
@@ -173,6 +181,11 @@ export function McpIntegrationWorkspace() {
                 <ArrowRightOutlined />
               </Link>
             ) : null}
+            <McpQuerySetting
+              key={selectedNetwork.id}
+              network={selectedNetwork}
+              onChange={updateSavedNetwork}
+            />
           </div>
         ) : null}
       </div>

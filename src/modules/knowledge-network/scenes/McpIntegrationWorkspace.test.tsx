@@ -71,6 +71,29 @@ vi.mock("@/modules/knowledge-network/services/network.service", () => ({
   listKnowledgeNetworks: mocks.listKnowledgeNetworks,
 }));
 
+vi.mock("@/modules/knowledge-network/scenes/McpQuerySetting", () => ({
+  McpQuerySetting: ({
+    network,
+    onChange,
+  }: {
+    network: { id: string; mcpIgnoreLocalIndex?: boolean };
+    onChange: (network: unknown) => void;
+  }) => (
+    <div data-testid="query-setting">
+      {network.mcpIgnoreLocalIndex ? "on" : "off"}
+      <button type="button" onClick={() => onChange({ ...network, mcpIgnoreLocalIndex: true })}>
+        save-setting
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange({ ...network, id: "network-2", mcpIgnoreLocalIndex: true })}
+      >
+        save-other-network
+      </button>
+    </div>
+  ),
+}));
+
 vi.mock("@/modules/knowledge-network/scenes/ExperienceScene", () => ({
   ExperienceScene: ({
     network,
@@ -136,6 +159,7 @@ describe("McpIntegrationWorkspace", () => {
     renderWorkspace();
 
     expect(screen.getByTestId("experience-scene")).toHaveTextContent("connect");
+    expect(screen.queryByTestId("query-setting")).toBeNull();
     expect(mocks.listKnowledgeNetworks).not.toHaveBeenCalled();
   });
 
@@ -208,6 +232,23 @@ describe("McpIntegrationWorkspace", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/knowledge-network/integration?tab=mcp&mcpView=connect&networkId=network-1",
     );
+  });
+
+  it("takes the network as saved by the MCP query setting, without a reload", async () => {
+    mocks.getKnowledgeNetwork.mockResolvedValue(network("network-1", "sales_kn", "Sales"));
+    mocks.listKnowledgeNetworks.mockResolvedValue({ items: [], total: 0 });
+    renderWorkspace("/knowledge-network/integration?tab=mcp&mcpView=debug&networkId=network-1");
+
+    expect(await screen.findByTestId("query-setting")).toHaveTextContent("off");
+
+    // A save for a network no longer shown changes nothing.
+    fireEvent.click(screen.getByRole("button", { name: "save-other-network" }));
+    expect(screen.getByTestId("query-setting")).toHaveTextContent("off");
+
+    fireEvent.click(screen.getByRole("button", { name: "save-setting" }));
+    expect(screen.getByTestId("query-setting")).toHaveTextContent("on");
+    expect(screen.getByTestId("experience-scene")).toHaveTextContent("debug:sales_kn");
+    expect(mocks.getKnowledgeNetwork).toHaveBeenCalledTimes(1);
   });
 
   it("does not silently replace an unavailable network from a legacy link", async () => {

@@ -43,6 +43,7 @@ export type BackendKnowledgeNetwork = {
   updater?: BackendAccountInfo;
   embedding_model_id?: string;
   embedding_dim?: number;
+  mcp_ignore_local_index?: boolean;
 };
 
 export type BackendDataProperty = {
