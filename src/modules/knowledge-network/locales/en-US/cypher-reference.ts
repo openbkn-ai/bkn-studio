@@ -27,7 +27,7 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
       "OPTIONAL MATCH writes one relationship attaching one new node to a node already found: when nothing matches, the row stays and the new node is empty. What it introduces may not be required again by a later MATCH or WHERE.",
     ],
     notes: [
-      "",
+      "For example, customers, orders and their relationship may be mapped to SQL logical views in the same Catalog.",
       "An inline property finds one object",
       "One continuous path, every relationship named",
       "Two paths joined by a comma",
@@ -110,8 +110,9 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
     notes: ["Look at the plan before running"],
   },
   {
-    title: "Object types on datasets and indexes",
+    title: "Data sources",
     rules: [
+      "Object and relation types can use saved query or composite logical views backed by physical SQL tables in the same Catalog. On the SQL route, Cypher queries the source without requiring a local index.",
       "When object types are bound to a dataset or an index rather than a SQL data source, or a query spans more than one data source, the server reads each object type's data and joins it in memory, so only the basic forms work.",
       "Available: MATCH, several hops, OPTIONAL MATCH, a relationship of several relation types; WHERE; returning properties and aggregates, ORDER BY, SKIP, LIMIT; WITH filtering after an aggregate and filtering by an earlier stage's values; returning nodes, relationships and derived edges, drawn as on a SQL data source; UNION / UNION ALL, each part read on its own.",
       "Refused: CASE, coalesce, scalar functions; totals over groups, comparing two lists, passing nodes to the next MATCH; collect; in an OPTIONAL MATCH, a relation that links its ends through a link table, common in networks built from a knowledge base (it works in a MATCH), refused naming the relation type.",
@@ -123,6 +124,7 @@ export const cypherReferenceEnUS: CypherReferenceTexts = [
   {
     title: "Not supported",
     rules: [
+      "SQL logical views whose underlying tables belong to a different Catalog from the view.",
       "UNWIND, variable-length paths [:R*1..3], XOR, exponentiation ^, relationship properties r.x.",
       "Function calls other than date() / datetime() / localdatetime(), coalesce(), the scalar functions above, size() (on a list a WITH collected) and the aggregates, such as sqrt(), trim() or substring().",
       "MATCH after a second WITH; collect after a WITH that aggregates (except the second WITH's collect when comparing two lists).",
