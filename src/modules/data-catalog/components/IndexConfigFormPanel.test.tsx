@@ -152,6 +152,254 @@ describe("IndexConfigFormPanel", () => {
     expect(limit).toHaveValue(512);
   });
 
+  it.each([
+    { category: "api", analyzerState: "ready" },
+    { category: "logical_view", logicalType: "query", analyzerState: "error" },
+    { category: "logical_view", logicalType: "composite", analyzerState: "empty" },
+  ] as const)(
+    "saves a published resource using the index default analyzer (%j)",
+    async (target) => {
+      const { analyzerState, ...resourceType } = target;
+      const published: CatalogResource = {
+        ...resource,
+        ...resourceType,
+        indexConfig: { primaryKeyFields: ["id"] },
+        localIndexName: "orders-local",
+        localIndexStatus: "available",
+        schema: [
+          { name: "id", type: "integer" },
+          {
+            features: [
+              { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+              { config: {}, featureType: "fulltext", name: "fulltext" },
+            ],
+            name: "title",
+            type: "text",
+          },
+        ],
+      };
+      loadAnalyzerCapabilitiesMock.mockResolvedValueOnce({
+        errorMessage: analyzerState === "error" ? "capabilities unavailable" : null,
+        options: analyzerState === "ready" ? ["standard"] : [],
+        state: analyzerState,
+      });
+      updateCatalogResourceMock.mockResolvedValue(published);
+
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active canViewTasks={false} resource={published} />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("dataCatalog.build.configCanBuildYes")).toBeVisible();
+      expect(screen.getByText("dataCatalog.build.fulltextAnalyzerIndexDefault")).toBeVisible();
+      const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+      expect(save).toBeEnabled();
+      fireEvent.click(save);
+
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+      expect(payload.indexConfig).toEqual(published.indexConfig);
+      expect(payload.schema).toEqual(published.schema);
+    },
+  );
+
+  it("keeps an explicit field analyzer scoped to that field while saving an edit", async () => {
+    const mixed: CatalogResource = {
+      ...resource,
+      category: "api",
+      indexConfig: { primaryKeyFields: ["id"] },
+      schema: [
+        { name: "id", type: "integer" },
+        {
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+            { config: { analyzer: "standard" }, featureType: "fulltext", name: "fulltext" },
+          ],
+          name: "title",
+          type: "text",
+        },
+        {
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+            { config: { search_analyzer: "english" }, featureType: "fulltext", name: "fulltext" },
+          ],
+          name: "notes",
+          type: "text",
+        },
+      ],
+    };
+    updateCatalogResourceMock.mockResolvedValue(mixed);
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={mixed} />
+      </MemoryRouter>,
+    );
+
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.indexConfig?.defaultKeywordIgnoreAbove).toBe(512);
+    expect(payload.indexConfig?.defaultFulltextAnalyzer).toBeUndefined();
+    const title = payload.schema?.find((field) => field.name === "title");
+    const notes = payload.schema?.find((field) => field.name === "notes");
+    expect(title?.features).toContainEqual(
+      expect.objectContaining({ config: { analyzer: "standard" }, featureType: "fulltext" }),
+    );
+    expect(notes?.features).toContainEqual(
+      expect.objectContaining({ config: { search_analyzer: "english" }, featureType: "fulltext" }),
+    );
+  });
+
+  it.each([
+    { action: "cleared", resourceAnalyzer: undefined },
+    { action: "changed", resourceAnalyzer: "english" },
+    { action: "unchanged", resourceAnalyzer: "standard" },
+  ])(
+    "preserves explicit and inherited analyzers when the resource default is $action",
+    async ({ action, resourceAnalyzer }) => {
+      const configured: CatalogResource = {
+        ...resource,
+        category: "api",
+        indexConfig: { defaultFulltextAnalyzer: "standard", primaryKeyFields: ["id"] },
+        schema: [
+          { name: "id", type: "integer" },
+          {
+            name: "title",
+            type: "text",
+            features: [
+              {
+                config: { doc_values: false, ignore_above: 256 },
+                featureType: "keyword",
+                name: "keyword",
+              },
+              { config: { analyzer: "standard" }, featureType: "fulltext", name: "fulltext" },
+              {
+                config: { dimension: 1024, embedding_model: "model-1", space_type: "l2" },
+                featureType: "vector",
+                name: "vector",
+              },
+            ],
+          },
+          {
+            name: "notes",
+            type: "text",
+            features: [
+              { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+              { config: {}, featureType: "fulltext", name: "fulltext" },
+            ],
+          },
+        ],
+      };
+      loadAnalyzerCapabilitiesMock.mockResolvedValue({
+        errorMessage: null,
+        options: ["standard", "english"],
+        state: "ready",
+      });
+      updateCatalogResourceMock.mockResolvedValue(configured);
+
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active canViewTasks={false} resource={configured} />
+        </MemoryRouter>,
+      );
+
+      const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+      await waitFor(() => expect(save).toBeEnabled());
+      const defaultAnalyzer = screen.getAllByRole("combobox")[0];
+      if (action === "cleared") {
+        const clear = defaultAnalyzer.closest(".ant-select")?.querySelector(".ant-select-clear");
+        expect(clear).toBeInTheDocument();
+        fireEvent.mouseDown(clear as HTMLElement);
+      } else if (action === "changed") {
+        fireEvent.mouseDown(defaultAnalyzer);
+        fireEvent.click(await screen.findByText("dataCatalog.build.analyzers.english"));
+      } else {
+        fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
+      }
+      fireEvent.click(save);
+
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+      expect(payload.indexConfig?.defaultFulltextAnalyzer).toBe(resourceAnalyzer);
+      const title = payload.schema?.find((field) => field.name === "title");
+      const notes = payload.schema?.find((field) => field.name === "notes");
+      expect(title?.features).toContainEqual(
+        expect.objectContaining({
+          config: { doc_values: false, ignore_above: 256 },
+          featureType: "keyword",
+        }),
+      );
+      expect(title?.features).toContainEqual(
+        expect.objectContaining({ config: { analyzer: "standard" }, featureType: "fulltext" }),
+      );
+      expect(title?.features).toContainEqual(
+        expect.objectContaining({
+          config: { embedding_model: "model-1", space_type: "l2" },
+          featureType: "vector",
+        }),
+      );
+      expect(notes?.features).toContainEqual(
+        expect.objectContaining({ config: undefined, featureType: "fulltext" }),
+      );
+    },
+  );
+
+  it.each([
+    { label: "missing features" },
+    {
+      label: "string ignore_above",
+      features: [
+        { config: { ignore_above: "256" }, featureType: "keyword" },
+        { config: {}, featureType: "fulltext" },
+      ],
+    },
+  ] as const)("repairs legacy schema with $label on save without a draft edit", async (target) => {
+    const legacy: CatalogResource = {
+      ...resource,
+      category: "api",
+      indexConfig: { primaryKeyFields: ["id"] },
+      schema: [
+        { name: "id", type: "integer" },
+        {
+          name: "title",
+          type: "text",
+          features: target.features ? [...target.features] : undefined,
+        },
+      ],
+    };
+    updateCatalogResourceMock.mockImplementation((_id: string, input: ResourceUpdateInput) =>
+      Promise.resolve({ ...legacy, schema: input.schema ?? legacy.schema }),
+    );
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={legacy} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("dataCatalog.build.saveMissingBuildFeatures")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.build.configCanBuildYes")).toBeNull();
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    const title = payload.schema?.find((field) => field.name === "title");
+    expect(title?.features).toEqual([
+      expect.objectContaining({ config: { ignore_above: 256 }, featureType: "keyword" }),
+      expect.objectContaining({ config: undefined, featureType: "fulltext" }),
+    ]);
+    expect(await screen.findByText("dataCatalog.build.configCanBuildYes")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.build.saveMissingBuildFeatures")).toBeNull();
+  });
+
   it("saves a query view's numeric primary key without requiring search features", async () => {
     const view: CatalogResource = {
       ...resource,
@@ -194,7 +442,11 @@ describe("IndexConfigFormPanel", () => {
       indexConfig: { incrementalFields: ["id"], primaryKeyFields: ["id"] },
       schema: [
         { name: "id", type: "integer" },
-        { name: "title", type: "string", features: [{ featureType: "keyword" }] },
+        {
+          name: "title",
+          type: "string",
+          features: [{ config: { ignore_above: 256 }, featureType: "keyword" }],
+        },
         { name: "price", type: "decimal", originalType: "numeric" },
       ],
     };
@@ -213,7 +465,11 @@ describe("IndexConfigFormPanel", () => {
       ...resource,
       indexConfig: { primaryKeyFields: [], incrementalFields: [] },
       schema: [
-        ...resource.schema,
+        {
+          name: "title",
+          type: "string",
+          features: [{ config: { ignore_above: 256 }, featureType: "keyword" }],
+        },
         {
           name: "order_number",
           originalName: "ORDER_NUMBER",
@@ -1672,6 +1928,13 @@ describe("IndexConfigFormPanel", () => {
     const configuredResource: CatalogResource = {
       ...resource,
       indexConfig: { primaryKeyFields: ["title"], incrementalFields: [] },
+      schema: [
+        {
+          name: "title",
+          type: "string",
+          features: [{ config: { ignore_above: 256 }, featureType: "keyword" }],
+        },
+      ],
     };
     updateCatalogResourceMock.mockResolvedValue(configuredResource);
 
@@ -1707,7 +1970,10 @@ describe("IndexConfigFormPanel", () => {
       indexConfig: { incrementalFields: ["title"], primaryKeyFields: ["title"] },
       schema: [
         {
-          features: [{ config: { analyzer: "standard" }, featureType: "fulltext" }],
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword" },
+            { config: { analyzer: "standard" }, featureType: "fulltext" },
+          ],
           name: "title",
           type: "string",
         },
@@ -1818,6 +2084,9 @@ describe("IndexConfigFormPanel", () => {
     );
 
     await screen.findAllByText("dataCatalog.build.analyzersLoadError");
+    expect(
+      screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }),
+    ).toBeDisabled();
     expect(loadAnalyzerCapabilitiesMock).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("button", { name: "dataCatalog.build.retryLoadAnalyzers" }),

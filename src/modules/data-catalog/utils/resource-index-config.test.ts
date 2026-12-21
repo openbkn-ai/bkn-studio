@@ -52,7 +52,16 @@ describe("resource-index-config", () => {
       [
         { name: "id", type: "string", features: [{ featureType: "keyword" }] },
         { name: "title", type: "string" },
-        { name: "body", type: "string" },
+        {
+          name: "body",
+          type: "string",
+          features: [
+            {
+              config: { dimension: 512, embedding_model: "old-model", space_type: "l2" },
+              featureType: "vector",
+            },
+          ],
+        },
         { name: "note", type: "string" },
       ],
       {
@@ -98,7 +107,7 @@ describe("resource-index-config", () => {
         featureType: "vector",
         isDefault: true,
         isNative: true,
-        config: { embedding_model: "embed-default" },
+        config: { embedding_model: "embed-default", space_type: "l2" },
       },
     ]);
     expect(result.schema.find((f) => f.name === "note")?.features).toEqual([

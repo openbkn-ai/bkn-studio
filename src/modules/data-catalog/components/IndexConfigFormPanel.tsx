@@ -27,6 +27,8 @@ import { listBuildTaskPage } from "@/modules/data-catalog/services/build-task.se
 import {
   loadAnalyzerCapabilities,
   findUnavailableAnalyzers,
+  getAnalyzerCapabilitiesError,
+  resolveFulltextAnalyzers,
   type AnalyzerCapabilitiesLoadState,
 } from "@/modules/data-catalog/utils/analyzer-capabilities";
 import {
@@ -42,6 +44,7 @@ import type {
 } from "@/modules/data-catalog/types/data-catalog";
 import {
   applyIndexFormToSchema,
+  hasPersistedBuildFeatures,
   indexFormValuesFromResource,
   type ResourceFeatureDraft,
 } from "@/modules/data-catalog/utils/resource-index-config";
@@ -260,7 +263,7 @@ export function IndexConfigFormPanel({
     return {
       label: displayValue
         ? t("dataCatalog.build.inheritDefaultWithValue", { value: displayValue })
-        : t("dataCatalog.build.inheritDefaultMissing"),
+        : t("dataCatalog.build.fulltextAnalyzerIndexDefault"),
       value: INHERIT_VALUE,
     };
   }, [analyzerOptions, defaultFulltextAnalyzer, t]);
@@ -280,7 +283,10 @@ export function IndexConfigFormPanel({
   const hydrateFromResource = useCallback((detail: CatalogResource) => {
     formResource.current = detail;
     setSchema(detail.schema);
-    const form = indexFormValuesFromResource(detail, { inferEmbeddingModel: false });
+    const form = indexFormValuesFromResource(detail, {
+      inferEmbeddingModel: false,
+      inferFulltextAnalyzer: false,
+    });
     setPrimaryKeyFields(form.primaryKeyFields ?? []);
     setIncrementalFields(form.incrementalFields ?? []);
     setDefaultKeywordIgnoreAbove(String(form.defaultKeywordIgnoreAbove ?? 256));
@@ -485,12 +491,21 @@ export function IndexConfigFormPanel({
       ),
     [eligibleFulltextAnalyzerGroups],
   );
-  const unavailableSavedAnalyzers = useMemo(() => {
-    const effective = Object.values(eligibleFulltextAnalyzerGroups).flatMap((groups) =>
-      groups.map((feature) => feature.value?.trim() || defaultFulltextAnalyzer),
-    );
-    return findUnavailableAnalyzers(analyzers, effective);
-  }, [analyzers, defaultFulltextAnalyzer, eligibleFulltextAnalyzerGroups]);
+  const effectiveFulltextAnalyzers = useMemo(
+    () =>
+      resolveFulltextAnalyzers(
+        Object.values(eligibleFulltextAnalyzerGroups).flatMap((groups) =>
+          groups.map((feature) => feature.value),
+        ),
+        defaultFulltextAnalyzer,
+      ),
+    [defaultFulltextAnalyzer, eligibleFulltextAnalyzerGroups],
+  );
+  const hasConfiguredAnalyzer = effectiveFulltextAnalyzers.length > 0;
+  const unavailableSavedAnalyzers = useMemo(
+    () => findUnavailableAnalyzers(analyzers, effectiveFulltextAnalyzers),
+    [analyzers, effectiveFulltextAnalyzers],
+  );
   const duplicateUnsupportedFeatureTypes = useMemo(() => {
     const duplicates: string[] = [];
     for (const [field, groups] of Object.entries(eligibleKeywordGroups)) {
@@ -631,38 +646,23 @@ export function IndexConfigFormPanel({
     ) {
       return t("dataCatalog.build.fieldsRequired");
     }
-    const fulltextNeedsDefault = fulltextFields.some((field) =>
-      (fieldFulltextAnalyzerGroups[field] ?? []).some((feature) => !feature.value?.trim()),
-    );
     const embeddingNeedsDefault = embeddingFields.some((field) =>
       (eligibleEmbeddingModelGroups[field] ?? []).some((feature) => !feature.value?.trim()),
     );
-    if (fulltextNeedsDefault && !defaultFulltextAnalyzer) {
-      return t("dataCatalog.build.defaultAnalyzerRequired");
-    }
     if (embeddingNeedsDefault && !defaultModelId) {
       return t("dataCatalog.build.modelRequired");
     }
     if (!includeCapabilityState) {
       return null;
     }
-    if (fulltextFields.length > 0) {
-      if (analyzersLoadState === "loading" || analyzersLoadState === "idle") {
-        return t("dataCatalog.build.analyzersLoading");
-      }
-      if (analyzersLoadState === "error") {
-        return t("dataCatalog.build.analyzersLoadError", {
-          message: analyzersLoadError ?? t("dataCatalog.build.analyzersLoadErrorFallback"),
-        });
-      }
-      if (analyzersLoadState === "empty") {
-        return t("dataCatalog.build.noAnalyzers");
-      }
-      if (unavailableSavedAnalyzers.length > 0) {
-        return t("dataCatalog.build.savedAnalyzerUnavailable", {
-          analyzers: unavailableSavedAnalyzers.join(", "),
-        });
-      }
+    if (hasConfiguredAnalyzer) {
+      const analyzerError = getAnalyzerCapabilitiesError(
+        t,
+        analyzersLoadState,
+        analyzersLoadError,
+        unavailableSavedAnalyzers,
+      );
+      if (analyzerError) return analyzerError;
     }
     if (embeddingFields.length > 0) {
       if (modelsLoadState === "loading" || modelsLoadState === "idle") {
@@ -725,20 +725,32 @@ export function IndexConfigFormPanel({
     setError(null);
     try {
       const detail = formResource.current;
-      const { schema: nextSchema, indexConfig } = applyIndexFormToSchema(detail.schema, {
-        defaultKeywordIgnoreAbove: Number(defaultKeywordIgnoreAbove),
-        primaryKeyFields: supportsBuild ? primaryKeyFields : [],
-        incrementalFields: supportsIncrementalKey ? incrementalFields : [],
-        embeddingFields,
-        embeddingModel: defaultModelId ?? "",
-        fieldEmbeddingModels: {},
-        fieldEmbeddingModelGroups: eligibleEmbeddingModelGroups,
-        fieldKeywordGroups: eligibleKeywordGroups,
-        fieldFulltextAnalyzers: {},
-        fieldFulltextAnalyzerGroups: eligibleFulltextAnalyzerGroups,
-        fulltextFields,
-        fulltextAnalyzer: defaultFulltextAnalyzer,
-      });
+      // Full builds can already use these features. Preserve the persisted config on an unchanged save.
+      const preserveSavedConfig =
+        !dirty &&
+        supportsBuild &&
+        !supportsIncrementalKey &&
+        !detail.indexConfig?.incrementalFields?.length &&
+        hasPersistedBuildFeatures(detail, false);
+      const { schema: nextSchema, indexConfig } = applyIndexFormToSchema(
+        detail.schema,
+        {
+          defaultKeywordIgnoreAbove: Number(defaultKeywordIgnoreAbove),
+          primaryKeyFields: supportsBuild ? primaryKeyFields : [],
+          incrementalFields: supportsIncrementalKey ? incrementalFields : [],
+          embeddingFields,
+          embeddingModel: defaultModelId ?? "",
+          fieldEmbeddingModels: {},
+          fieldEmbeddingModelGroups: eligibleEmbeddingModelGroups,
+          fieldKeywordGroups: eligibleKeywordGroups,
+          fieldFulltextAnalyzers: {},
+          fieldFulltextAnalyzerGroups: eligibleFulltextAnalyzerGroups,
+          fulltextFields,
+          fulltextAnalyzer: defaultFulltextAnalyzer,
+        },
+        // Managed builds resolve the resource default on the server. Dataset mappings read field config.
+        { materializeDefaultFulltextAnalyzer: !supportsBuild },
+      );
       const savedIndexKeys = detail.category === "index" ? detail.indexConfig : undefined;
       const nextIndexConfig = {
         ...indexConfig,
@@ -750,6 +762,7 @@ export function IndexConfigFormPanel({
           : savedIndexKeys?.incrementalFields,
       };
       const definition = detail.logicalViewDefinition;
+      const schemaToSave = preserveSavedConfig ? detail.schema : nextSchema;
 
       const input: ResourceUpdateInput = {
         catalogId: detail.catalogId,
@@ -760,8 +773,8 @@ export function IndexConfigFormPanel({
         name: detail.name,
         tags: detail.tags ?? [],
         sourceIdentifier: detail.sourceIdentifier,
-        schema: nextSchema,
-        indexConfig: nextIndexConfig,
+        schema: schemaToSave,
+        indexConfig: preserveSavedConfig ? detail.indexConfig : nextIndexConfig,
         ...(definition && detail.category === "logical_view" && supportsIndexBuild(detail, "full")
           ? { logicalViewDefinition: definition }
           : {}),
@@ -794,7 +807,7 @@ export function IndexConfigFormPanel({
         if (saved) {
           hydrateFromResource(saved);
         } else {
-          setSchema(nextSchema);
+          setSchema(schemaToSave);
           setDirty(false);
         }
       }
@@ -898,6 +911,9 @@ export function IndexConfigFormPanel({
     ...(supportsBuild && primaryKeyFields.length === 0
       ? [t("dataCatalog.build.primaryKeyRequired")]
       : []),
+    ...(supportsBuild && !hasPersistedBuildFeatures({ schema }, false)
+      ? [t("dataCatalog.build.saveMissingBuildFeatures")]
+      : []),
     ...(configurationValidationError ? [configurationValidationError] : []),
   ];
   const decimalIssues = decimalBuildSchemaIssues({ ...resource, schema });
@@ -923,8 +939,7 @@ export function IndexConfigFormPanel({
   const capabilityCheckPending =
     decimalIssues.length === 0 &&
     configurationIssues.length === 0 &&
-    ((fulltextFields.length > 0 && analyzersLoading) ||
-      (embeddingFields.length > 0 && modelsLoading));
+    ((hasConfiguredAnalyzer && analyzersLoading) || (embeddingFields.length > 0 && modelsLoading));
   const summaryFieldLabel = (fieldName: string) => {
     const field = schema.find((item) => item.name === fieldName);
     const displayName = field?.displayName?.trim();
@@ -1228,9 +1243,9 @@ export function IndexConfigFormPanel({
           type="warning"
         />
       ) : null}
-      {fulltextFields.length > 0 && analyzersLoading ? (
+      {hasConfiguredAnalyzer && analyzersLoading ? (
         <Alert message={t("dataCatalog.build.analyzersLoading")} showIcon type="info" />
-      ) : fulltextFields.length > 0 && analyzersLoadFailed ? (
+      ) : hasConfiguredAnalyzer && analyzersLoadFailed ? (
         <Alert
           description={t("dataCatalog.resourceWorkspace.loadErrorRefreshHint")}
           message={t("dataCatalog.build.analyzersLoadError", {
@@ -1239,9 +1254,9 @@ export function IndexConfigFormPanel({
           showIcon
           type="error"
         />
-      ) : fulltextFields.length > 0 && analyzersLoadState === "empty" ? (
+      ) : hasConfiguredAnalyzer && analyzersLoadState === "empty" ? (
         <Alert message={t("dataCatalog.build.noAnalyzers")} showIcon type="error" />
-      ) : fulltextFields.length > 0 && unavailableSavedAnalyzers.length > 0 ? (
+      ) : unavailableSavedAnalyzers.length > 0 ? (
         <Alert
           message={t("dataCatalog.build.savedAnalyzerUnavailable", {
             analyzers: unavailableSavedAnalyzers.join(", "),
@@ -1386,7 +1401,11 @@ export function IndexConfigFormPanel({
                   markDirty();
                 }}
                 options={analyzerOptions}
-                placeholder={t("dataCatalog.build.defaultFulltextAnalyzer")}
+                placeholder={t(
+                  fulltextFields.length > 0
+                    ? "dataCatalog.build.fulltextAnalyzerIndexDefault"
+                    : "dataCatalog.build.defaultFulltextAnalyzer",
+                )}
                 style={{ width: "100%" }}
                 value={defaultFulltextAnalyzer || undefined}
               />
@@ -1836,7 +1855,7 @@ export function IndexConfigFormPanel({
             <AppButton
               disabled={
                 actionsLocked ||
-                (fulltextFields.length > 0 && analyzerBlocked) ||
+                (hasConfiguredAnalyzer && analyzerBlocked) ||
                 duplicateUnsupportedFeatureTypes.length > 0 ||
                 (embeddingFields.length > 0 && embeddingBlocked)
               }
