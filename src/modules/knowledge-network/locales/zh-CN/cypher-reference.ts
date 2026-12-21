@@ -27,7 +27,7 @@ export const cypherReferenceZhCN: CypherReferenceTexts = [
       "OPTIONAL MATCH 写一条关系，把一个新节点挂到前面已经找到的节点上：匹配不到时这一行保留，新节点为空。它引入的节点不能再被后面的 MATCH 或 WHERE 要求。",
     ],
     notes: [
-      "例如，客户、订单及其关联关系可以映射到同一 Catalog 内的 SQL 逻辑视图。",
+      "",
       "内联属性定位一个对象",
       "一条连续的路径，关系都带变量",
       "逗号并列的两条路径",
@@ -101,7 +101,7 @@ export const cypherReferenceZhCN: CypherReferenceTexts = [
   {
     title: "数据源",
     rules: [
-      "对象类和关系类可以绑定基于同一 Catalog 内物理 SQL 表的已保存 query 或 composite 逻辑视图。走 SQL 路径时，查询直接回源，无需本地索引。",
+      "对象类和关系类可以绑定基于同一 Catalog 内物理 SQL 表的已保存 query 或 composite 逻辑视图。例如，客户、订单及其关联关系可以各自绑定这类视图。走 SQL 路径时，查询直接回源，无需本地索引。",
       "对象类绑定的是数据集或索引（不是 SQL 数据源），或一条查询跨多个数据源时，服务端逐个对象类读取数据，再在内存里关联，只支持基础写法。",
       "可以用：MATCH、多跳、OPTIONAL MATCH、一条关系写多个关系类；WHERE；返回属性和聚合，ORDER BY、SKIP、LIMIT；WITH 聚合后过滤、按上一段的值过滤；返回节点、关系和虚拟边，和 SQL 数据源上一样画图；UNION / UNION ALL，每段各自读取。",
       "会被拒：CASE、coalesce、标量函数；对分组再统计、比较两个列表、把节点传给下一个 MATCH；collect；OPTIONAL MATCH 里经关联表连接两端的关系（知识库构建的网络里常见，写在 MATCH 里可以），拒绝时会点名这个关系类。",
