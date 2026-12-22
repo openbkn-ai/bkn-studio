@@ -8,6 +8,9 @@
 export const systemAdminEnUS = {
   systemAdmin: {
     businessOrganizations: {
+      directory: "Browse business system departments",
+      directoryDepartments: "Synchronized departments",
+      directoryDepartmentId: "Unified department ID",
       title: "Business system departments",
       disabled: "The account or identity provider is disabled. Showing the last synced records.",
       failed: "The latest sync failed. Showing the last successful data.",
@@ -633,6 +636,7 @@ export const systemAdminEnUS = {
       remove: "Remove",
       add: "Add",
       empty: "No matching permission rules",
+      tabConfiguration: "Permission configuration",
       tabResource: "By resource",
       tabUser: "By user",
       memberUser: "User",
@@ -844,6 +848,7 @@ export const systemAdminEnUS = {
         professional_rule: "Professional rule",
         legacy: "Legacy rule",
         system_derived: "System-derived",
+        automatic_template: "Automatic permission template",
         role_permission: "Role permission",
       },
       mode: {

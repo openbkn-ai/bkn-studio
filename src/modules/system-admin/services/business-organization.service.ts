@@ -46,3 +46,74 @@ export async function getBusinessOrganizations(userId: string): Promise<Business
     )
   ).data;
 }
+
+export type DirectorySystem = { system_key: string; system_name: string };
+export type DirectoryProvider = {
+  provider_id: string;
+  provider_name: string;
+  organization: string;
+  last_success_at?: string | null;
+  last_error_code?: string;
+  systems: DirectorySystem[];
+};
+export type DirectoryDepartment = {
+  id: string;
+  parent_id?: string;
+  name: string;
+  path: string;
+  external_dept_id: string;
+  system_key: string;
+};
+export type BusinessDirectory = {
+  providers: DirectoryProvider[];
+  departments: DirectoryDepartment[];
+  total: number;
+  positions?: string[];
+};
+
+export async function readBusinessDirectory(
+  providerId?: string,
+  systemKey?: string,
+  options: {
+    permission?: boolean;
+    signal?: AbortSignal;
+    includeOrganizationRoots?: boolean;
+    includePositions?: boolean;
+  } = {},
+): Promise<BusinessDirectory> {
+  const endpoint = options.permission
+    ? "/safe/v1/admin/data-permission/directory"
+    : "/safe/v1/admin/business-directory";
+  const limit = 500;
+  const params = {
+    provider_id: providerId,
+    system_key: systemKey,
+    limit,
+    include_organization_roots: options.includeOrganizationRoots,
+    include_positions: options.includePositions,
+  };
+  const { data } = await http.get<BusinessDirectory>(endpoint, {
+    params: { ...params, offset: 0 },
+    signal: options.signal,
+    skipErrorToast: true,
+  });
+  const departments = [...data.departments];
+  while (departments.length < data.total) {
+    const page = await http.get<BusinessDirectory>(endpoint, {
+      params: { ...params, offset: departments.length },
+      signal: options.signal,
+      skipErrorToast: true,
+    });
+    if (
+      !page.data.departments.length ||
+      page.data.total !== data.total ||
+      page.data.providers[0]?.last_success_at !== data.providers[0]?.last_success_at
+    )
+      throw new Error("Business directory changed while loading");
+    departments.push(...page.data.departments);
+  }
+  if (new Set(departments.map((department) => department.id)).size !== departments.length) {
+    throw new Error("Business directory changed while loading");
+  }
+  return { ...data, departments };
+}

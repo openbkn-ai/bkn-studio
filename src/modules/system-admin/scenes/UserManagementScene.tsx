@@ -6,7 +6,7 @@
  */
 
 import { EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Drawer, Dropdown, Input, Select, Tag, Tooltip } from "antd";
+import { Alert, Drawer, Dropdown, Form, Input, Modal, Select, Tag, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
@@ -24,6 +24,11 @@ import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { UserBusinessOrganizations } from "../components/UserBusinessOrganizations";
+import {
+  PermissionDirectoryPicker,
+  PermissionExternalIdentityFields,
+} from "../components/PermissionConfigurationControls";
+import type { Namespace } from "../services/data-permission.service";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
@@ -117,6 +122,9 @@ export function UserManagementScene() {
   const userPermissions = runtimeConfig.currentUser.permissions;
   const businessOrganizationsAvailable =
     useCapability(CAPABILITIES.SSO, "enterprise") === "available";
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [directoryNamespace, setDirectoryNamespace] = useState<Namespace>({ source: "sso" });
+  const [directoryDepartment, setDirectoryDepartment] = useState("");
   const canViewBusinessOrganizations =
     businessOrganizationsAvailable &&
     hasPermissions({
@@ -701,6 +709,41 @@ export function UserManagementScene() {
 
   return (
     <>
+      <Modal
+        open={directoryOpen}
+        title={t("systemAdmin.businessOrganizations.directory")}
+        onCancel={() => setDirectoryOpen(false)}
+        footer={null}
+        destroyOnHidden
+        width={760}
+      >
+        {directoryOpen && (
+          <Form layout="vertical" colon={false}>
+            <PermissionExternalIdentityFields
+              permission={false}
+              namespace={directoryNamespace}
+              onChange={(value) => {
+                setDirectoryNamespace(value);
+                setDirectoryDepartment("");
+              }}
+            />
+            <Form.Item label={t("systemAdmin.businessOrganizations.directoryDepartments")}>
+              <PermissionDirectoryPicker
+                permission={false}
+                namespace={directoryNamespace}
+                kind="department"
+                value={directoryDepartment}
+                onChange={setDirectoryDepartment}
+              />
+            </Form.Item>
+            {directoryDepartment && (
+              <div>
+                {t("systemAdmin.businessOrganizations.directoryDepartmentId")} {directoryDepartment}
+              </div>
+            )}
+          </Form>
+        )}
+      </Modal>
       <section className={[styles.contentSurface, layoutStyles.pageSurface].join(" ")}>
         <div
           className={layoutStyles.explorer}
@@ -780,6 +823,11 @@ export function UserManagementScene() {
                 selectedDeptId={selectedDeptId}
                 totalUserCount={totalAllUsers}
               />
+              {canViewBusinessOrganizations && (
+                <AppButton type="link" onClick={() => setDirectoryOpen(true)}>
+                  {t("systemAdmin.businessOrganizations.directory")}
+                </AppButton>
+              )}
             </div>
           </aside>
 

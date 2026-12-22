@@ -8,6 +8,9 @@
 export const systemAdminZhCN = {
   systemAdmin: {
     businessOrganizations: {
+      directory: "查看业务系统部门",
+      directoryDepartments: "已同步部门",
+      directoryDepartmentId: "部门统一 ID",
       title: "业务系统部门",
       disabled: "账号或身份源已停用，以下为最近同步记录",
       failed: "最近同步失败，当前展示上次成功的数据",
@@ -578,6 +581,7 @@ export const systemAdminZhCN = {
       remove: "移除",
       add: "添加",
       empty: "没有匹配的权限配置",
+      tabConfiguration: "权限配置",
       tabResource: "按资源",
       tabUser: "按用户",
       memberUser: "用户",
@@ -779,6 +783,7 @@ export const systemAdminZhCN = {
         professional_rule: "专业版规则",
         legacy: "历史规则",
         system_derived: "系统派生",
+        automatic_template: "自动化权限模板",
         role_permission: "角色权限",
       },
       mode: {

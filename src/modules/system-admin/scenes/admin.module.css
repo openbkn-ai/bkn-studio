@@ -774,7 +774,6 @@
 .objectWorkbenchSurface {
   min-width: 0;
   overflow: visible;
-  padding-top: 14px;
 }
 
 .tableSurface :global(.ant-table-wrapper) {
@@ -2010,7 +2009,24 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.authzWorkspaceToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.authzMemberSurface {
+  padding-top: 0;
+}
+
+.authzTemplatePane {
+  padding-top: 12px;
 }
 
 .authzWorkspaceTabs :global(.ant-tabs-nav) {
@@ -3028,11 +3044,24 @@
 
 .topResourceToolbar {
   display: flex;
+  align-items: center;
   gap: 12px;
-  justify-content: flex-end;
   flex-wrap: wrap;
   padding: 12px 0;
   border-bottom: 1px solid var(--admin-color-border-soft);
+}
+
+.topResourceFilters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 400px;
+  min-width: 0;
+}
+
+.topResourceActions {
+  margin-inline-start: auto;
 }
 
 .topResourceName small,
@@ -3041,12 +3070,12 @@
   font-size: 13px;
 }
 
-.topResourceToolbar :global(.ant-input-search) {
-  width: min(360px, 100%);
+.topResourceFilters :global(.ant-input-search) {
+  width: min(340px, 100%);
 }
 
-.topResourceToolbar :global(.ant-select) {
-  width: 180px;
+.topResourceFilters :global(.ant-select) {
+  width: min(180px, 100%);
 }
 
 .topResourceLoading {
@@ -3142,8 +3171,16 @@
     flex-direction: column;
   }
 
-  .topResourceToolbar :global(.ant-input-search) {
+  .topResourceFilters {
+    flex: 0 1 auto;
+  }
+
+  .topResourceFilters :global(.ant-input-search) {
     width: 100%;
+  }
+
+  .topResourceActions {
+    margin-inline-start: 0;
   }
 
   .topResourceRow {

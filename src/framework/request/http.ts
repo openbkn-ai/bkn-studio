@@ -171,6 +171,11 @@ http.interceptors.response.use(
     return response;
   },
   async (error) => {
+    // Aborting obsolete requests is expected when an effect is cleaned up.
+    // Preserve the cancellation for callers without an error toast or refresh.
+    if (axios.isCancel(error)) {
+      return Promise.reject(error);
+    }
     const { tokenManager } = getRuntimeConfig().auth;
     const axiosError = axios.isAxiosError(error) ? error : null;
     const config = axiosError?.config as RetryableRequestConfig | undefined;

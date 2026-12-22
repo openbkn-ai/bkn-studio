@@ -5,14 +5,17 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Tabs } from "antd";
+import { PlusOutlined, QuestionCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Alert, Segmented, Space, Tabs, Tooltip } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
+import { useAppServices } from "@/framework/context/use-app-services";
+import { hasPermissions } from "@/framework/permission/has-permissions";
+import { PermissionTemplateManager } from "@/modules/system-admin/components/PermissionTemplateManager";
 import { PermissionGate } from "@/framework/permission/PermissionGate";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
@@ -25,7 +28,8 @@ import { getCachedDepartments } from "@/modules/system-admin/utils/audit-lookup-
 
 import styles from "./admin.module.css";
 
-type ViewMode = "resource" | "user";
+type WorkspaceView = "resource" | "user";
+type ManagementTab = "configuration" | "templates";
 
 type DrawerTarget = {
   id: string;
@@ -37,12 +41,27 @@ type DrawerTarget = {
 export function ObjectAuthorizationScene() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { runtimeConfig } = useAppServices();
+  const enterprise = useCapability(CAPABILITIES.PERM_OBJECT_LEVEL) === "available";
+  const permissions = runtimeConfig.currentUser.permissions;
+  const canReviewTemplates =
+    enterprise &&
+    hasPermissions({ currentPermissions: permissions, requiredPermissions: authzPoints.review });
+  const canWriteTemplates = hasPermissions({
+    currentPermissions: permissions,
+    requiredPermissions: [authzPoints.grant, authzPoints.revoke],
+  });
   const fineGrained = useCapability(CAPABILITIES.PERM_FINE_GRAINED) === "available";
   const [departments, setDepartments] = useState<AdminDepartment[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
-  const [view, setView] = useState<ViewMode>("resource");
+  const [activeTab, setActiveTab] = useState<ManagementTab>(
+    params.get("tab") === "templates" && canReviewTemplates ? "templates" : "configuration",
+  );
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("resource");
+  const [visitedUserWorkspace, setVisitedUserWorkspace] = useState(false);
   const [drawer, setDrawer] = useState<{ open: boolean; target: DrawerTarget | null }>({
     open: false,
     target: null,
@@ -72,7 +91,39 @@ export function ObjectAuthorizationScene() {
     setDrawer({ open: true, target });
   }, []);
 
-  const renderWorkspace = (workspace: ViewMode) => {
+  const workspaceSwitcher = (
+    <Segmented<WorkspaceView>
+      aria-label={t("systemAdmin.objectGrants.tabConfiguration")}
+      value={workspaceView}
+      options={[
+        { value: "resource", label: t("systemAdmin.objectGrants.tabResource") },
+        { value: "user", label: t("systemAdmin.objectGrants.tabUser") },
+      ]}
+      onChange={(next) => {
+        setWorkspaceView(next);
+        if (next === "user") setVisitedUserWorkspace(true);
+      }}
+    />
+  );
+
+  const globalActions = (
+    <div className={styles.authzGlobalActions}>
+      <PermissionGate permissions={authzPoints.grant}>
+        <AppButton
+          icon={<PlusOutlined />}
+          onClick={() => void navigate("/system/authorizations/new")}
+          type="primary"
+        >
+          {t("systemAdmin.objectGrants.create")}
+        </AppButton>
+      </PermissionGate>
+      <AppButton icon={<ReloadOutlined />} loading={loading} onClick={() => void loadData()}>
+        {t("common.refresh")}
+      </AppButton>
+    </div>
+  );
+
+  const renderWorkspace = (workspace: WorkspaceView) => {
     if (workspace === "user" && loadError) {
       return (
         <Alert
@@ -92,6 +143,8 @@ export function ObjectAuthorizationScene() {
         <TopResourceAuthorizationPanel
           fineGrained={fineGrained}
           key={`resource-${workspaceRevision}`}
+          toolbarLeading={workspaceSwitcher}
+          toolbarActions={globalActions}
           onManage={(target) =>
             openDrawer({
               id: target.id,
@@ -109,45 +162,65 @@ export function ObjectAuthorizationScene() {
   return (
     <>
       <section className={[styles.contentSurface, styles.contentSurfacePlain].join(" ")}>
-        <div className={styles.authzGlobalActions}>
-          <PermissionGate permissions={authzPoints.grant}>
-            <AppButton
-              icon={<PlusOutlined />}
-              onClick={() => void navigate("/system/authorizations/new")}
-              type="primary"
-            >
-              {t("systemAdmin.objectGrants.create")}
-            </AppButton>
-          </PermissionGate>
-          <AppButton icon={<ReloadOutlined />} loading={loading} onClick={() => void loadData()}>
-            {t("common.refresh")}
-          </AppButton>
-        </div>
-
         <Tabs
-          activeKey={view}
+          activeKey={activeTab}
           className={styles.authzWorkspaceTabs}
           items={[
             {
+              key: "configuration",
+              label: t("systemAdmin.objectGrants.tabConfiguration"),
               children: (
                 <div className={styles.authzWorkspacePane}>
-                  <div className={styles.objectWorkbenchSurface}>{renderWorkspace("resource")}</div>
+                  <div hidden={workspaceView !== "resource"}>
+                    <div className={styles.objectWorkbenchSurface}>
+                      {renderWorkspace("resource")}
+                    </div>
+                  </div>
+                  {visitedUserWorkspace && (
+                    <div hidden={workspaceView !== "user"}>
+                      <div className={styles.authzWorkspaceToolbar}>
+                        {workspaceSwitcher}
+                        {globalActions}
+                      </div>
+                      <div className={`${styles.tableSurface} ${styles.authzMemberSurface}`}>
+                        {renderWorkspace("user")}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ),
-              key: "resource",
-              label: t("systemAdmin.objectGrants.tabResource"),
             },
-            {
-              children: (
-                <div className={styles.authzWorkspacePane}>
-                  <div className={styles.tableSurface}>{renderWorkspace("user")}</div>
-                </div>
-              ),
-              key: "user",
-              label: t("systemAdmin.objectGrants.tabUser"),
-            },
+            ...(canReviewTemplates
+              ? [
+                  {
+                    key: "templates",
+                    label: (
+                      <Space size={4}>
+                        {t("knowledgeNetwork.dataPermissionGlobalTemplates")}
+                        <Tooltip
+                          title={t("knowledgeNetwork.dataPermissionGlobalHint")}
+                          trigger={["hover", "focus", "click"]}
+                        >
+                          <span
+                            aria-label={t("knowledgeNetwork.dataPermissionGlobalHelp")}
+                            tabIndex={0}
+                            style={{ cursor: "help", fontWeight: "normal" }}
+                          >
+                            <QuestionCircleOutlined aria-hidden="true" />
+                          </span>
+                        </Tooltip>
+                      </Space>
+                    ),
+                    children: (
+                      <div className={styles.authzTemplatePane}>
+                        <PermissionTemplateManager canWrite={canWriteTemplates} />
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
-          onChange={(key) => setView(key as ViewMode)}
+          onChange={(key) => setActiveTab(key as ManagementTab)}
         />
       </section>
 

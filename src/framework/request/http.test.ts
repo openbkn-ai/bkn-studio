@@ -135,6 +135,17 @@ describe("http request headers", () => {
     expect(sentBodies).toEqual(['{"need_total":true}', '{"need_total":true}']);
   });
 
+  it("does not report a canceled request as a global error", async () => {
+    const notify = vi.fn();
+    setRequestErrorHandler(notify);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      http.get("/data-permission/draft", { adapter, signal: controller.signal }),
+    ).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("does not notify globally when an expected request error opts out", async () => {
     const notify = vi.fn();
     setRequestErrorHandler(notify);

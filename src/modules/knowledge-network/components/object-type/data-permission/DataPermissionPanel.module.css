@@ -1,0 +1,154 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.card :global(.ant-card-head) {
+  min-height: 44px;
+  padding-inline: 16px;
+}
+
+.card :global(.ant-card-body) {
+  padding: 16px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  column-gap: 16px;
+  align-items: start;
+}
+
+.compactFields {
+  max-width: 800px;
+}
+
+.singleField {
+  max-width: 400px;
+}
+
+.fields :global(.ant-select) {
+  width: 100%;
+}
+
+.section {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+
+.ruleGroup {
+  border: 1px solid var(--color-border);
+  padding: 12px;
+  margin-top: 12px;
+}
+
+.ruleGroup :global(.ant-form-item:last-child) {
+  margin-bottom: 0;
+}
+
+.edgeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 8px;
+  align-items: end;
+  max-width: 800px;
+}
+
+.edgeRow :global(.ant-form-item) {
+  margin-bottom: 12px;
+}
+
+.edgeRow :global(.ant-btn) {
+  margin-bottom: 12px;
+}
+
+.table :global(.ant-table-cell) {
+  overflow-wrap: anywhere;
+}
+
+.table :global(.ant-select) {
+  width: 100%;
+}
+
+.addAction {
+  margin-top: 8px;
+}
+
+.bindingsTable {
+  margin-top: 12px;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.previewControls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.previewField {
+  min-width: 240px;
+  margin-bottom: 0 !important;
+}
+
+.previewField :global(.ant-select) {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .previewField {
+    min-width: min(240px, 100%);
+  }
+}
+
+.secondaryCollapse {
+  margin-top: 12px;
+}
+
+.grantToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ruleSummary {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  margin-bottom: 16px;
+  background: var(--color-bg-layout, #f5f7fa);
+}
+
+.grantModal :global(.ant-modal-body) {
+  max-height: min(70vh, 720px);
+  overflow-y: auto;
+}
+
+.grantSecondaryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
