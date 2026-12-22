@@ -564,6 +564,57 @@ describe("resource.service · previewCatalogResource", () => {
     }
   });
 
+  it("rejects cross-field aliases in mock derived view previews and writes", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { mockResources } = await import("./mock-db");
+    const { createDerivedView, getCatalogResource, previewDerivedView, updateDerivedView } =
+      await import("./resource.service");
+    const source = mockResources.find((item) => item.id === "res-customers")!;
+    const field = source.schema.find((item) => item.name === "customer_id")!;
+    const originalName = field.originalName || field.name;
+    source.schema.push({ name: "hidden_id", originalName: "db_hidden_id", type: "integer" });
+    const input = {
+      catalogId: source.catalogId,
+      name: "mock_derived_alias_conflicts",
+      enabled: true,
+      tags: [],
+      description: "",
+      sourceResourceId: source.id,
+      schema: [
+        { name: field.name, originalName, type: field.type, displayName: "Customer ID" },
+        { name: "customer_key", originalName, type: field.type, displayName: "Customer key" },
+      ],
+    };
+    await expect(previewDerivedView(input)).resolves.toMatchObject({ schema: input.schema });
+    const { id } = await createDerivedView(input);
+    const { expectedUpdateTime } = await getCatalogResource(id);
+    const resourcesBefore = structuredClone(mockResources);
+    for (const name of [" hidden_id ", "db_hidden_id"]) {
+      const conflict = {
+        ...input,
+        schema: [{ ...input.schema[0], name, filterable: false }],
+      };
+      const rejection = {
+        status: "rejected",
+        reason: {
+          response: {
+            status: 400,
+            data: { error_code: "VegaBackend.LogicalView.InvalidParameter.LogicDefinition" },
+          },
+        },
+      };
+      expect(
+        await Promise.allSettled([
+          previewDerivedView(conflict),
+          createDerivedView(conflict),
+          updateDerivedView(id, { ...conflict, expectedUpdateTime }),
+        ]),
+      ).toMatchObject([rejection, rejection, rejection]);
+    }
+    expect(mockResources).toEqual(resourcesBefore);
+  });
+
   it("refreshes a mock view's source category when changing its source", async () => {
     vi.resetModules();
     vi.stubEnv("VITE_USE_MOCK", "true");
@@ -2706,13 +2757,22 @@ describe("resource.service · getCatalogResources", () => {
               source_resource: { category: "logical_view", original_name: "other_view" },
             },
           },
+          {
+            catalog_id: "cat-1",
+            category: "logical_view",
+            id: "view-4",
+            name: "dataset_view",
+            source_metadata: {
+              source_resource: { category: "dataset", original_name: "events_dataset" },
+            },
+          },
         ],
       },
     });
     const { getCatalogResources } =
       await import("@/modules/data-catalog/services/resource.service");
 
-    const resources = await getCatalogResources(["view-1", "view-2", "view-3"]);
+    const resources = await getCatalogResources(["view-1", "view-2", "view-3", "view-4"]);
 
     expect(resources[0]?.sourceMetadata).toEqual({
       foreignKeyCount: undefined,
@@ -2728,6 +2788,8 @@ describe("resource.service · getCatalogResources", () => {
     expect(resources[1]?.sourceMetadata?.originalName).toBe("orders_index");
     expect(resources[2]?.sourceMetadata?.objectType).toBeUndefined();
     expect(resources[2]?.sourceMetadata?.sourceCategory).toBeUndefined();
+    expect(resources[3]?.sourceMetadata?.sourceCategory).toBe("dataset");
+    expect(resources[3]?.sourceMetadata?.originalName).toBe("events_dataset");
   });
 
   it("preserves an unsafe int64 row count from detail responses", async () => {

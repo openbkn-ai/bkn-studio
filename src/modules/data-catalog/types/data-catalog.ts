@@ -8,6 +8,7 @@
 import type BigNumber from "bignumber.js";
 
 export type ResourceCategory = "api" | "dataset" | "index" | "logical_view" | "table";
+export type DerivedViewSourceCategory = Extract<ResourceCategory, "dataset" | "index" | "table">;
 
 export type ResourceDiscoverStatus =
   "error" | "missing" | "new" | "restored" | "unchanged" | "updated";
@@ -63,7 +64,7 @@ export type ResourceIndexConfig = {
 
 export type ResourceSourceMetadata = {
   columns?: Array<{ name: string; numPrecision: number; numScale: number }>;
-  sourceCategory?: "table" | "index";
+  sourceCategory?: DerivedViewSourceCategory;
   foreignKeyCount?: number;
   indexCount?: number;
   objectType?: string;
