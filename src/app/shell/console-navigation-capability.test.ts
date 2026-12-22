@@ -153,6 +153,31 @@ describe("filterNavByCapability", () => {
     // The label answers to Workshop's own key, the one bkn-safe-ee reports, not the graph explorer's.
     expect(workshop?.paidCapability).toBe(CAPABILITIES.WORKSHOP);
     expect(workshop?.paidEdition).toBe("enterprise");
-    expect(workshop?.path).toBe("/workshop");
+    // The analysis canvas is not in a community build: only the apps' page is under it.
+    expect(workshop?.children?.map((item) => [item.key, item.path])).toEqual([
+      ["workshop-apps", "/workshop"],
+    ]);
+  });
+
+  it("Workshop 的分析画布与沙盘推演:装了分析画布才有各自的入口,沙盘推演标 Beta", () => {
+    const enterprise = filterNavByCapability(
+      filterNavByInstalledPages(consoleNavigation),
+      snapshot({
+        capabilities: [CAPABILITIES.WORKSHOP, "analysis_canvas"],
+        edition: "enterprise",
+        extensions: [CAPABILITIES.WORKSHOP, "analysis_canvas"],
+        licensed: true,
+        state: "valid",
+      }),
+    );
+    const children = enterprise.find((item) => item.key === "workshop")?.children ?? [];
+
+    expect(children.map((item) => [item.key, item.path])).toEqual([
+      ["workshop-apps", "/workshop"],
+      ["workshop-analyses", "/workshop/analyses"],
+      ["workshop-whatifs", "/workshop/whatifs"],
+    ]);
+    expect(children.find((item) => item.key === "workshop-whatifs")?.stage).toBe("beta");
+    expect(children.some((item) => item.locked)).toBe(false);
   });
 });
