@@ -19,14 +19,14 @@ export const subscriptionEnUS = {
         description:
           "Define action types, configure execution parameters, and run actions in a knowledge network.",
         bullets: {
-          b1: "Object operations and tool calls",
-          b2: "Configure action parameters and review execution history",
+          b1: "Turn object operations and tool calls into actions",
+          b2: "Configurable parameters, recorded executions",
         },
       },
       kn_events: {
         bullets: {
-          b1: "Configure event classes and detection rules",
-          b2: "Review event records and detection results",
+          b1: "Detect business events by rule",
+          b2: "Review every event record and detection result",
         },
         name: "Event classes",
         description:
@@ -37,7 +37,7 @@ export const subscriptionEnUS = {
         description:
           "Mount functions, APIs, MCP servers, and Skills for direct use by a knowledge network.",
         bullets: {
-          b1: "Mount functions, APIs, MCP servers, and Skills",
+          b1: "Functions, APIs, MCP servers, and Skills the network calls directly",
         },
       },
       execution_factory: {
@@ -45,25 +45,29 @@ export const subscriptionEnUS = {
         description:
           "Manage, publish, and debug execution units, browse all units, and manage the sandbox runtime.",
         bullets: {
-          b1: "Connect OpenAPI, functions, MCP servers, and Skills",
-          b2: "Create, publish, debug, and browse execution units",
+          b1: "OpenAPI, functions, MCP servers, and Skills in one place",
+          b2: "Create, debug, and publish without switching tools",
           b3: "Manage sandbox runtimes",
         },
       },
       sso: {
         name: "Single sign-on",
         description: "Manage identity providers, browser sign-in and API token exchange.",
-        bullets: { b1: "OIDC / Casdoor" },
+        bullets: { b1: "Sign in with existing company accounts (OIDC / Casdoor)" },
       },
       eval: {
+        bullets: {
+          b1: "Build cases from templates and run evaluations",
+          b2: "Review diagnostics and compare regression results",
+        },
         description:
           "Manage cases from templates, run evaluations, and review diagnostics and regression results.",
         name: "Eval quality evaluation",
       },
       business_provenance: {
         bullets: {
-          b1: "Timeline",
-          b2: "Evidence chain",
+          b1: "Timeline: replay the questions, answers and calls",
+          b2: "Evidence chain: tie conclusions to business evidence",
         },
         description:
           "Timelines, evidence chains, data provenance, the business semantic graph and interactive tracing for business questions and results.",
@@ -99,7 +103,7 @@ export const subscriptionEnUS = {
       graph_explorer: {
         bullets: {
           b1: "Find instances by search or Cypher, expand hop by hop",
-          b2: "Paths between instances, several layouts",
+          b2: "Find paths between instances to see how they connect",
           b3: "History, canvas export and share links",
         },
         description:
@@ -108,8 +112,8 @@ export const subscriptionEnUS = {
       },
       bkn_project: {
         bullets: {
-          b1: "Requirements, ontology modelling and network releases in one place",
-          b2: "Extract concepts from data tables",
+          b1: "Requirements, modelling and releases in one project",
+          b2: "Extract concepts from data tables, with less manual modelling",
           b3: "Kinetic modelling and business scenarios",
         },
         description:
@@ -120,7 +124,7 @@ export const subscriptionEnUS = {
         bullets: {
           b1: "Extract concepts, properties, relations and events from documents",
           b2: "Entity recognition, linking and fusion",
-          b3: "File ingestion, chunking and source location",
+          b3: "Files parsed and chunked, traceable to the original text",
         },
         description:
           "Connect files from object storage, file services and other sources, keep their content versions, and parse, chunk and locate them in the original text.",
@@ -128,22 +132,22 @@ export const subscriptionEnUS = {
       },
       action_governance: {
         bullets: {
-          b1: "Require confirmation, block execution, or trigger business approval",
+          b1: "Confirm, block, or send for approval by rule before execution",
         },
         name: "Action control",
         description: "Configure confirmation, denial and business approval rules for actions.",
       },
       permission_matrix: {
         bullets: {
-          b1: "Inspect effective permissions and their sources",
+          b1: "See who can do what, and where each permission comes from",
         },
         name: "Permission matrix",
         description: "Review user and role permissions across knowledge network resources.",
       },
       object_metrics: {
         bullets: {
-          b1: "Atomic, derived and composite metrics",
-          b2: "Validate, preview, publish and trace lineage",
+          b1: "Define atomic, derived and composite metrics in one place",
+          b2: "Validate and preview before publishing; trace lineage",
           b3: "Query and trial by instance or object set",
         },
         description:
@@ -153,7 +157,7 @@ export const subscriptionEnUS = {
       business_knowledge: {
         bullets: {
           b1: "Rules in plain language, live on save",
-          b2: "Sent with object and action types",
+          b2: "Given to agents with object and action types",
           b3: "Recalled by question, cited in answers",
           b4: "Glossary: any spelling finds the instance",
         },
@@ -163,9 +167,9 @@ export const subscriptionEnUS = {
       },
       workshop: {
         bullets: {
-          b1: "Build pages from components with AI help",
-          b2: "Handle events as tasks",
-          b3: "Scenarios, model trials and actions",
+          b1: "Build business pages from components with AI help",
+          b2: "Turn events into tasks to analyse and handle",
+          b3: "Try scenarios and models first, then run actions",
         },
         description:
           "Build business apps on knowledge networks: pages and components, events and tasks, scenarios.",
@@ -174,8 +178,8 @@ export const subscriptionEnUS = {
       analysis_canvas: {
         bullets: {
           b1: "AI breaks an analysis into cards you can review one by one",
-          b2: "What-ifs (Beta): follow a business change to its effect, tune its parameters and compare schemes side by side",
-          b3: "Results kept on the server, and shared along with the analysis",
+          b2: "What-ifs (Beta): tune parameters, compare schemes and see the effect of a business change",
+          b3: "Results kept automatically and shared with the analysis",
         },
         description:
           "Break an analysis into reviewable cards with AI, and run what-ifs; results are kept on the server and can be shared with others.",
@@ -185,14 +189,14 @@ export const subscriptionEnUS = {
         name: "Knowledge network drafts and running versions",
         description: "Manage knowledge network drafts and publish running versions.",
         bullets: {
-          b1: "Edit drafts, publish changes, and view the running version",
+          b1: "Edit in a draft, then publish it as the running version",
         },
       },
       version_mgmt: {
         bullets: {
-          b1: "Multiple versions",
-          b2: "Version history; query and run on a past version",
-          b3: "Version comparison and rollback",
+          b1: "Full version history",
+          b2: "Query and run on a past version",
+          b3: "Compare versions and roll back",
         },
         description: "Version history, comparison and rollback for knowledge networks.",
         name: "Knowledge network versions",
@@ -208,14 +212,14 @@ export const subscriptionEnUS = {
       perm_fine_grained: {
         bullets: {
           b1: "View, query, modify, delete and execute granted separately",
-          b2: "Explicit allow, deny and authorization audit",
+          b2: "Explicit allow or deny, with authorization audit",
         },
         description: "Per-object allow and deny decisions with source-level revocation",
         name: "Object authorization",
       },
       perm_object_level: {
         bullets: {
-          b1: "Row filtering on object types",
+          b1: "Row filtering on object types: see only permitted data",
           b2: "Column filtering: hide, names only, or mask",
           b3: "Audit of row and column permission changes",
         },
@@ -249,7 +253,7 @@ export const subscriptionEnUS = {
       localAuth: "Local sign-in with user, department and built-in role management",
       modelingSurfaces: "Model from Studio, CLI, SDK and Skills",
       modelingTypes: "Object and relation modelling",
-      oneClickExperience: "Try it in one click with dynamically loaded official examples",
+      oneClickExperience: "Load official examples in one click and try them",
       queryAndSearch: "Relation queries, path queries and semantic search",
       selfHosted: "Source builds, basic deployment, health checks and upgrade docs",
       topLevelGrants: "Grants on whole top-level resources (knowledge networks, catalogs)",
@@ -291,21 +295,21 @@ export const subscriptionEnUS = {
       // steps, each with an expiry — exactly why the number does not belong on this page.
       community: {
         audience:
-          "For developers, technical teams and ecosystem partners. Build and validate business knowledge networks for free, ideal for demo validation and POCs.",
+          "Build and validate business knowledge networks for free. For developers, technical teams and partners running demos and POCs.",
         price: "Free",
         unit: "Self-hosted · perpetual",
       },
       enterprise: {
         hanaConnector: "SAP HANA",
         audience:
-          "For organizations running business applications and governing and auditing production use.",
+          "Take knowledge networks into production: build business apps, test scenarios, control actions and trace results.",
         price: "Contact us",
         unit: "Per contract",
       },
       inheritsFrom: "Everything in {{edition}}",
       professional: {
         audience:
-          "For teams that model together, connect more data and tools, and need finer access control.",
+          "Connect data, documents, business rules and tools to a knowledge network for agents, with team modelling and finer access control.",
         price: "¥99,600",
         unit: "/ year · list price",
       },
