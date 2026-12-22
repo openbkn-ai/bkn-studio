@@ -101,6 +101,7 @@ export const homeZhCN = {
       actions: {
         collapse: "收起",
         expand: "展开",
+        openBusinessSystem: "打开业务系统",
         failureDetails: "查看失败详情",
         refreshProgress: "重新查询状态",
         cancel: "取消",

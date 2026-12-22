@@ -106,6 +106,7 @@ export const homeEnUS = {
       actions: {
         collapse: "Collapse",
         expand: "Expand",
+        openBusinessSystem: "Open business system",
         failureDetails: "View failure details",
         refreshProgress: "Refresh status",
         cancel: "Cancel",

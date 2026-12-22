@@ -876,6 +876,16 @@ function SampleCard({
               {t("home.sample.actions.open")}
             </button>
           ) : null}
+          {action === "open" && item.businessSystemUrl ? (
+            <a
+              className={styles.open}
+              href={item.businessSystemUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("home.sample.actions.openBusinessSystem")}
+            </a>
+          ) : null}
           {item.canUninstall ? (
             <button
               className={styles.reload}
