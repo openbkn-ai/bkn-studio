@@ -39,6 +39,14 @@
   font-weight: 600;
 }
 
+.graphHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .graphLegend {
   display: inline-flex;
   align-items: center;

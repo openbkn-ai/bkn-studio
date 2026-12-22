@@ -45,6 +45,8 @@ export type OntologyG6CanvasProps = {
   /** Maximized over the window: entering or leaving it refits the graph to the new space. */
   maximized?: boolean;
   responsiveFit?: boolean;
+  preserveViewport?: boolean;
+  pathPresentation?: "flow" | "context";
   /** For tests and diagnostics: object types in the graph. */
   totalNodes: number;
   ariaLabel: string;
@@ -69,7 +71,13 @@ function tooltipOf(data: Record<string, unknown> | undefined): string {
   }`;
 }
 
-function stateStyles(tokens: GraphTokens) {
+function stateStyles(tokens: GraphTokens, pathPresentation?: "flow" | "context") {
+  const pathNode = pathPresentation
+    ? { halo: false, stroke: tokens.primary, lineWidth: 2, shadowBlur: 0 }
+    : {};
+  const pathEdge = pathPresentation
+    ? { halo: false, lineWidth: 1.8, labelBackgroundFill: tokens.surface }
+    : {};
   return {
     node: {
       selected: {
@@ -78,6 +86,7 @@ function stateStyles(tokens: GraphTokens) {
         haloStrokeOpacity: 0.45,
         shadowColor: "rgba(46, 104, 255, 0.28)",
         shadowBlur: 12,
+        ...pathNode,
       },
       inactive: { opacity: 0.32 },
     },
@@ -89,12 +98,14 @@ function stateStyles(tokens: GraphTokens) {
         labelFill: tokens.link,
         labelBackgroundFill: tokens.primarySoft,
         labelBackgroundStroke: tokens.primaryBorder,
+        ...pathEdge,
       },
       emphasized: {
         strokeOpacity: 1,
         lineWidth: 3,
         labelBackgroundFill: tokens.primarySoft,
         labelBackgroundStroke: tokens.primaryBorder,
+        ...pathEdge,
       },
       inactive: { opacity: 0.22 },
     },
@@ -133,7 +144,15 @@ function edgeChanges(before: GraphData, after: GraphData) {
 
 export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6CanvasProps>(
   function OntologyG6Canvas(props, ref) {
-    const { structure, decorations, tokens, totalNodes, ariaLabel } = props;
+    const {
+      structure,
+      decorations,
+      tokens,
+      totalNodes,
+      ariaLabel,
+      preserveViewport,
+      pathPresentation,
+    } = props;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const graphRef = useRef<Graph | null>(null);
     const propsRef = useRef(props);
@@ -185,7 +204,8 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
     useEffect(() => {
       const container = containerRef.current;
       if (!container) return undefined;
-      const states = stateStyles(propsRef.current.tokens);
+      const presentation = propsRef.current.pathPresentation;
+      const states = stateStyles(propsRef.current.tokens, presentation);
       const graph = new Graph({
         container,
         padding: propsRef.current.responsiveFit ? 24 : 0,
@@ -202,7 +222,8 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
           {
             type: "tooltip",
             trigger: "hover",
-            enable: (event: { targetType?: string }) => event.targetType === "node",
+            enable: (event: { targetType?: string }) =>
+              event.targetType === "node" || (Boolean(presentation) && event.targetType === "edge"),
             getContent: (_event: unknown, items: { data?: Record<string, unknown> }[]) =>
               Promise.resolve(tooltipOf(items[0]?.data)),
           },
@@ -298,16 +319,19 @@ export const OntologyG6Canvas = forwardRef<OntologyCanvasHandle, OntologyG6Canva
         return;
       }
       enqueue(async (graph) => {
-        const states = stateStyles(tokens);
-        graph.setNode({ type: "circle", state: states.node });
+        const states = stateStyles(tokens, pathPresentation);
+        graph.setNode({
+          type: "circle",
+          state: states.node,
+        });
         graph.setEdge({ state: states.edge });
         graph.setData(structure);
         await graph.render();
         renderedRef.current = true;
         await applyDecorations(graph, decorationsRef.current);
-        await fit(graph);
+        if (!drawn || !preserveViewport) await fit(graph);
       });
-    }, [structure, tokens]);
+    }, [structure, tokens, preserveViewport, pathPresentation]);
 
     // Selection, zoom level or relation names: update in place, keeping dragged positions.
     useEffect(() => {

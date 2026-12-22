@@ -31,6 +31,7 @@ const FULL_VOCAB = new Set([
   "unpublish",
   "public_access",
   "task_manage",
+  "run_code",
 ]);
 
 type Row = { resource?: { type?: string; id?: string }; operations?: string[] };
@@ -89,6 +90,16 @@ describe("authorization.service · getResourceOperations", () => {
     const [item] = await getResourceOperations([{ id: "m1", type: "large_model" }]);
 
     expect(new Set(item.operation)).toEqual(FULL_VOCAB);
+  });
+
+  it("沙箱类型级 * 授权 → 含 run_code，可在平台沙箱运行代码", async () => {
+    getMock.mockResolvedValue(
+      foldedResponse(true, [{ resource: { type: "sandbox", id: "*" }, operations: ["*"] }]),
+    );
+
+    const [item] = await getResourceOperations([{ id: "platform", type: "sandbox" }]);
+
+    expect(item.operation).toContain("run_code");
   });
 
   it("类型级行与实例例外行 union —— 实例只带增量", async () => {

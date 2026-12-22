@@ -88,6 +88,30 @@ describe("object-type-resource.service", () => {
     expect(result?.rowTotalCount).toBe(1);
   });
 
+  it("retains API category and effect in the resource list and never previews write APIs", async () => {
+    const entry = {
+      id: "write-api",
+      catalog_id: "http",
+      name: "Update order",
+      category: "api",
+      api_effect_type: "write",
+      operations: ["query_data"],
+    };
+    getMock.mockResolvedValue({ data: { entries: [entry], total_count: 1 } });
+    const { queryObjectTypeResources, getObjectTypeResourcePreview } =
+      await import("@/modules/knowledge-network/services/object-type-resource.service");
+    const result = await queryObjectTypeResources("kn-1", {
+      dataSourceId: "http",
+      category: "api",
+    });
+    expect(result.items[0]).toMatchObject({ category: "api", apiEffectType: "write" });
+    expect(await getObjectTypeResourcePreview("kn-1", entry.id)).toMatchObject({
+      queryDenied: true,
+      rows: [],
+    });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
   it("does not request preview rows when resource operations omit query_data", async () => {
     getMock.mockResolvedValue({
       data: {
@@ -173,6 +197,7 @@ describe("API resource preview paging", () => {
             id: "api-1",
             name: "supplier",
             category: "api",
+            api_effect_type: "read",
             operations: ["query_data"],
             api_definition: { paging_rule: rule },
             schema_definition: [{ name: "id" }],

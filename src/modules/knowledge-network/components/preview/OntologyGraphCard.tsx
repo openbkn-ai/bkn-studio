@@ -78,6 +78,9 @@ type OntologyGraphCardProps = {
   selectedId?: string | null;
   showInspector?: boolean;
   title?: string;
+  headerAction?: ReactNode;
+  maximized?: boolean;
+  onMaximizedChange?: (maximized: boolean) => void;
 };
 
 export function OntologyGraphCard({
@@ -102,6 +105,9 @@ export function OntologyGraphCard({
   selectedId: selectedIdProp,
   showInspector = true,
   title,
+  headerAction,
+  maximized,
+  onMaximizedChange,
 }: OntologyGraphCardProps) {
   const { t } = useTranslation();
   const [uncontrolledSelectedId, setUncontrolledSelectedId] = useState<string | null>(null);
@@ -284,15 +290,18 @@ export function OntologyGraphCard({
     <div className={`${styles.graphCard} ${fillAvailableHeight ? styles.graphCardFill : ""}`}>
       <div className={styles.graphHeader}>
         <h3 className={styles.graphTitle}>{title ?? t("knowledgeNetwork.previewCanvas")}</h3>
-        <span className={styles.graphLegend}>
-          <DeploymentUnitOutlined />
-          {legend ??
-            t(
-              hasDeprecated
-                ? "knowledgeNetwork.previewGraphLegendDeprecated"
-                : "knowledgeNetwork.previewGraphLegend",
-            )}
-        </span>
+        <div className={styles.graphHeaderActions}>
+          <span className={styles.graphLegend}>
+            <DeploymentUnitOutlined />
+            {legend ??
+              t(
+                hasDeprecated
+                  ? "knowledgeNetwork.previewGraphLegendDeprecated"
+                  : "knowledgeNetwork.previewGraphLegend",
+              )}
+          </span>
+          {maximized ? null : headerAction}
+        </div>
       </div>
 
       {loading ? (
@@ -317,6 +326,9 @@ export function OntologyGraphCard({
               onSelect={handleSelect}
               onSelectEdge={onSelectEdge}
               leaveMaximizedOnSelect={leaveMaximizedOnSelect}
+              maximized={maximized}
+              onMaximizedChange={onMaximizedChange}
+              maximizedAction={headerAction}
             />
           </div>
           {showInspector ? (

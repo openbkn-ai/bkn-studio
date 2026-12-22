@@ -6,7 +6,7 @@
  */
 
 import { cleanup, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -38,16 +38,48 @@ vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => 
 }));
 
 vi.mock("./OntologyGraphCard", () => ({
-  OntologyGraphCard: (props: { onExpandNode?: (id: string) => void }) => {
+  OntologyGraphCard: (props: {
+    onExpandNode?: (id: string) => void;
+    headerAction?: ReactNode;
+    maximized?: boolean;
+    onMaximizedChange?: (maximized: boolean) => void;
+  }) => {
     cardProps.current = props;
     return (
-      <button
-        data-testid="ontology-graph-card"
-        onClick={() => props.onExpandNode?.("object-denied-resource")}
-        type="button"
-      />
+      <>
+        {props.headerAction}
+        <button type="button" onClick={() => props.onMaximizedChange?.(!props.maximized)}>
+          {props.maximized ? "Restore graph" : "Maximize graph"}
+        </button>
+        <button
+          data-testid="ontology-graph-card"
+          onClick={() => props.onExpandNode?.("object-denied-resource")}
+          type="button"
+        />
+      </>
     );
   },
+}));
+
+vi.mock("./business-path/BusinessPathExplorer", () => ({
+  BusinessPathExplorer: ({
+    onExit,
+    maximized,
+    onMaximizedChange,
+  }: {
+    onExit: () => void;
+    maximized: boolean;
+    onMaximizedChange: (maximized: boolean) => void;
+  }) => (
+    <>
+      <button onClick={onExit} type="button">
+        Exit exploration
+      </button>
+      <button type="button" onClick={() => onMaximizedChange(!maximized)}>
+        {maximized ? "Restore exploration" : "Maximize exploration"}
+      </button>
+    </>
+  ),
 }));
 
 import { OverviewOntologyBlock } from "./OverviewOntologyBlock";
@@ -75,6 +107,43 @@ function render(ui: ReactElement) {
 }
 
 describe("OverviewOntologyBlock resource authorization regression", () => {
+  it("opens business path exploration from the ontology header and restores the graph", async () => {
+    getKnowledgeNetworkOverviewGraph.mockResolvedValue({
+      graph: {
+        nodes: [
+          { id: "a", name: "A", color: "#1677ff" },
+          { id: "b", name: "B", color: "#1677ff" },
+        ],
+        edges: [],
+      },
+      objectTypeTotal: 2,
+      relationTypeTotal: 0,
+      snapshot: "version",
+      truncated: false,
+    });
+    render(<OverviewOntologyBlock networkId="network-1" />);
+    const entry = await screen.findByRole("button", {
+      name: "knowledgeNetwork.businessPath.title",
+    });
+    await waitFor(() => expect(entry).toBeEnabled());
+    fireEvent.click(entry);
+    expect(screen.getByTestId("ontology-graph-card")).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Exit exploration" }));
+    expect(screen.getByTestId("ontology-graph-card")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Maximize graph" }));
+    fireEvent.click(entry);
+    expect(screen.getByRole("button", { name: "Restore exploration" })).toBeVisible();
+    expect(cardProps.current?.maximized).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Exit exploration" }));
+    expect(screen.getByRole("button", { name: "Restore graph" })).toBeVisible();
+
+    fireEvent.click(entry);
+    fireEvent.click(screen.getByRole("button", { name: "Restore exploration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit exploration" }));
+    expect(screen.getByRole("button", { name: "Maximize graph" })).toBeVisible();
+  });
+
   it("uses authorized index statuses without reading resource details when a bound resource is denied", async () => {
     getKnowledgeNetworkOverviewGraph.mockResolvedValue({
       graph: {
