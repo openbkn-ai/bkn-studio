@@ -57,6 +57,20 @@ describe("subscription capability copy", () => {
     );
   });
 
+  it("names the glossary in business knowledge and what-ifs in the analysis canvas", () => {
+    const zh = subscriptionZhCN.subscription.capabilities;
+    const en = subscriptionEnUS.subscription.capabilities;
+
+    expect(zh.business_knowledge.description).toContain("术语表");
+    expect(zh.business_knowledge.bullets.b4).toContain("术语表");
+    expect(en.business_knowledge.description).toContain("glossary");
+    expect(en.business_knowledge.bullets.b4).toContain("glossary");
+    expect(zh.analysis_canvas.description).toContain("沙盘推演");
+    expect(zh.analysis_canvas.bullets.b2).toContain("沙盘推演（Beta）");
+    expect(en.analysis_canvas.description).toContain("what-ifs");
+    expect(en.analysis_canvas.bullets.b2).toContain("What-ifs (Beta)");
+  });
+
   it("lists community sources and examples and describes Execution Factory as a paid capability", () => {
     const cardIds = COMMUNITY_CAPABILITIES.filter((entry) => entry.onCard).map((entry) => entry.id);
     expect(cardIds).toEqual(expect.arrayContaining(["commonSources", "oneClickExperience"]));

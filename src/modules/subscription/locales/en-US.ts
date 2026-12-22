@@ -155,9 +155,10 @@ export const subscriptionEnUS = {
           b1: "Business rules in plain language, in effect once saved",
           b2: "Linked to object and action types, handed over when they are queried or run",
           b3: "Recalled by the question, and cited in the answer",
+          b4: "A glossary of standard names and other spellings, so a question in any spelling finds its instances",
         },
         description:
-          "Keep the business rules of a knowledge network and hand them to agents with the object types, action types and questions they concern.",
+          "Keep the business rules and glossary of a knowledge network and hand them to agents with the object types, action types and questions they concern.",
         name: "Business knowledge",
       },
       workshop: {
@@ -171,8 +172,13 @@ export const subscriptionEnUS = {
         name: "Workshop",
       },
       analysis_canvas: {
+        bullets: {
+          b1: "AI breaks an analysis into cards you can review one by one",
+          b2: "What-ifs (Beta): follow a business change to its effect, tune its parameters and compare schemes side by side",
+          b3: "Results kept on the server, and shared along with the analysis",
+        },
         description:
-          "Break an analysis into reviewable cards with AI; results are kept on the server and can be shared with others.",
+          "Break an analysis into reviewable cards with AI, and run what-ifs; results are kept on the server and can be shared with others.",
         name: "Analysis canvas",
       },
       kn_draft_versions: {

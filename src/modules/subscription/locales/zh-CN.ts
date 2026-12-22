@@ -147,8 +147,9 @@ export const subscriptionZhCN = {
           b1: "以自然语言编写业务规则，保存即生效",
           b2: "关联对象类与行动类，查询或执行时随之下发",
           b3: "按问题内容召回相关规则，回答中注明依据",
+          b4: "术语表登记标准写法与其他写法，问题换个说法也能查到对应实例",
         },
-        description: "维护知识网络的业务规则，检索时随对象类、行动类和问题交给 Agent",
+        description: "维护知识网络的业务规则与术语表，检索时随对象类、行动类和问题交给 Agent",
         name: "业务知识",
       },
       workshop: {
@@ -161,7 +162,13 @@ export const subscriptionZhCN = {
         name: "应用工坊",
       },
       analysis_canvas: {
-        description: "用 AI 把分析拆成可复核的卡片，结果存在服务端，可带结果分享给他人",
+        bullets: {
+          b1: "AI 拆解分析，每张卡片可复核",
+          b2: "沙盘推演（Beta）：推演业务变化的影响，可调参数、并排比较方案",
+          b3: "结果存在服务端，可带结果分享",
+        },
+        description:
+          "用 AI 把分析拆成可复核的卡片，并支持沙盘推演；结果存在服务端，可带结果分享给他人",
         name: "分析画布",
       },
       kn_draft_versions: {
