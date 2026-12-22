@@ -156,10 +156,8 @@ export const subscriptionEnUS = {
       },
       business_knowledge: {
         bullets: {
-          b1: "Rules in plain language, live on save",
-          b2: "Given to agents with object and action types",
-          b3: "Recalled by question, cited in answers",
-          b4: "Glossary: any spelling finds the instance",
+          b1: "Business rules: extracted from policies by AI and given to agents, for consistent answers and fewer violations",
+          b2: "Glossary: aliases, abbreviations and English names, for accurate queries across synonyms and languages",
         },
         description:
           "Keep the business rules and glossary of a knowledge network and hand them to agents with the object types, action types and questions they concern.",
