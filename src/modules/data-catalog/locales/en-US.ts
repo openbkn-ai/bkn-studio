@@ -424,7 +424,7 @@ export const dataCatalogEnUS = {
       editConfigTitle: "Edit logical view configuration",
       configDescription: "Set the view name, source, and output definition.",
       derivedType: "Derived logical view",
-      derivedTypeDescription: "Map fields from one table or index.",
+      derivedTypeDescription: "Map fields from one table, index, or dataset.",
       queryType: "Custom query logical view",
       queryTypeDescription: "Write SQL over one or more resources in the same physical catalog.",
       sqlRequiresTableCatalog: "Create SQL query views in a table catalog.",
@@ -524,7 +524,7 @@ export const dataCatalogEnUS = {
       noAccess:
         "This catalog cannot create or edit logical views. Check access and catalog status.",
       unsupported: "Only derived logical views can be edited.",
-      invalidSource: "Select an available table or index with query access.",
+      invalidSource: "Select an available table, index, or dataset with query access.",
       sourceSchemaChanged:
         "Source fields changed. Review output fields and fixed filters before saving.",
       invalidName: "Enter a logical view name.",
@@ -533,6 +533,8 @@ export const dataCatalogEnUS = {
       invalidFields:
         "Keep at least one field. Output names and display names must be nonempty, unique, and at most 255 characters.",
       duplicateOutputName: 'Output name "{{name}}" is duplicated. Change it.',
+      sourceFieldNameConflict:
+        'Output name "{{name}}" is already used by another source field. Choose a different name.',
       duplicateDisplayName: 'Display name "{{name}}" is duplicated. Change it.',
       saveError: "Could not save the logical view. Check your input and try again.",
       saved: "Logical view saved",

@@ -5,7 +5,25 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { QueryViewSchemaField } from "@/modules/data-catalog/types/data-catalog";
+import type {
+  QueryViewSchemaField,
+  ResourceSchemaField,
+} from "@/modules/data-catalog/types/data-catalog";
+
+export function findDerivedOutputNameConflict(
+  fields: readonly ResourceSchemaField[],
+  sourceFields: readonly ResourceSchemaField[],
+) {
+  for (const field of fields) {
+    const name = field.name.trim();
+    const conflicts = sourceFields.some((sourceField) => {
+      const binding = sourceField.originalName || sourceField.name;
+      return field.originalName !== binding && (name === sourceField.name || name === binding);
+    });
+    if (conflicts) return name;
+  }
+  return undefined;
+}
 
 export function queryViewFieldDisplayName({
   displayName,
