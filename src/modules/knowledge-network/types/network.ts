@@ -55,6 +55,11 @@ export type KnowledgeNetworkRecord = {
   embeddingModelId?: string;
   /** Embedding dimension of the locked model. */
   embeddingDim?: number;
+  /**
+   * Whether exact instance queries over MCP read the data sources instead of the local index.
+   * Absent when the backend does not report it, which means off.
+   */
+  mcpIgnoreLocalIndex?: boolean;
 };
 
 export type KnowledgeNetworkListResult = {
