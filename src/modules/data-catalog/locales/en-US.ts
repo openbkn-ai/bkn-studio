@@ -1131,13 +1131,15 @@ export const dataCatalogEnUS = {
         "The default keyword maximum indexed length must be an integer from 1 to 8191.",
       defaultFulltextAnalyzer: "Default analyzer",
       defaultEmbeddingModel: "Default embedding model",
-      defaultAnalyzerRequired: "Full-text fields are selected; set the resource default analyzer.",
+      fulltextAnalyzerIndexDefault: "Use the index default analyzer",
       configCanBuild: "Configuration status",
       decimalSchemaUnsupported:
         "These decimal fields have missing or unsupported precision declarations: {{fields}}. Check the source precision and refresh the resource. Actual values are also checked for safe encoding during the build.",
       configCanBuildYes: "Ready",
       configChecking: "Checking",
       configCannotBuild: "Configuration incomplete",
+      saveMissingBuildFeatures:
+        "Save the index configuration to add the required default features.",
       primaryKeyRequired: "Primary key is not configured",
       incrementalKeyRequired: "Configure an incremental key to run an incremental build.",
       notConfigured: "Not configured",
