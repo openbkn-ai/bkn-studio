@@ -55,6 +55,8 @@ export type ObjectTypeDataSource = {
   id: string;
   name: string;
   operations?: string[];
+  category?: string;
+  apiEffectType?: string;
   type?: "resource";
 };
 
@@ -67,7 +69,7 @@ export type ObjectTypeResourceGroup = {
 };
 
 export type ObjectTypeResourceListQuery = {
-  category?: "table";
+  category?: "table" | "api" | "logical_view";
   dataSourceId?: string;
   name?: string;
   page?: number;
