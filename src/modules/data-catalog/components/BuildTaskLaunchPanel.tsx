@@ -36,6 +36,13 @@ import {
   hasPersistedBuildFeatures,
   indexFormValuesFromResource,
 } from "@/modules/data-catalog/utils/resource-index-config";
+import {
+  findUnavailableAnalyzers,
+  getAnalyzerCapabilitiesError,
+  loadAnalyzerCapabilities,
+  resolveFulltextAnalyzers,
+  type AnalyzerCapabilitiesLoadResult,
+} from "@/modules/data-catalog/utils/analyzer-capabilities";
 import { isActiveBuildTask } from "@/modules/data-catalog/utils/build-task-guards";
 import { listSmallModels } from "@/modules/model-resources/services/small-model.service";
 import type { SmallModel } from "@/modules/model-resources/types/small-model";
@@ -92,6 +99,8 @@ export function BuildTaskLaunchPanel({
   }>({ resourceId: resource.id, status: "loading", task: null });
   const [error, setError] = useState<BuildTaskLaunchError | null>(null);
   const [models, setModels] = useState<SmallModel[]>([]);
+  const [analyzerCapabilities, setAnalyzerCapabilities] =
+    useState<AnalyzerCapabilitiesLoadResult | null>(null);
   const [saving, setSaving] = useState(false);
 
   const decimalIssues = decimalBuildSchemaIssues(resource);
@@ -112,6 +121,15 @@ export function BuildTaskLaunchPanel({
     ? (config.incrementalFields ?? EMPTY_KEY_FIELDS)
     : EMPTY_KEY_FIELDS;
   const hasResourceConfig = hasPersistedBuildFeatures(resource, supportsIncremental);
+  const effectiveFulltextAnalyzers = useMemo(() => {
+    const fieldAnalyzers = resource.schema.flatMap(({ features = [] }) =>
+      features
+        .filter((feature) => feature.featureType === "fulltext")
+        .map(({ config }) => (typeof config?.analyzer === "string" ? config.analyzer : undefined)),
+    );
+    return resolveFulltextAnalyzers(fieldAnalyzers, resource.indexConfig?.defaultFulltextAnalyzer);
+  }, [resource.schema, resource.indexConfig?.defaultFulltextAnalyzer]);
+  const hasConfiguredAnalyzer = effectiveFulltextAnalyzers.length > 0;
   const missingBatchPrimaryKey = buildMethod !== "streaming" && primaryKeyFields.length === 0;
   const missingBatchIncrementalKey = buildMethod !== "streaming" && incrementalFields.length === 0;
   const canWritePublishedIndex =
@@ -222,11 +240,33 @@ export function BuildTaskLaunchPanel({
     };
   }, [active, resource.id]);
 
+  useEffect(() => {
+    if (!active || !hasConfiguredAnalyzer) return;
+
+    let current = true;
+    setAnalyzerCapabilities(null);
+    void loadAnalyzerCapabilities().then((result) => {
+      if (current) setAnalyzerCapabilities(result);
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, hasConfiguredAnalyzer, resource.id]);
+
   const lookupCurrent = activeTaskLookup.resourceId === resource.id;
   const existingActive = lookupCurrent ? activeTaskLookup.task : null;
   const taskStatusReady = lookupCurrent && activeTaskLookup.status === "ready";
   const actionsLocked = isActiveBuildTask(existingActive);
   const controlsDisabled = Boolean(disabledReason) || !taskStatusReady || actionsLocked;
+  const analyzerState = analyzerCapabilities?.state ?? "loading";
+  const analyzerReadinessError = hasConfiguredAnalyzer
+    ? getAnalyzerCapabilitiesError(
+        t,
+        analyzerState,
+        analyzerCapabilities?.errorMessage ?? null,
+        findUnavailableAnalyzers(analyzerCapabilities?.options ?? [], effectiveFulltextAnalyzers),
+      )
+    : null;
   let block: { message: string; configure?: boolean; checking?: boolean } | undefined;
   if (disabledReason) {
     block = { message: disabledReason };
@@ -259,6 +299,12 @@ export function BuildTaskLaunchPanel({
       lookupCurrent && activeTaskLookup.status === "error"
         ? { message: t("dataCatalog.resourceWorkspace.taskStatusUnavailable") }
         : { message: t("dataCatalog.build.checkingTaskStatus"), checking: true };
+  } else if (analyzerReadinessError) {
+    block = {
+      message: analyzerReadinessError,
+      checking: analyzerState === "loading" || analyzerState === "idle",
+      configure: analyzerState === "ready" || analyzerState === "empty",
+    };
   }
   const fullBuildRisk =
     !block && supportsIncremental && buildMethod === "full" && missingBatchIncrementalKey

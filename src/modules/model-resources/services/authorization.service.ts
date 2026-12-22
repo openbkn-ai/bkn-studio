@@ -50,6 +50,8 @@ const ADMIN_OPERATIONS = [
   "unpublish",
   "public_access",
   "task_manage",
+  // sandbox: run ad-hoc code on the platform sandbox (sandbox/platform).
+  "run_code",
 ];
 
 /**

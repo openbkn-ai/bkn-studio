@@ -30,6 +30,7 @@ describe("sourceFilterQueryPath", () => {
     ],
     [{ category: "table", localIndexStatus: "stale", localIndexName: "idx_orders" }, "source"],
     [{ category: "index", localIndexStatus: "unavailable" }, "local_index"],
+    [{ category: "dataset", localIndexStatus: "unavailable" }, "managed_local_index"],
   ] as const)("uses %j as the %s channel", (source, expected) => {
     expect(sourceFilterQueryPath(source)).toBe(expected);
   });

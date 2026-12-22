@@ -23,6 +23,7 @@ import { contextLoaderPanelPart } from "./context-loader-panel";
 import { cypherQueryPart } from "./cypher-query";
 import { graphOverviewPart } from "./graph-overview";
 import { sampleExperiencePart } from "./sample-experience";
+import { businessPathPart } from "./business-path";
 import { appDevelopmentPart } from "./app-development";
 import { evalPart } from "@/modules/knowledge-network/eval/locales/zh-CN";
 
@@ -47,6 +48,7 @@ export const knowledgeNetworkZhCN = {
     ...graphOverviewPart,
     ...sampleExperiencePart,
     ...appDevelopmentPart,
+    ...businessPathPart,
     ...evalPart,
   },
 } as const;

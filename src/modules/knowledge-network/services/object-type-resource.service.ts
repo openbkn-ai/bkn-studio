@@ -23,6 +23,8 @@ import {
 import { useMock, wait } from "@/modules/knowledge-network/services/shared/runtime";
 
 type BackendResourceListEntry = {
+  category?: string;
+  api_effect_type?: string;
   catalog_id?: string;
   id: string;
   name?: string;
@@ -44,6 +46,7 @@ type BackendResourceField = {
 
 type BackendResourceDetail = {
   category?: string;
+  api_effect_type?: string;
   api_definition?: { paging_rule?: { max_limit: number } | null } | null;
   id: string;
   name?: string;
@@ -271,6 +274,8 @@ export async function queryObjectTypeResources(
       id: item.id,
       name: item.name ?? item.id,
       operations: item.operations,
+      category: item.category,
+      apiEffectType: item.api_effect_type,
     })),
     total: response.data.total_count ?? 0,
   };
@@ -312,9 +317,10 @@ export async function getObjectTypeResourcePreview(
 
   const fields = (detail.schema_definition ?? []).map(mapResourceField);
   const canQueryData =
-    detail.operations === undefined ||
-    detail.operations.includes("*") ||
-    detail.operations.includes("query_data");
+    (detail.category !== "api" || detail.api_effect_type === "read") &&
+    (detail.operations === undefined ||
+      detail.operations.includes("*") ||
+      detail.operations.includes("query_data"));
 
   if (!canQueryData) {
     return {

@@ -9,7 +9,7 @@
 # dist/ is gitignored and CI runs no pre-build step, so the SPA bundle is
 # produced in-image: a single `docker build` yields a self-contained artifact.
 ARG NODE_IMAGE=node:22-alpine
-ARG NGINX_IMAGE=nginx:1.27-alpine
+ARG NGINX_IMAGE=nginx:1.30.9-alpine
 
 FROM ${NODE_IMAGE} AS build
 
