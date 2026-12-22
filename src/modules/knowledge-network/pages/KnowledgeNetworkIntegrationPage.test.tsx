@@ -34,6 +34,10 @@ vi.mock("./SdkAppDevelopmentPanel", () => ({
   SdkAppDevelopmentPanel: () => <div>sdk-app-development</div>,
 }));
 
+vi.mock("@/modules/knowledge-network/scenes/NetworkSelect", () => ({
+  NetworkSelect: () => null,
+}));
+
 const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const execCommandDescriptor = Object.getOwnPropertyDescriptor(document, "execCommand");
 
