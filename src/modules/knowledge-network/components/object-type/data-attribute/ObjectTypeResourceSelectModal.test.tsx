@@ -118,6 +118,50 @@ it("uses the controlled catalog and reports the resource picked", async () => {
   expect(onOk).not.toHaveBeenCalled();
 });
 
+it("queries the active catalog using its resource category", async () => {
+  listObjectTypeResourceGroups.mockResolvedValue([
+    { id: "db", name: "Database", type: "mysql" },
+    { id: "http", name: "HTTP", type: "http" },
+    { id: "logical", name: "Logical group", type: "other" },
+  ]);
+  queryObjectTypeResources.mockResolvedValue({ items: [], total: 0 });
+  const category = (group: { type: string }) =>
+    group.type === "http"
+      ? ("api" as const)
+      : group.type === "other"
+        ? ("logical_view" as const)
+        : ("table" as const);
+  render(
+    <ObjectTypeResourceSelectModal
+      networkId="kn-1"
+      onCancel={vi.fn()}
+      onOk={vi.fn()}
+      open
+      selection={{ category, checked: () => false, toggle: vi.fn() }}
+    />,
+  );
+  await waitFor(() =>
+    expect(queryObjectTypeResources).toHaveBeenCalledWith(
+      "kn-1",
+      expect.objectContaining({ dataSourceId: "db", category: "table" }),
+    ),
+  );
+  fireEvent.click(await screen.findByText("HTTP"));
+  await waitFor(() =>
+    expect(queryObjectTypeResources).toHaveBeenCalledWith(
+      "kn-1",
+      expect.objectContaining({ dataSourceId: "http", category: "api" }),
+    ),
+  );
+  fireEvent.click(await screen.findByText("Logical group"));
+  await waitFor(() =>
+    expect(queryObjectTypeResources).toHaveBeenCalledWith(
+      "kn-1",
+      expect.objectContaining({ dataSourceId: "logical", category: "logical_view" }),
+    ),
+  );
+});
+
 describe("ObjectTypeResourceSelectModal search", () => {
   it("keeps the latest search result when an older request resolves last", async () => {
     const staleResult = createDeferred<ObjectTypeResourceListResult>();
