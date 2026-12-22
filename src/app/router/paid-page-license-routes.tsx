@@ -111,7 +111,7 @@ export function workshopLicenseRoutes(): RouteObject[] {
     : [
         {
           path: "workshop/*",
-          handle: { console: { menuKey: "workshop", titleKey: "shell.items.workshop" } },
+          handle: { console: { menuKey: "workshop-apps", titleKey: "shell.items.workshop" } },
           element: upgradePage(CAPABILITIES.WORKSHOP, undefined, "enterprise"),
         },
       ];
