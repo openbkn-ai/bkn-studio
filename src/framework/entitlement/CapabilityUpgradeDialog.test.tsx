@@ -51,11 +51,11 @@ describe("CapabilityUpgradeDialog · 同一入口跨两档", () => {
 
     const draftTitle = within(dialog).getByText("知识网络草稿与运行版本");
     expect(draftTitle).toHaveTextContent("专业版");
-    expect(within(dialog).getByText("编辑草稿、发布与查看运行版本")).toBeInTheDocument();
+    expect(within(dialog).getByText("在草稿中修改，确认后发布运行")).toBeInTheDocument();
 
     const versionTitle = within(dialog).getByText("知识网络版本管理");
     expect(versionTitle).toHaveTextContent("企业版");
-    for (const bullet of ["多版本管理", "版本历史，按历史版本查询与执行", "版本比较与回退"]) {
+    for (const bullet of ["保留完整版本历史", "可按历史版本查询与执行", "比较版本差异，可回退"]) {
       expect(within(dialog).getByText(bullet)).toBeInTheDocument();
     }
     expect(within(dialog).getByRole("link", { name: "升级到专业版" })).toBeInTheDocument();
