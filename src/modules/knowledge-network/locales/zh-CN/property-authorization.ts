@@ -362,6 +362,7 @@ export const propertyAuthorizationPart = {
   dataPermissionRemoveUnavailableConfirm:
     "确认对象类 {{ref}} 已不再使用后移除。发布后该对象类的自动授权将取消。",
   dataPermissionUnavailableObject: "对象类不可用（{{ref}}）",
+  dataPermissionUnresolvedObject: "暂时无法读取对象类（{{ref}}）",
   dataPermissionRebind: "身份来源已变更，请重新选择以下授权对象。",
   dataPermissionRebindApply: "确认重新匹配",
   dataPermissionChoosePosition: "选择岗位 / 职位",

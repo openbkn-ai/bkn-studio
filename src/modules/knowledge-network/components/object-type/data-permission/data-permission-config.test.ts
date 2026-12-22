@@ -5,7 +5,15 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const validateRelation = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/knowledge-network/services/data-permission.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/modules/knowledge-network/services/data-permission.service")
+  >()),
+  validateDataPermissionRelation: validateRelation,
+}));
 import {
   hasPendingPermissionDraft,
   type DataPermissionConfiguration,
@@ -18,6 +26,7 @@ import {
   parseConfig,
   releasesFor,
   unmatchedRowDimensions,
+  validatedRelationDimension,
 } from "./data-permission-config";
 
 const mapping: ObjectMapping = {
@@ -160,4 +169,36 @@ describe("automatic permission configuration", () => {
     ).toBeUndefined();
     expect(parseConfig(JSON.stringify(config))).toEqual(config);
   });
+});
+
+it("keeps the selected same-source strategy in the validated relation mapping", async () => {
+  const dimension = {
+    property: "customer_id",
+    identity: "department_id" as const,
+    type: "string" as const,
+  };
+  const path = {
+    strategy: "same_source" as const,
+    start_object_type_id: "department",
+    start_property: "department_id",
+    start_type: "string" as const,
+    edges: [{ relation_type_id: "department_customer", direction: "forward" as const }],
+  };
+  validateRelation.mockResolvedValueOnce({ version: "sha256:path" });
+  await expect(validatedRelationDimension("kn/customer", dimension, path)).resolves.toEqual({
+    ...dimension,
+    execution_mode: "relation_path",
+    relation_path: { ...path, version: "sha256:path" },
+  });
+  expect(validateRelation).toHaveBeenCalledWith({
+    object_type_ref: "kn/customer",
+    property: "customer_id",
+    type: "string",
+    path,
+  });
+  validateRelation.mockRejectedValueOnce(new Error("invalid path"));
+  await expect(validatedRelationDimension("kn/customer", dimension, path)).rejects.toThrow(
+    "invalid path",
+  );
+  expect(dimension).toEqual({ property: "customer_id", identity: "department_id", type: "string" });
 });

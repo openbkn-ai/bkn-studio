@@ -11,9 +11,13 @@
 // the domain APIs until bkn-safe adds an ID batch resolver. Used only in real mode;
 // authz.service includes seed data for mock mode.
 import { http } from "@/framework/request/http";
+import { isRequestNotFound } from "@/framework/request/error-message";
 import { extensionSlot } from "@/framework/extension/registry";
 import { listKnowledgeNetworkConceptGroups } from "@/modules/knowledge-network/services/concept-group.service";
-import { listKnowledgeNetworkObjectTypes } from "@/modules/knowledge-network/services/object-type.service";
+import {
+  getKnowledgeNetworkObjectTypeDetail,
+  listKnowledgeNetworkObjectTypes,
+} from "@/modules/knowledge-network/services/object-type.service";
 import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/services/relation-type.service";
 import type { AuthorizableObject, ObjectGrant } from "@/modules/system-admin/types/authz";
 import type { ResourceGrant } from "@/modules/system-admin/types/admin";
@@ -541,4 +545,38 @@ export async function resolveResourceGrantNames(
         { name: grant.objName, sub: grant.objSub },
       ]),
   );
+}
+
+// Name resolution is best-effort. For destructive template cleanup, confirm
+// unresolved references with their actual object endpoint before exposing removal.
+export async function resolvePermissionTemplateObjects(refs: string[]) {
+  const resolved = await resolveResourceGrantNames(
+    refs.map((id) => ({ resource: { type: "object_type", id }, operations: [] })),
+  ).catch(() => new Map<string, ResolvedResourceGrantName>());
+  const names: Record<string, string> = {};
+  const missing: string[] = [];
+  const unresolved = refs.filter((ref) => {
+    const info = resolved.get(resourceGrantNameKey("object_type", ref));
+    if (!info) return true;
+    names[ref] = [info.sub, info.name].filter(Boolean).join(" / ");
+    return false;
+  });
+  for (const batch of chunk(unresolved, 8)) {
+    await Promise.all(
+      batch.map(async (ref) => {
+        const parts = splitKnowledgeChildId(ref);
+        if (!parts) return;
+        try {
+          const detail = await getKnowledgeNetworkObjectTypeDetail(parts.networkId, parts.childId, {
+            skipErrorToast: true,
+            includeOperations: false,
+          });
+          if (detail?.name) names[ref] = `${parts.networkId} / ${detail.name}`;
+        } catch (error) {
+          if (isRequestNotFound(error)) missing.push(ref);
+        }
+      }),
+    );
+  }
+  return { names, missing };
 }

@@ -378,6 +378,7 @@ export const propertyAuthorizationPart = {
   dataPermissionRemoveUnavailableConfirm:
     "Confirm that object type {{ref}} is no longer used. Publishing will remove its automatic grants.",
   dataPermissionUnavailableObject: "Object type unavailable ({{ref}})",
+  dataPermissionUnresolvedObject: "Object type could not be loaded ({{ref}})",
   dataPermissionRebind: "Identity source changed. Select the grant recipients again.",
   dataPermissionRebindApply: "Confirm recipient",
   dataPermissionChoosePosition: "Select position / title",

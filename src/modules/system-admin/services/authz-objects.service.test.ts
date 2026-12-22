@@ -10,6 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
 const listActionTypesMock = vi.hoisted(() => vi.fn());
+const getObjectDetailMock = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/knowledge-network/services/object-type.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/modules/knowledge-network/services/object-type.service")
+  >()),
+  getKnowledgeNetworkObjectTypeDetail: getObjectDetailMock,
+}));
 
 vi.mock("@/framework/request/http", () => ({
   http: { get: getMock, post: postMock },
@@ -22,6 +29,7 @@ import {
   listTopResourceChildren,
   listTopLevelAuthzObjects,
   resolveGrantNames,
+  resolvePermissionTemplateObjects,
 } from "@/modules/system-admin/services/authz-objects.service";
 import type { ObjectGrant } from "@/modules/system-admin/types/authz";
 
@@ -46,6 +54,31 @@ describe("authz-objects · resolveGrantNames 取名不再打请求风暴", () =>
   afterEach(() => {
     vi.restoreAllMocks();
     resetExtensionsForTesting();
+  });
+
+  it("allows template cleanup only after the object detail endpoint confirms a missing object", async () => {
+    getMock.mockRejectedValue(new Error("temporary list failure"));
+    getObjectDetailMock.mockImplementation((_networkId: string, objectId: string) => {
+      if (objectId === "deleted")
+        return Promise.reject(
+          Object.assign(new Error("not found"), { isAxiosError: true, response: { status: 404 } }),
+        );
+      if (objectId === "unavailable")
+        return Promise.reject(
+          Object.assign(new Error("temporary failure"), {
+            isAxiosError: true,
+            response: { status: 503 },
+          }),
+        );
+      return Promise.resolve({ id: "recovered", name: "Recovered" });
+    });
+    const result = await resolvePermissionTemplateObjects([
+      "cleanup-test/deleted",
+      "cleanup-test/unavailable",
+      "cleanup-test/recovered",
+    ]);
+    expect(result.missing).toEqual(["cleanup-test/deleted"]);
+    expect(result.names).toEqual({ "cleanup-test/recovered": "cleanup-test / Recovered" });
   });
 
   it("整批 404 只发「分批数」次请求,不再逐个重拉(120 → 3,非 121)", async () => {

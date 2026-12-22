@@ -56,7 +56,6 @@ import {
   previewDataPermission,
   publishDataPermission,
   saveDataPermissionDraft,
-  validateDataPermissionRelation,
   validateDataPermissionDraft,
   dataPermissionValidationMessage,
   basePermissionOperations,
@@ -84,6 +83,7 @@ import {
   parseConfig,
   releasesFor,
   unmatchedRowDimensions,
+  validatedRelationDimension,
 } from "./data-permission-config";
 
 const serialize = (config: DataPermissionConfiguration) => JSON.stringify(config, null, 2);
@@ -438,7 +438,7 @@ export function DataPermissionPanel({
     if (!mapping || !model || !dimensionProperty) return;
     const type = model.properties[dimensionProperty]?.type;
     if (type !== "string" && type !== "integer") return;
-    const dimension: ObjectMapping["dimensions"][string] = {
+    let dimension: ObjectMapping["dimensions"][string] = {
       property: dimensionProperty,
       identity: dimensionIdentity,
       type,
@@ -446,14 +446,10 @@ export function DataPermissionPanel({
     if (dimensionMode === "relation_path") {
       setBusy(true);
       try {
-        const { version } = await validateDataPermissionRelation({
-          object_type_ref: objectTypeRef,
-          property: dimensionProperty,
-          type,
-          path: relationPath,
-        });
-        dimension.execution_mode = "relation_path";
-        dimension.relation_path = { ...relationPath, version };
+        dimension = await validatedRelationDimension(objectTypeRef, dimension, relationPath);
+      } catch (error) {
+        setEditorError(dataPermissionValidationMessage(error));
+        return;
       } finally {
         setBusy(false);
       }

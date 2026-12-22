@@ -25,7 +25,7 @@ import {
   PermissionPositionLimit,
   PermissionRecipientLabel,
 } from "./PermissionConfigurationControls";
-import { resolveResourceGrantNames, resourceGrantNameKey } from "../services/authz-objects.service";
+import { resolvePermissionTemplateObjects } from "../services/authz-objects.service";
 import { useTranslation } from "react-i18next";
 
 import { randomUUID } from "@/framework/compat/random-uuid";
@@ -171,9 +171,16 @@ export function PermissionTemplateManager({ canWrite }: { canWrite: boolean }) {
   const [draft, setDraft] = useState<DataPermissionDraft>();
   const [published, setPublished] = useState<PublishedDataPermissions>();
   const [objectNames, setObjectNames] = useState<Record<string, string>>({});
+  const [missingRefs, setMissingRefs] = useState<string[]>([]);
   const [removedRefs, setRemovedRefs] = useState<string[]>([]);
   const labelFor = (ref: string) =>
-    objectNames[ref] || t("knowledgeNetwork.dataPermissionUnavailableObject", { ref });
+    objectNames[ref] ||
+    t(
+      missingRefs.includes(ref)
+        ? "knowledgeNetwork.dataPermissionUnavailableObject"
+        : "knowledgeNetwork.dataPermissionUnresolvedObject",
+      { ref },
+    );
   const [templates, setTemplates] = useState<PermissionTemplate[]>([]);
   const [editor, setEditor] = useState<TemplateEditor>();
   const [bindings, setBindings] = useState<TemplateBinding[]>([]);
@@ -214,19 +221,13 @@ export function PermissionTemplateManager({ canWrite }: { canWrite: boolean }) {
     if (!draft) return;
     let active = true;
     const refs = draft.configuration.objects.map((mapping) => mapping.object_type_ref);
-    void resolveResourceGrantNames(
-      refs.map((id) => ({ resource: { type: "object_type", id }, operations: [] })),
-    )
-      .then((names) => {
-        if (active)
-          setObjectNames(
-            Object.fromEntries(
-              refs.map((ref) => {
-                const info = names.get(resourceGrantNameKey("object_type", ref));
-                return [ref, info ? [info.sub, info.name].filter(Boolean).join(" / ") : ""];
-              }),
-            ),
-          );
+    setMissingRefs([]);
+    void resolvePermissionTemplateObjects(refs)
+      .then(({ names, missing }) => {
+        if (active) {
+          setObjectNames(names);
+          setMissingRefs(missing);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -452,7 +453,7 @@ export function PermissionTemplateManager({ canWrite }: { canWrite: boolean }) {
       {draft.configuration.objects
         .filter(
           (mapping) =>
-            objectNames[mapping.object_type_ref] === "" &&
+            missingRefs.includes(mapping.object_type_ref) &&
             !removedRefs.includes(mapping.object_type_ref),
         )
         .map((mapping) => (

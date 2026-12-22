@@ -5,7 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { validateDataPermissionRelation } from "@/modules/knowledge-network/services/data-permission.service";
 import type {
+  DataPermissionRelationPath,
   DataPermissionConfiguration,
   DimensionIdentity,
   ObjectMapping,
@@ -165,4 +167,18 @@ export function replaceObjectBinding(
     return refs.length ? [{ ...binding, object_type_refs: refs }] : [];
   });
   return next ? [...remaining, next] : remaining;
+}
+
+export async function validatedRelationDimension(
+  objectTypeRef: string,
+  dimension: ObjectMapping["dimensions"][string],
+  path: DataPermissionRelationPath,
+): Promise<ObjectMapping["dimensions"][string]> {
+  const { version } = await validateDataPermissionRelation({
+    object_type_ref: objectTypeRef,
+    property: dimension.property,
+    type: dimension.type,
+    path,
+  });
+  return { ...dimension, execution_mode: "relation_path", relation_path: { ...path, version } };
 }
