@@ -1495,6 +1495,28 @@ describe("SampleExperience", () => {
     expect(screen.queryByText("home.sample.stageState.running")).toBeNull();
   });
 
+  it.each(["database_conflict", "service_conflict", "resource_conflict"])(
+    "shows %s without reporting a duplicate network",
+    async (code) => {
+      listSamples.mockResolvedValue({
+        samples: [sample({ installationId: "inst-1", installable: true, status: "conflict" })],
+        sourceRejected: false,
+      });
+      getSampleInstallation.mockResolvedValue({
+        error: { code, message: "conflict", stage: "database" },
+        id: "inst-1",
+        requestedBy: "admin",
+        sample: "northwind",
+        stages: [{ id: "database", name: "Prepare database", state: "failed" }],
+        status: "conflict",
+        version: "0.1.0",
+      });
+      renderExperience();
+      expect(await screen.findByText(`home.sample.errors.${code}`)).toBeTruthy();
+      expect(screen.queryByText("home.sample.errors.ownership_conflict")).toBeNull();
+    },
+  );
+
   it("shows a name conflict with retry and the finished steps", async () => {
     listSamples.mockResolvedValue({
       samples: [

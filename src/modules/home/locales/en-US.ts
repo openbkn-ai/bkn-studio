@@ -127,8 +127,7 @@ export const homeEnUS = {
         network: "Knowledge network {{network}}",
         title: "Install {{name}} {{version}}",
       },
-      conflictHint:
-        "Ask an administrator to check ownership of the existing knowledge network. Retry after the conflict is resolved.",
+      conflictHint: "Check resource ownership and configuration before retrying.",
       empty: "No samples are available to install",
       refreshSource: "Refresh samples",
       downloadOffline: "download an offline package",
@@ -176,6 +175,14 @@ export const homeEnUS = {
         forbidden: "An administrator is required to install",
         image_unavailable: "The sample database image cannot be pulled right now",
         install_failed: "Installation did not finish. Existing resources were kept.",
+        database_conflict:
+          "The sample database ownership or connection settings do not match this installation.",
+        service_conflict:
+          "Check business service ownership, configuration and database connection settings.",
+        resource_conflict:
+          "Resource ownership conflict. See the failure details for the affected resource.",
+        service_not_ready:
+          "The business service is not ready. Check its deployment, image and database connection.",
         ownership_conflict:
           "A knowledge network with the same name already exists and was not created by this installer. The existing network is left unchanged.",
         sample_data_unavailable: "The sample data is not ready",
@@ -237,7 +244,7 @@ export const homeEnUS = {
         uninstalling: "Uninstalling",
         uninstall_failed: "Uninstall incomplete",
         uninstalled: "Uninstalled",
-        conflict: "Name conflict",
+        conflict: "Resource conflict",
         failed: "Install failed",
         installed: "Installed",
         installing: "Installing",
