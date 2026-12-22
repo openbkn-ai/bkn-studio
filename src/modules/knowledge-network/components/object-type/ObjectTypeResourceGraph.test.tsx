@@ -185,6 +185,27 @@ async function expectRelationLabelsDoNotOverlap(expectedCount: number) {
       ...document.querySelectorAll<SVGGElement>('g[class*="relationNode"]'),
     ].map((node) => {
       const match = node.getAttribute("transform")?.match(/translate\(([^ ]+) ([^)]+)\)/);
+      const [x, y] = [Number(match?.[1]), Number(match?.[2])];
+      const path = node.parentElement?.querySelector('path[data-graph-edge="relation"]');
+      const coordinates = path
+        ?.getAttribute("d")
+        ?.match(/-?[\d.]+(?:e[+-]?\d+)?/gi)
+        ?.map(Number);
+      expect(coordinates).toHaveLength(6);
+      const [x0, y0, cx, cy, x1, y1] = coordinates!;
+      // Sample the rendered curve to verify that the label belongs to this edge.
+      const distance = Math.min(
+        ...Array.from({ length: 1001 }, (_, index) => {
+          const t = index / 1000;
+          const a = (1 - t) ** 2;
+          const b = 2 * t * (1 - t);
+          return Math.hypot(
+            x - (a * x0 + b * cx + t ** 2 * x1),
+            y - (a * y0 + b * cy + t ** 2 * y1),
+          );
+        }),
+      );
+      expect(distance).toBeLessThan(1);
       return {
         height: Number(node.querySelector("rect")?.getAttribute("height")),
         width: Number(node.querySelector("rect")?.getAttribute("width")),
