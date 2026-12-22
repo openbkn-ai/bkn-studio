@@ -49,7 +49,7 @@ export const integrationPart = {
         title: "Query settings",
         description: "Saved per knowledge network. Applies to every MCP client.",
         label: "Query sources directly",
-        help: "When on, exact instance queries that agents run on this knowledge network over MCP (object instance and subgraph queries) read the data sources directly instead of the local index. Results are current, but queries may be slower and add load to the data sources. Full-text, vector and semantic search still use the index.",
+        help: "When on, exact instance queries that agents run on this knowledge network over MCP (object instance, subgraph and logic property queries) read the data sources directly instead of the local index. Results are current, but queries may be slower and add load to the data sources. Full-text, vector and semantic search and metric queries still use the index, and actions are not affected.",
         readOnly: "You need edit permission on this knowledge network to change this.",
         enabled: "On: exact MCP instance queries now read the data sources directly",
         disabled: "Off: exact MCP instance queries now use the local index",
