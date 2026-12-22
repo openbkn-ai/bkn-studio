@@ -50,7 +50,7 @@ export function McpIntegrationWorkspace() {
   // A network just picked arrives with its record, so it needs no fetch.
   const checkedId = check?.status === "ready" ? check.id : "";
   useEffect(() => {
-    if (view !== "debug" || !selectedNetworkId || checkedId === selectedNetworkId) {
+    if (!selectedNetworkId || checkedId === selectedNetworkId) {
       return undefined;
     }
 
@@ -72,7 +72,7 @@ export function McpIntegrationWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [view, selectedNetworkId, checkedId, reloadSequence]);
+  }, [selectedNetworkId, checkedId, reloadSequence]);
 
   // Until the check for this id has finished, treat it as loading.
   const current: NetworkCheck | null = !selectedNetworkId
@@ -96,7 +96,7 @@ export function McpIntegrationWorkspace() {
     (network: KnowledgeNetworkRecord | null) => {
       const next = new URLSearchParams(searchParams);
       next.set("tab", "mcp");
-      next.set("mcpView", "debug");
+      next.set("mcpView", view);
       if (network) {
         setCheck({ id: network.id, status: "ready", network });
         next.set("networkId", network.id);
@@ -105,7 +105,7 @@ export function McpIntegrationWorkspace() {
       }
       setSearchParams(next);
     },
-    [searchParams, setSearchParams],
+    [view, searchParams, setSearchParams],
   );
 
   // A save that finishes after another network was picked must not replace that network.
@@ -181,14 +181,55 @@ export function McpIntegrationWorkspace() {
                 <ArrowRightOutlined />
               </Link>
             ) : null}
-            <McpQuerySetting
-              key={selectedNetwork.id}
-              network={selectedNetwork}
-              onChange={updateSavedNetwork}
-            />
           </div>
         ) : null}
       </div>
+
+      {view === "connect" ? (
+        <div className={styles.querySettings}>
+          <div className={styles.querySettingsIntro}>
+            <strong>{t("knowledgeNetwork.integration.mcpWorkspace.querySetting.title")}</strong>
+            <span>{t("knowledgeNetwork.integration.mcpWorkspace.querySetting.description")}</span>
+          </div>
+          <div className={styles.networkPicker}>
+            <NetworkSelect
+              className={styles.networkSelect}
+              value={selectedNetwork}
+              onChange={updateNetwork}
+              ariaLabel={t("knowledgeNetwork.integration.mcpWorkspace.networkLabel")}
+              allowClear
+            />
+            {selectedNetwork ? (
+              <McpQuerySetting
+                key={selectedNetwork.id}
+                network={selectedNetwork}
+                onChange={updateSavedNetwork}
+              />
+            ) : current?.status === "loading" ? (
+              <span aria-busy="true">
+                {t("knowledgeNetwork.integration.mcpWorkspace.networkLoading")}
+              </span>
+            ) : current?.status === "unavailable" ? (
+              <span role="alert">
+                {t("knowledgeNetwork.integration.mcpWorkspace.networkUnavailableDescription")}
+              </span>
+            ) : current?.status === "error" ? (
+              <>
+                <span role="alert">
+                  {t("knowledgeNetwork.integration.mcpWorkspace.loadFailedTitle")}
+                </span>
+                <button
+                  type="button"
+                  className={styles.retryButton}
+                  onClick={() => setReloadSequence((value) => value + 1)}
+                >
+                  <ReloadOutlined /> {t("knowledgeNetwork.integration.mcpWorkspace.retry")}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className={styles.content}>
         {view === "connect" ? (

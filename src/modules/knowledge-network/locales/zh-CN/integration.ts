@@ -45,6 +45,8 @@ export const integrationPart = {
       loadFailedDescription: "暂时无法获取可调试的知识网络，请重试。",
       networkUnavailableDescription: "链接中的知识网络不存在或当前账号无权访问，请重新选择。",
       querySetting: {
+        title: "查询设置",
+        description: "按知识网络保存，对所有 MCP 客户端生效。",
         label: "实例查询直连源库",
         help: "开启后，智能体通过 MCP 在这个知识网络上做精确实例查询（对象实例查询、子图查询）时直接读取数据源，不经过本地索引：能查到最新数据，但查询可能变慢，也会增加数据源的压力。全文检索、向量检索和语义搜索仍然使用索引。",
         readOnly: "需要这个知识网络的编辑权限才能修改。",

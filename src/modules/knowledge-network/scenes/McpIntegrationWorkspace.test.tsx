@@ -155,12 +155,36 @@ describe("McpIntegrationWorkspace", () => {
     mocks.getKnowledgeNetwork.mockReset();
   });
 
-  it("keeps client setup platform-scoped without loading knowledge networks", () => {
+  it("keeps client setup platform-scoped: no network is checked until one is picked", async () => {
+    mocks.listKnowledgeNetworks.mockResolvedValue({ items: [], total: 0 });
     renderWorkspace();
 
     expect(screen.getByTestId("experience-scene")).toHaveTextContent("connect");
     expect(screen.queryByTestId("query-setting")).toBeNull();
-    expect(mocks.listKnowledgeNetworks).not.toHaveBeenCalled();
+    // Only the query setting's picker loads, one page at a time.
+    await waitFor(() => {
+      expect(mocks.listKnowledgeNetworks).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.getKnowledgeNetwork).not.toHaveBeenCalled();
+  });
+
+  it("sets the MCP query setting from client setup without leaving it", async () => {
+    mocks.listKnowledgeNetworks.mockResolvedValue({
+      items: [network("network-1", "sales_kn", "Sales")],
+      total: 1,
+    });
+    renderWorkspace();
+
+    await screen.findByRole("option", { name: "Sales (sales_kn)" });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "network-1" } });
+
+    expect(await screen.findByTestId("query-setting")).toHaveTextContent("off");
+    expect(screen.getByTestId("experience-scene")).toHaveTextContent("connect");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/knowledge-network/integration?tab=mcp&mcpView=connect&networkId=network-1",
+    );
+    // The picked network came with its record: no lookup for it.
+    expect(mocks.getKnowledgeNetwork).not.toHaveBeenCalled();
   });
 
   it("requires an explicit network and writes the picked network to the URL", async () => {
@@ -237,7 +261,7 @@ describe("McpIntegrationWorkspace", () => {
   it("takes the network as saved by the MCP query setting, without a reload", async () => {
     mocks.getKnowledgeNetwork.mockResolvedValue(network("network-1", "sales_kn", "Sales"));
     mocks.listKnowledgeNetworks.mockResolvedValue({ items: [], total: 0 });
-    renderWorkspace("/knowledge-network/integration?tab=mcp&mcpView=debug&networkId=network-1");
+    renderWorkspace("/knowledge-network/integration?tab=mcp&networkId=network-1");
 
     expect(await screen.findByTestId("query-setting")).toHaveTextContent("off");
 
@@ -247,8 +271,32 @@ describe("McpIntegrationWorkspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "save-setting" }));
     expect(screen.getByTestId("query-setting")).toHaveTextContent("on");
+    expect(screen.getByTestId("experience-scene")).toHaveTextContent("connect");
+
+    // Tool debugging reuses the checked network and has no switch of its own.
+    fireEvent.click(
+      screen.getByRole("tab", { name: "knowledgeNetwork.integration.mcpWorkspace.tabs.debug" }),
+    );
     expect(screen.getByTestId("experience-scene")).toHaveTextContent("debug:sales_kn");
+    expect(screen.queryByTestId("query-setting")).toBeNull();
     expect(mocks.getKnowledgeNetwork).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a retry in client setup when the network named in the URL cannot be checked", async () => {
+    mocks.getKnowledgeNetwork.mockRejectedValueOnce(new Error("503"));
+    mocks.getKnowledgeNetwork.mockResolvedValue(network("network-1", "sales_kn", "Sales"));
+    mocks.listKnowledgeNetworks.mockResolvedValue({ items: [], total: 0 });
+    renderWorkspace("/knowledge-network/integration?tab=mcp&networkId=network-1");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "knowledgeNetwork.integration.mcpWorkspace.loadFailedTitle",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /knowledgeNetwork\.integration\.mcpWorkspace\.retry/ }),
+    );
+
+    expect(await screen.findByTestId("query-setting")).toHaveTextContent("off");
+    expect(screen.getByTestId("experience-scene")).toHaveTextContent("connect");
   });
 
   it("does not silently replace an unavailable network from a legacy link", async () => {
