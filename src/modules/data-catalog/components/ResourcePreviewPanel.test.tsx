@@ -1058,6 +1058,34 @@ describe("ResourcePreviewPanel", () => {
     expect(screen.queryByText("dataCatalog.preview.invalidViewMetadata")).not.toBeInTheDocument();
   });
 
+  it("reads Dataset-backed view results through the managed index path", async () => {
+    previewCatalogResourceMock.mockResolvedValue({
+      rows: [{ id: 123 }],
+      total: 11_000,
+      querySource: "local_index",
+    });
+    render(
+      <ResourcePreviewPanel
+        active
+        resource={{ ...tableView, sourceMetadata: { sourceCategory: "dataset" } }}
+      />,
+    );
+    expect(await screen.findByRole("cell", { name: "123" })).toBeVisible();
+    expect(screen.getByTestId("pagination-total")).toHaveTextContent("10000");
+    expect(
+      screen.getByRole("checkbox", { name: "dataCatalog.preview.queryOriginalSource" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.preview.filter" }));
+    expect(screen.getByRole("button", { name: "set-test-filter" })).toHaveAttribute(
+      "data-query-path",
+      "managed_local_index",
+    );
+    expect(previewCatalogResourceMock).toHaveBeenCalledWith(
+      tableView.id,
+      expect.not.objectContaining({ ignoreLocalIndex: true }),
+    );
+  });
+
   it("reports initial preview failure through the query error and allows an explicit retry", async () => {
     const failure = Object.assign(new Error("source unavailable"), {
       isAxiosError: true,

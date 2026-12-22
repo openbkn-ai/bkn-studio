@@ -40,7 +40,10 @@ import {
   resourceCountForPagination,
 } from "@/modules/data-catalog/lib/resource-count";
 import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-query-availability";
-import { fixedFilterSourceBlockReason } from "@/modules/data-catalog/lib/view-query-source";
+import {
+  fixedFilterSourceBlockReason,
+  isDerivedViewSourceCategory,
+} from "@/modules/data-catalog/lib/view-query-source";
 import {
   closeCatalogResourcePreviewCursor,
   previewCatalogResource,
@@ -317,9 +320,9 @@ function ResourcePreviewContent({
       (isDerivedView &&
         (typeof sourceId !== "string" ||
           !sourceId.trim() ||
-          (resource.sourceMetadata?.sourceCategory !== "table" &&
-            resource.sourceMetadata?.sourceCategory !== "index"))));
+          !isDerivedViewSourceCategory(resource.sourceMetadata?.sourceCategory))));
   const isTableView = isDerivedView && resource.sourceMetadata?.sourceCategory === "table";
+  const isDatasetView = isDerivedView && resource.sourceMetadata?.sourceCategory === "dataset";
   const sourceBlockReason = isTableView
     ? fixedFilterSourceBlockReason(resource.logicalViewDefinition?.filterCondition)
     : null;
@@ -370,6 +373,7 @@ function ResourcePreviewContent({
   const editingPaging = settingsPanel === "paging" && canChoosePaging && !invalidViewMetadata;
   const queryPath: FilterQueryPath =
     !queriesSource ||
+    isDatasetView ||
     (resource.category === "dataset" &&
       isLocalIndexReadable(resource.localIndexStatus) &&
       Boolean(resource.localIndexName)) ||
@@ -397,7 +401,7 @@ function ResourcePreviewContent({
       nextLimit: number,
       pendingPage?: number,
       cursor?: string,
-      limitToIndexWindow = hasLocalIndex && !ignoreLocalIndex,
+      limitToIndexWindow = (hasLocalIndex || isDatasetView) && !ignoreLocalIndex,
     ) => {
       if (invalidViewMetadata || (cursor && requestController.current)) return;
       const requestVersion = ++requestVersionRef.current;
@@ -466,7 +470,11 @@ function ResourcePreviewContent({
             }
           }
         }
-        if (isDerivedView && data.querySource !== "local_index" && data.querySource !== "source") {
+        if (
+          isDerivedView &&
+          data.querySource !== "local_index" &&
+          (isDatasetView || data.querySource !== "source")
+        ) {
           setError({ message: t("dataCatalog.preview.invalidQuerySource"), invalidResponse: true });
           setResult(null);
           return;
@@ -593,6 +601,7 @@ function ResourcePreviewContent({
       hasLocalIndex,
       invalidViewMetadata,
       isApiResource,
+      isDatasetView,
       isDerivedView,
       isSQLView,
       isTableView,
@@ -773,6 +782,7 @@ function ResourcePreviewContent({
     result?.querySource === "local_index" ||
     resource.category === "index" ||
     resource.category === "dataset" ||
+    isDatasetView ||
     (isDerivedView && resource.sourceMetadata?.sourceCategory === "index");
   const indexWindowLimited =
     usesIndexPaging && result?.total !== undefined && total > INDEX_PREVIEW_PAGE_LIMIT;
