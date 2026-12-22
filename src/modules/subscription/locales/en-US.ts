@@ -152,10 +152,10 @@ export const subscriptionEnUS = {
       },
       business_knowledge: {
         bullets: {
-          b1: "Business rules in plain language, in effect once saved",
-          b2: "Linked to object and action types, handed over when they are queried or run",
-          b3: "Recalled by the question, and cited in the answer",
-          b4: "A glossary of standard names and other spellings, so a question in any spelling finds its instances",
+          b1: "Rules in plain language, live on save",
+          b2: "Sent with object and action types",
+          b3: "Recalled by question, cited in answers",
+          b4: "Glossary: any spelling finds the instance",
         },
         description:
           "Keep the business rules and glossary of a knowledge network and hand them to agents with the object types, action types and questions they concern.",

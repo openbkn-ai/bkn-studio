@@ -64,7 +64,7 @@ describe("subscription capability copy", () => {
     expect(zh.business_knowledge.description).toContain("术语表");
     expect(zh.business_knowledge.bullets.b4).toContain("术语表");
     expect(en.business_knowledge.description).toContain("glossary");
-    expect(en.business_knowledge.bullets.b4).toContain("glossary");
+    expect(en.business_knowledge.bullets.b4).toMatch(/glossary/i);
     expect(zh.analysis_canvas.description).toContain("沙盘推演");
     expect(zh.analysis_canvas.bullets.b2).toContain("沙盘推演（Beta）");
     expect(en.analysis_canvas.description).toContain("what-ifs");
