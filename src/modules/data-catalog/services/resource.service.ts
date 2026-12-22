@@ -37,10 +37,14 @@ import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-qu
 import { analyzeSqlQuery } from "@/modules/data-catalog/lib/sql-query-context";
 import {
   duplicateFieldNames,
+  findDerivedOutputNameConflict,
   queryViewFieldDisplayName,
 } from "@/modules/data-catalog/lib/view-field-names";
 import { compositeSources } from "@/modules/data-catalog/lib/composite-view";
-import { isUsableSource } from "@/modules/data-catalog/lib/view-query-source";
+import {
+  isDerivedViewSourceCategory,
+  isUsableSource,
+} from "@/modules/data-catalog/lib/view-query-source";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import { getApiResource } from "./api-resource.service";
 import {
@@ -431,8 +435,9 @@ function mapSourceMetadata(
   }
 
   const source = metadata.source_resource;
-  const sourceCategory =
-    source?.category === "table" || source?.category === "index" ? source.category : undefined;
+  const sourceCategory = isDerivedViewSourceCategory(source?.category)
+    ? source.category
+    : undefined;
 
   return {
     ...(metadata.columns
@@ -675,6 +680,17 @@ function validateMockViewCatalogUpdate(view: CatalogResource, requestedCatalogId
   }
 }
 
+function validateMockDerivedOutputNames(input: DerivedViewInput, source: CatalogResource) {
+  const name = findDerivedOutputNameConflict(input.schema, source.schema);
+  if (name) {
+    throwMockRequestError(
+      400,
+      "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
+      i18n.t("dataCatalog.viewEditor.sourceFieldNameConflict", { name }),
+    );
+  }
+}
+
 export async function previewQueryView(
   input: QueryViewDraftInput,
   resourceId?: string,
@@ -748,6 +764,7 @@ export async function previewDerivedView(input: DerivedViewInput, resourceId?: s
         i18n.t("dataCatalog.viewEditor.invalidSource"),
       );
     }
+    validateMockDerivedOutputNames(input, source);
     const usesLocalIndex = mockUsesLocalIndex(source);
     const fulltextDemo = isMockFulltextDemo(
       resourceId,
@@ -1174,7 +1191,7 @@ export async function createDerivedView(input: DerivedViewInput): Promise<Logica
       "VegaBackend.LogicalView.InvalidParameter.LogicDefinition",
     );
     const source = mockResources.find((item) => item.id === input.sourceResourceId);
-    if (!source || (source.category !== "table" && source.category !== "index")) {
+    if (!source || !isDerivedViewSourceCategory(source.category)) {
       throwMockRequestError(
         400,
         "VegaBackend.LogicalView.InvalidSource",
@@ -1182,6 +1199,7 @@ export async function createDerivedView(input: DerivedViewInput): Promise<Logica
       );
     }
     validateMockViewSourceCatalog(input.catalogId, [source.id]);
+    validateMockDerivedOutputNames(input, source);
     const schema = withMockFilterability(
       input.schema.map((field) => ({
         ...field,
@@ -1376,8 +1394,9 @@ export async function updateDerivedView(
     }
     validateMockViewCatalogUpdate(current, input.catalogId);
     validateMockViewSourceCatalog(current.catalogId, [input.sourceResourceId]);
-    const timestamp = Date.now();
     const source = mockResources.find((item) => item.id === input.sourceResourceId);
+    if (source) validateMockDerivedOutputNames(input, source);
+    const timestamp = Date.now();
     const next: CatalogResource = {
       ...current,
       description: input.description,
@@ -1391,10 +1410,7 @@ export async function updateDerivedView(
       schema: input.schema,
       sourceMetadata: {
         ...current.sourceMetadata,
-        sourceCategory:
-          source?.category === "table" || source?.category === "index"
-            ? source.category
-            : undefined,
+        sourceCategory: isDerivedViewSourceCategory(source?.category) ? source.category : undefined,
       },
       tags: input.tags,
       updateTime: formatMockTimestamp(timestamp),
@@ -1713,9 +1729,10 @@ function mockResourcePreviewCell(
 
 function mockUsesLocalIndex(source: CatalogResource) {
   return (
-    supportsIndexBuild(source, "full") &&
-    isLocalIndexReadable(source.localIndexStatus) &&
-    Boolean(source.localIndexName)
+    source.category === "dataset" ||
+    (supportsIndexBuild(source, "full") &&
+      isLocalIndexReadable(source.localIndexStatus) &&
+      Boolean(source.localIndexName))
   );
 }
 
@@ -2258,7 +2275,9 @@ export async function previewCatalogResource(
       ? mockResources.find((item) => item.id === resource.logicalViewDefinition?.sourceResourceId)
       : null;
     const physicalResource = source ?? resource;
-    const usesLocalIndex = !query.ignoreLocalIndex && mockUsesLocalIndex(physicalResource);
+    const usesLocalIndex =
+      (physicalResource.category === "dataset" || !query.ignoreLocalIndex) &&
+      mockUsesLocalIndex(physicalResource);
     const usesIndexFilters =
       physicalResource.category === "dataset" ||
       physicalResource.category === "index" ||

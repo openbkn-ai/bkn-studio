@@ -110,6 +110,7 @@ export function ObjectTypeResourceSelectModal({
     [allowedCatalogKey],
   );
   const categorySelection = selection?.category;
+  const hasCategorySelection = Boolean(categorySelection);
   const initialCatalogId = selection?.initialCatalogId ?? "";
   const [groups, setGroups] = useState<ObjectTypeResourceGroup[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState(initialCatalogId);
@@ -234,7 +235,7 @@ export function ObjectTypeResourceSelectModal({
             )
           : nextGroups,
       );
-      if (categorySelection && !allowedCatalogIds) {
+      if (hasCategorySelection && !allowedCatalogIds) {
         setSelectedGroupId(
           (current) => current || nextGroups.find((group) => group.selectable !== false)?.id || "",
         );
@@ -242,7 +243,7 @@ export function ObjectTypeResourceSelectModal({
     } catch (error) {
       setGroupError(extractRequestErrorMessage(error));
     }
-  }, [networkId, allowedCatalogIds, categorySelection]);
+  }, [networkId, allowedCatalogIds, hasCategorySelection]);
 
   const loadPreview = useCallback(
     async (resourceId: string) => {
@@ -321,7 +322,7 @@ export function ObjectTypeResourceSelectModal({
     const requestId = ++listRequestIdRef.current;
     if (
       (allowedCatalogIds && !allowedCatalogIds.includes(selectedGroupId)) ||
-      (categorySelection && (!selectedGroupId || !category))
+      (hasCategorySelection && (!selectedGroupId || !category))
     ) {
       setListItems([]);
       setListTotal(0);
@@ -362,7 +363,7 @@ export function ObjectTypeResourceSelectModal({
     pagination.pageSize,
     selectedGroupId,
     allowedCatalogIds,
-    categorySelection,
+    hasCategorySelection,
     category,
   ]);
 

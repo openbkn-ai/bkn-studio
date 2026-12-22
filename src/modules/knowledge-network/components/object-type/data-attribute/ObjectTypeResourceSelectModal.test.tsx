@@ -162,6 +162,43 @@ it("queries the active catalog using its resource category", async () => {
   );
 });
 
+it("reloads only when an inline category resolver changes the selected category", async () => {
+  listObjectTypeResourceGroups.mockResolvedValue([
+    { id: "catalog-1", name: "Catalog", type: "mysql" },
+  ]);
+  queryObjectTypeResources.mockResolvedValue({
+    items: [createResource("orders", "Orders")],
+    total: 1,
+  });
+  const picker = (category: "table" | "api") => (
+    <ObjectTypeResourceSelectModal
+      networkId="kn-1"
+      onCancel={vi.fn()}
+      onOk={vi.fn()}
+      open
+      selection={{ category: () => category, checked: () => false, toggle: vi.fn() }}
+    />
+  );
+  const { rerender } = render(picker("table"));
+  await screen.findByRole("checkbox", { name: "Orders" });
+  expect(listObjectTypeResourceGroups).toHaveBeenCalledTimes(1);
+  expect(queryObjectTypeResources).toHaveBeenCalledTimes(1);
+
+  rerender(picker("table"));
+  expect(listObjectTypeResourceGroups).toHaveBeenCalledTimes(1);
+  expect(queryObjectTypeResources).toHaveBeenCalledTimes(1);
+
+  rerender(picker("api"));
+  await waitFor(() =>
+    expect(queryObjectTypeResources).toHaveBeenLastCalledWith(
+      "kn-1",
+      expect.objectContaining({ dataSourceId: "catalog-1", category: "api" }),
+    ),
+  );
+  expect(listObjectTypeResourceGroups).toHaveBeenCalledTimes(1);
+  expect(queryObjectTypeResources).toHaveBeenCalledTimes(2);
+});
+
 describe("ObjectTypeResourceSelectModal search", () => {
   it("keeps the latest search result when an older request resolves last", async () => {
     const staleResult = createDeferred<ObjectTypeResourceListResult>();
