@@ -844,6 +844,49 @@ describe("ViewEditorScene", () => {
     },
   );
 
+  it("previews and saves a legacy derived field with its inferred source binding", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      name: "orders_view",
+      category: "logical_view",
+      logicalType: "derived",
+      expectedUpdateTime: 42,
+      logicalViewDefinition: { sourceResourceId: source.id },
+      schema: [{ name: "id", type: "integer", displayName: "Order ID" }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    previewDerivedMock.mockResolvedValue({ schema: view.schema, rows: [] });
+    renderEditor({ resourceId: view.id });
+
+    const outputName = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    await waitFor(() =>
+      expect(previewDerivedMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [expect.objectContaining({ name: "id", originalName: "id" })],
+        }),
+        view.id,
+      ),
+    );
+
+    fireEvent.change(outputName, { target: { value: "order_id" } });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(updateViewMock).toHaveBeenCalledWith(
+        view.id,
+        expect.objectContaining({
+          expectedUpdateTime: 42,
+          schema: [expect.objectContaining({ name: "order_id", originalName: "id" })],
+        }),
+      ),
+    );
+  });
+
   it("rejects a derived output alias that belongs to an unpublished source field", async () => {
     await openDerivedEditorWithTwoFields();
     const removedOutput = screen.getByLabelText("dataCatalog.viewEditor.outputName 2");

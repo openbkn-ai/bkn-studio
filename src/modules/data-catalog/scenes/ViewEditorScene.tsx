@@ -399,11 +399,10 @@ export function ViewEditorScene({
         const currentView = resourceId ? await getCatalogResource(resourceId) : null;
         const targetId = currentView?.catalogId ?? catalogId;
         const target = targetId ? await loadEditorCatalog(targetId, currentView) : null;
+        const sourceResourceId = currentView?.logicalViewDefinition?.sourceResourceId;
         let currentSource: CatalogResource | null = null;
-        if (target?.canEdit && currentView?.logicalViewDefinition?.sourceResourceId) {
-          currentSource = await getCatalogResource(
-            currentView.logicalViewDefinition.sourceResourceId,
-          ).catch((cause: unknown) => {
+        if (target?.canEdit && sourceResourceId) {
+          currentSource = await getCatalogResource(sourceResourceId).catch((cause: unknown) => {
             if (isRequestForbidden(cause) || isRequestNotFound(cause)) return null;
             throw cause;
           });
@@ -418,6 +417,7 @@ export function ViewEditorScene({
         const viewFields =
           currentView?.schema.map((field) => ({
             ...field,
+            ...(sourceResourceId ? { originalName: sourceFieldName(field) } : {}),
             displayName: field.displayName || field.name,
           })) ?? [];
         setFields(viewFields);
@@ -1459,10 +1459,7 @@ export function ViewEditorScene({
                                         aria-label={`${t("dataCatalog.viewEditor.outputName")} ${index + 1}`}
                                         count={fieldNameCount}
                                         onChange={(event) =>
-                                          updateField(index, {
-                                            name: event.target.value,
-                                            originalName: sourceFieldName(field),
-                                          })
+                                          updateField(index, { name: event.target.value })
                                         }
                                         status={duplicateOutputName ? "error" : undefined}
                                         value={field.name}
