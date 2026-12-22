@@ -32,6 +32,7 @@ import type {
 } from "@/modules/knowledge-network/services/mappers/backend-types";
 import { mapKnowledgeNetwork, mapRecentObject } from "@/modules/knowledge-network/services/mappers";
 import {
+  DEFAULT_KNOWLEDGE_NETWORK_ICON,
   toBackendKnowledgeNetworkCreatePayload,
   toBackendKnowledgeNetworkUpdatePayload,
 } from "@/modules/knowledge-network/services/mappers/network.mapper";
@@ -295,6 +296,46 @@ export async function updateKnowledgeNetwork(
   await http.put(
     `/bkn-backend/v1/knowledge-networks/${networkId}`,
     toBackendKnowledgeNetworkUpdatePayload(input),
+    {
+      params: {
+        validate_dependency: false,
+      },
+    },
+  );
+
+  return getKnowledgeNetwork(networkId);
+}
+
+/**
+ * Turns on or off reading the data sources, instead of the local index, for the exact instance
+ * queries agents run on the network over MCP. The update endpoint replaces the basic information,
+ * so it is resent as the network has it now, read just before.
+ */
+export async function setKnowledgeNetworkMcpIgnoreLocalIndex(networkId: string, enabled: boolean) {
+  if (useMock) {
+    replaceMockKnowledgeNetworks(
+      mockKnowledgeNetworks.map((item) =>
+        item.id === networkId ? { ...item, mcpIgnoreLocalIndex: enabled } : item,
+      ),
+    );
+
+    await wait(undefined);
+    const record = mockKnowledgeNetworks.find((item) => item.id === networkId);
+    return record ? projectMockKnowledgeNetwork(record) : null;
+  }
+
+  const current = await getKnowledgeNetwork(networkId);
+  if (!current) {
+    return null;
+  }
+
+  await http.put(
+    `/bkn-backend/v1/knowledge-networks/${networkId}`,
+    {
+      ...toBackendKnowledgeNetworkUpdatePayload(current),
+      icon: current.icon || DEFAULT_KNOWLEDGE_NETWORK_ICON,
+      mcp_ignore_local_index: enabled,
+    },
     {
       params: {
         validate_dependency: false,

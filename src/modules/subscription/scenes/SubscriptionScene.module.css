@@ -234,11 +234,6 @@
     column-span: all;
     margin-block-end: 12px;
   }
-
-  .plan .actions {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
-  }
 }
 
 .tick {
@@ -248,18 +243,10 @@
   font-size: 12px;
 }
 
-/* 两个动作并排,窄卡时自动堆叠;按钮各自撑满一列,不留半截宽的孤儿。 */
+/* 申请在上、导入在下,三张卡一律堆叠。专业版卡宽,按宽度自动并排会让它和另两张卡排法不一样。 */
 .actions {
   display: grid;
   gap: 8px;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-}
-
-@media (max-width: 1180px) {
-  .actions {
-    grid-auto-flow: row;
-  }
 }
 
 /* 「查看详情」是三档共用的同一篇文档,压成链接不跟前两个动作抢注意力。 */
