@@ -271,7 +271,7 @@ type KnowledgeChildResolver = (networkId: string) => Promise<Array<{ id: string;
 // children. Resolve it through the owning domain instead of presenting that storage key as a name.
 const KNOWLEDGE_CHILD_RESOLVERS: Partial<Record<string, KnowledgeChildResolver>> = {
   concept_group: listKnowledgeNetworkConceptGroups,
-  object_type: listKnowledgeNetworkObjectTypes,
+  object_type: (networkId) => listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
   relation_type: listKnowledgeNetworkRelationTypes,
 };
 

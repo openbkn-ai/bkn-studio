@@ -17,7 +17,12 @@
 export type GrantEffect = "allow" | "deny";
 
 export type GrantPolicySource =
-  "community_bundle" | "professional_rule" | "legacy" | "system_derived" | "role_permission";
+  | "community_bundle"
+  | "professional_rule"
+  | "legacy"
+  | "system_derived"
+  | "role_permission"
+  | "automatic_template";
 
 export type GrantAuthoritySource =
   "admin_authz" | "owner_delegate" | "permission_request" | "system" | "migration";

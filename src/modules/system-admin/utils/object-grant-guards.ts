@@ -140,6 +140,7 @@ export function canManageGrantSource({
   isPlatformAuthzAdmin: boolean;
   source: GrantRecord;
 }) {
+  if (source.policySource === "automatic_template") return false;
   const delegatedRule =
     source.authoritySource === "owner_delegate" &&
     source.policySource === "professional_rule" &&

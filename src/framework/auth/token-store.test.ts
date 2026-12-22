@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+// @vitest-environment-options {"url":"http://localhost:8001/studio/"}
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -36,6 +38,7 @@ describe("token-store", () => {
     window.sessionStorage.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it("stores and reads tokens from cookies", () => {
@@ -49,6 +52,50 @@ describe("token-store", () => {
     expect(getStoredRefreshToken()).toBe("refresh-1");
     expect(getStoredIdToken()).toBe("id-1");
     expect(window.sessionStorage.getItem("bkn_access_token")).toBeNull();
+  });
+
+  it("isolates remote development gateway tokens by local port", () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_DEV_AUTH_ORIGIN", "https://gateway.example.com");
+    expect(window.location.port).toBe("8001");
+
+    document.cookie = "bkn_access_token=other-access; path=/";
+    document.cookie = "bkn_refresh_token=other-refresh; path=/";
+    document.cookie = "bkn_id_token=other-id; path=/";
+    document.cookie = "bkn_access_token_8000=separate-port; path=/";
+
+    expect(getStoredAccessToken()).toBe("");
+    expect(getStoredRefreshToken()).toBe("");
+    expect(getStoredIdToken()).toBe("");
+
+    storeTokens({
+      accessToken: "local-access",
+      refreshToken: "local-refresh",
+      idToken: "local-id",
+    });
+    expect(getStoredAccessToken()).toBe("local-access");
+    expect(getStoredRefreshToken()).toBe("local-refresh");
+    expect(getStoredIdToken()).toBe("local-id");
+    expect(document.cookie).toContain("bkn_access_token_8001=local-access");
+    expect(document.cookie).toContain("bkn_refresh_token_8001=local-refresh");
+    expect(document.cookie).toContain("bkn_id_token_8001=local-id");
+
+    clearStoredTokens();
+    expect(getStoredAccessToken()).toBe("");
+    expect(getStoredRefreshToken()).toBe("");
+    expect(getStoredIdToken()).toBe("");
+    expect(document.cookie).toContain("bkn_access_token=other-access");
+    expect(document.cookie).toContain("bkn_refresh_token=other-refresh");
+    expect(document.cookie).toContain("bkn_id_token=other-id");
+    expect(document.cookie).toContain("bkn_access_token_8000=separate-port");
+  });
+
+  it("preserves production token cookie names", () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_DEV_AUTH_ORIGIN", "https://gateway.example.com");
+    storeTokens({ accessToken: "production-access" });
+    expect(document.cookie).toContain("bkn_access_token=production-access");
+    expect(document.cookie).not.toContain("bkn_access_token_8001");
   });
 
   it("migrates legacy sessionStorage tokens into cookies once", () => {

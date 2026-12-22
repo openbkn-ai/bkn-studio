@@ -6,11 +6,19 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type {
-  DataPermissionConfiguration,
-  ObjectMapping,
+import {
+  hasPendingPermissionDraft,
+  type DataPermissionConfiguration,
+  type ObjectMapping,
 } from "@/modules/knowledge-network/services/data-permission.service";
-import { buildRowRule, parseConfig, releasesFor } from "./data-permission-config";
+import {
+  buildRowRule,
+  directRowRule,
+  replaceObjectBinding,
+  parseConfig,
+  releasesFor,
+  unmatchedRowDimensions,
+} from "./data-permission-config";
 
 const mapping: ObjectMapping = {
   object_type_ref: "kn/customer",
@@ -27,6 +35,24 @@ const mapping: ObjectMapping = {
 const config: DataPermissionConfiguration = { objects: [mapping], templates: [], bindings: [] };
 
 describe("automatic permission configuration", () => {
+  it("enables publication based on configuration changes rather than independent revision numbers", () => {
+    const draft = { draft_revision: 52, published_revision: 34, configuration: config };
+    const published = { published_revision: 34, configuration: config };
+    expect(hasPendingPermissionDraft(draft, published)).toBe(false);
+    expect(
+      hasPendingPermissionDraft(
+        {
+          ...draft,
+          configuration: {
+            ...config,
+            templates: [{ id: "reader", name: "Reader", base_operations: ["query_data"] }],
+          },
+        },
+        published,
+      ),
+    ).toBe(true);
+  });
+
   it("requires explicit all-data or a complete nonempty group", () => {
     expect(buildRowRule(mapping, [], false, false)).toBeUndefined();
     expect(buildRowRule(mapping, ["department", "deleted"], false, false)).toBeUndefined();
@@ -40,6 +66,79 @@ describe("automatic permission configuration", () => {
         ],
       ],
     });
+  });
+
+  it("detects missing dimensions and incompatible identities when applying a row template", () => {
+    expect(unmatchedRowDimensions(mapping, { all_data: true })).toEqual([]);
+    const missing = { dimension: "organization", scope: "member_organizations" } as const;
+    const incompatible = { dimension: "owner", scope: "direct_departments" } as const;
+    expect(
+      unmatchedRowDimensions(mapping, {
+        groups: [
+          [{ dimension: "department", scope: "department_descendants" }, missing],
+          [incompatible],
+        ],
+      }),
+    ).toEqual([missing, incompatible]);
+  });
+
+  it("reuses an existing direct match and allocates another dimension when the property changes", () => {
+    const reused = directRowRule(
+      mapping,
+      "direct_departments",
+      "department_code",
+      "department_code",
+      "string",
+    );
+    expect(reused.mapping).toBe(mapping);
+    expect(reused.rows.groups[0][0].dimension).toBe("department");
+    const added = directRowRule(
+      mapping,
+      "department_descendants",
+      "new_department_id",
+      "department_id",
+      "integer",
+    );
+    expect(added.mapping.dimensions.department).toEqual(mapping.dimensions.department);
+    expect(added.mapping.dimensions.department_2).toEqual({
+      property: "new_department_id",
+      identity: "department_id",
+      type: "integer",
+    });
+    expect(added.rows.groups).toEqual([
+      [{ dimension: "department_2", scope: "department_descendants" }],
+    ]);
+  });
+
+  it("edits and deletes a shared grant only for the current object", () => {
+    const original = {
+      id: "binding",
+      template_id: "reader",
+      object_type_refs: ["kn/customer", "kn/order"],
+      subject: { type: "role" as const, id: "sales" },
+    };
+    const next = {
+      ...original,
+      id: "edited",
+      object_type_refs: ["kn/customer"],
+      template_id: "new",
+    };
+    const bindings = [original];
+    expect(
+      replaceObjectBinding(bindings, "kn/customer", original.id, {
+        ...original,
+        id: "unused",
+        object_type_refs: ["kn/customer"],
+        subject: { ...original.subject, descendants: false },
+      }),
+    ).toBe(bindings);
+    expect(replaceObjectBinding([original], "kn/customer", original.id, next)).toEqual([
+      { ...original, object_type_refs: ["kn/order"] },
+      next,
+    ]);
+    expect(replaceObjectBinding([original], "kn/customer", original.id)).toEqual([
+      { ...original, object_type_refs: ["kn/order"] },
+    ]);
   });
 
   it("releases only previously controlled dimensions explicitly removed from configuration", () => {

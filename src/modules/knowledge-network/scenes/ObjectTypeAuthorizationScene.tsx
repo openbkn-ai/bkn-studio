@@ -24,6 +24,8 @@ import {
   Drawer,
   Empty,
   Input,
+  Modal,
+  Space,
   Segmented,
   Select,
   Table,
@@ -32,6 +34,8 @@ import {
   Tooltip,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import type { RowFilterSubject } from "../types/row-filter-authorization";
+import type { PermissionListRow } from "../components/object-type/data-permission/PermissionRuleList";
 import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -103,7 +107,7 @@ import { useAuthorizationRegistry } from "@/modules/system-admin/hooks/use-autho
 
 import styles from "./ObjectTypeAuthorizationScene.module.css";
 
-type AuthorizationTab = "base" | "row-filter" | "property" | "data-permission";
+type AuthorizationTab = "base" | "row-filter" | "property";
 type PropertyFilter = "all" | "explicit" | "inherit" | "invalid";
 
 type PropertyRow = ObjectTypeDataProperty & {
@@ -227,6 +231,14 @@ export function ObjectTypeAuthorizationScene() {
   const [activeTab, setActiveTab] = useState<AuthorizationTab>(
     configurationRequesterID && canReadUserRowFilters ? "row-filter" : "base",
   );
+  const unified = canReadDataPermissions && propertyAvailable;
+  const [manualEditorOpen, setManualEditorOpen] = useState(
+    Boolean(unified && configurationRequesterID && canReadAnyRowFilters),
+  );
+  const [manualSubject, setManualSubject] = useState<RowFilterSubject | undefined>(
+    configurationRequesterID ? { type: "user", id: configurationRequesterID } : undefined,
+  );
+  const [manualRevision, setManualRevision] = useState(0);
   const [subjectType, setSubjectType] = useState<PropertyGrantSubjectType>("user");
   const [subjectId, setSubjectId] = useState<string>();
   const [propertyKeyword, setPropertyKeyword] = useState("");
@@ -240,6 +252,7 @@ export function ObjectTypeAuthorizationScene() {
   const [rowFilterDirty, setRowFilterDirty] = useState(false);
   const [dataPermissionDirty, setDataPermissionDirty] = useState(false);
   const [rowFilterDiscardNonce, setRowFilterDiscardNonce] = useState(0);
+  const [dataPermissionDiscardNonce, setDataPermissionDiscardNonce] = useState(0);
 
   const loadBase = useCallback(
     async (signal?: AbortSignal) => {
@@ -328,6 +341,7 @@ export function ObjectTypeAuthorizationScene() {
           setGrantSnapshot(snapshot);
           setDraft(new Map());
           setSelectedProperties([]);
+          setManualRevision((current) => current + 1);
         }
       })
       .catch((error) => {
@@ -349,13 +363,13 @@ export function ObjectTypeAuthorizationScene() {
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (draft.size || dataPermissionDirty) {
+      if (draft.size || dataPermissionDirty || rowFilterDirty) {
         event.preventDefault();
       }
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [draft.size, dataPermissionDirty]);
+  }, [draft.size, dataPermissionDirty, rowFilterDirty]);
 
   const confirmDiscard = useCallback(
     (next: () => void) => {
@@ -378,6 +392,7 @@ export function ObjectTypeAuthorizationScene() {
         onOk: () => {
           setDraft(new Map());
           setRowFilterDiscardNonce((current) => current + 1);
+          setDataPermissionDiscardNonce((current) => current + 1);
           next();
         },
         title: dataPermissionDirty
@@ -388,6 +403,34 @@ export function ObjectTypeAuthorizationScene() {
       });
     },
     [draft.size, modal, rowFilterDirty, dataPermissionDirty, t],
+  );
+
+  const confirmManualDiscard = useCallback(
+    (next: () => void) => {
+      if (!draft.size && !rowFilterDirty) {
+        next();
+        return;
+      }
+      void modal.confirm({
+        cancelText: t("common.cancel"),
+        content: rowFilterDirty
+          ? t("knowledgeNetwork.rowFilterDiscardDescription")
+          : t("knowledgeNetwork.propertyAuthorizationDiscardDescription", { count: draft.size }),
+        okText: rowFilterDirty
+          ? t("knowledgeNetwork.rowFilterDiscard")
+          : t("knowledgeNetwork.propertyAuthorizationDiscard"),
+        okButtonProps: { danger: true },
+        title: rowFilterDirty
+          ? t("knowledgeNetwork.rowFilterDiscardTitle")
+          : t("knowledgeNetwork.propertyAuthorizationDiscardTitle"),
+        onOk: () => {
+          setDraft(new Map());
+          setRowFilterDiscardNonce((current) => current + 1);
+          next();
+        },
+      });
+    },
+    [draft.size, rowFilterDirty, modal, t],
   );
 
   const userMap = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
@@ -848,6 +891,8 @@ export function ObjectTypeAuthorizationScene() {
       setCandidateUserId(undefined);
       setCandidateOperations([]);
       await loadBase();
+      setManualEditorOpen(false);
+      setManualRevision((current) => current + 1);
       void message.success(
         t(
           candidateOperations.length
@@ -872,6 +917,7 @@ export function ObjectTypeAuthorizationScene() {
         source.active &&
         !source.inherited &&
         source.policySource !== "role_permission" &&
+        source.policySource !== "automatic_template" &&
         canManageGrantSource({
           allowDelegatedDeny: true,
           currentUserId: runtimeConfig.currentUser.id,
@@ -1144,7 +1190,9 @@ export function ObjectTypeAuthorizationScene() {
                   })
                 : protectedGrant
                   ? t("systemAdmin.objectGrants.delegateLocked")
-                  : source.inherited || source.policySource === "role_permission"
+                  : source.inherited ||
+                      source.policySource === "role_permission" ||
+                      source.policySource === "automatic_template"
                     ? t("systemAdmin.objectGrants.readOnlySource")
                     : undefined
             }
@@ -1315,6 +1363,246 @@ export function ObjectTypeAuthorizationScene() {
     },
   ];
 
+  const baseComposer = (
+    <section className={styles.baseGrantComposer}>
+      <header className={styles.baseGrantComposerHead}>
+        <strong>{t("systemAdmin.objectGrants.newGrantTitle")}</strong>
+      </header>
+      <div className={styles.baseGrantForm}>
+        <div className={styles.baseGrantUserField}>
+          <label
+            className={styles.baseGrantStepTitle}
+            htmlFor="object-type-grant-user"
+            id="base-grant-subject-label"
+          >
+            <span aria-hidden className={styles.baseGrantStepIndex}>
+              1
+            </span>
+            <span>{t("systemAdmin.objectGrants.grantUserLabel")}</span>
+          </label>
+          <Segmented
+            block
+            disabled={!canEditBaseDraft}
+            onChange={(value) => {
+              setCandidateSubjectType(value as "user" | "role");
+              setCandidateUserId(undefined);
+              setCandidateOperations([]);
+            }}
+            options={[
+              {
+                icon: <UserOutlined />,
+                label: t("knowledgeNetwork.propertyAuthorizationUser"),
+                value: "user",
+              },
+              {
+                icon: <TeamOutlined />,
+                label: t("knowledgeNetwork.propertyAuthorizationRole"),
+                value: "role",
+              },
+            ]}
+            value={candidateSubjectType}
+          />
+          {candidateSubjectType === "user" ? (
+            <GrantableUserPicker
+              ariaLabel={t("systemAdmin.objectGrants.grantUserLabel")}
+              disabled={!canEditBaseDraft}
+              id="object-type-grant-user"
+              initialUsers={users}
+              onChange={selectCandidateSubject}
+              placeholder={t("systemAdmin.objectGrants.addGranteePlaceholder")}
+              resourceId={objectTypeRef}
+              resourceType="object_type"
+              value={candidateUserId}
+            />
+          ) : (
+            <GrantableRolePicker
+              ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
+              disabled={!canEditBaseDraft}
+              id="object-type-grant-user"
+              initialRoles={roles}
+              onChange={selectCandidateSubject}
+              placeholder={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
+              resourceId={objectTypeRef}
+              resourceType="object_type"
+              value={candidateUserId}
+            />
+          )}
+        </div>
+        <div className={styles.baseGrantOperationsField}>
+          <Segmented
+            aria-label={t("systemAdmin.objectGrants.effectLabel")}
+            disabled={!canEditBaseDraft}
+            onChange={selectCandidateEffect}
+            options={[
+              { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
+              { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
+            ]}
+            value={candidateEffect}
+          />
+          <div className={styles.baseGrantFieldHead}>
+            <div className={styles.baseGrantStepTitle} id="base-grant-operations-label">
+              <span aria-hidden className={styles.baseGrantStepIndex}>
+                2
+              </span>
+              <span>
+                {t(
+                  candidateEffect === "deny"
+                    ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
+                    : "systemAdmin.objectGrants.grantOperationsLabel",
+                )}
+              </span>
+              <small className={styles.baseGrantOperationCount}>
+                {t("systemAdmin.objectGrants.selectedOperationCount", {
+                  selected: candidateOperations.length,
+                  total: baseOps.length,
+                })}
+              </small>
+            </div>
+            <div>
+              <AppButton
+                disabled={
+                  !canEditBaseDraft ||
+                  catalogLoading ||
+                  candidateOperations.length === baseOps.length
+                }
+                onClick={() => setCandidateOperations(baseOps.map((operation) => operation.key))}
+                size="small"
+                type="link"
+              >
+                {t("systemAdmin.objectGrants.selectAllOperations")}
+              </AppButton>
+              <AppButton
+                disabled={!canEditBaseDraft || catalogLoading || !candidateOperations.length}
+                onClick={() => setCandidateOperations([])}
+                size="small"
+                type="link"
+              >
+                {t("systemAdmin.objectGrants.clearOperations")}
+              </AppButton>
+            </div>
+          </div>
+          <div
+            aria-labelledby="base-grant-operations-label"
+            className={styles.baseGrantOperations}
+            role="group"
+          >
+            {baseOps.map((operation) => {
+              const selected = candidateOperations.includes(operation.key);
+              const required = candidateRequirements.some(
+                ({ requirement }) => requirement.key === operation.key,
+              );
+              return (
+                <Tooltip key={operation.key} title={operation.description ?? operation.key}>
+                  <button
+                    aria-label={operation.key}
+                    aria-pressed={selected}
+                    className={
+                      selected ? styles.baseGrantOperationSelected : styles.baseGrantOperation
+                    }
+                    disabled={!canEditBaseDraft || catalogLoading}
+                    onClick={() => toggleCandidateOperation(operation.key)}
+                    type="button"
+                  >
+                    {operation.label}
+                    {required ? <LockOutlined /> : null}
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </div>
+        <footer className={styles.baseGrantFooter}>
+          <div className={styles.baseGrantSubmitSummary}>
+            <span aria-hidden className={styles.baseGrantStepIndex}>
+              3
+            </span>
+            <span aria-live="polite">
+              {t(
+                !candidateUserId
+                  ? "systemAdmin.objectGrants.grantNeedsUser"
+                  : candidateWriteLocked
+                    ? "systemAdmin.objectGrants.delegateLocked"
+                    : !candidateOperations.length
+                      ? canClearCandidate
+                        ? "systemAdmin.objectGrants.grantClearReady"
+                        : candidateEffect === "deny"
+                          ? "systemAdmin.objectGrants.grantNeedsDeniedOperation"
+                          : "systemAdmin.objectGrants.grantNeedsOperation"
+                      : !candidateHasChanges
+                        ? "systemAdmin.objectGrants.grantNoChanges"
+                        : candidateEffect === "deny"
+                          ? "systemAdmin.objectGrants.grantSetReady"
+                          : "systemAdmin.objectGrants.grantReady",
+                {
+                  count: candidateOperations.length,
+                  effect: t(`systemAdmin.objectGrants.effect.${candidateEffect}`),
+                },
+              )}
+            </span>
+          </div>
+          <AppButton
+            disabled={
+              !candidateUserId ||
+              (!candidateOperations.length && !canClearCandidate) ||
+              !candidateHasChanges ||
+              !canEditBaseDraft ||
+              candidateWriteLocked ||
+              catalogLoading
+            }
+            icon={<PlusOutlined />}
+            loading={baseBusy}
+            onClick={() => void handleAddBaseUser()}
+            type="primary"
+          >
+            {t("systemAdmin.objectGrants.saveGrant")}
+          </AppButton>
+        </footer>
+      </div>
+      {candidateRequirements.length ? (
+        <div className={styles.baseGrantNotice}>
+          <InfoCircleOutlined />
+          {candidateRequirements.map(({ dependents, requirement }) => (
+            <span key={requirement.key}>
+              {t("systemAdmin.objectGrants.requiredSelectionNotice", {
+                dependents: dependents.map((operation) => operation.label).join("、"),
+                requirement: requirement.label,
+              })}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+  const baseSourceDrawer = (
+    <Drawer
+      destroyOnHidden
+      onClose={() => setSourceAccessorId(undefined)}
+      open={Boolean(sourceGrant)}
+      rootClassName={styles.baseSourceDrawer}
+      title={
+        sourceGrant
+          ? `${sourceGrantee || sourceGrant.accessorId} / ${t("systemAdmin.objectGrants.grantSource")}`
+          : t("systemAdmin.objectGrants.grantSource")
+      }
+      width="min(760px, 100vw)"
+    >
+      <div className={styles.sourceDrawerIntro}>
+        <InfoCircleOutlined />
+        <span>{t("systemAdmin.objectGrants.sourceDrawerDescription")}</span>
+      </div>
+      <Table<GrantSourceRow>
+        className={styles.sourceTable}
+        columns={sourceColumns}
+        dataSource={sourceRows}
+        locale={{ emptyText: t("systemAdmin.objectGrants.sourceEmpty") }}
+        pagination={false}
+        rowKey={(source) => source.grantIds.join("|")}
+        scroll={{ x: 820 }}
+        size="small"
+        tableLayout="fixed"
+      />
+    </Drawer>
+  );
   const basePanel = (
     <div className={[styles.panel, styles.basePanel].join(" ")}>
       <div className={styles.panelIntro}>
@@ -1334,214 +1622,7 @@ export function ObjectTypeAuthorizationScene() {
         />
       ) : null}
 
-      <section className={styles.baseGrantComposer}>
-        <header className={styles.baseGrantComposerHead}>
-          <strong>{t("systemAdmin.objectGrants.newGrantTitle")}</strong>
-        </header>
-        <div className={styles.baseGrantForm}>
-          <div className={styles.baseGrantUserField}>
-            <label
-              className={styles.baseGrantStepTitle}
-              htmlFor="object-type-grant-user"
-              id="base-grant-subject-label"
-            >
-              <span aria-hidden className={styles.baseGrantStepIndex}>
-                1
-              </span>
-              <span>{t("systemAdmin.objectGrants.grantUserLabel")}</span>
-            </label>
-            <Segmented
-              block
-              disabled={!canEditBaseDraft}
-              onChange={(value) => {
-                setCandidateSubjectType(value as "user" | "role");
-                setCandidateUserId(undefined);
-                setCandidateOperations([]);
-              }}
-              options={[
-                {
-                  icon: <UserOutlined />,
-                  label: t("knowledgeNetwork.propertyAuthorizationUser"),
-                  value: "user",
-                },
-                {
-                  icon: <TeamOutlined />,
-                  label: t("knowledgeNetwork.propertyAuthorizationRole"),
-                  value: "role",
-                },
-              ]}
-              value={candidateSubjectType}
-            />
-            {candidateSubjectType === "user" ? (
-              <GrantableUserPicker
-                ariaLabel={t("systemAdmin.objectGrants.grantUserLabel")}
-                disabled={!canEditBaseDraft}
-                id="object-type-grant-user"
-                initialUsers={users}
-                onChange={selectCandidateSubject}
-                placeholder={t("systemAdmin.objectGrants.addGranteePlaceholder")}
-                resourceId={objectTypeRef}
-                resourceType="object_type"
-                value={candidateUserId}
-              />
-            ) : (
-              <GrantableRolePicker
-                ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
-                disabled={!canEditBaseDraft}
-                id="object-type-grant-user"
-                initialRoles={roles}
-                onChange={selectCandidateSubject}
-                placeholder={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
-                resourceId={objectTypeRef}
-                resourceType="object_type"
-                value={candidateUserId}
-              />
-            )}
-          </div>
-          <div className={styles.baseGrantOperationsField}>
-            <Segmented
-              aria-label={t("systemAdmin.objectGrants.effectLabel")}
-              disabled={!canEditBaseDraft}
-              onChange={selectCandidateEffect}
-              options={[
-                { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
-                { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
-              ]}
-              value={candidateEffect}
-            />
-            <div className={styles.baseGrantFieldHead}>
-              <div className={styles.baseGrantStepTitle} id="base-grant-operations-label">
-                <span aria-hidden className={styles.baseGrantStepIndex}>
-                  2
-                </span>
-                <span>
-                  {t(
-                    candidateEffect === "deny"
-                      ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
-                      : "systemAdmin.objectGrants.grantOperationsLabel",
-                  )}
-                </span>
-                <small className={styles.baseGrantOperationCount}>
-                  {t("systemAdmin.objectGrants.selectedOperationCount", {
-                    selected: candidateOperations.length,
-                    total: baseOps.length,
-                  })}
-                </small>
-              </div>
-              <div>
-                <AppButton
-                  disabled={
-                    !canEditBaseDraft ||
-                    catalogLoading ||
-                    candidateOperations.length === baseOps.length
-                  }
-                  onClick={() => setCandidateOperations(baseOps.map((operation) => operation.key))}
-                  size="small"
-                  type="link"
-                >
-                  {t("systemAdmin.objectGrants.selectAllOperations")}
-                </AppButton>
-                <AppButton
-                  disabled={!canEditBaseDraft || catalogLoading || !candidateOperations.length}
-                  onClick={() => setCandidateOperations([])}
-                  size="small"
-                  type="link"
-                >
-                  {t("systemAdmin.objectGrants.clearOperations")}
-                </AppButton>
-              </div>
-            </div>
-            <div
-              aria-labelledby="base-grant-operations-label"
-              className={styles.baseGrantOperations}
-              role="group"
-            >
-              {baseOps.map((operation) => {
-                const selected = candidateOperations.includes(operation.key);
-                const required = candidateRequirements.some(
-                  ({ requirement }) => requirement.key === operation.key,
-                );
-                return (
-                  <Tooltip key={operation.key} title={operation.description ?? operation.key}>
-                    <button
-                      aria-label={operation.key}
-                      aria-pressed={selected}
-                      className={
-                        selected ? styles.baseGrantOperationSelected : styles.baseGrantOperation
-                      }
-                      disabled={!canEditBaseDraft || catalogLoading}
-                      onClick={() => toggleCandidateOperation(operation.key)}
-                      type="button"
-                    >
-                      {operation.label}
-                      {required ? <LockOutlined /> : null}
-                    </button>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          </div>
-          <footer className={styles.baseGrantFooter}>
-            <div className={styles.baseGrantSubmitSummary}>
-              <span aria-hidden className={styles.baseGrantStepIndex}>
-                3
-              </span>
-              <span aria-live="polite">
-                {t(
-                  !candidateUserId
-                    ? "systemAdmin.objectGrants.grantNeedsUser"
-                    : candidateWriteLocked
-                      ? "systemAdmin.objectGrants.delegateLocked"
-                      : !candidateOperations.length
-                        ? canClearCandidate
-                          ? "systemAdmin.objectGrants.grantClearReady"
-                          : candidateEffect === "deny"
-                            ? "systemAdmin.objectGrants.grantNeedsDeniedOperation"
-                            : "systemAdmin.objectGrants.grantNeedsOperation"
-                        : !candidateHasChanges
-                          ? "systemAdmin.objectGrants.grantNoChanges"
-                          : candidateEffect === "deny"
-                            ? "systemAdmin.objectGrants.grantSetReady"
-                            : "systemAdmin.objectGrants.grantReady",
-                  {
-                    count: candidateOperations.length,
-                    effect: t(`systemAdmin.objectGrants.effect.${candidateEffect}`),
-                  },
-                )}
-              </span>
-            </div>
-            <AppButton
-              disabled={
-                !candidateUserId ||
-                (!candidateOperations.length && !canClearCandidate) ||
-                !candidateHasChanges ||
-                !canEditBaseDraft ||
-                candidateWriteLocked ||
-                catalogLoading
-              }
-              icon={<PlusOutlined />}
-              loading={baseBusy}
-              onClick={() => void handleAddBaseUser()}
-              type="primary"
-            >
-              {t("systemAdmin.objectGrants.saveGrant")}
-            </AppButton>
-          </footer>
-        </div>
-        {candidateRequirements.length ? (
-          <div className={styles.baseGrantNotice}>
-            <InfoCircleOutlined />
-            {candidateRequirements.map(({ dependents, requirement }) => (
-              <span key={requirement.key}>
-                {t("systemAdmin.objectGrants.requiredSelectionNotice", {
-                  dependents: dependents.map((operation) => operation.label).join("、"),
-                  requirement: requirement.label,
-                })}
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </section>
+      {baseComposer}
 
       <section className={styles.baseGrantMatrix}>
         <header className={styles.baseGrantMatrixHead}>
@@ -1573,34 +1654,7 @@ export function ObjectTypeAuthorizationScene() {
         />
       </section>
 
-      <Drawer
-        destroyOnHidden
-        onClose={() => setSourceAccessorId(undefined)}
-        open={Boolean(sourceGrant)}
-        rootClassName={styles.baseSourceDrawer}
-        title={
-          sourceGrant
-            ? `${sourceGrantee || sourceGrant.accessorId} / ${t("systemAdmin.objectGrants.grantSource")}`
-            : t("systemAdmin.objectGrants.grantSource")
-        }
-        width="min(760px, 100vw)"
-      >
-        <div className={styles.sourceDrawerIntro}>
-          <InfoCircleOutlined />
-          <span>{t("systemAdmin.objectGrants.sourceDrawerDescription")}</span>
-        </div>
-        <Table<GrantSourceRow>
-          className={styles.sourceTable}
-          columns={sourceColumns}
-          dataSource={sourceRows}
-          locale={{ emptyText: t("systemAdmin.objectGrants.sourceEmpty") }}
-          pagination={false}
-          rowKey={(source) => source.grantIds.join("|")}
-          scroll={{ x: 820 }}
-          size="small"
-          tableLayout="fixed"
-        />
-      </Drawer>
+      {baseSourceDrawer}
     </div>
   );
   const propertyPanel = (
@@ -1621,7 +1675,7 @@ export function ObjectTypeAuthorizationScene() {
         <Segmented
           block
           onChange={(value) =>
-            confirmDiscard(() => {
+            confirmManualDiscard(() => {
               setSubjectType(value as PropertyGrantSubjectType);
               setSubjectId(undefined);
               setDraft(new Map());
@@ -1652,7 +1706,7 @@ export function ObjectTypeAuthorizationScene() {
               ariaLabel={t("knowledgeNetwork.propertyAuthorizationSelectUser")}
               className={styles.subjectUserPicker}
               initialUsers={users}
-              onChange={(nextUserId) => confirmDiscard(() => setSubjectId(nextUserId))}
+              onChange={(nextUserId) => confirmManualDiscard(() => setSubjectId(nextUserId))}
               onUsersChange={(selectedUsers) => {
                 if (selectedUsers.length) {
                   setUsers((current) => mergeUsers(current, selectedUsers));
@@ -1669,7 +1723,7 @@ export function ObjectTypeAuthorizationScene() {
             ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
             className={styles.subjectUserPicker}
             initialRoles={roles}
-            onChange={(nextRoleId) => confirmDiscard(() => setSubjectId(nextRoleId))}
+            onChange={(nextRoleId) => confirmManualDiscard(() => setSubjectId(nextRoleId))}
             onRolesChange={(selectedRoles) => {
               if (!selectedRoles.length) return;
               setRoles((current) => {
@@ -1827,6 +1881,165 @@ export function ObjectTypeAuthorizationScene() {
     </div>
   );
 
+  const propertySaveActions = draft.size ? (
+    <div className={styles.saveActions}>
+      <span>{t("knowledgeNetwork.propertyAuthorizationUnsaved", { count: draft.size })}</span>
+      <AppButton onClick={() => setDraft(new Map())}>{t("common.cancel")}</AppButton>
+      <Tooltip
+        title={
+          tooManyChanges
+            ? t("knowledgeNetwork.propertyAuthorizationBatchLimit", {
+                count: MAX_PROPERTY_GRANT_CHANGES,
+              })
+            : invalidMaskedProperties.length
+              ? t("knowledgeNetwork.propertyAuthorizationMaskedMissing")
+              : undefined
+        }
+      >
+        <span>
+          <AppButton
+            disabled={
+              !canManageSelectedPropertySubject ||
+              Boolean(invalidMaskedProperties.length) ||
+              tooManyChanges
+            }
+            loading={propertySaving}
+            onClick={savePropertyChanges}
+            type="primary"
+          >
+            {t("knowledgeNetwork.propertyAuthorizationSave", { count: draft.size })}
+          </AppButton>
+        </span>
+      </Tooltip>
+    </div>
+  ) : null;
+  const openManualEditor = (recipient?: RowFilterSubject) => {
+    setManualSubject(recipient);
+    if (activeTab === "base") {
+      const type = recipient?.type ?? "user";
+      setCandidateSubjectType(type);
+      setCandidateEffect("allow");
+      setCandidateUserId(recipient?.id);
+      const grant = objectGrants.find((row) => objectGrantMatchesSubject(row, recipient?.id, type));
+      setCandidateOperations(
+        managedObjectGrantOperations({
+          authoritySource: candidateAuthoritySource,
+          createdBy: runtimeConfig.currentUser.id,
+          effect: "allow",
+          grant,
+        }),
+      );
+    } else if (activeTab === "property") {
+      setSubjectType(recipient?.type ?? "user");
+      setSubjectId(recipient?.id);
+      setDraft(new Map());
+    }
+    setManualEditorOpen(true);
+  };
+  const closeManualEditor = () => {
+    const close = () => {
+      setDraft(new Map());
+      setRowFilterDirty(false);
+      setManualEditorOpen(false);
+      setManualRevision((current) => current + 1);
+    };
+    if (draft.size || rowFilterDirty) {
+      void modal.confirm({
+        title: t("knowledgeNetwork.rowFilterDiscardTitle"),
+        content: t("knowledgeNetwork.rowFilterDiscardDescription"),
+        onOk: close,
+      });
+    } else close();
+  };
+  const baseManualRows: PermissionListRow[] = objectGrants.flatMap((grant) => {
+    const sources = grant.grants?.filter(
+      (source) => source.active && source.policySource !== "automatic_template",
+    );
+    if (grant.grants?.length && !sources?.length) return [];
+    const subjectType = grant.accessorType ?? (isRoleGrantSubject(grant) ? "role" : "user");
+    const subject = resolveGrantSubject(grant);
+    const rules = sources?.length
+      ? [
+          ...new Map(
+            sources.map((source) => [`${source.operation}:${source.effect}`, source]),
+          ).values(),
+        ].map((source) => (
+          <Tag
+            key={`${source.operation}:${source.effect}`}
+            color={source.effect === "deny" ? "red" : undefined}
+          >
+            {baseOps.find((op) => op.key === source.operation)?.label ?? source.operation} ·{" "}
+            {t(`systemAdmin.objectGrants.effect.${source.effect}`)}
+            {source.inherited ? ` · ${t("knowledgeNetwork.dataPermissionInherited")}` : ""}
+          </Tag>
+        ))
+      : [
+          ...grant.operations.map((operation) => ({ operation, effect: "allow" })),
+          ...(grant.deniedOperations ?? []).map((operation) => ({ operation, effect: "deny" })),
+        ].map(({ operation, effect }) => (
+          <Tag key={operation + ":" + effect} color={effect === "deny" ? "red" : undefined}>
+            {baseOps.find((op) => op.key === operation)?.label ?? operation} ·{" "}
+            {t("systemAdmin.objectGrants.effect." + effect)}
+          </Tag>
+        ));
+    return [
+      {
+        id: `manual:${subjectType}:${grant.accessorId}`,
+        subjectType,
+        subjectId: grant.accessorId,
+        mode: "manual",
+        subject: subject.name,
+        rule: <Space wrap>{rules}</Space>,
+        actions: (
+          <Space>
+            <AppButton type="link" onClick={() => setSourceAccessorId(grant.accessorId)}>
+              {t("common.viewDetails")}
+            </AppButton>
+            {subjectType !== "public" && (
+              <AppButton
+                type="link"
+                disabled={!canEditBaseDraft || isProtectedBaseGrant(grant)}
+                onClick={() => openManualEditor({ type: subjectType, id: grant.accessorId })}
+              >
+                {t("common.edit")}
+              </AppButton>
+            )}
+            <AppButton
+              danger
+              type="link"
+              disabled={
+                !baseReady ||
+                baseBusy ||
+                !canRevoke ||
+                isProtectedBaseGrant(grant) ||
+                !revocableSourcesForGrant(grant).length
+              }
+              onClick={() => deleteBaseGrant(grant)}
+            >
+              {t("common.delete")}
+            </AppButton>
+          </Space>
+        ),
+      },
+    ];
+  });
+  const manualRowEditor = (
+    <RowFilterAuthorizationPanel
+      allowRoleSubjects={canReadRoleRowFilters}
+      allowUserSubjects={canReadUserRowFilters}
+      canWriteRole={canWriteRoleRowFilters}
+      canWriteUser={canWriteUserRowFilters}
+      discardNonce={rowFilterDiscardNonce}
+      initialSubjectId={manualSubject?.id}
+      initialSubjectType={manualSubject?.type}
+      objectTypeRef={objectTypeRef}
+      onBeforeSubjectChange={confirmManualDiscard}
+      onDirtyChange={setRowFilterDirty}
+      onSaved={() => setManualRevision((current) => current + 1)}
+      roles={roles}
+      users={users}
+    />
+  );
   if (loading) {
     return (
       <KnowledgeNetworkResourceConfigShell
@@ -1845,40 +2058,7 @@ export function ObjectTypeAuthorizationScene() {
 
   return (
     <KnowledgeNetworkResourceConfigShell
-      actions={
-        draft.size ? (
-          <div className={styles.saveActions}>
-            <span>{t("knowledgeNetwork.propertyAuthorizationUnsaved", { count: draft.size })}</span>
-            <AppButton onClick={() => setDraft(new Map())}>{t("common.cancel")}</AppButton>
-            <Tooltip
-              title={
-                tooManyChanges
-                  ? t("knowledgeNetwork.propertyAuthorizationBatchLimit", {
-                      count: MAX_PROPERTY_GRANT_CHANGES,
-                    })
-                  : invalidMaskedProperties.length
-                    ? t("knowledgeNetwork.propertyAuthorizationMaskedMissing")
-                    : undefined
-              }
-            >
-              <span>
-                <AppButton
-                  disabled={
-                    !canManageSelectedPropertySubject ||
-                    Boolean(invalidMaskedProperties.length) ||
-                    tooManyChanges
-                  }
-                  loading={propertySaving}
-                  onClick={savePropertyChanges}
-                  type="primary"
-                >
-                  {t("knowledgeNetwork.propertyAuthorizationSave", { count: draft.size })}
-                </AppButton>
-              </span>
-            </Tooltip>
-          </div>
-        ) : null
-      }
+      actions={unified ? null : propertySaveActions}
       onBack={() => confirmDiscard(() => void navigate(returnPath))}
       subtitle={`${networkId} / ${detail.id}`}
       title={t("knowledgeNetwork.propertyAuthorizationTitle", { name: detail.name })}
@@ -1898,7 +2078,7 @@ export function ObjectTypeAuthorizationScene() {
                   minEdition="professional"
                   mountLockedContent={false}
                 >
-                  {basePanel}
+                  {!unified ? basePanel : null}
                 </RequireEdition>
               ),
               key: "base",
@@ -1912,30 +2092,7 @@ export function ObjectTypeAuthorizationScene() {
                 </span>
               ),
             },
-            ...(canReadDataPermissions
-              ? [
-                  {
-                    key: "data-permission",
-                    label: t("knowledgeNetwork.dataPermissionTab"),
-                    children: (
-                      <RequireEdition
-                        capability={CAPABILITIES.PERM_OBJECT_LEVEL}
-                        minEdition="enterprise"
-                      >
-                        <DataPermissionPanel
-                          objectTypeRef={objectTypeRef}
-                          canWrite={isAdminGrantor && isAdminRevoker}
-                          users={users}
-                          roles={roles}
-                          onDirtyChange={setDataPermissionDirty}
-                          discardNonce={rowFilterDiscardNonce}
-                        />
-                      </RequireEdition>
-                    ),
-                  },
-                ]
-              : []),
-            ...(canReadAnyRowFilters
+            ...(canReadAnyRowFilters || canReadDataPermissions
               ? [
                   {
                     children: (
@@ -1943,19 +2100,21 @@ export function ObjectTypeAuthorizationScene() {
                         capability={CAPABILITIES.PERM_OBJECT_LEVEL}
                         minEdition="enterprise"
                       >
-                        <RowFilterAuthorizationPanel
-                          allowRoleSubjects={canReadRoleRowFilters}
-                          allowUserSubjects={canReadUserRowFilters}
-                          canWriteRole={canWriteRoleRowFilters}
-                          canWriteUser={canWriteUserRowFilters}
-                          discardNonce={rowFilterDiscardNonce}
-                          initialSubjectId={configurationRequesterID}
-                          objectTypeRef={objectTypeRef}
-                          onBeforeSubjectChange={confirmDiscard}
-                          onDirtyChange={setRowFilterDirty}
-                          roles={roles}
-                          users={users}
-                        />
+                        {!unified && canReadAnyRowFilters ? (
+                          <RowFilterAuthorizationPanel
+                            allowRoleSubjects={canReadRoleRowFilters}
+                            allowUserSubjects={canReadUserRowFilters}
+                            canWriteRole={canWriteRoleRowFilters}
+                            canWriteUser={canWriteUserRowFilters}
+                            discardNonce={rowFilterDiscardNonce}
+                            initialSubjectId={configurationRequesterID}
+                            objectTypeRef={objectTypeRef}
+                            onBeforeSubjectChange={confirmDiscard}
+                            onDirtyChange={setRowFilterDirty}
+                            roles={roles}
+                            users={users}
+                          />
+                        ) : null}
                       </RequireEdition>
                     ),
                     key: "row-filter",
@@ -1982,7 +2141,7 @@ export function ObjectTypeAuthorizationScene() {
             {
               children: (
                 <RequireEdition capability={CAPABILITIES.PERM_OBJECT_LEVEL} minEdition="enterprise">
-                  {propertyPanel}
+                  {!unified ? propertyPanel : null}
                 </RequireEdition>
               ),
               key: "property",
@@ -2005,10 +2164,76 @@ export function ObjectTypeAuthorizationScene() {
               ),
             },
           ]}
-          onChange={(key) => confirmDiscard(() => setActiveTab(key as AuthorizationTab))}
+          onChange={(key) =>
+            confirmDiscard(() => {
+              setActiveTab(key as AuthorizationTab);
+              setDataPermissionDirty(false);
+            })
+          }
         />
+        {unified && activeTab === "base" && baseLoadError && (
+          <Alert
+            type="error"
+            message={baseLoadError}
+            action={<AppButton onClick={() => void loadBase()}>{t("common.retry")}</AppButton>}
+          />
+        )}
+        {unified && (
+          <RequireEdition capability={CAPABILITIES.PERM_OBJECT_LEVEL} minEdition="enterprise">
+            <DataPermissionPanel
+              key={activeTab}
+              section={
+                activeTab === "base" ? "base" : activeTab === "row-filter" ? "row" : "column"
+              }
+              objectTypeRef={objectTypeRef}
+              canWrite={isAdminGrantor && isAdminRevoker}
+              users={users}
+              roles={roles}
+              onDirtyChange={setDataPermissionDirty}
+              discardNonce={dataPermissionDiscardNonce}
+              manualRows={activeTab === "base" ? baseManualRows : []}
+              manualRevision={manualRevision}
+              canWriteManualUser={
+                activeTab === "base"
+                  ? canGrant
+                  : activeTab === "row-filter"
+                    ? canWriteUserRowFilters
+                    : canManageUserPropertyGrants
+              }
+              canWriteManualRole={
+                activeTab === "base"
+                  ? canGrant
+                  : activeTab === "row-filter"
+                    ? canWriteRoleRowFilters
+                    : canUseRoleSubjects
+              }
+              onEditManual={openManualEditor}
+              onAddManual={() => openManualEditor()}
+            />
+          </RequireEdition>
+        )}
       </div>
 
+      {unified && baseSourceDrawer}
+      {unified && (
+        <Modal
+          open={manualEditorOpen}
+          title={t("knowledgeNetwork.dataPermissionManualRule")}
+          width={activeTab === "base" ? 1000 : 1180}
+          centered
+          destroyOnHidden
+          maskClosable={false}
+          onCancel={closeManualEditor}
+          footer={activeTab === "property" ? propertySaveActions : null}
+        >
+          {manualEditorOpen &&
+            (activeTab === "base"
+              ? baseComposer
+              : activeTab === "row-filter"
+                ? manualRowEditor
+                : propertyPanel)}
+        </Modal>
+      )}
       <ObjectTypeDataAttributeFormDrawer
         mode="mask-rule"
         onClose={() => setEditingMaskProperty(undefined)}

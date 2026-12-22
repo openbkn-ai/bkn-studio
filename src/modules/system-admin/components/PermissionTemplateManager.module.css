@@ -1,0 +1,108 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.permissionModal :global(.ant-modal-body) {
+  max-height: calc(100dvh - 160px);
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.metaGrid,
+.subjectGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.subjectGrid :global(.ant-select) {
+  width: 100%;
+}
+
+.section {
+  border-top: 1px solid var(--color-border);
+  padding-block: 14px;
+}
+
+.section:last-child {
+  padding-bottom: 0;
+}
+
+.sectionTitle {
+  composes: sectionTitle from "../../../framework/ui/common/BusinessFormModal.module.css";
+}
+
+.ruleGroups {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ruleGroup {
+  border: 1px solid var(--color-border);
+  padding: 12px;
+}
+
+.ruleGroupHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.conditionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.conditionRow :global(.ant-select) {
+  width: 100%;
+}
+
+.conditionLabels {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.addControl {
+  align-self: start;
+  margin-top: 12px;
+}
+
+.permissionTable :global(.ant-table-cell) {
+  overflow-wrap: anywhere;
+}
+
+.permissionTable :global(.ant-select) {
+  width: 100%;
+}
+
+.bindingObjectList {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bindingObjectList :global(.ant-typography) {
+  display: block;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .metaGrid,
+  .subjectGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .conditionRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+  }
+}

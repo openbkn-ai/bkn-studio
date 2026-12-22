@@ -28,3 +28,10 @@ export type * from "@/modules/system-admin/types/admin";
 export type * from "@/modules/system-admin/types/oauth-access-origin";
 
 export { SSOManagementScene } from "@/modules/system-admin/scenes/SSOManagementScene";
+
+export {
+  PermissionDirectoryPicker,
+  PermissionPositionLimit,
+  PermissionExternalIdentityFields,
+  PermissionRecipientLabel,
+} from "@/modules/system-admin/components/PermissionConfigurationControls";

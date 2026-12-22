@@ -1,0 +1,74 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.businessModal :global(.ant-modal-content) {
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.businessModal :global(.ant-modal-header) {
+  margin: 0;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+}
+
+.businessModal :global(.ant-modal-title) {
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.businessModal :global(.ant-modal-body) {
+  padding: 18px 20px 4px;
+}
+
+.businessModal :global(.ant-modal-footer) {
+  margin-top: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.businessModal :global(.ant-btn),
+.businessModal :global(.ant-input),
+.businessModal :global(.ant-input-affix-wrapper),
+.businessModal :global(.ant-input-number),
+.businessModal :global(.ant-select-selector),
+.businessModal :global(.ant-picker),
+.businessModal :global(.ant-tag) {
+  border-radius: 0 !important;
+}
+
+.businessModal :global(.ant-input-textarea-show-count::after) {
+  margin-bottom: 0;
+}
+
+.form {
+  display: grid;
+  gap: 0;
+}
+
+.form :global(.ant-form-item) {
+  margin-bottom: 16px;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.helpIcon {
+  color: var(--color-text-secondary);
+  cursor: help;
+  font-weight: 400;
+}

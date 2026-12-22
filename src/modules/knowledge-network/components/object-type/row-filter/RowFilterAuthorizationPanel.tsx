@@ -57,6 +57,8 @@ type Props = {
   canWriteUser: boolean;
   discardNonce: number;
   initialSubjectId?: string;
+  initialSubjectType?: RowFilterSubjectType;
+  onSaved?: () => void;
   objectTypeRef: string;
   onBeforeSubjectChange: (next: () => void) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -161,6 +163,8 @@ export function RowFilterAuthorizationPanel({
   canWriteUser,
   discardNonce,
   initialSubjectId,
+  initialSubjectType = "user",
+  onSaved,
   objectTypeRef,
   onBeforeSubjectChange,
   onDirtyChange,
@@ -186,11 +190,14 @@ export function RowFilterAuthorizationPanel({
   const loadRequestId = useRef(0);
 
   useEffect(() => {
-    if (initialSubjectId && allowUserSubjects) {
-      setSubjectType("user");
+    if (
+      initialSubjectId &&
+      (initialSubjectType === "user" ? allowUserSubjects : allowRoleSubjects)
+    ) {
+      setSubjectType(initialSubjectType);
       setSubjectId(initialSubjectId);
     }
-  }, [allowUserSubjects, initialSubjectId]);
+  }, [allowUserSubjects, allowRoleSubjects, initialSubjectId, initialSubjectType]);
 
   useEffect(() => {
     if (subjectType === "user" && !allowUserSubjects && allowRoleSubjects) {
@@ -370,6 +377,7 @@ export function RowFilterAuthorizationPanel({
       if (requestId !== loadRequestId.current) return;
       setSnapshot(nextSnapshot);
       resetDraft(nextSnapshot);
+      onSaved?.();
       const nextExplain = await explainRowFilter(subject, objectTypeRef);
       if (requestId === loadRequestId.current) setExplain(nextExplain);
     } catch (error) {

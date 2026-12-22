@@ -97,10 +97,21 @@ vi.mock("@/modules/system-admin/services/authz.service", () => ({
 vi.mock(
   "@/modules/knowledge-network/components/object-type/data-permission/DataPermissionPanel",
   () => ({
-    DataPermissionPanel: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) => (
-      <button type="button" onClick={() => onDirtyChange(true)}>
-        Edit automatic permission
-      </button>
+    DataPermissionPanel: ({
+      onDirtyChange,
+      onAddManual,
+    }: {
+      onDirtyChange: (dirty: boolean) => void;
+      onAddManual: () => void;
+    }) => (
+      <>
+        <button type="button" onClick={() => onDirtyChange(true)}>
+          Edit automatic permission
+        </button>
+        <button type="button" onClick={onAddManual}>
+          Add manual permission
+        </button>
+      </>
     ),
   }),
 );
@@ -205,11 +216,14 @@ describe("ObjectTypeAuthorizationScene", () => {
       conceptGroupNames: [],
     });
     render(<ObjectTypeAuthorizationScene />);
-    fireEvent.click(await screen.findByRole("tab", { name: "knowledgeNetwork.dataPermissionTab" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit automatic permission" }));
-    fireEvent.click(
-      screen.getByRole("tab", { name: /knowledgeNetwork.propertyAuthorizationTabBase/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Add manual permission" }));
+    const manualEditor = await screen.findByRole("dialog", {
+      name: "knowledgeNetwork.dataPermissionManualRule",
+    });
+    fireEvent.click(within(manualEditor).getByRole("button", { name: "Close" }));
+    expect(mocks.appServices.modal.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: /knowledgeNetwork.rowFilterTab/ }));
     expect(mocks.appServices.modal.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "knowledgeNetwork.dataPermissionDiscardTitle",

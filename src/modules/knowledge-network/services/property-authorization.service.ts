@@ -187,3 +187,51 @@ export async function patchPropertyGrants(
   });
   return { ...mapSnapshot(response.data), changed: response.data.changed ?? 0 };
 }
+
+export async function listObjectPropertyGrants(
+  objectTypeRef: string,
+  options: {
+    offset: number;
+    limit: number;
+    subjectId?: string;
+    subjectType?: string;
+    signal?: AbortSignal;
+  },
+): Promise<{ entries: PropertyGrantSnapshot[]; total: number }> {
+  if (useMock) {
+    const entries = [...mockEntries.entries()].flatMap(([key, grants]) => {
+      const [type, id, ref] = key.split(":");
+      if (
+        ref !== objectTypeRef ||
+        !grants.length ||
+        (options.subjectType && options.subjectType !== type) ||
+        (options.subjectId && options.subjectId !== id)
+      )
+        return [];
+      return [
+        {
+          accessor: { type: type as PropertyGrantSubject["type"], id },
+          objectTypeRef: ref,
+          entries: grants,
+        },
+      ];
+    });
+    return {
+      entries: entries.slice(options.offset, options.offset + options.limit),
+      total: entries.length,
+    };
+  }
+  const { data } = await http.get<{ entries: BackendSnapshot[]; total: number }>(PROPERTY_GRANTS, {
+    params: {
+      list: true,
+      object_type_ref: objectTypeRef,
+      offset: options.offset,
+      limit: options.limit,
+      accessor_type: options.subjectType,
+      accessor_id: options.subjectId,
+    },
+    signal: options.signal,
+    skipErrorToast: true,
+  });
+  return { entries: data.entries.map(mapSnapshot), total: data.total };
+}
