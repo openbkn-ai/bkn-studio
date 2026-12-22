@@ -81,6 +81,7 @@ describe("build guards", () => {
     const table = buildKeyFieldValidators({ category: "table", sourceMetadata });
     expect(decimalSchema.filter(table.primary).map(({ name }) => name)).toEqual([
       "id",
+      "updated_at",
       ...eligibleDecimals,
     ]);
     expect(decimalSchema.filter(table.incremental).map(({ name }) => name)).toEqual([
@@ -95,6 +96,25 @@ describe("build guards", () => {
       "id",
       "updated_at",
     ]);
+  });
+
+  it("accepts date keys everywhere and date-time keys on tables only", () => {
+    const temporal = [
+      { name: "trade_day", type: "date" },
+      { name: "booked_at", type: "datetime" },
+      { name: "updated_at", type: "Timestamp" },
+      { name: "opens_at", type: "time" },
+    ];
+    const table = buildKeyFieldValidators({ category: "table" });
+    expect(temporal.filter(table.primary).map(({ name }) => name)).toEqual([
+      "trade_day",
+      "booked_at",
+      "updated_at",
+    ]);
+    for (const category of ["api", "logical_view"] as const) {
+      const validators = buildKeyFieldValidators({ category });
+      expect(temporal.filter(validators.primary).map(({ name }) => name)).toEqual(["trade_day"]);
+    }
   });
 
   it("identifies binary and other fields excluded from builds", () => {

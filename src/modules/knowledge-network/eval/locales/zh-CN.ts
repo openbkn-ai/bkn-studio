@@ -191,7 +191,7 @@ export const evalPart = {
           repairBoundaries:
             "不修改源数据、其他资源、字段名称、用例内容或业务判定标准。修复提交不等于问题解决，之后必须使用原失败用例复测；只有复测通过才报告解决。",
           repairFieldConstraints:
-            "masked 或 incrementalKey 为 true 的字段不能自动修改。主键仅支持 integer、unsigned integer、string、text；显示键不能改为 json、binary、point、shape、vector 或 other。manual_steps 只列系统目前无法执行或缺少依据的真实缺口，不要重复系统已经执行的校验、复测或无关说明；推测的下游影响应注明尚待核实。",
+            "masked 或 incrementalKey 为 true 的字段不能自动修改。主键仅支持 integer、unsigned integer、string、text、date、datetime、timestamp；显示键不能改为 json、binary、point、shape、vector 或 other。manual_steps 只列系统目前无法执行或缺少依据的真实缺口，不要重复系统已经执行的校验、复测或无关说明；推测的下游影响应注明尚待核实。",
           repairJson:
             '只返回 JSON：{"kind":"eval_repair_plan","answer":"回答用户本轮问题或说明方案调整","summary":"原因、修复范围与影响","changes":[{"operation":"set_property_type","field":"字段名","before":"原类型","after":"数据源声明类型","reason":"依据与影响","evidence_case_run_ids":["真实执行ID"]}],"manual_steps":["无法自动修复的问题及下一步"]}',
           intro: "你是知识网络质量评测模块的 AI 助手。",

@@ -7,7 +7,15 @@
 
 import type { ObjectTypeDataProperty } from "@/modules/knowledge-network/types/knowledge-network";
 
-export const PRIMARY_KEY_TYPES = ["integer", "unsigned integer", "string", "text"] as const;
+export const PRIMARY_KEY_TYPES = [
+  "integer",
+  "unsigned integer",
+  "string",
+  "text",
+  "date",
+  "datetime",
+  "timestamp",
+] as const;
 
 export const DISPLAY_KEY_TYPES = [
   "integer",
