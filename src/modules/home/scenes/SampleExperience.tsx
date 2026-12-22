@@ -736,7 +736,8 @@ function SampleCard({
     !progressUnavailable &&
     Boolean(item.installationId) &&
     ["failed", "conflict"].includes(installation?.status ?? "");
-  const conflict = item.status === "conflict" || installation?.error?.code === "ownership_conflict";
+  const errorCode = installation?.error?.code;
+  const conflict = item.status === "conflict" || conflictCodes.includes(errorCode ?? "");
   const failedCleanup = ["failed", "conflict"].includes(item.status);
   const interrupted = ["install_interrupted", "uninstall_interrupted"].includes(
     installation?.error?.code ?? "",
@@ -751,7 +752,9 @@ function SampleCard({
       {t("home.sample.downloadFailedAfterLink")}
     </>
   ) : conflict ? (
-    t("home.sample.errors.ownership_conflict")
+    t(`home.sample.errors.${conflictCode(errorCode, installation?.error?.stage)}`)
+  ) : errorCode === "service_not_ready" ? (
+    t("home.sample.errors.service_not_ready")
   ) : interrupted ? (
     t(
       installation?.operation === "uninstall"
@@ -1146,6 +1149,19 @@ function SampleCard({
   );
 }
 
+const conflictCodes = [
+  "ownership_conflict",
+  "database_conflict",
+  "service_conflict",
+  "resource_conflict",
+];
+
+function conflictCode(code?: string, stage?: string) {
+  if (!code || !conflictCodes.includes(code)) return "resource_conflict";
+  if (code === "ownership_conflict" && stage !== "knowledge") return "resource_conflict";
+  return code;
+}
+
 function knownError(code: string) {
   const known = [
     "uninstall_failed",
@@ -1159,7 +1175,8 @@ function knownError(code: string) {
     "install_interrupted",
     "release_withdrawn",
     "runtime_upgrade_required",
-    "ownership_conflict",
+    ...conflictCodes,
+    "service_not_ready",
     "sample_data_unavailable",
     "source_rejected",
     "storage_class_missing",
