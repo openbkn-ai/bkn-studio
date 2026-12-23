@@ -88,6 +88,11 @@ export const homeEnUS = {
       uninstall: "Uninstall sample",
       retryUninstall: "Continue cleanup",
       continueCleanupTitle: "Continue cleaning up resources for {{name}} {{version}}",
+      historicalConflict:
+        "Database {{database}} belongs to an earlier installation of this sample (version {{version}}). Continue cleanup to review deletion.",
+      historicalCleanupTitle: "Delete historical sample data for {{name}}?",
+      historicalCleanupWarning:
+        "Cleanup will permanently delete database {{database}} from version {{version}}, its staging database and dedicated account. All added or edited records will be lost. This cannot be undone. The offline package will be kept.",
       cleanupFailed: "Clean up failed installation",
       cleanupFailedTitle: "Clean up the failed installation of {{name}} {{version}}",
       cleanupFailedWarning:
@@ -180,7 +185,7 @@ export const homeEnUS = {
         service_conflict:
           "Check business service ownership, configuration and database connection settings.",
         resource_conflict:
-          "Resource ownership conflict. See the failure details for the affected resource.",
+          "Cleanup stopped because resource ownership could not be verified. Contact an administrator.",
         service_not_ready:
           "The business service is not ready. Check its deployment, image and database connection.",
         ownership_conflict:

@@ -280,6 +280,46 @@ describe("SampleExperience", () => {
     expect(uninstallSample).not.toHaveBeenCalled();
   });
 
+  it("requires explicit confirmation for the previous installation's database", async () => {
+    const confirmation = "a".repeat(64);
+    listSamples.mockResolvedValue({
+      samples: [
+        sample({ status: "uninstall_failed", installationId: "inst-old", canUninstall: true }),
+      ],
+      sourceRejected: false,
+    });
+    getSampleInstallation.mockResolvedValue({
+      id: "inst-old",
+      sample: "northwind",
+      status: "uninstall_failed",
+      operation: "uninstall",
+      stages: [],
+      historicalDatabase: { name: "northwind_db", version: "0.1.2", confirmation },
+      error: { code: "resource_conflict", stage: "preflight", message: "conflict" },
+    });
+    uninstallSample.mockResolvedValue({
+      id: "inst-old",
+      sample: "northwind",
+      operation: "uninstall",
+      status: "uninstalling",
+      stages: [],
+    });
+    renderExperience();
+    await screen.findByText(/home.sample.historicalConflict/);
+    const button = screen.getByRole("button", { name: "home.sample.retryUninstall" });
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(/home.sample.historicalCleanupWarning.*northwind_db.*0.1.2/),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(uninstallSample).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("button", { name: "common.delete" }));
+    await waitFor(() =>
+      expect(uninstallSample).toHaveBeenCalledWith("northwind", "inst-old", confirmation),
+    );
+  });
+
   it("continues incomplete cleanup through the existing uninstall endpoint", async () => {
     listSamples.mockResolvedValue({
       samples: [

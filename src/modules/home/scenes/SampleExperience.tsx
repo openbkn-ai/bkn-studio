@@ -214,6 +214,7 @@ export function SampleExperience() {
   const runInstallation = async (
     item: SampleCatalogItem,
     mode: "install" | "retry" | "uninstall",
+    confirmation?: string,
   ) => {
     if (runningRef.current.has(item.name)) {
       return;
@@ -239,7 +240,9 @@ export function SampleExperience() {
               })
             : await createSampleInstallation(item.name)
           : mode === "uninstall"
-            ? await uninstallSample(item.name, item.installationId!)
+            ? confirmation
+              ? await uninstallSample(item.name, item.installationId!, confirmation)
+              : await uninstallSample(item.name, item.installationId!)
             : await retrySampleInstallation(item.name, item.installationId!);
       setInstallations((current) => ({ ...current, [item.name]: installation }));
       await loadCatalog();
@@ -553,9 +556,9 @@ export function SampleExperience() {
                 setExpandedName(item.name);
                 void runInstallation(selected, "install");
               }}
-              onUninstall={() => {
+              onUninstall={(confirmation) => {
                 setExpandedName(item.name);
-                return runInstallation(item, "uninstall");
+                return runInstallation(item, "uninstall", confirmation);
               }}
               onOpen={() =>
                 void navigate(`/knowledge-network/workspace/${item.knowledgeNetwork.id}/overview`)
@@ -595,7 +598,7 @@ function SampleCard({
   onInstall: (selected: SampleCatalogItem) => void;
   onOpen: () => void;
   onRetry: () => void;
-  onUninstall: () => Promise<void>;
+  onUninstall: (confirmation?: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const uninstallConfirmation = useDangerDelete();
@@ -737,6 +740,10 @@ function SampleCard({
     Boolean(item.installationId) &&
     ["failed", "conflict"].includes(installation?.status ?? "");
   const errorCode = installation?.error?.code;
+  const historical =
+    item.status === "uninstall_failed" && installation?.id === item.installationId
+      ? installation?.historicalDatabase
+      : undefined;
   const conflict = item.status === "conflict" || conflictCodes.includes(errorCode ?? "");
   const failedCleanup = ["failed", "conflict"].includes(item.status);
   const interrupted = ["install_interrupted", "uninstall_interrupted"].includes(
@@ -751,6 +758,8 @@ function SampleCard({
       </a>
       {t("home.sample.downloadFailedAfterLink")}
     </>
+  ) : historical ? (
+    t("home.sample.historicalConflict", { database: historical.name, version: historical.version })
   ) : conflict ? (
     t(`home.sample.errors.${conflictCode(errorCode, installation?.error?.stage)}`)
   ) : errorCode === "service_not_ready" ? (
@@ -896,22 +905,31 @@ function SampleCard({
               type="button"
               onClick={() =>
                 uninstallConfirmation.open({
-                  title: t(
-                    failedCleanup
-                      ? "home.sample.cleanupFailedTitle"
-                      : item.status === "uninstall_failed"
-                        ? "home.sample.continueCleanupTitle"
-                        : "home.sample.uninstallTitle",
-                    {
-                      name: item.displayName,
-                      version:
-                        installation?.version ||
-                        item.installedVersion ||
-                        (failedCleanup ? t("home.sample.versionUnknown") : item.version),
-                    },
-                  ),
+                  title: historical
+                    ? t("home.sample.historicalCleanupTitle", { name: item.displayName })
+                    : t(
+                        failedCleanup
+                          ? "home.sample.cleanupFailedTitle"
+                          : item.status === "uninstall_failed"
+                            ? "home.sample.continueCleanupTitle"
+                            : "home.sample.uninstallTitle",
+                        {
+                          name: item.displayName,
+                          version:
+                            installation?.version ||
+                            item.installedVersion ||
+                            (failedCleanup ? t("home.sample.versionUnknown") : item.version),
+                        },
+                      ),
                   targetName: item.displayName,
-                  impact: (
+                  impact: historical ? (
+                    <p>
+                      {t("home.sample.historicalCleanupWarning", {
+                        database: historical.name,
+                        version: historical.version,
+                      })}
+                    </p>
+                  ) : (
                     <p>
                       {t(
                         failedCleanup
@@ -922,7 +940,7 @@ function SampleCard({
                   ),
                   onOk: async () => {
                     toggleRef.current?.focus();
-                    await onUninstall();
+                    await onUninstall(historical?.confirmation);
                   },
                 })
               }
