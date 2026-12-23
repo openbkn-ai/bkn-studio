@@ -400,13 +400,16 @@ describe("IndexConfigFormPanel", () => {
     expect(screen.queryByText("dataCatalog.build.saveMissingBuildFeatures")).toBeNull();
   });
 
-  it("saves a query view's numeric primary key without requiring search features", async () => {
+  it("saves a query view's composite date and integer primary key in selection order", async () => {
     const view: CatalogResource = {
       ...resource,
       category: "logical_view",
       logicalType: "query",
-      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id FROM {{orders}}" },
-      schema: [{ name: "id", type: "integer" }],
+      logicalViewDefinition: { queryFormat: "sql", query: "SELECT id, booked_on FROM {{orders}}" },
+      schema: [
+        { name: "id", type: "integer" },
+        { name: "booked_on", type: "date" },
+      ],
     };
     updateCatalogResourceMock.mockResolvedValue(view);
     render(
@@ -424,6 +427,9 @@ describe("IndexConfigFormPanel", () => {
     expect(screen.queryByText("dataCatalog.build.roleIncrementalKey")).toBeNull();
     fireEvent.mouseDown(primaryKey);
     fireEvent.click(
+      await screen.findByText("booked_on", { selector: ".ant-select-item-option-content small" }),
+    );
+    fireEvent.click(
       await screen.findByText("id", { selector: ".ant-select-item-option-content small" }),
     );
     expect(await screen.findByText("dataCatalog.build.configCanBuildYes")).toBeVisible();
@@ -431,7 +437,7 @@ describe("IndexConfigFormPanel", () => {
 
     await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
     const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
-    expect(payload.indexConfig?.primaryKeyFields).toEqual(["id"]);
+    expect(payload.indexConfig?.primaryKeyFields).toEqual(["booked_on", "id"]);
     expect(payload.indexConfig?.incrementalFields).toBeUndefined();
     expect(payload.logicalViewDefinition).toEqual(view.logicalViewDefinition);
   });
