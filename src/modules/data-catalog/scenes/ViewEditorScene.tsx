@@ -43,6 +43,8 @@ import {
 import { FilterTreeEditor } from "@/modules/data-catalog/components/FilterTreeEditor";
 import { FieldIdentity } from "@/modules/data-catalog/components/FieldIdentity";
 import { OutputFieldActions } from "@/modules/data-catalog/components/OutputFieldActions";
+import { isCustomResourceFieldName } from "@/modules/data-catalog/lib/resource-field-names";
+import { isLocalIndexReadable } from "@/modules/data-catalog/lib/index-state";
 import {
   canEnableFieldFiltering,
   findUnsupportedFilterableField,
@@ -81,9 +83,11 @@ import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resour
 import { canManageDerivedViews } from "@/modules/data-catalog/lib/view-access";
 import {
   duplicateFieldNames,
+  findDerivedOutputNameConflict,
   queryViewFieldDisplayName,
 } from "@/modules/data-catalog/lib/view-field-names";
 import {
+  DERIVED_VIEW_SOURCE_CATEGORIES,
   isUsableSource,
   sourceFilterQueryPath,
 } from "@/modules/data-catalog/lib/view-query-source";
@@ -153,8 +157,46 @@ function draftField(field: ResourceSchemaField): ResourceSchemaField {
   };
 }
 
+function datasetOutputName(
+  name: string,
+  assignedNames: ReadonlySet<string>,
+  sourceNames: ReadonlySet<string>,
+) {
+  if (isCustomResourceFieldName(name) && !assignedNames.has(name)) return name;
+
+  const sanitized = name.replace(/[^A-Za-z0-9_]/g, "_");
+  const base = /^[A-Za-z]/.test(sanitized) ? sanitized : `field_${sanitized}`;
+  let candidate = base.slice(0, MAX_OUTPUT_NAME_LENGTH);
+  // Reserve legal source names before assigning aliases to dotted paths.
+  for (let index = 2; assignedNames.has(candidate) || sourceNames.has(candidate); index++) {
+    const suffix = `_${index}`;
+    candidate = `${base.slice(0, MAX_OUTPUT_NAME_LENGTH - suffix.length)}${suffix}`;
+  }
+  return candidate;
+}
+
+function draftDatasetFields(fields: ResourceSchemaField[]) {
+  const sourceNames = new Set(fields.map(({ name }) => name));
+  const assignedNames = new Set<string>();
+  return fields.map((field) => {
+    const name = datasetOutputName(field.name, assignedNames, sourceNames);
+    assignedNames.add(name);
+    return { ...draftField(field), name };
+  });
+}
+
 function sameQueryField(left: ResourceSchemaField, right: ResourceSchemaField) {
   return left.name === right.name && left.type === right.type;
+}
+
+function isSourceIndependentFilterError(error: ReturnType<typeof filterValidationError>) {
+  return (
+    error === "unsupportedCondition" ||
+    error === "emptyGroup" ||
+    error === "tooMany" ||
+    error === "sameField" ||
+    error === "invalidLikePattern"
+  );
 }
 
 export function ViewEditorScene({
@@ -245,6 +287,7 @@ export function ViewEditorScene({
   const currentCompositePreview =
     compositePreviewRequest?.draft === compositeDraft ? compositePreviewRequest : undefined;
   const derivedPreviewKey = useMemo(() => ({ source, fields, filter }), [source, fields, filter]);
+  const activeDerivedPreviewKey = useRef<typeof derivedPreviewKey | null>(null);
   const [derivedPreviewRequest, setDerivedPreviewRequest] = useState<{
     key: typeof derivedPreviewKey;
     preview?: SqlViewPreview;
@@ -252,18 +295,23 @@ export function ViewEditorScene({
     loading: boolean;
   }>();
   const currentDerivedPreview =
-    derivedPreviewRequest?.key === derivedPreviewKey ? derivedPreviewRequest : undefined;
+    derivedPreviewRequest &&
+    derivedPreviewRequest.key.source === source &&
+    derivedPreviewRequest.key.fields === fields &&
+    derivedPreviewRequest.key.filter === filter
+      ? derivedPreviewRequest
+      : undefined;
   const previewSchema = (compositeMode ? currentCompositePreview : currentSqlPreview)?.preview
     ?.schema;
   const sqlFields: QueryViewSchemaField[] = (previewSchema ?? fields).map((field) => {
-    const previous =
-      sqlFieldEdits.find((item) => sameQueryField(item, field)) ??
-      fields.find((item) => sameQueryField(item, field));
+    const savedField = fields.find((item) => sameQueryField(item, field));
+    const previous = sqlFieldEdits.find((item) => sameQueryField(item, field)) ?? savedField;
     return {
       name: field.name,
       type: field.type,
       displayName: previous?.displayName ?? field.displayName,
       description: previous?.description ?? field.description,
+      ...(savedField?.features ? { features: savedField.features } : {}),
       filterable:
         canEnableFieldFiltering(field.type) &&
         field.filterable !== false &&
@@ -326,6 +374,13 @@ export function ViewEditorScene({
       sql,
     });
 
+  useLayoutEffect(() => {
+    activeDerivedPreviewKey.current = derivedPreviewKey;
+    return () => {
+      activeDerivedPreviewKey.current = null;
+    };
+  }, [derivedPreviewKey]);
+
   useLayoutEffect(
     () => () => {
       pendingSave.current = null;
@@ -344,11 +399,10 @@ export function ViewEditorScene({
         const currentView = resourceId ? await getCatalogResource(resourceId) : null;
         const targetId = currentView?.catalogId ?? catalogId;
         const target = targetId ? await loadEditorCatalog(targetId, currentView) : null;
+        const sourceResourceId = currentView?.logicalViewDefinition?.sourceResourceId;
         let currentSource: CatalogResource | null = null;
-        if (target?.canEdit && currentView?.logicalViewDefinition?.sourceResourceId) {
-          currentSource = await getCatalogResource(
-            currentView.logicalViewDefinition.sourceResourceId,
-          ).catch((cause: unknown) => {
+        if (target?.canEdit && sourceResourceId) {
+          currentSource = await getCatalogResource(sourceResourceId).catch((cause: unknown) => {
             if (isRequestForbidden(cause) || isRequestNotFound(cause)) return null;
             throw cause;
           });
@@ -363,6 +417,7 @@ export function ViewEditorScene({
         const viewFields =
           currentView?.schema.map((field) => ({
             ...field,
+            ...(sourceResourceId ? { originalName: sourceFieldName(field) } : {}),
             displayName: field.displayName || field.name,
           })) ?? [];
         setFields(viewFields);
@@ -432,7 +487,7 @@ export function ViewEditorScene({
         setSearching(true);
         const offset = sourcePage * SOURCE_PAGE_SIZE;
         void Promise.all(
-          (["table", "index"] as const).map((category) =>
+          DERIVED_VIEW_SOURCE_CATEGORIES.map((category) =>
             listCatalogResourcePage({
               catalogId: currentCatalogId,
               category,
@@ -500,7 +555,11 @@ export function ViewEditorScene({
           if (generation !== sourceGeneration.current) return;
           setSource(detail);
           setError(null);
-          setFields(detail.schema.map(draftField));
+          setFields(
+            detail.category === "dataset"
+              ? draftDatasetFields(detail.schema)
+              : detail.schema.map(draftField),
+          );
           setFilter(emptyFilterGroup());
           setFilterNeedsReview(false);
           setFieldToAdd("");
@@ -556,6 +615,14 @@ export function ViewEditorScene({
     const newField = draftField(selectedFieldToAdd);
     setFields((current) => {
       if (current.some((field) => sourceFieldName(field) === newField.originalName)) return current;
+      if (source?.category === "dataset") {
+        const assignedNames = new Set(current.map(({ name }) => name.trim()));
+        const sourceNames = new Set(source.schema.map(({ name }) => name));
+        return [
+          ...current,
+          { ...newField, name: datasetOutputName(newField.name, assignedNames, sourceNames) },
+        ];
+      }
       let alias = newField.name;
       for (let suffix = 2; current.some((field) => field.name === alias); suffix++)
         alias = `${newField.name}_${suffix}`;
@@ -643,19 +710,65 @@ export function ViewEditorScene({
     ),
   });
 
+  const derivedOutputNameError = (schema: readonly ResourceSchemaField[]) => {
+    const name = findDerivedOutputNameConflict(fields, schema);
+    return name ? t("dataCatalog.viewEditor.sourceFieldNameConflict", { name }) : undefined;
+  };
+
+  const derivedFilterError = (selectedSource: CatalogResource) =>
+    filterValidationError(filter, selectedSource.schema, sourceFilterQueryPath(selectedSource));
+
   const runDerivedPreview = async () => {
     if (!source || source.catalogId !== catalog?.id || !isUsableSource(source) || !fields.length)
       return;
-    const filterError = filterValidationError(filter, source.schema, sourceFilterQueryPath(source));
-    if (filterError) {
-      setError(t(`dataCatalog.filter.errors.${filterError}`));
+    const invalidField = fields.find((field) => !isCustomResourceFieldName(field.name.trim()));
+    if (invalidField) {
+      setError(t("dataCatalog.resource.invalidFieldName", { name: invalidField.name }));
       return;
     }
     setError(null);
-    const pending = { key: derivedPreviewKey, loading: true };
+    let pending = { key: derivedPreviewKey, loading: true };
     setDerivedPreviewRequest(pending);
     try {
-      const preview = await previewDerivedView(derivedInput(source), resourceId);
+      let previewSource = source;
+      let filterError = derivedFilterError(source);
+      if (
+        derivedOutputNameError(source.schema) ||
+        (filterError && !isSourceIndependentFilterError(filterError))
+      ) {
+        const generation = sourceGeneration.current;
+        const latestSource = await getCatalogResource(source.id);
+        if (
+          activeDerivedPreviewKey.current !== derivedPreviewKey ||
+          sourceGeneration.current !== generation
+        ) {
+          return;
+        }
+        if (
+          !latestSource ||
+          latestSource.catalogId !== catalog?.id ||
+          !isUsableSource(latestSource)
+        ) {
+          setError(t("dataCatalog.viewEditor.invalidSource"));
+          return;
+        }
+        setSource(latestSource);
+        filterError = derivedFilterError(latestSource);
+        if (!filterError) setFilterNeedsReview(false);
+        const nameError = derivedOutputNameError(latestSource.schema);
+        if (nameError) {
+          setError(nameError);
+          return;
+        }
+        previewSource = latestSource;
+        pending = { key: { ...derivedPreviewKey, source: latestSource }, loading: true };
+        setDerivedPreviewRequest(pending);
+      }
+      if (filterError) {
+        setError(t(`dataCatalog.filter.errors.${filterError}`));
+        return;
+      }
+      const preview = await previewDerivedView(derivedInput(previewSource), resourceId);
       setDerivedPreviewRequest((latest) =>
         latest === pending ? { ...pending, loading: false, preview } : latest,
       );
@@ -664,6 +777,8 @@ export function ViewEditorScene({
       setDerivedPreviewRequest((latest) =>
         latest === pending ? { ...pending, loading: false, error } : latest,
       );
+    } finally {
+      setDerivedPreviewRequest((latest) => (latest === pending ? undefined : latest));
     }
   };
 
@@ -726,6 +841,14 @@ export function ViewEditorScene({
       setError(t("dataCatalog.viewEditor.invalidFields"));
       return;
     }
+    const invalidField = (derivedMode ? fields : sqlFields).find(
+      (field) => !isCustomResourceFieldName(derivedMode ? field.name.trim() : field.name),
+    );
+    if (invalidField) {
+      setError(t("dataCatalog.resource.invalidFieldName", { name: invalidField.name }));
+      return;
+    }
+    const cachedFilterError = derivedMode && source ? derivedFilterError(source) : null;
     if (derivedMode) {
       const unsupported = findUnsupportedFilterableField(fields);
       if (unsupported) {
@@ -741,7 +864,6 @@ export function ViewEditorScene({
       const displayNames = fields.map((field) => field.displayName?.trim() ?? "");
       if (
         !fields.length ||
-        names.some((field) => !field || Array.from(field).length > MAX_OUTPUT_NAME_LENGTH) ||
         new Set(names).size !== names.length ||
         new Set(displayNames).size !== displayNames.length ||
         fields.some(
@@ -753,13 +875,8 @@ export function ViewEditorScene({
         setError(t("dataCatalog.viewEditor.invalidFields"));
         return;
       }
-      const filterError = filterValidationError(
-        filter,
-        sourceFields,
-        sourceFilterQueryPath(source),
-      );
-      if (filterError) {
-        setError(t(`dataCatalog.filter.errors.${filterError}`));
+      if (cachedFilterError && isSourceIndependentFilterError(cachedFilterError)) {
+        setError(t(`dataCatalog.filter.errors.${cachedFilterError}`));
         return;
       }
     }
@@ -821,6 +938,12 @@ export function ViewEditorScene({
           setError(t("dataCatalog.viewEditor.invalidSource"));
           return;
         }
+        const nameError = derivedOutputNameError(latestSource.schema);
+        if (nameError) {
+          setSource(latestSource);
+          setError(nameError);
+          return;
+        }
         const latestFields = new Map(
           latestSource.schema.map((field) => [field.originalName || field.name, field]),
         );
@@ -828,15 +951,14 @@ export function ViewEditorScene({
           const latest = latestFields.get(field.originalName || field.name);
           return !latest || latest.type !== field.type;
         });
-        const filterBindingChanged =
-          filterValidationError(
-            filter,
-            latestSource.schema,
-            sourceFilterQueryPath(latestSource),
-          ) !== null;
-        if (outputBindingChanged || filterBindingChanged) {
+        const filterError = derivedFilterError(latestSource);
+        if (outputBindingChanged || filterError) {
           setSource(latestSource);
-          setError(t("dataCatalog.viewEditor.sourceSchemaChanged"));
+          const messageKey =
+            !outputBindingChanged && filterError && filterError === cachedFilterError
+              ? `dataCatalog.filter.errors.${filterError}`
+              : "dataCatalog.viewEditor.sourceSchemaChanged";
+          setError(t(messageKey));
           return;
         }
         const input = derivedInput(latestSource);
@@ -849,6 +971,13 @@ export function ViewEditorScene({
             : await createDerivedView(input);
       }
       if (!isActiveSave()) return;
+      if (view?.id === saved.id && isLocalIndexReadable(view.localIndexStatus)) {
+        const latest = await getCatalogResource(saved.id).catch(() => null);
+        if (!isActiveSave()) return;
+        if (latest?.localIndexStatus === "stale") {
+          void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+        }
+      }
       void message.success(t("dataCatalog.viewEditor.saved"));
       void navigate(`/data-catalog/resource/${saved.id}`);
     } catch (cause) {
@@ -1330,10 +1459,7 @@ export function ViewEditorScene({
                                         aria-label={`${t("dataCatalog.viewEditor.outputName")} ${index + 1}`}
                                         count={fieldNameCount}
                                         onChange={(event) =>
-                                          updateField(index, {
-                                            name: event.target.value,
-                                            originalName: sourceFieldName(field),
-                                          })
+                                          updateField(index, { name: event.target.value })
                                         }
                                         status={duplicateOutputName ? "error" : undefined}
                                         value={field.name}

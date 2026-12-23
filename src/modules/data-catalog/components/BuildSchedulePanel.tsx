@@ -87,8 +87,7 @@ export function BuildSchedulePanel({ active = true, resource, catalog }: BuildSc
   const [details, setDetails] = useState<BuildSchedule>();
   const requestIdRef = useRef(0);
   const actionRequestRef = useRef(0);
-  const allowedToCreate =
-    resource.category === "table" && canManageResourceBuildTasks(resource, catalog ?? null);
+  const allowedToCreate = canManageResourceBuildTasks(resource, catalog ?? null);
 
   useEffect(() => {
     actionRequestRef.current += 1;

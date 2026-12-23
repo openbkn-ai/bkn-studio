@@ -6,8 +6,10 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
 
 import {
+  buildKeyFieldValidators,
   decimalBuildSchemaIssues,
   invalidKeyFields,
   isIncrementalField,
@@ -37,6 +39,64 @@ describe("build guards", () => {
     ]);
   });
 
+  it("uses valid zero- and negative-scale Decimal declarations for both table build keys", () => {
+    const decimalSchema = [
+      ...schema,
+      { name: "zero_scale", originalName: "SOURCE_KEY", type: "decimal" },
+      { name: "negative_scale", originalName: "ROUNDED", type: "decimal" },
+      { name: "declared_attributes", attributes: { precision: 12, scale: -2 }, type: "decimal" },
+      { name: "original_type", originalType: "numeric(12,0)", type: "decimal" },
+      { name: "bare", originalName: "BARE", type: "decimal" },
+      {
+        name: "fraction",
+        originalName: "FRACTION",
+        attributes: { precision: 12, scale: 0 },
+        originalType: "numeric(12,0)",
+        type: "decimal",
+      },
+      {
+        name: "missing_attribute_scale",
+        attributes: { precision: 12 },
+        originalType: "numeric(12,0)",
+        type: "decimal",
+      },
+      { name: "bad_original_type", originalType: "numeric(12,-bad)", type: "decimal" },
+      { name: "SOURCE_KEY", type: "decimal" },
+    ];
+    const sourceMetadata = {
+      columns: [
+        { name: "SOURCE_KEY", numPrecision: 38, numScale: 0 },
+        { name: "ROUNDED", numPrecision: 12, numScale: -2 },
+        { name: "BARE", numPrecision: 0, numScale: 0 },
+        { name: "FRACTION", numPrecision: 12, numScale: 2 },
+      ],
+    };
+
+    const eligibleDecimals = [
+      "zero_scale",
+      "negative_scale",
+      "declared_attributes",
+      "original_type",
+    ];
+    const table = buildKeyFieldValidators({ category: "table", sourceMetadata });
+    expect(decimalSchema.filter(table.primary).map(({ name }) => name)).toEqual([
+      "id",
+      ...eligibleDecimals,
+    ]);
+    expect(decimalSchema.filter(table.incremental).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
+      ...eligibleDecimals,
+    ]);
+
+    const index = buildKeyFieldValidators({ category: "index", sourceMetadata });
+    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual(["id"]);
+    expect(decimalSchema.filter(index.incremental).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
+    ]);
+  });
+
   it("identifies binary and other fields excluded from builds", () => {
     const binary = { name: "attachment", originalType: "bytea", type: "binary" };
     expect(excludedBuildSchemaFields([...schema, binary])).toEqual([schema[3], binary]);
@@ -44,6 +104,27 @@ describe("build guards", () => {
 });
 
 describe("decimal build readiness", () => {
+  it.each([
+    ["9007199254740993", "2", true],
+    ["9223372036854775807", "308", true],
+    ["9223372036854775808", "2", false],
+    ["9007199254740993.0", "2", false],
+    ['"9007199254740993"', "2", false],
+    ["9007199254740993", "-2147483648", true],
+    ["9007199254740993", "-2147483649", false],
+    ["9007199254740993", "309", false],
+  ])("validates exact decimal precision %s and scale %s", (precision, scale, supported) => {
+    const field = {
+      name: "price",
+      type: "decimal",
+      attributes: {
+        precision: parsePrecisionPreservingJSON(precision, { preserveNumberLiterals: true }),
+        scale: parsePrecisionPreservingJSON(scale, { preserveNumberLiterals: true }),
+      },
+    };
+    expect(decimalBuildSchemaIssues({ schema: [field] })).toEqual(supported ? [] : [field]);
+  });
+
   it.each([
     "decimal(12,2)",
     "NUMERIC(38,0)",

@@ -55,6 +55,8 @@ export const agentChatPart = {
         modelRejected:
           "The model service rejected this request. Check the model configuration or context length.",
         modelNoAnswer: "The model did not give a usable answer. Try again.",
+        unreadableStep:
+          "This step's result is not valid JSON and could not be read, so it is not shown.",
         withCause: "{{message}}: {{cause}}",
         failed: "Smart Q&A failed. Try again.",
         timeout: "Smart Q&A timed out. Narrow the question and try again.",
@@ -163,6 +165,7 @@ export const agentChatPart = {
       },
       toolCall: {
         returnedError: "Returned an error",
+        retried: "Retried",
         running: "Calling...",
         failed: "Failed",
         interrupted: "Interrupted before a result arrived",

@@ -34,8 +34,11 @@ export const cypherQueryPart = {
       modeCypher: "Cypher",
       modeAsk: "自然语言",
       cypherPlaceholder: "MATCH (n) RETURN n LIMIT 25",
-      askPlaceholder:
-        "说清楚要看哪些对象、经过哪些关系，越具体生成越快。例如：巴西队（国家队）的进球事件，以及进球的球员（球员）",
+      askPlaceholder: "说清楚要看哪些对象、经过哪些关系，越具体生成越快",
+      askPlaceholderPair:
+        "说清楚要看哪些对象、经过哪些关系，越具体生成越快。例如：查看{{subject}}及其关联的{{related}}",
+      askPlaceholderObject:
+        "说清楚要看哪些对象、经过哪些关系，越具体生成越快。例如：查看所有{{type}}",
       run: "运行",
       generate: "生成并运行",
       shortcut: "⌘/Ctrl + Enter",

@@ -40,6 +40,7 @@ import {
   isInitialApiResourceDefinitionPart,
   validateApiResourceInput,
 } from "../lib/api-resource";
+import { isLocalIndexReadable } from "../lib/index-state";
 import {
   getApiResource,
   getApiResourceConnector,
@@ -70,6 +71,9 @@ export function ApiResourceScene({
   startInEditMode = false,
   tab,
   onTabChange,
+  indexView,
+  indexViewExplicit,
+  onIndexViewChange,
   onEdit,
   onSaveCommitted,
   onSaved,
@@ -246,6 +250,9 @@ export function ApiResourceScene({
     const success = t(readback.noticeKey);
     setNotice(success);
     if (onSaved) void message.success(success);
+    if (latest.local_status === "stale" && isLocalIndexReadable(saved?.local_status)) {
+      void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+    }
     setEditing(false);
     onSaved?.(readback.id);
   };
@@ -269,7 +276,7 @@ export function ApiResourceScene({
       if (first) form.scrollToField(first.name, { focus: true });
       return;
     }
-    const validation = validateApiResourceInput(draft, changes);
+    const validation = validateApiResourceInput(draft, changes, saved);
     setShowOutputFieldErrors(changes.schema);
     if (validation || !editorValid || (changes.requiresValidation && !validationInputValid)) {
       setError(t(validation ?? "dataCatalog.apiResource.errors.incomplete"));
@@ -290,6 +297,13 @@ export function ApiResourceScene({
       else if (changes.definition) noticeKey = "dataCatalog.apiResource.savedValidated";
       else if (changes.schema) noticeKey = "dataCatalog.apiResource.savedFields";
       if (onSaveCommitted) {
+        if (isLocalIndexReadable(saved?.local_status)) {
+          const latest = await getApiResource(id).catch(() => undefined);
+          if (!mounted.current || current !== generation.current) return;
+          if (latest?.local_status === "stale") {
+            void message.warning(t("dataCatalog.resource.localIndexStaleHint"));
+          }
+        }
         void message.success(t(noticeKey));
         onSaveCommitted(id);
         // Keep the editor disabled until the host replaces it.
@@ -461,6 +475,9 @@ export function ApiResourceScene({
       {available === false ? (
         <Alert type="warning" showIcon message={t("dataCatalog.apiResource.unavailable")} />
       ) : null}
+      {saved?.local_status === "stale" ? (
+        <Alert type="warning" showIcon message={t("dataCatalog.resource.localIndexStaleHint")} />
+      ) : null}
       {!canEdit ? <Alert type="info" message={t("dataCatalog.apiResource.readOnly")} /> : null}
       {enabled === false ? (
         <Alert type="warning" message={t("dataCatalog.apiResource.disabledCatalogHint")} />
@@ -494,10 +511,36 @@ export function ApiResourceScene({
         catalog={catalog}
         tab={tab}
         onTabChange={onTabChange}
+        indexView={indexView}
+        indexViewExplicit={indexViewExplicit}
+        onIndexViewChange={onIndexViewChange}
+        onIndexPublished={(latest) => {
+          setSaved((current) =>
+            current?.id === latest.id && latest.update_time > current.update_time
+              ? latest
+              : current,
+          );
+        }}
+        onRefresh={async () => {
+          const current = generation.current;
+          try {
+            const latest = await getApiResource(saved.id);
+            if (mounted.current && current === generation.current) {
+              setSaved((previous) =>
+                previous?.id === latest.id && previous.update_time > latest.update_time
+                  ? previous
+                  : latest,
+              );
+            }
+          } catch (failure) {
+            if (mounted.current && current === generation.current) showError(failure);
+          }
+        }}
         canEdit={canEdit && available !== false && !conflict}
         canQuery={
           canQuery &&
-          available !== false &&
+          (available !== false ||
+            (isLocalIndexReadable(saved.local_status) && Boolean(saved.index_name))) &&
           enabled !== false &&
           saved.enabled &&
           saved.status === "active" &&
@@ -507,7 +550,14 @@ export function ApiResourceScene({
         actions={headerActions}
         feedback={feedback}
         onBack={onBack ? () => onBack(catalog?.id) : undefined}
-        onEdit={onEdit ?? (() => setEditing(true))}
+        onEdit={
+          onEdit ??
+          (() => {
+            setDraft(saved);
+            initialDraft.current = saved;
+            setEditing(true);
+          })
+        }
         onConflict={() => setConflict(true)}
       />
     );
@@ -622,6 +672,7 @@ export function ApiResourceScene({
           <ApiResourceDefinitionEditor
             key={saved ? `${saved.id}:${saved.update_time}` : "new"}
             value={draft}
+            savedFields={saved?.schema_definition}
             catalogVariableNames={Object.keys(objectValue(catalog?.connectorConfig?.variables))}
             onChange={change}
             disabled={disabled}
@@ -699,7 +750,9 @@ export function ApiResourceScene({
                 setPreview({ ...preview, responseApplied: true });
               }}
               onApplyFields={() => {
-                setDraft(applyApiResourcePreviewFields(draft, preview.result.schema_definition));
+                setDraft(
+                  applyApiResourcePreviewFields(draft, preview.result.schema_definition, saved),
+                );
                 setPreview({ ...preview, fieldsApplied: true });
               }}
             />

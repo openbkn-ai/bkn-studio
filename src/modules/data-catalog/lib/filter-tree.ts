@@ -321,12 +321,14 @@ export function filterValidationError(
   group: FilterGroup,
   fields: ResourceSchemaField[],
   path: FilterQueryPath = "source",
+  apiSource = false,
 ): FilterError | null {
   if (hasUnsupportedFilterNodes(group)) return "unsupportedCondition";
   const fieldMap = new Map(fields.map((field) => [field.name, field]));
   const validate = (node: FilterNode, root: boolean): FilterError | null => {
     if (node.kind === "group") {
       if (!node.children.length) return root ? null : "emptyGroup";
+      if (apiSource && (!root || node.operation !== "and")) return "unsupportedCondition";
       if (node.children.length > 100) return "tooMany";
       for (const child of node.children) {
         const error = validate(child, false);
@@ -337,10 +339,13 @@ export function filterValidationError(
     if (node.kind === "unsupported") return "unsupportedCondition";
     const field = fieldMap.get(node.field);
     if (!field) return "invalidField";
-    if (!filterOperationsForField(field, path).includes(node.operation))
-      return "unsupportedOperation";
+    const operations = apiSource
+      ? apiFilterOperationsForField(field)
+      : filterOperationsForField(field, path);
+    if (!operations.includes(node.operation)) return "unsupportedOperation";
     const kind = filterValueKind(node.operation);
     if (node.valueFrom === "field") {
+      if (apiSource) return "unsupportedCondition";
       if (node.value === node.field) return "sameField";
       return typeof node.value === "string" &&
         compatibleFilterFields(field, fields, node.operation, path).some(

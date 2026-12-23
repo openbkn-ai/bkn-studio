@@ -8,6 +8,7 @@
 import type BigNumber from "bignumber.js";
 
 export type ResourceCategory = "api" | "dataset" | "index" | "logical_view" | "table";
+export type DerivedViewSourceCategory = Extract<ResourceCategory, "dataset" | "index" | "table">;
 
 export type ResourceDiscoverStatus =
   "error" | "missing" | "new" | "restored" | "unchanged" | "updated";
@@ -63,7 +64,7 @@ export type ResourceIndexConfig = {
 
 export type ResourceSourceMetadata = {
   columns?: Array<{ name: string; numPrecision: number; numScale: number }>;
-  sourceCategory?: "table" | "index";
+  sourceCategory?: DerivedViewSourceCategory;
   foreignKeyCount?: number;
   indexCount?: number;
   objectType?: string;
@@ -73,6 +74,7 @@ export type ResourceSourceMetadata = {
 };
 
 export type CatalogResource = {
+  builtIn?: boolean;
   catalogId: string;
   category: ResourceCategory;
   /** Field count from a detail schema or list summary; null when the list response omits it. */
@@ -150,6 +152,7 @@ export type ResourceUpdateInput = Omit<ResourceCreateInput, "schema"> & {
   /** Preserved by full PUT; changes use the enable/disable action endpoints. */
   enabled?: boolean;
   expectedUpdateTime: number;
+  logicalViewDefinition?: CatalogResource["logicalViewDefinition"];
   schema?: ResourceSchemaField[];
   /** Full updates replace tags. Include existing tags when editing other fields. */
   tags: string[];
@@ -226,7 +229,7 @@ export type CompositeViewDraftInput = LogicalViewMetadataInput & {
 
 export type QueryViewSchemaField = Pick<
   ResourceSchemaField,
-  "name" | "type" | "displayName" | "description"
+  "name" | "type" | "displayName" | "description" | "features"
 > & { filterable: boolean };
 
 export type QueryViewInput = QueryViewDraftInput & {
@@ -256,12 +259,14 @@ export type ResourcePreviewQuery = {
   binaryMode?: "metadata" | "content";
   limit: number;
   offset: number;
+  paging?: { mode: "cursor"; cursor?: string };
 };
 
 export type ResourcePreviewResult = {
   querySource?: "local_index" | "source";
   rows: Record<string, unknown>[];
   total?: ResourceRowCount;
+  nextCursor?: string;
 };
 
 export type BuildMode = "batch" | "streaming";

@@ -241,7 +241,7 @@ describe("ResourceWorkspaceScene", () => {
   it.each([
     ["detail", ""],
     ["preview", "?tab=preview"],
-    ["index", ""],
+    ["index", "?tab=index"],
   ] as const)(
     "preserves the supported tab when redirecting an API %s link",
     async (tab, search) => {
@@ -880,8 +880,42 @@ describe("ResourceWorkspaceScene", () => {
     }
   });
 
-  it("keeps a view out of index tasks, including a direct index tab link", async () => {
-    getCatalogResourceMock.mockResolvedValue({ ...staleResource, category: "logical_view" });
+  it.each(["query", "composite"] as const)(
+    "loads index tasks for a %s view",
+    async (logicalType) => {
+      getCatalogResourceMock.mockResolvedValue({
+        ...staleResource,
+        category: "logical_view",
+        logicalType,
+      });
+      const onTabChange = vi.fn();
+
+      render(
+        <ResourceWorkspaceScene
+          indexView="tasks"
+          indexViewExplicit
+          onIndexViewChange={vi.fn()}
+          onTabChange={onTabChange}
+          resourceId={staleResource.id}
+          tab="index"
+        />,
+      );
+
+      expect(await screen.findByTestId("index-task-status-unavailable")).toHaveTextContent("false");
+      expect(listBuildTaskPageMock).toHaveBeenCalledWith(
+        { direction: "desc", limit: 1, resourceId: staleResource.id, sort: "create_time" },
+        { skipErrorToast: true },
+      );
+      expect(onTabChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a derived view out of index tasks, including a direct index tab link", async () => {
+    getCatalogResourceMock.mockResolvedValue({
+      ...staleResource,
+      category: "logical_view",
+      logicalType: "derived",
+    });
     const onTabChange = vi.fn();
 
     render(
@@ -1027,6 +1061,59 @@ describe("ResourceWorkspaceScene", () => {
     expect(messageSuccessMock).toHaveBeenCalledWith(
       "dataCatalog.resourceWorkspace.discoveryQueued",
     );
+  });
+
+  it.each([false, true])("shows a stale index after rescan (retry: %s)", async (retry) => {
+    const resource: CatalogResource = {
+      ...staleResource,
+      localIndexStatus: "available",
+      lastDiscoverTime: 10,
+    };
+    getCatalogResourceMock.mockResolvedValue(resource);
+    discoverCatalogResourceMock.mockResolvedValue({ id: "discover-1" });
+    render(
+      <ResourceWorkspaceScene
+        indexView="config"
+        onIndexViewChange={vi.fn()}
+        onTabChange={vi.fn()}
+        resourceId={resource.id}
+        tab="detail"
+      />,
+    );
+    fireEvent.click(await screen.findByText("dataCatalog.resourceWorkspace.refreshMetadata"));
+    const discovery = modalConfirmMock.mock.calls[0]?.[0] as { onOk: () => Promise<void> };
+    vi.useFakeTimers();
+    try {
+      await act(async () => discovery.onOk());
+      expect(
+        screen.queryByText("dataCatalog.resource.localIndexStaleHint"),
+      ).not.toBeInTheDocument();
+      if (retry) {
+        getCatalogResourceMock.mockRejectedValueOnce(
+          new AxiosError("Temporary failure", "ERR_NETWORK"),
+        );
+      }
+      getCatalogResourceMock.mockResolvedValue({
+        ...resource,
+        lastDiscoverTime: 20,
+        localIndexStatus: "stale",
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      if (retry) {
+        expect(
+          screen.queryByText("dataCatalog.resource.localIndexStaleHint"),
+        ).not.toBeInTheDocument();
+        await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      }
+      expect(screen.getByText("dataCatalog.resource.localIndexStaleHint")).toHaveAttribute(
+        "data-alert-type",
+        "warning",
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(getCatalogResourceMock).toHaveBeenCalledTimes(retry ? 3 : 2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

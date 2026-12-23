@@ -52,7 +52,16 @@ describe("resource-index-config", () => {
       [
         { name: "id", type: "string", features: [{ featureType: "keyword" }] },
         { name: "title", type: "string" },
-        { name: "body", type: "string" },
+        {
+          name: "body",
+          type: "string",
+          features: [
+            {
+              config: { dimension: 512, embedding_model: "old-model", space_type: "l2" },
+              featureType: "vector",
+            },
+          ],
+        },
         { name: "note", type: "string" },
       ],
       {
@@ -98,7 +107,7 @@ describe("resource-index-config", () => {
         featureType: "vector",
         isDefault: true,
         isNative: true,
-        config: { embedding_model: "embed-default" },
+        config: { embedding_model: "embed-default", space_type: "l2" },
       },
     ]);
     expect(result.schema.find((f) => f.name === "note")?.features).toEqual([
@@ -272,6 +281,24 @@ describe("resource-index-config", () => {
       fulltextFields: ["title", "body"],
       fulltextAnalyzer: "standard",
     });
+  });
+
+  it("keeps explicit field models when editing a resource without a saved default", () => {
+    const vector = { featureType: "vector" as const, config: { embedding_model: "model-1" } };
+    const resource = {
+      schema: [
+        { name: "title", type: "string", features: [vector] },
+        { name: "description", type: "string", features: [vector] },
+      ],
+    };
+    const values = indexFormValuesFromResource(resource, { inferEmbeddingModel: false });
+    const result = applyIndexFormToSchema(resource.schema, values);
+
+    expect(result.indexConfig.defaultEmbeddingModel).toBeUndefined();
+    for (const { features } of result.schema) {
+      const embedding = features?.find((feature) => feature.featureType === "vector");
+      expect(embedding?.config).toEqual(vector.config);
+    }
   });
 
   it("adds the default keyword and full-text features implied by field types", () => {

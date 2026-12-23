@@ -20,7 +20,12 @@ import { findMockCatalog } from "@/shared/catalog/catalog-mock";
 import { hasCatalogOperation } from "@/shared/catalog/catalog-operations";
 import {
   apiResourceChanges,
+  apiResourceDefinitionForSchema,
+  apiResourceFieldNameChanges,
+  apiResourceFilterForSchema,
+  apiResourceSchemaForSave,
   apiResourcePagingRule,
+  apiResourceStatusResponse,
   apiResourceSupportsTotal,
   validateApiResourceInput,
 } from "../lib/api-resource";
@@ -33,12 +38,22 @@ import type {
   ApiResourceValidation,
 } from "../types/api-resource";
 import { hasCatalogResourceOperation } from "../utils/resource-operations";
+import { isLocalIndexReadable } from "../lib/index-state";
 import {
-  apiResourceMockSummary,
-  mockApiOrderRows,
-  mockApiResourceFixtures,
-} from "./api-resource-mock-data";
-import { emitMockChange, mockApiDefinitions, mockResources, mockSlug } from "./mock-db";
+  assertMockFilterSupported,
+  mapIndexConfigToBackend,
+  mapResource,
+  mapSchemaFieldUpdateToBackend,
+  mockFilterMatches,
+} from "./resource.service";
+import { mockApiOrderRows, mockApiResourceFixtures } from "./api-resource-mock-data";
+import {
+  emitMockChange,
+  mockApiDefinitions,
+  mockApiIndexes,
+  mockResources,
+  mockSlug,
+} from "./mock-db";
 
 /** Use the wire transform to preserve BigNumber literals when copying editable definitions. */
 function copyDefinition<T>(value: T): T {
@@ -65,6 +80,19 @@ function privateResource(id: string): ApiResource {
     source_identifier: summary.sourceIdentifier,
     enabled: summary.enabled === true,
     status: summary.status ?? "active",
+    local_status: summary.localIndexStatus,
+    index_name: summary.localIndexName,
+    index_config: mapIndexConfigToBackend(summary.indexConfig),
+    ...(summary.indexConfig
+      ? {
+          schema_definition: definition.schema_definition.map((field) => {
+            const configured = summary.schema.find(({ name }) => name === field.name);
+            return configured
+              ? { ...field, features: mapSchemaFieldUpdateToBackend(configured, "api").features }
+              : field;
+          }),
+        }
+      : {}),
     tags: summary.tags ?? [],
     operations: filterMockOperations(summary.operations ?? []),
     update_time: summary.expectedUpdateTime,
@@ -184,12 +212,40 @@ export function saveMockApiResource(
     api_effect_type: "read",
     operations: current?.operations ?? ["view_detail", "query_data", "modify", "delete"],
     status: current?.status ?? "active",
+    index_config: current?.index_config,
+    index_name: current?.index_name,
+    local_status:
+      changes.requiresValidation && isLocalIndexReadable(current?.local_status)
+        ? "stale"
+        : current?.local_status,
     update_time: Math.max(Date.now(), (current?.update_time ?? 0) + 1),
   };
-  const invalid = validateApiResourceInput(candidate, changes);
+  const invalid = validateApiResourceInput(candidate, changes, current);
   if (invalid) throwMockRequestError(400, "VegaBackend.Resource.DefinitionInvalid", invalid);
+  if (changes.schema) {
+    const fields = apiResourceSchemaForSave(candidate.schema_definition, current);
+    const usedNames = new Set([
+      ...fields.map((field) => field.name),
+      ...(current?.schema_definition.map((field) => field.name) ?? []),
+    ]);
+    candidate.schema_definition = fields.map((field) => {
+      if (field.name !== "_id" && field.name !== "_score") return field;
+      const base = `field${field.name}`;
+      let name = base;
+      for (let suffix = 2; usedNames.has(name); suffix++) name = `${base}_${suffix}`;
+      usedNames.add(name);
+      return { ...field, name };
+    });
+  }
+  const renamed = apiResourceFieldNameChanges(input.schema_definition, candidate.schema_definition);
+  if (changes.definition) {
+    candidate.api_definition = apiResourceDefinitionForSchema(candidate.api_definition, renamed);
+  }
   if (changes.requiresValidation && (validation?.filter_condition || validation?.paging)) {
-    executeMockApiRequest(candidate, validation);
+    executeMockApiRequest(candidate, {
+      ...validation,
+      filter_condition: apiResourceFilterForSchema(validation.filter_condition, renamed),
+    });
   }
   if (
     mockResources.some(
@@ -205,7 +261,7 @@ export function saveMockApiResource(
       "VegaBackend.Resource.AlreadyExists",
       "Resource name or source identifier already exists in this Catalog.",
     );
-  const summary = apiResourceMockSummary(candidate);
+  const summary = mapResource(candidate);
   const index = mockResources.findIndex((resource) => resource.id === candidate.id);
   if (index < 0) mockResources.unshift(summary);
   else mockResources[index] = summary;
@@ -260,6 +316,69 @@ function mockOrderFilters(resource: MockInvocation, condition: Record<string, un
   return [...values];
 }
 
+function mockApiFixture(definition: ApiResourceInput["api_definition"]) {
+  const path = objectValue(definition.request).path;
+  return mockApiResourceFixtures.find(
+    (resource) => objectValue(resource.api_definition.request).path === path,
+  );
+}
+
+function declaresArrayAtPath(schema: unknown, path: string[]): boolean {
+  const node = objectValue(schema);
+  const [member, ...rest] = path;
+  const declared =
+    member === undefined
+      ? node.type === "array"
+      : declaresArrayAtPath(objectValue(node.properties)[member], rest);
+  return (
+    declared ||
+    (Array.isArray(node.allOf) &&
+      node.allOf.some((branch: unknown) => declaresArrayAtPath(branch, path)))
+  );
+}
+
+export function validateMockApiFullBuild(id: string) {
+  const { api_definition: definition } = privateResource(id);
+  const fixture = mockApiFixture(definition);
+  const response = apiResourceStatusResponse(
+    objectValue(objectValue(definition.response).statuses),
+    200,
+  );
+  const fixtureResponse = apiResourceStatusResponse(
+    objectValue(objectValue(fixture?.api_definition.response).statuses),
+    200,
+  );
+  const path = response.result_rows;
+  if (typeof path === "string" && path === fixtureResponse.result_rows) {
+    const members = path === "" ? [] : path.split(".");
+    if (
+      declaresArrayAtPath(response.schema, members) &&
+      declaresArrayAtPath(fixtureResponse.schema, members)
+    )
+      return;
+  }
+  throwMockRequestError(
+    400,
+    "VegaBackend.Resource.InvalidParameter",
+    "HTTP API full scan requires result_rows to identify an array in the response schema.",
+  );
+}
+
+export function buildMockApiIndex(id: string, primaryKeyFields: string[]): ApiResourceResult {
+  const index = executeMockApiRequest(privateResource(id), {}, true);
+  const seen = new Set<string>();
+  for (const row of index.entries) {
+    const values = primaryKeyFields.map((field) => row[field]);
+    if (values.some((value) => value == null)) {
+      throw new Error("A full build row is missing a primary key value.");
+    }
+    const key = transformNumberLiteralJSONRequest(values);
+    if (seen.has(key)) throw new Error("A full build returned duplicate primary key values.");
+    seen.add(key);
+  }
+  return index;
+}
+
 /** Fixed demonstration data, never an HTTP/template interpreter or a live-call fallback. */
 export function queryMockApiResource(
   id: string,
@@ -269,6 +388,32 @@ export function queryMockApiResource(
   signal?.throwIfAborted();
   const resource = privateResource(id);
   requireQueryable(resource);
+  if (
+    !query.ignore_local_index &&
+    resource.index_name &&
+    isLocalIndexReadable(resource.local_status)
+  ) {
+    assertMockFilterSupported(query.filter_condition);
+    const indexed = mockApiIndexes.get(id);
+    if (!indexed) {
+      throwMockRequestError(
+        409,
+        "VegaBackend.Resource.NotQueryable",
+        "The published mock index is unavailable.",
+      );
+    }
+    const schema = mapResource(resource).schema;
+    const rows = indexed.entries.filter((row) =>
+      mockFilterMatches(query.filter_condition, row, schema, true),
+    );
+    const offset = query.paging?.offset ?? 0;
+    const limit = query.paging?.limit ?? rows.length;
+    return {
+      ...indexed,
+      entries: structuredClone(rows.slice(offset, offset + limit)),
+      ...(query.need_total ? { total_count: rows.length } : {}),
+    };
+  }
   return executeMockApiRequest(resource, query);
 }
 
@@ -295,10 +440,7 @@ export function previewMockApiResource(
       "The demonstration resource cannot be previewed under this Catalog.",
     );
   const api_definition = definition ?? current?.api_definition ?? {};
-  const path = objectValue(api_definition.request).path;
-  const fixture = mockApiResourceFixtures.find(
-    (resource) => objectValue(resource.api_definition.request).path === path,
-  );
+  const fixture = mockApiFixture(api_definition);
   if (!fixture)
     throwMockRequestError(
       400,
@@ -351,6 +493,7 @@ export function previewMockApiResource(
 function executeMockApiRequest(
   resource: MockInvocation,
   query: ApiResourceQuery,
+  localIndex = false,
 ): ApiResourceResult {
   const request = objectValue(resource.api_definition.request);
   if (query.need_total && !apiResourceSupportsTotal(resource.api_definition))
@@ -359,7 +502,7 @@ function executeMockApiRequest(
       "VegaBackend.Resource.InvalidPaging",
       "Totals require paging and a total path for every successful API response.",
     );
-  const rule = apiResourcePagingRule(resource.api_definition);
+  const rule = localIndex ? undefined : apiResourcePagingRule(resource.api_definition);
   const offset = query.paging?.offset ?? 0;
   const requestedLimit = query.paging?.limit ?? 0;
   if (!rule && (offset !== 0 || requestedLimit !== 0)) {
@@ -432,7 +575,7 @@ function executeMockApiRequest(
   );
   return {
     entries,
-    query_source: "mock",
+    query_source: localIndex ? "local_index" : "source",
     is_approximate: false,
     ...(query.need_total ? { total_count: rows.length } : {}),
     paging: { next_cursor: null, expires_at_sec: null },

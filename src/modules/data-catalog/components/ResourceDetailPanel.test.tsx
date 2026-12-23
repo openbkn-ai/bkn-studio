@@ -169,6 +169,37 @@ describe("ResourceDetailPanel", () => {
     expect(input).not.toHaveProperty("schema");
   });
 
+  it.each(["_legacy", "id"])(
+    "updates only the Dataset description with the saved field %s",
+    async (fieldName) => {
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{
+              ...resource,
+              category: "dataset",
+              schema: [{ ...resource.schema[0], name: fieldName, originalName: fieldName }],
+            }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.editFields" }));
+      fireEvent.change(screen.getByLabelText("dataCatalog.resource.description"), {
+        target: { value: "Updated description" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+
+      expect(updateCatalogResourceMock).toHaveBeenCalledOnce();
+      const input: unknown = updateCatalogResourceMock.mock.calls[0]?.[1];
+      expect(input).toMatchObject({ description: "Updated description" });
+      expect(input).not.toHaveProperty("schema");
+      await waitFor(() => expect(messageMock.success).toHaveBeenCalledWith("common.success"));
+    },
+  );
+
   it("edits and saves only the filtering switch while keeping the field in the schema", async () => {
     render(
       <MemoryRouter>
@@ -198,6 +229,193 @@ describe("ResourceDetailPanel", () => {
       tags: ["orders"],
     });
   });
+
+  it.each([
+    { category: "table", editLabel: "editSchemaFields" },
+    { category: "index", editLabel: "editFields" },
+  ] as const)(
+    "keeps the published $category field name and feature references",
+    async ({ category, editLabel }) => {
+      const schema: CatalogResource["schema"] = [
+        { name: "historical-alias", originalName: "source_id", type: "string", filterable: true },
+        {
+          name: "label",
+          originalName: "label_src",
+          type: "text",
+          filterable: false,
+          features: [{ featureType: "keyword", refProperty: "historical-alias" }],
+        },
+      ];
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{ ...resource, category, schema, localIndexStatus: "available" }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: `dataCatalog.resource.${editLabel}` }));
+      expect(
+        screen.queryByRole("textbox", { name: "dataCatalog.resource.fieldNameLabel" }),
+      ).toBeNull();
+      expect(screen.getByText("historical-alias")).toBeVisible();
+      fireEvent.click(
+        screen.getAllByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" })[0],
+      );
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      expect(updateCatalogResourceMock.mock.calls[0]?.[1]).toMatchObject({
+        schema: [
+          { name: "historical-alias", originalName: "source_id", filterable: false },
+          { ...schema[1] },
+        ],
+      });
+    },
+  );
+
+  it.each(["_id", "_score"])("requires rediscovery when a saved field name is %s", (fieldName) => {
+    render(
+      <MemoryRouter>
+        <ResourceDetailPanel
+          active
+          canEdit
+          catalog={null}
+          resource={{ ...resource, schema: [{ ...resource.schema[0], name: fieldName }] }}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.editSchemaFields" }));
+    fireEvent.click(
+      screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(messageMock.error).toHaveBeenCalledWith("dataCatalog.resource.fieldNameReserved");
+    expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { category: "table", editLabel: "editSchemaFields", originalName: undefined },
+    { category: "index", editLabel: "editFields", originalName: "" },
+  ] as const)(
+    "requires rediscovery before editing $category fields without a source binding",
+    ({ category, editLabel, originalName }) => {
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{
+              ...resource,
+              category,
+              schema: [{ ...resource.schema[0], name: "raw.path", originalName }],
+            }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: `dataCatalog.resource.${editLabel}` }));
+      fireEvent.click(
+        screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+      expect(messageMock.error).toHaveBeenCalledWith("dataCatalog.resource.fieldBindingMissing");
+      expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { name: "raw.legacy-path", originalName: undefined },
+    { name: "raw.legacy-path", originalName: "" },
+    { name: "raw.legacy-path", originalName: "raw.legacy-path" },
+    {
+      name: "raw.legacy-path",
+      originalName: "other.path",
+      error: "datasetFieldBindingMismatch",
+    },
+    { name: "raw.path", originalName: "raw.path" },
+    { name: "raw.path", originalName: "other.path", error: "datasetFieldBindingMismatch" },
+    { name: "_vector", originalName: "_vector", builtIn: true },
+    { name: "_vector", originalName: "_vector", builtIn: false, error: "invalidDatasetFieldName" },
+  ])(
+    "validates Dataset field $name with original name $originalName (built-in: $builtIn)",
+    async ({ name, originalName, builtIn, error }) => {
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{
+              ...resource,
+              category: "dataset",
+              builtIn,
+              schema: [
+                {
+                  ...resource.schema[0],
+                  name,
+                  originalName,
+                  type: name === "_vector" ? "vector" : "string",
+                },
+              ],
+            }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.editFields" }));
+      fireEvent.click(
+        screen.getByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+
+      if (error) {
+        expect(messageMock.error).toHaveBeenCalledWith(`dataCatalog.resource.${error}`);
+        expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+        expect(updateCatalogResourceMock.mock.calls[0]?.[1]).toMatchObject({
+          schema: [{ name, filterable: false }],
+        });
+      }
+    },
+  );
+
+  it.each(["string", "json"])(
+    "allows editing a previously stored %s parent and child path",
+    async (type) => {
+      render(
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            resource={{
+              ...resource,
+              category: "dataset",
+              schema: [
+                { name: "profile", type, filterable: false },
+                { name: "profile.city", type: "string", filterable: true },
+              ],
+            }}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.resource.editFields" }));
+      fireEvent.click(
+        screen.getAllByRole("switch", { name: "dataCatalog.resource.fieldFilterableLabel" })[1],
+      );
+      fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      expect(updateCatalogResourceMock.mock.calls[0]?.[1]).toMatchObject({
+        schema: [
+          { name: "profile", filterable: false },
+          { name: "profile.city", filterable: false },
+        ],
+      });
+    },
+  );
 
   it.each(["binary", "other", "json", "point", "shape", "ip", "future_type"])(
     "disables enabling %s fields and explains the restriction",
@@ -328,6 +546,70 @@ describe("ResourceDetailPanel", () => {
     expect(await screen.findByText("Orders")).toBeTruthy();
     expect(getCatalogResourceMock).not.toHaveBeenCalled();
   });
+
+  it.each(["before save", "during save"])(
+    "keeps the field draft when a resource refresh arrives %s",
+    async (when) => {
+      const current = { ...resource, expectedUpdateTime: 100 };
+      const latest = {
+        ...current,
+        schema: [{ ...current.schema[0], displayName: "Updated order ID" }],
+        expectedUpdateTime: 200,
+      };
+      const onResourceRefreshed = vi.fn();
+      const panel = (value: CatalogResource) => (
+        <MemoryRouter>
+          <ResourceDetailPanel
+            active
+            canEdit
+            catalog={null}
+            onResourceRefreshed={onResourceRefreshed}
+            resource={value}
+          />
+        </MemoryRouter>
+      );
+      const { rerender } = render(panel(current));
+      fireEvent.click(
+        screen.getByRole("button", { name: "dataCatalog.resource.editSchemaFields" }),
+      );
+      fireEvent.click(screen.getByRole("switch"));
+      const save = screen.getByRole("button", { name: "common.save" });
+      const cancel = screen.getByRole("button", { name: "common.cancel" });
+
+      if (when === "during save") {
+        updateCatalogResourceMock.mockRejectedValueOnce({
+          isAxiosError: true,
+          response: { status: 409 },
+        });
+        fireEvent.click(save);
+      }
+      rerender(panel(latest));
+
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("dataCatalog.resource.updatedWhileEditing")).toBeVisible();
+      if (when === "before save") {
+        expect(save).toBeDisabled();
+        fireEvent.click(save);
+        expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(cancel).toBeEnabled());
+        expect(messageMock.error).toHaveBeenCalled();
+        expect(updateCatalogResourceMock).toHaveBeenCalledWith(
+          current.id,
+          expect.objectContaining({
+            expectedUpdateTime: current.expectedUpdateTime,
+            schema: [expect.objectContaining({ filterable: false })],
+          }),
+        );
+        expect(getCatalogResourceMock).not.toHaveBeenCalled();
+        expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+        expect(save).toBeDisabled();
+      }
+      fireEvent.click(cancel);
+      expect(await screen.findByText("Updated order ID")).toBeVisible();
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    },
+  );
 
   it("does not place the tag space inside a paragraph", async () => {
     render(
@@ -892,11 +1174,13 @@ describe("ResourceDetailPanel", () => {
     expect(screen.getByText("dataCatalog.discoverStatuses.updated")).toBeTruthy();
   });
 
-  it("refreshes the resource version after an update conflict", async () => {
-    const latestResource = {
+  it("keeps the draft when the conflict readback is first to see the rescan", async () => {
+    const latestResource: CatalogResource = {
       ...resource,
       description: "server description",
       expectedUpdateTime: 200,
+      lastDiscoverTime: 20,
+      localIndexStatus: "stale",
     };
     const onResourceRefreshed = vi.fn();
     updateCatalogResourceMock.mockRejectedValue({
@@ -912,7 +1196,12 @@ describe("ResourceDetailPanel", () => {
           canEdit
           catalog={null}
           onResourceRefreshed={onResourceRefreshed}
-          resource={{ ...resource, expectedUpdateTime: 100 }}
+          resource={{
+            ...resource,
+            expectedUpdateTime: 100,
+            lastDiscoverTime: 10,
+            localIndexStatus: "available",
+          }}
         />
       </MemoryRouter>,
     );
@@ -925,12 +1214,22 @@ describe("ResourceDetailPanel", () => {
     fireEvent.change(descriptionInput, {
       target: { value: "local description" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    const save = screen.getByRole("button", { name: "common.save" });
+    fireEvent.click(save);
 
     await waitFor(() => {
       expect(onResourceRefreshed).toHaveBeenCalledWith(latestResource);
     });
     expect(getCatalogResourceMock).toHaveBeenCalledWith(resource.id);
+    expect(updateCatalogResourceMock).toHaveBeenCalledWith(
+      resource.id,
+      expect.objectContaining({ expectedUpdateTime: 100, description: "local description" }),
+    );
+    expect(screen.getByDisplayValue("local description")).toBeVisible();
+    expect(screen.getByText("dataCatalog.resource.updatedWhileEditing")).toBeVisible();
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
     expect(await screen.findByText("server description")).toBeTruthy();
   });
 

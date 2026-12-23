@@ -24,11 +24,11 @@ export type ResourceIndexFormValues = {
   fieldEmbeddingModelGroups?: Record<string, ResourceFeatureDraftInput[]>;
   /** Per-field keyword feature list; value is ignore_above. */
   fieldKeywordGroups?: Record<string, ResourceFeatureDraftInput[]>;
-  /** Per-field analyzer override; empty = inherit resource default. */
+  /** Per-field analyzer override; empty = use the resource or index default. */
   fieldFulltextAnalyzers: Record<string, string>;
-  /** Per-field fulltext feature list; empty value = inherit resource default. */
+  /** Per-field fulltext feature list; empty value = use the resource or index default. */
   fieldFulltextAnalyzerGroups?: Record<string, ResourceFeatureDraftInput[]>;
-  /** Resource-level default analyzer (required when fulltextFields non-empty). */
+  /** Optional resource-level default analyzer. */
   fulltextAnalyzer?: string;
   fulltextFields: string[];
 };
@@ -43,7 +43,10 @@ export type ResourceFeatureDraft = {
 export type ResourceFeatureDraftInput = ResourceFeatureDraft | string;
 
 /** Reports whether persisted features satisfy the backend build contract. */
-export function hasPersistedBuildFeatures(resource: { schema: ResourceSchemaField[] }): boolean {
+export function hasPersistedBuildFeatures(
+  resource: { schema: ResourceSchemaField[] },
+  requireSearchFeature = true,
+): boolean {
   let hasIndexFeature = false;
   for (const field of resource.schema) {
     const features = field.features ?? [];
@@ -58,15 +61,20 @@ export function hasPersistedBuildFeatures(resource: { schema: ResourceSchemaFiel
       continue;
     }
     const keyword = features.find((feature) => feature.featureType === "keyword");
-    const ignoreAbove = Number(keyword?.config?.ignore_above);
-    if (!keyword || !Number.isSafeInteger(ignoreAbove) || ignoreAbove < 1 || ignoreAbove > 8191) {
+    const ignoreAbove = keyword?.config?.ignore_above;
+    if (
+      typeof ignoreAbove !== "number" ||
+      !Number.isSafeInteger(ignoreAbove) ||
+      ignoreAbove < 1 ||
+      ignoreAbove > 8191
+    ) {
       return false;
     }
     if (fieldType === "text" && !features.some((feature) => feature.featureType === "fulltext")) {
       return false;
     }
   }
-  return hasIndexFeature;
+  return hasIndexFeature || !requireSearchFeature;
 }
 
 function readStringConfig(config: Record<string, unknown> | undefined, key: string): string {
@@ -126,17 +134,20 @@ function normalizeDefaultFeature(
 export function applyIndexFormToSchema(
   schema: ResourceSchemaField[],
   values: ResourceIndexFormValues,
+  { materializeDefaultFulltextAnalyzer = true } = {},
 ): { indexConfig: ResourceIndexConfig; schema: ResourceSchemaField[] } {
   const embeddingSet = new Set(values.embeddingFields);
   const fulltextSet = new Set(values.fulltextFields);
   const managesKeyword = values.fieldKeywordGroups !== undefined;
   const defaultKeywordIgnoreAbove = values.defaultKeywordIgnoreAbove ?? 256;
   const defaultAnalyzer = values.fulltextAnalyzer?.trim() ?? "";
+  const defaultFieldAnalyzer = materializeDefaultFulltextAnalyzer ? defaultAnalyzer : "";
   const defaultModel = values.embeddingModel.trim();
 
   const nextSchema = schema.map((field) => {
     const managesTextFeatures = ["string", "text"].includes(field.type.trim().toLowerCase());
-    const kept = (field.features ?? []).filter(
+    const savedFeatures = field.features ?? [];
+    const kept = savedFeatures.filter(
       (feature) =>
         !managesTextFeatures ||
         ((feature.featureType !== "vector" || Boolean(feature.refProperty)) &&
@@ -146,6 +157,7 @@ export function applyIndexFormToSchema(
     const features: ResourceFieldFeature[] = [...kept];
 
     if (managesTextFeatures && managesKeyword) {
+      const savedKeyword = savedFeatures.find((feature) => feature.featureType === "keyword");
       for (const [index, item] of normalizeDefaultFeature(
         values.fieldKeywordGroups?.[field.name] ?? [],
         "keyword",
@@ -161,17 +173,24 @@ export function applyIndexFormToSchema(
           featureType: "keyword",
           ...(item.description?.trim() ? { description: item.description.trim() } : {}),
           isDefault: item.isDefault,
-          config: { ignore_above: ignoreAbove },
+          config: { ...savedKeyword?.config, ignore_above: ignoreAbove },
         });
       }
     }
 
     if (managesTextFeatures && fulltextSet.has(field.name)) {
+      const savedFulltext = savedFeatures.find((feature) => feature.featureType === "fulltext");
       const analyzers = values.fieldFulltextAnalyzerGroups?.[field.name] ?? [
         values.fieldFulltextAnalyzers[field.name] ?? "",
       ];
       for (const [index, item] of normalizeDefaultFeature(analyzers, "fulltext").entries()) {
-        const analyzer = item.value?.trim() || defaultAnalyzer;
+        const analyzer = item.value?.trim() || defaultFieldAnalyzer;
+        const config = { ...savedFulltext?.config };
+        if (analyzer) {
+          config.analyzer = analyzer;
+        } else {
+          delete config.analyzer;
+        }
         const name = item.name?.trim() || featureName("fulltext", index);
         features.push({
           name,
@@ -180,17 +199,28 @@ export function applyIndexFormToSchema(
           ...(item.description?.trim() ? { description: item.description.trim() } : {}),
           isDefault: item.isDefault,
           isNative: true,
-          config: analyzer ? { analyzer } : undefined,
+          config: Object.keys(config).length > 0 ? config : undefined,
         });
       }
     }
 
     if (managesTextFeatures && embeddingSet.has(field.name)) {
+      const savedVector = savedFeatures.find(
+        (feature) => feature.featureType === "vector" && !feature.refProperty,
+      );
       const models = values.fieldEmbeddingModelGroups?.[field.name] ?? [
         values.fieldEmbeddingModels[field.name] ?? "",
       ];
       for (const [index, item] of normalizeDefaultFeature(models, "vector").entries()) {
         const embeddingModel = item.value?.trim() || defaultModel;
+        const config = { ...savedVector?.config };
+        // Vega resolves the dimension from the selected model on save.
+        delete config.dimension;
+        if (embeddingModel) {
+          config.embedding_model = embeddingModel;
+        } else {
+          delete config.embedding_model;
+        }
         const name = item.name?.trim() || featureName("vector", index);
         features.push({
           name,
@@ -199,7 +229,7 @@ export function applyIndexFormToSchema(
           ...(item.description?.trim() ? { description: item.description.trim() } : {}),
           isDefault: item.isDefault,
           isNative: true,
-          config: embeddingModel ? { embedding_model: embeddingModel } : undefined,
+          config: Object.keys(config).length > 0 ? config : undefined,
         });
       }
     }
@@ -223,10 +253,10 @@ export function applyIndexFormToSchema(
 }
 
 /** Derive flat field lists from resource schema features for form/display. */
-export function indexFormValuesFromResource(resource: {
-  indexConfig?: ResourceIndexConfig;
-  schema: ResourceSchemaField[];
-}): ResourceIndexFormValues {
+export function indexFormValuesFromResource(
+  resource: { indexConfig?: ResourceIndexConfig; schema: ResourceSchemaField[] },
+  { inferEmbeddingModel = true, inferFulltextAnalyzer = true } = {},
+): ResourceIndexFormValues {
   const embeddingFields: string[] = [];
   const fulltextFields: string[] = [];
   const fieldEmbeddingModels: Record<string, string> = {};
@@ -270,11 +300,11 @@ export function indexFormValuesFromResource(resource: {
             value: model && model !== embeddingModel ? model : "",
           },
         ];
-        if (model) {
-          if (embeddingModel && model !== embeddingModel) {
-            fieldEmbeddingModels[field.name] = model;
-          } else if (!embeddingModel) {
+        if (model && model !== embeddingModel) {
+          if (inferEmbeddingModel && !embeddingModel) {
             embeddingModel = model;
+          } else {
+            fieldEmbeddingModels[field.name] = model;
           }
         }
       }
@@ -283,20 +313,21 @@ export function indexFormValuesFromResource(resource: {
           fulltextFields.push(field.name);
         }
         const analyzer = readStringConfig(feature.config, "analyzer");
+        const override = !inferFulltextAnalyzer || analyzer !== fulltextAnalyzer ? analyzer : "";
         fieldFulltextAnalyzerGroups[field.name] = [
           ...(fieldFulltextAnalyzerGroups[field.name] ?? []),
           {
             description: feature.description,
             isDefault: feature.isDefault,
             name: feature.name,
-            value: analyzer && analyzer !== fulltextAnalyzer ? analyzer : "",
+            value: override,
           },
         ];
-        if (analyzer) {
-          if (fulltextAnalyzer && analyzer !== fulltextAnalyzer) {
-            fieldFulltextAnalyzers[field.name] = analyzer;
-          } else if (!fulltextAnalyzer) {
-            fulltextAnalyzer = analyzer;
+        if (override) {
+          if (inferFulltextAnalyzer && !fulltextAnalyzer) {
+            fulltextAnalyzer = override;
+          } else {
+            fieldFulltextAnalyzers[field.name] = override;
           }
         }
       }

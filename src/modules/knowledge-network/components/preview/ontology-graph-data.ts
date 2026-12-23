@@ -21,6 +21,12 @@ import type {
 } from "@/modules/knowledge-network/types/knowledge-network";
 import { isDeprecated } from "@/modules/knowledge-network/utils/definition-declarations";
 import {
+  PATH_ENDPOINT_RADIUS,
+  PATH_NODE_FONT,
+  PATH_NODE_RADIUS,
+  PATH_RELATION_FONT,
+} from "@/modules/knowledge-network/utils/business-path-layout";
+import {
   GROUP_HULL_PAD,
   HUB_RADIUS,
   NODE_RADIUS,
@@ -140,6 +146,7 @@ export type OntologyStructureInput = {
   tokens: GraphTokens;
   /** Label of the box around object types in no concept group. */
   ungroupedLabel: string;
+  pathPresentation?: "flow" | "context";
 };
 
 /**
@@ -148,7 +155,8 @@ export type OntologyStructureInput = {
  * the canvas IDs; layout, selection and the model keep their original IDs.
  */
 export function buildOntologyStructure(input: OntologyStructureInput): Required<GraphData> {
-  const { graph, layout, renderMode, groupOf, groupNames, tokens } = input;
+  const { graph, layout, renderMode, groupOf, groupNames, tokens, pathPresentation } = input;
+  const flow = pathPresentation === "flow";
   const grouped = renderMode === "group" && groupOf !== undefined && groupOf.size > 0;
   const clusters = grouped
     ? conceptGroupClusters(
@@ -199,6 +207,18 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
         labelFontSize: hub ? HUB_NAME_FONT : NAME_FONT,
         labelFontWeight: hub ? 600 : 500,
         cursor: "grab",
+        ...(flow
+          ? {
+              size: (node.marked ? PATH_ENDPOINT_RADIUS : PATH_NODE_RADIUS) * 2,
+              lineWidth: 1.5,
+              halo: Boolean(node.marked),
+              haloLineWidth: 6,
+              haloStrokeOpacity: 0.18,
+              labelOffsetY: 7,
+              labelFontSize: PATH_NODE_FONT,
+              labelFontWeight: node.marked ? 600 : 500,
+            }
+          : {}),
       },
     };
   });
@@ -235,6 +255,18 @@ export function buildOntologyStructure(input: OntologyStructureInput): Required<
         // does not know about.
         labelOffsetX: 0,
         labelOffsetY: 0,
+        ...(pathPresentation && !faint
+          ? {
+              stroke: tokens.primary,
+              lineWidth: 1.8,
+              endArrowSize: 8,
+              labelFontSize: PATH_RELATION_FONT,
+              labelPadding: [3, 7],
+              labelBackgroundFill: tokens.surface,
+              labelBackgroundStroke: tokens.primaryBorder,
+              labelBackgroundRadius: 6,
+            }
+          : {}),
       },
     };
   });
@@ -278,6 +310,8 @@ export type OntologyDecorationInput = {
   selectedId: string | null;
   selectedEdgeId?: string;
   selectedNodeIds?: ReadonlySet<string>;
+  fullNodeNames?: boolean;
+  pathPresentation?: "flow" | "context";
   selectedEdgeIds?: ReadonlySet<string>;
   indexedIds: Set<string>;
   /** The colour of a marked type's dot; the theme's primary colour when not given. */
@@ -381,7 +415,8 @@ class Occupancy {
  * relations a type has; each relation name follows, the selection's first. A name whose box would
  * cover a name already placed is left out, so important ones stay when the view zooms out.
  * Explicitly enabling relation names shows all of them. In the selection-only view, relation
- * names also keep off other types' dots. Without positions every eligible name is drawn.
+ * names also keep off other types' dots. Path exploration hides every relation name when
+ * the label switch is off. Without positions every eligible name is drawn.
  */
 export function buildOntologyDecorations(input: OntologyDecorationInput): OntologyDecorations {
   const { graph, selectedId, indexedIds, positions } = input;
@@ -393,7 +428,16 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
     });
   }
   const degree = drawnDegree(graph);
-  const radiusOf = (id: string) => drawnRadius(degree.get(id) ?? 0, id === input.hubId);
+  const flow = input.pathPresentation === "flow";
+  const markedIds = flow
+    ? new Set(graph.nodes.filter((node) => node.marked).map((node) => node.id))
+    : undefined;
+  const radiusOf = (id: string) =>
+    flow
+      ? markedIds?.has(id)
+        ? PATH_ENDPOINT_RADIUS
+        : PATH_NODE_RADIUS
+      : drawnRadius(degree.get(id) ?? 0, id === input.hubId);
   const scale = labelScale(input.zoom);
   const names = new Occupancy(80 * scale);
   // Relation names keep off other types' dots too. Type names do not: the best-connected types sit
@@ -424,15 +468,19 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
         (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0),
     )
     .forEach((node) => {
-      const text = truncate(node.name, NAME_CHARS);
+      const text =
+        input.fullNodeNames || (input.pathPresentation === "context" && !node.faded)
+          ? node.name
+          : truncate(node.name, NAME_CHARS);
       const at = positions?.get(node.id);
       if (!at) {
         nodeNames.set(node.id, text);
         return;
       }
-      const font = (node.id === input.hubId ? HUB_NAME_FONT : NAME_FONT) * scale;
+      const font =
+        (flow ? PATH_NODE_FONT : node.id === input.hubId ? HUB_NAME_FONT : NAME_FONT) * scale;
       const halfW = textWidth(text, font) / 2 + 2 * scale;
-      const top = at.y + radiusOf(node.id) + NAME_OFFSET;
+      const top = at.y + radiusOf(node.id) + (flow ? 7 : NAME_OFFSET);
       const box = { x0: at.x - halfW, y0: top, x1: at.x + halfW, y1: top + font * 1.3 };
       // The selected type is always named.
       if (node.id !== selectedId && names.covers(box)) return;
@@ -448,7 +496,10 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
     (degree.get(edge.sourceId) ?? 0) + (degree.get(edge.targetId) ?? 0);
   const relationNames = new Map<string, string>();
   graph.edges
-    .filter((edge) => input.edgeLabelsVisible || isActive(edge) || edge.preview)
+    .filter(
+      (edge) =>
+        input.edgeLabelsVisible || (!input.pathPresentation && (isActive(edge) || edge.preview)),
+    )
     .sort(
       (a, b) =>
         Number(Boolean(b.preview)) - Number(Boolean(a.preview)) ||
@@ -463,7 +514,8 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
         relationNames.set(edge.id, text);
         return;
       }
-      const font = RELATION_FONT * scale;
+      const font =
+        (input.pathPresentation && !edge.faded ? PATH_RELATION_FONT : RELATION_FONT) * scale;
       // The drawn box: text, padding and outline, as measured on the canvas.
       const halfW = textWidth(text, font) / 2 + 8 * scale;
       const halfH = font * 1.15;

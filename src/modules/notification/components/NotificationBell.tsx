@@ -25,6 +25,8 @@ export type NotificationBellProps = {
   todoCount: number | null;
   /** Where the todo entry goes. */
   todoPath: string;
+  /** What the todo entry does instead of going to todoPath, such as opening a pane on the page. */
+  onOpenTodo?: () => void;
   /** Changes when the signed-in user changes, to start over. */
   userId?: string | null;
 };
@@ -34,7 +36,12 @@ export type NotificationBellProps = {
  * it opens the panel with the todo entry and the notification list. It shows while either
  * source answers; bkn-notify answering 404 or not JSON stops its polling for the page session.
  */
-export function NotificationBell({ todoCount, todoPath, userId }: NotificationBellProps) {
+export function NotificationBell({
+  onOpenTodo,
+  todoCount,
+  todoPath,
+  userId,
+}: NotificationBellProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [available, setAvailable] = useState(() => !notificationsUnavailable());
@@ -90,6 +97,7 @@ export function NotificationBell({ todoCount, todoPath, userId }: NotificationBe
           notificationsAvailable={available}
           onChanged={readCounts}
           onNavigate={() => setOpen(false)}
+          onOpenTodo={onOpenTodo}
           pollTick={pollTick}
           todoCount={todoCount}
           todoPath={todoPath}

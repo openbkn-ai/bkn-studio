@@ -16,11 +16,15 @@ describe("subscription permission terminology", () => {
   it("describes row filtering and the supported column permission options", () => {
     expect(
       Object.values(subscriptionZhCN.subscription.capabilities.perm_object_level.bullets),
-    ).toEqual(["对象类行过滤", "对象类列过滤：隐藏、仅列名、脱敏", "行列权限变更审计"]);
+    ).toEqual([
+      "对象类行过滤：只见有权的数据",
+      "对象类列过滤：隐藏、仅列名、脱敏",
+      "行列权限变更审计",
+    ]);
     expect(
       Object.values(subscriptionEnUS.subscription.capabilities.perm_object_level.bullets),
     ).toEqual([
-      "Row filtering on object types",
+      "Row filtering on object types: see only permitted data",
       "Column filtering: hide, names only, or mask",
       "Audit of row and column permission changes",
     ]);
@@ -57,6 +61,20 @@ describe("subscription capability copy", () => {
     );
   });
 
+  it("names the glossary in business knowledge and what-ifs in the analysis canvas", () => {
+    const zh = subscriptionZhCN.subscription.capabilities;
+    const en = subscriptionEnUS.subscription.capabilities;
+
+    expect(zh.business_knowledge.description).toContain("术语表");
+    expect(zh.business_knowledge.bullets.b2).toContain("术语表");
+    expect(en.business_knowledge.description).toContain("glossary");
+    expect(en.business_knowledge.bullets.b2).toMatch(/glossary/i);
+    expect(zh.analysis_canvas.description).toContain("沙盘推演");
+    expect(zh.analysis_canvas.bullets.b2).toContain("沙盘推演（Beta）");
+    expect(en.analysis_canvas.description).toContain("what-ifs");
+    expect(en.analysis_canvas.bullets.b2).toContain("What-ifs (Beta)");
+  });
+
   it("lists community sources and examples and describes Execution Factory as a paid capability", () => {
     const cardIds = COMMUNITY_CAPABILITIES.filter((entry) => entry.onCard).map((entry) => entry.id);
     expect(cardIds).toEqual(expect.arrayContaining(["commonSources", "oneClickExperience"]));
@@ -69,17 +87,20 @@ describe("subscription capability copy", () => {
       "Execution Factory",
     );
     expect(subscriptionZhCN.subscription.community.oneClickExperience).toBe(
-      "支持一键体验，动态加载官方样例",
+      "一键加载官方样例，快速体验",
     );
   });
 
   it("lists timeline and evidence chain without execution chain", () => {
     expect(
       Object.values(subscriptionZhCN.subscription.capabilities.business_provenance.bullets),
-    ).toEqual(["时间链", "证据链"]);
+    ).toEqual(["时间链：还原问答与调用经过", "证据链：结论对应业务证据"]);
     expect(
       Object.values(subscriptionEnUS.subscription.capabilities.business_provenance.bullets),
-    ).toEqual(["Timeline", "Evidence chain"]);
+    ).toEqual([
+      "Timeline: replay the questions, answers and calls",
+      "Evidence chain: tie conclusions to business evidence",
+    ]);
   });
 
   it("lists Doris in Professional and SAP HANA in Enterprise without version labels", () => {
@@ -140,14 +161,14 @@ describe("subscription capability copy", () => {
       "Knowledge network drafts and running versions",
     );
     expect(Object.values(subscriptionZhCN.subscription.capabilities.version_mgmt.bullets)).toEqual([
-      "多版本管理",
-      "版本历史，按历史版本查询与执行",
-      "版本比较与回退",
+      "保留完整版本历史",
+      "可按历史版本查询与执行",
+      "比较版本差异，可回退",
     ]);
     expect(Object.values(subscriptionEnUS.subscription.capabilities.version_mgmt.bullets)).toEqual([
-      "Multiple versions",
-      "Version history; query and run on a past version",
-      "Version comparison and rollback",
+      "Full version history",
+      "Query and run on a past version",
+      "Compare versions and roll back",
     ]);
   });
 
@@ -168,7 +189,7 @@ describe("subscription capability copy", () => {
   // 应用工坊整体在企业档,方案推演、模型试算与执行行动仍写在它自己的卖点里,不另起一行。
   it("keeps scenarios, model trials and action execution in the Workshop copy", () => {
     expect(Object.values(subscriptionZhCN.subscription.capabilities.workshop.bullets)).toContain(
-      "方案推演、模型试算与执行行动",
+      "先推演方案、试算模型，再执行行动",
     );
     expect(subscriptionZhCN.subscription.capabilities).not.toHaveProperty("scenario");
     expect(subscriptionEnUS.subscription.capabilities).not.toHaveProperty("scenario");

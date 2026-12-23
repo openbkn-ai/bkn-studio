@@ -71,6 +71,8 @@ export const dataCatalogZhCN = {
       editConfigLink: "去修改",
       launchConfigSummary:
         "主键 {{primaryKey}} · 增量键 {{incremental}} · 向量 {{embedding}} · 全文 {{fulltext}} · 模型 {{model}} · 分词器 {{analyzer}}",
+      launchFullConfigSummary:
+        "主键 {{primaryKey}} · 向量 {{embedding}} · 全文 {{fulltext}} · 模型 {{model}} · 分词器 {{analyzer}}",
       viewConfig: "配置索引",
       viewTasks: "索引任务",
       tasksUnavailableForDataset: "Dataset 资源暂不支持索引任务。",
@@ -393,7 +395,7 @@ export const dataCatalogZhCN = {
       editConfigTitle: "编辑逻辑视图配置",
       configDescription: "填写视图名称，并配置数据来源和输出定义。",
       derivedType: "衍生逻辑视图",
-      derivedTypeDescription: "从一个表或索引映射字段。",
+      derivedTypeDescription: "从一张表、一个索引或一个数据集映射字段。",
       queryType: "自定义查询逻辑视图",
       queryTypeDescription: "用 SQL 查询同一物理目录中的一个或多个资源。",
       sqlRequiresTableCatalog: "请在数据表类型的目录中创建 SQL 查询视图。",
@@ -487,12 +489,13 @@ export const dataCatalogZhCN = {
       filterNeedsReview: "固定过滤条件不适用于当前查询路径或源字段，请调整条件或切换逻辑视图来源。",
       noAccess: "当前目录不可创建或编辑逻辑视图，请检查权限与目录状态。",
       unsupported: "仅支持编辑衍生逻辑视图。",
-      invalidSource: "请选择具备查询权限的可用 Table 或 Index。",
+      invalidSource: "请选择具备查询权限的可用表、索引或数据集。",
       sourceSchemaChanged: "逻辑视图来源的字段已变化，请检查输出字段和固定过滤条件后再保存。",
       invalidName: "请输入逻辑视图名称。",
       nameLengthLimit: "逻辑视图名称不能超过 255 个字符。",
       descriptionLengthLimit: "描述不能超过 1000 个字符。",
       invalidFields: "至少保留一个输出字段；输出名和字段显示名均须非空、唯一且不超过 255 个字符。",
+      sourceFieldNameConflict: "输出名「{{name}}」与另一个来源字段重名，请更换输出名。",
       duplicateOutputName: "输出名“{{name}}”重复，请修改。",
       duplicateDisplayName: "字段显示名“{{name}}”重复，请修改。",
       saveError: "保存逻辑视图失败，请检查输入后重试。",
@@ -724,6 +727,9 @@ export const dataCatalogZhCN = {
       estimatedRowCount_other: "约 {{formattedCount}} 条",
       indexState: "本地索引状态",
       indexName: "本地索引名称",
+      localIndexStaleHint: "本地索引已失效。需要继续使用本地索引时，请手动重建。",
+      updatedWhileEditing:
+        "资源在编辑期间发生了变化。请复制要保留的修改，再取消编辑以加载最新版本。",
       localIndexStatuses: {
         available: "可用",
         readonly: "只读",
@@ -771,6 +777,16 @@ export const dataCatalogZhCN = {
       schemaHint:
         "每行一个字段：名称 类型。留空时使用默认 schema（id / name / updated_at），后续可由探查补全。",
       fieldName: "字段名",
+      invalidFieldName:
+        "字段名“{{name}}”无效。自定义字段名须以英文字母开头，只含英文字母、数字和下划线，最多 255 个字符。",
+      invalidDatasetFieldName:
+        "数据集字段名“{{name}}”无效。字段路径用点号分隔，每段须以英文字母开头，只能包含英文字母、数字和下划线。完整名称最多 255 个字符。",
+      datasetFieldBindingMismatch: "字段“{{name}}”的原始名称必须与字段名一致。",
+      datasetFieldPathConflict:
+        "字段“{{name}}”与已声明的字段“{{parent}}”冲突。字段名与父路径需使用不同名称。",
+      duplicateFieldName: "字段名“{{name}}”重复。",
+      fieldBindingMissing: "字段“{{name}}”缺少原始字段绑定，请重新探查资源后再编辑字段。",
+      fieldNameReserved: "字段“{{name}}”使用系统保留名，请重新探查资源后再编辑字段。",
       fieldDisplayName: "业务名称",
       fieldDescription: "描述",
       fieldType: "类型",
@@ -842,6 +858,20 @@ export const dataCatalogZhCN = {
       goEnable: "去连接页处理",
     },
     preview: {
+      paging: {
+        title: "选择分页方式",
+        sequential: "顺序浏览（推荐）",
+        sequentialHint: "在同一次查询中逐页浏览，可返回已读页面，无法跳页。",
+        numbered: "按页码浏览",
+        numberedHint: "可跳到指定页。当前未指定确定的排序，翻页可能出现重复或漏行。",
+        numberedWarning: "当前未指定确定的排序，按页码翻页可能出现重复或漏行。",
+        start: "查看数据",
+        change: "分页方式",
+        collapse: "收起分页方式",
+        selectToView: "选择分页方式后即可查看数据。",
+        restart: "从首页重新加载",
+        continuationFailed: "无法继续读取本次查询，请从首页重新加载。",
+      },
       keywordLimitExceeded:
         "字段 {{field}} 的筛选值超过关键词最大索引长度（{{limit}} 个 UTF-16 代码单元）。",
       keywordLimitExceededGeneric: "筛选值超过关键词最大索引长度。",
@@ -852,6 +882,7 @@ export const dataCatalogZhCN = {
       unsupportedOutputField: "该资源包含当前查询通道暂不支持读取的字段类型。",
       noQueryableFields: "该资源没有可查询字段。",
       filter: "筛选数据",
+      collapseFilter: "收起筛选",
       applyFilter: "应用筛选",
       clearFilter: "清空筛选",
       apiFilterRequestHint:
@@ -974,6 +1005,7 @@ export const dataCatalogZhCN = {
       incrementalFieldsPlaceholder: "选择增量键",
       primaryKeyFieldsHint:
         "选择能唯一标识一条源数据的字段；组合主键按标签顺序拼接。未包含在增量键中的主键会自动追加到内部批量游标。",
+      fullBuildPrimaryKeyFieldsHint: "选择能唯一标识一条源数据的字段，组合主键按标签顺序拼接。",
       incrementalFieldsHint:
         "选择用于批量构建游标推进的字段；请自行保证按标签顺序可稳定排序。未包含的主键会自动追加到内部游标。",
       fieldFeatureConfig: "字段特征配置",
@@ -1008,13 +1040,14 @@ export const dataCatalogZhCN = {
       defaultKeywordIgnoreAboveInvalid: "默认关键字最大索引长度必须是 1–8191 之间的整数。",
       defaultFulltextAnalyzer: "默认分词器",
       defaultEmbeddingModel: "默认 Embedding 模型",
-      defaultAnalyzerRequired: "已选择全文字段，请设置资源默认分词器。",
+      fulltextAnalyzerIndexDefault: "使用索引默认分词器",
       configCanBuild: "配置状态",
       decimalSchemaUnsupported:
         "以下 Decimal 字段缺少有效精度或超出本地索引支持的声明范围：{{fields}}。请检查源字段精度并刷新资源；构建时仍会逐值检查安全编码范围。",
       configCanBuildYes: "可构建",
       configChecking: "检查中",
       configCannotBuild: "配置不完整",
+      saveMissingBuildFeatures: "请先保存索引配置以补齐默认特征。",
       primaryKeyRequired: "未配置主键",
       incrementalKeyRequired: "增量构建需要配置增量键。",
       notConfigured: "未配置",

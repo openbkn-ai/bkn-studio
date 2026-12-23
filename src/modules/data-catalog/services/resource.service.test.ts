@@ -137,6 +137,116 @@ describe("resource.service · previewCatalogResource", () => {
     expect(result).not.toHaveProperty("total");
   });
 
+  it("opens and continues a preview cursor using Vega's first-page and token-only contracts", async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          query_source: "source",
+          entries: [{ id: 1 }],
+          total_count: "2",
+          paging: { next_cursor: "next/page" },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          query_source: "source",
+          entries: [{ id: 2 }],
+          total_count: "2",
+          paging: { next_cursor: null },
+        },
+      });
+    const { closeCatalogResourcePreviewCursor, previewCatalogResource } =
+      await import("./resource.service");
+    const filterCondition = { field: "id", operation: ">", value: 0 };
+    const query = { limit: 1, offset: 0, filterCondition, ignoreLocalIndex: true };
+
+    const first = await previewCatalogResource("r-1", { ...query, paging: { mode: "cursor" } });
+    expect(first).toMatchObject({ rows: [{ id: 1 }], total: "2", nextCursor: "next/page" });
+    expect(postMock.mock.calls[0]?.slice(0, 2)).toEqual([
+      "/vega-backend/v1/resources/r-1/data",
+      {
+        filter_condition: filterCondition,
+        ignore_local_index: true,
+        need_total: true,
+        paging: { mode: "cursor", limit: 1, keep_alive_sec: 300 },
+      },
+    ]);
+
+    const last = await previewCatalogResource("r-1", {
+      ...query,
+      offset: 1,
+      paging: { mode: "cursor", cursor: first.nextCursor },
+    });
+    expect(postMock.mock.calls[1]?.[1]).toEqual({ paging: { cursor: "next/page" } });
+    expect(last).toMatchObject({ querySource: "source", rows: [{ id: 2 }], total: "2" });
+    expect(last).not.toHaveProperty("nextCursor");
+    await closeCatalogResourcePreviewCursor("next/page");
+    expect(deleteMock).toHaveBeenLastCalledWith("/vega-backend/v1/resources/cursors/next%2Fpage", {
+      adapter: "fetch",
+      fetchOptions: { keepalive: true },
+      skipAuthRefresh: true,
+      skipErrorToast: true,
+    });
+  });
+
+  describe("mock preview cursors", () => {
+    const resourceId = "res-query-source-union-all";
+    const start = Date.parse("2026-11-14T12:00:00Z");
+    const query = { limit: 4, offset: 0, paging: { mode: "cursor" } } as const;
+
+    beforeEach(() => {
+      vi.stubEnv("VITE_USE_MOCK", "true");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(start);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it("expires an idle cursor after five minutes and can reopen the first page", async () => {
+      const { previewCatalogResource } = await import("./resource.service");
+      const first = await previewCatalogResource(resourceId, query);
+      expect(first.nextCursor).toBeTypeOf("string");
+
+      vi.setSystemTime(start + 300_000);
+      await expect(
+        previewCatalogResource(resourceId, {
+          ...query,
+          paging: { mode: "cursor", cursor: first.nextCursor },
+        }),
+      ).rejects.toMatchObject({ response: { status: 404 } });
+
+      const restarted = await previewCatalogResource(resourceId, query);
+      expect(restarted.rows).toEqual(first.rows);
+      expect(restarted.nextCursor).toBeTypeOf("string");
+      expect(restarted.nextCursor).not.toBe(first.nextCursor);
+    });
+
+    it("replaces the consumed cursor and renews the idle lease on continuation", async () => {
+      const { previewCatalogResource } = await import("./resource.service");
+      const first = await previewCatalogResource(resourceId, query);
+      const continuation = {
+        ...query,
+        paging: { mode: "cursor", cursor: first.nextCursor },
+      } as const;
+
+      vi.setSystemTime(start + 299_000);
+      const second = await previewCatalogResource(resourceId, continuation);
+      expect(second.nextCursor).toBeTypeOf("string");
+      expect(second.nextCursor).not.toBe(first.nextCursor);
+      await expect(previewCatalogResource(resourceId, continuation)).rejects.toMatchObject({
+        response: { status: 404 },
+      });
+
+      vi.setSystemTime(start + 301_000);
+      const last = await previewCatalogResource(resourceId, {
+        ...query,
+        paging: { mode: "cursor", cursor: second.nextCursor },
+      });
+      expect(last.rows).toHaveLength(4);
+      expect(last.nextCursor).toBeUndefined();
+    });
+  });
+
   it("preserves a known zero preview total", async () => {
     postMock.mockResolvedValue({ data: { query_source: "source", entries: [], total_count: 0 } });
     const { previewCatalogResource } = await import("./resource.service");
@@ -452,6 +562,57 @@ describe("resource.service · previewCatalogResource", () => {
     } finally {
       await deleteCatalogResource(created.id);
     }
+  });
+
+  it("rejects cross-field aliases in mock derived view previews and writes", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    const { mockResources } = await import("./mock-db");
+    const { createDerivedView, getCatalogResource, previewDerivedView, updateDerivedView } =
+      await import("./resource.service");
+    const source = mockResources.find((item) => item.id === "res-customers")!;
+    const field = source.schema.find((item) => item.name === "customer_id")!;
+    const originalName = field.originalName || field.name;
+    source.schema.push({ name: "hidden_id", originalName: "db_hidden_id", type: "integer" });
+    const input = {
+      catalogId: source.catalogId,
+      name: "mock_derived_alias_conflicts",
+      enabled: true,
+      tags: [],
+      description: "",
+      sourceResourceId: source.id,
+      schema: [
+        { name: field.name, originalName, type: field.type, displayName: "Customer ID" },
+        { name: "customer_key", originalName, type: field.type, displayName: "Customer key" },
+      ],
+    };
+    await expect(previewDerivedView(input)).resolves.toMatchObject({ schema: input.schema });
+    const { id } = await createDerivedView(input);
+    const { expectedUpdateTime } = await getCatalogResource(id);
+    const resourcesBefore = structuredClone(mockResources);
+    for (const name of [" hidden_id ", "db_hidden_id"]) {
+      const conflict = {
+        ...input,
+        schema: [{ ...input.schema[0], name, filterable: false }],
+      };
+      const rejection = {
+        status: "rejected",
+        reason: {
+          response: {
+            status: 400,
+            data: { error_code: "VegaBackend.LogicalView.InvalidParameter.LogicDefinition" },
+          },
+        },
+      };
+      expect(
+        await Promise.allSettled([
+          previewDerivedView(conflict),
+          createDerivedView(conflict),
+          updateDerivedView(id, { ...conflict, expectedUpdateTime }),
+        ]),
+      ).toMatchObject([rejection, rejection, rejection]);
+    }
+    expect(mockResources).toEqual(resourcesBefore);
   });
 
   it("refreshes a mock view's source category when changing its source", async () => {
@@ -1279,9 +1440,20 @@ describe("resource.service · logical view contract", () => {
       logical_view_definition: definition,
     });
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
-    expect(postMock.mock.calls[1][1]).toMatchObject({ schema_definition: backendSchema });
-    expect(putMock.mock.calls[0][1]).toMatchObject({
+    expect(postMock.mock.calls[1][1]).toMatchObject({
+      catalog_id: "cat",
+      category: "logical_view",
+      logical_type: "composite",
+      enabled: true,
+      schema_definition: backendSchema,
+    });
+    expect(putMock.mock.calls[0][1]).toEqual({
+      id: "saved",
+      name: draft.name,
+      description: draft.description,
+      tags: draft.tags,
       expected_update_time: 123,
+      logical_view_definition: definition,
       schema_definition: backendSchema,
     });
     const [, body, config] = postMock.mock.calls[1] as [
@@ -1886,10 +2058,13 @@ describe("resource.service · logical view contract", () => {
     expect(postMock.mock.calls[0][1]).not.toHaveProperty("schema_definition");
     expect(createdDraft.enabled).toBe(true);
     expect(putMock.mock.calls[0][1]).toEqual({
-      ...createdDraft,
-      enabled: input.enabled,
+      id: "view",
+      name: input.name,
+      description: input.description,
+      tags: input.tags,
       expected_update_time: 123,
       logical_view_definition: updatedDefinition,
+      schema_definition: confirmedSchema,
     });
   });
 
@@ -1996,15 +2171,23 @@ describe("resource.service · logical view contract", () => {
       ],
     });
 
-    expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+    expect(putMock.mock.calls[0]?.[1]).toEqual({
+      id: "view-1",
+      name: "orders_view",
+      description: "",
+      tags: [],
       expected_update_time: 123,
       logical_view_definition: { source_resource_id: "source-1", filter_condition: filter },
       schema_definition: [
-        { name: "order_id", original_name: "id", display_name: "Order ID", features: [] },
+        {
+          name: "order_id",
+          original_name: "id",
+          type: "integer",
+          display_name: "Order ID",
+          features: [],
+        },
       ],
     });
-    expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("logic_definition");
-    expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("logic_type");
   });
 
   it("keeps Index as a real source category", async () => {
@@ -2574,13 +2757,22 @@ describe("resource.service · getCatalogResources", () => {
               source_resource: { category: "logical_view", original_name: "other_view" },
             },
           },
+          {
+            catalog_id: "cat-1",
+            category: "logical_view",
+            id: "view-4",
+            name: "dataset_view",
+            source_metadata: {
+              source_resource: { category: "dataset", original_name: "events_dataset" },
+            },
+          },
         ],
       },
     });
     const { getCatalogResources } =
       await import("@/modules/data-catalog/services/resource.service");
 
-    const resources = await getCatalogResources(["view-1", "view-2", "view-3"]);
+    const resources = await getCatalogResources(["view-1", "view-2", "view-3", "view-4"]);
 
     expect(resources[0]?.sourceMetadata).toEqual({
       foreignKeyCount: undefined,
@@ -2596,6 +2788,8 @@ describe("resource.service · getCatalogResources", () => {
     expect(resources[1]?.sourceMetadata?.originalName).toBe("orders_index");
     expect(resources[2]?.sourceMetadata?.objectType).toBeUndefined();
     expect(resources[2]?.sourceMetadata?.sourceCategory).toBeUndefined();
+    expect(resources[3]?.sourceMetadata?.sourceCategory).toBe("dataset");
+    expect(resources[3]?.sourceMetadata?.originalName).toBe("events_dataset");
   });
 
   it("preserves an unsafe int64 row count from detail responses", async () => {
@@ -2690,11 +2884,168 @@ describe("resource.service · updateCatalogResource", () => {
 
     expect(putMock).toHaveBeenCalledWith(
       "/vega-backend/v1/resources/res-1",
-      expect.objectContaining({ name: "Order facts", description: "Sales orders", tags: [] }),
+      {
+        id: "res-1",
+        name: "Order facts",
+        description: "Sales orders",
+        tags: [],
+        expected_update_time: 123,
+      },
       { skipErrorToast: undefined },
     );
     expect(putMock.mock.calls[0]?.[1]).not.toHaveProperty("schema_definition");
   });
+
+  it("writes a query view definition together with its index configuration", async () => {
+    putMock.mockResolvedValue({});
+    getMock.mockResolvedValue({
+      data: { entries: [{ id: "view", category: "logical_view" }] },
+    });
+    const { updateCatalogResource } = await import("./resource.service");
+    const query = "SELECT id, region FROM {{orders}}";
+
+    await updateCatalogResource("view", {
+      catalogId: "cat-1",
+      category: "logical_view",
+      name: "Orders",
+      description: "",
+      tags: [],
+      enabled: true,
+      expectedUpdateTime: 123,
+      sourceIdentifier: "orders-view",
+      schema: [
+        { name: "id", type: "integer", filterable: true },
+        {
+          name: "region",
+          type: "string",
+          filterable: true,
+          features: [{ featureType: "keyword" }],
+        },
+      ],
+      logicalViewDefinition: { queryFormat: "sql", query },
+      indexConfig: { primaryKeyFields: ["id"] },
+    });
+
+    expect(putMock).toHaveBeenCalledWith(
+      "/vega-backend/v1/resources/view",
+      expect.objectContaining({
+        expected_update_time: 123,
+        logical_view_definition: { query_format: "sql", query },
+        index_config: { primary_key_fields: ["id"] },
+        schema_definition: [
+          expect.objectContaining({ name: "id" }),
+          expect.objectContaining({
+            name: "region",
+            features: [expect.objectContaining({ feature_type: "keyword" })],
+          }),
+        ],
+      }),
+      expect.objectContaining({ headers: { "Content-Type": "application/json" } }),
+    );
+    expect(putMock.mock.calls[0]?.[2]).toHaveProperty("transformRequest", expect.any(Function));
+  });
+
+  it("preserves API schema number literals across index configuration saves and readback", async () => {
+    const raw = `{"entries":[{
+      "id":"api","category":"api","api_effect_type":"read","api_definition":{},
+      "catalog_id":"cat-1","name":"Orders","update_time":123,"operations":[],
+      "schema_definition":[
+        {"name":"id","original_name":"id","type":"integer"},
+        {"name":"amount","original_name":"amount","type":"decimal",
+         "attributes":{"precision":9007199254740993,"scale":-3,"label":"9007199254740993"}}
+      ]
+    }]}`;
+    getMock.mockImplementation(
+      (_path: string, options: { transformResponse: (data: unknown) => unknown }) =>
+        Promise.resolve({ data: options.transformResponse(raw) }),
+    );
+    const bodies: string[] = [];
+    putMock.mockImplementation(
+      (_path: string, body: unknown, options: { transformRequest?: (data: unknown) => string }) => {
+        bodies.push(options.transformRequest?.(body) ?? JSON.stringify(body));
+        return Promise.resolve({});
+      },
+    );
+    const { getApiResource } = await import("./api-resource.service");
+    const { mapResource, updateCatalogResource } = await import("./resource.service");
+    const resource = mapResource(await getApiResource("api"));
+    const save = (detail: typeof resource) =>
+      updateCatalogResource(detail.id, {
+        ...detail,
+        enabled: detail.enabled ?? true,
+        tags: detail.tags ?? [],
+        indexConfig: { primaryKeyFields: ["id"] },
+      });
+    const saved = await save(resource);
+    if (!saved) throw new Error("Expected the saved API resource");
+    await save(saved);
+
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toContain('"precision":9007199254740993');
+      expect(body).toContain('"scale":-3');
+      expect(body).toContain('"label":"9007199254740993"');
+    }
+    expect(saved.schema[1].attributes?.precision).toEqual(resource.schema[1].attributes?.precision);
+  });
+
+  it.each(["table", "index"])(
+    "preserves the business name when renaming a field on a %s resource",
+    async (category) => {
+      putMock.mockResolvedValue({});
+      getMock.mockResolvedValue({
+        data: {
+          entries: [
+            {
+              id: "res-1",
+              catalog_id: "cat-1",
+              category,
+              name: "orders",
+              update_time: 123,
+              schema_definition: [
+                {
+                  name: "id",
+                  original_name: "source_id",
+                  display_name: "id",
+                  type: "string",
+                  filterable: false,
+                },
+                {
+                  name: "other",
+                  original_name: "source_other",
+                  display_name: "reference",
+                  type: "string",
+                  filterable: false,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const resource = await getCatalogResource("res-1");
+
+      await updateCatalogResource(resource.id, {
+        catalogId: resource.catalogId,
+        category: resource.category,
+        description: resource.description,
+        expectedUpdateTime: resource.expectedUpdateTime,
+        name: resource.name,
+        schema: resource.schema.map((field) =>
+          field.name === "id" ? { ...field, name: "reference" } : field,
+        ),
+        sourceIdentifier: resource.sourceIdentifier,
+        tags: [],
+      });
+
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [
+          { name: "reference", original_name: "source_id", display_name: "id" },
+          { name: "other", original_name: "source_other", display_name: "reference" },
+        ],
+      });
+    },
+  );
 
   it("removes self-referencing feature properties while preserving cross-field references", async () => {
     putMock.mockResolvedValue({});
@@ -2749,8 +3100,7 @@ describe("resource.service · updateCatalogResource", () => {
     expect(putMock).toHaveBeenCalledWith(
       "/vega-backend/v1/resources/res-1",
       {
-        catalog_id: "cat-1",
-        category: "table",
+        id: "res-1",
         description: "",
         expected_update_time: 123,
         name: "orders",
@@ -2772,7 +3122,6 @@ describe("resource.service · updateCatalogResource", () => {
           incremental_fields: ["updated_at", "revision"],
           primary_key_fields: ["tenant_id", "request_no"],
         },
-        source_identifier: "orders",
       },
       { skipErrorToast: undefined },
     );
@@ -2807,6 +3156,59 @@ describe("resource.service · updateCatalogResource", () => {
         { skipErrorToast },
       );
       expect(getMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, "", "source_title", "document.title"])(
+    "sends the Dataset property name as original_name when the stored value is %j",
+    async (originalName) => {
+      putMock.mockResolvedValue({});
+      getMock.mockResolvedValue({
+        data: {
+          entries: [
+            {
+              id: "dataset-1",
+              catalog_id: "cat-1",
+              category: "dataset",
+              name: "documents",
+              update_time: 123,
+              schema_definition: [
+                {
+                  name: "document.title",
+                  original_name: originalName,
+                  original_type: "text",
+                  type: "string",
+                  filterable: false,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+      const resource = await getCatalogResource("dataset-1");
+
+      await updateCatalogResource(resource.id, {
+        catalogId: resource.catalogId,
+        category: resource.category,
+        description: resource.description,
+        expectedUpdateTime: resource.expectedUpdateTime,
+        name: resource.name,
+        schema: resource.schema,
+        sourceIdentifier: resource.sourceIdentifier,
+        tags: [],
+      });
+
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [
+          {
+            name: "document.title",
+            original_name: "document.title",
+            original_type: "text",
+            filterable: false,
+          },
+        ],
+      });
     },
   );
 
@@ -2852,6 +3254,119 @@ describe("resource.service · mock update boundaries", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it.each(["res-orders-with-customer-sql", "res-query-source-left-join"])(
+    "preserves a published mock index for metadata edits and marks it stale after editing %s",
+    async (id) => {
+      const {
+        getCatalogResource,
+        previewCatalogResource,
+        updateCatalogResource,
+        updateCompositeView,
+        updateQueryView,
+      } = await import("./resource.service");
+      const { createBuildTask, retryBuildTask } = await import("./build-task.service");
+      const current = await getCatalogResource(id);
+      if (!current) throw new Error("Expected a mock view");
+      await updateCatalogResource(id, {
+        ...current,
+        tags: current.tags ?? [],
+        indexConfig: { primaryKeyFields: [current.schema[0].name] },
+      });
+      const task = await createBuildTask({ resourceId: id, mode: "batch", executeType: "full" });
+      const published = await getCatalogResource(id);
+      if (!published) throw new Error("Expected a published mock view");
+
+      const save = async (current: typeof published, changeDefinition: boolean) => {
+        const input = {
+          ...current,
+          description: "Edited description",
+          enabled: current.enabled ?? true,
+          tags: current.tags ?? [],
+          schema: current.schema.map((field) => ({
+            ...field,
+            filterable: field.filterable === true,
+          })),
+        };
+        const definition = current.logicalViewDefinition;
+        if (definition?.composite) {
+          await updateCompositeView(id, {
+            ...input,
+            definition: changeDefinition
+              ? {
+                  ...definition.composite,
+                  filter_condition: { field: "record_id", operation: ">", value: 3 },
+                }
+              : definition.composite,
+          });
+        } else if (definition && "query" in definition && typeof definition.query === "string") {
+          await updateQueryView(id, {
+            ...input,
+            queryFormat: "sql",
+            query: changeDefinition ? definition.query + " WHERE o.order_id > 0" : definition.query,
+          });
+        } else {
+          throw new Error("Expected a SQL view definition");
+        }
+        const next = await getCatalogResource(id);
+        if (!next) throw new Error("Expected the saved mock view");
+        return next;
+      };
+
+      const edited = await save(published, false);
+      expect(edited.localIndexStatus).toBe("available");
+      await expect(previewCatalogResource(id, { offset: 0, limit: 10 })).resolves.toMatchObject({
+        querySource: "local_index",
+      });
+
+      const changed = await save(edited, true);
+      expect(changed.localIndexStatus).toBe("stale");
+      expect(changed.localIndexName).toBe(published.localIndexName);
+      await expect(previewCatalogResource(id, { offset: 0, limit: 10 })).resolves.toMatchObject({
+        querySource: "source",
+      });
+
+      task.status = "failed";
+      await expect(retryBuildTask(task.id)).resolves.toMatchObject({ status: "completed" });
+      expect((await getCatalogResource(id))?.localIndexStatus).toBe("available");
+    },
+  );
+
+  it("keeps a published API index for metadata edits and falls back after its primary key changes", async () => {
+    vi.stubEnv("VITE_MOCK_EDITION", "professional");
+    const { getCatalogResource, updateCatalogResource } = await import("./resource.service");
+    const { queryApiResource } = await import("./api-resource.service");
+    const { createBuildTask } = await import("./build-task.service");
+    const id = "res-api-orders-list";
+    const current = await getCatalogResource(id);
+    if (!current) throw new Error("Expected mock API resource");
+    const configured = await updateCatalogResource(id, {
+      ...current,
+      tags: current.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_id"] },
+    });
+    await createBuildTask({ resourceId: id, mode: "batch", executeType: "full" });
+    const published = await getCatalogResource(id);
+    if (!published) throw new Error("Expected published mock API resource");
+    expect(published.localIndexStatus).toBe("available");
+    expect(published.expectedUpdateTime).toBeGreaterThan(configured.expectedUpdateTime);
+
+    const renamed = await updateCatalogResource(id, {
+      ...published,
+      tags: published.tags ?? [],
+      description: "Updated description",
+    });
+    expect(renamed.localIndexStatus).toBe("available");
+
+    const updated = await updateCatalogResource(id, {
+      ...renamed,
+      tags: renamed.tags ?? [],
+      indexConfig: { primaryKeyFields: ["order_no"] },
+    });
+    expect(updated.localIndexStatus).toBe("stale");
+    expect(updated.localIndexName).toBe(published.localIndexName);
+    await expect(queryApiResource(id, {})).resolves.toMatchObject({ query_source: "source" });
   });
 
   it("saves table metadata and preserves the source and schema in mock mode", async () => {
@@ -3622,6 +4137,29 @@ describe("resource.service · field filterability", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("uses the full Dataset field path for both names on creation", async () => {
+    postMock.mockResolvedValue({ data: {} });
+    const { createCatalogResource } = await import("./resource.service");
+
+    await createCatalogResource({
+      catalogId: "catalog-1",
+      category: "dataset",
+      description: "",
+      name: "documents",
+      schema: [{ name: "document.title", type: "string" }],
+      sourceIdentifier: "documents",
+    });
+
+    expect(postMock).toHaveBeenCalledWith(
+      "/vega-backend/v1/resources",
+      expect.objectContaining({
+        schema_definition: [
+          expect.objectContaining({ name: "document.title", original_name: "document.title" }),
+        ],
+      }),
+    );
+  });
+
   it.each([undefined, false, true])(
     "preserves real IP filterable=%s without inferring defaults",
     async (filterable) => {
@@ -3763,6 +4301,34 @@ describe("resource.service · field filterability", () => {
       schema_definition: [{ name: "id", filterable: false }],
     });
   });
+
+  it.each(["raw.path", ""])(
+    "serializes a public field rename without replacing the stored source binding %j",
+    async (original) => {
+      const { updateCatalogResource } = await import("./resource.service");
+      getMock.mockResolvedValue({ data: { entries: [{ id: "resource-1" }] } });
+      await updateCatalogResource("resource-1", {
+        tags: [],
+        catalogId: "catalog-1",
+        category: "index",
+        description: "",
+        expectedUpdateTime: 123,
+        name: "orders",
+        sourceIdentifier: "orders",
+        schema: [
+          {
+            name: "public_id",
+            type: "integer",
+            filterable: false,
+            raw: { name: "old_id", original_name: original, type: "integer", filterable: true },
+          },
+        ],
+      });
+      expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+        schema_definition: [{ name: "public_id", original_name: original, filterable: false }],
+      });
+    },
+  );
 
   it("preserves false in derived view schemas", async () => {
     const { updateDerivedView } = await import("./resource.service");

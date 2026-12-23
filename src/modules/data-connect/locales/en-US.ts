@@ -109,6 +109,7 @@ export const dataConnectEnUS = {
       "Continuing to the new connector's configuration will clear the current settings and apply the new defaults.",
     changeConnectorConfirm: "Change connector",
     jsonObjectInvalid: "Enter a valid JSON object.",
+    portInvalid: "Enter a whole number from {{min}} to {{max}} for the port.",
     categoryAll: "All",
     selectConnectorTypeRequired: "Please select a connector type first.",
     configStepTitle: "Configure data connection",

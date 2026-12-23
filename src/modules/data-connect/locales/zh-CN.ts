@@ -100,6 +100,7 @@ export const dataConnectZhCN = {
       "进入新连接器的配置步骤时，将清空当前连接配置，并填入新连接器的默认值。",
     changeConnectorConfirm: "确认切换",
     jsonObjectInvalid: "请输入有效的 JSON 对象。",
+    portInvalid: "请输入 {{min}} 到 {{max}} 之间的整数端口号。",
     categoryAll: "全部",
     selectConnectorTypeRequired: "请先选择连接器类型。",
     configStepTitle: "填写连接配置",

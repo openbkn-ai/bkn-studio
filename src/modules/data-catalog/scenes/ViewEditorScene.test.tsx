@@ -26,6 +26,7 @@ const createQueryViewMock = vi.hoisted(() => vi.fn());
 const updateQueryViewMock = vi.hoisted(() => vi.fn());
 const writeClipboardMock = vi.hoisted(() => vi.fn());
 const showMessageErrorMock = vi.hoisted(() => vi.fn());
+const showMessageWarningMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn(({ onOk }: { onOk: () => void }) => onOk()));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
 
@@ -54,7 +55,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
-    message: { success: vi.fn(), error: showMessageErrorMock },
+    message: { success: vi.fn(), error: showMessageErrorMock, warning: showMessageWarningMock },
     modal: { confirm: confirmMock },
   }),
 }));
@@ -716,6 +717,268 @@ describe("ViewEditorScene", () => {
     });
     expect(screen.queryByText("dataCatalog.viewEditor.sqlNoRows")).toBeNull();
     expect(screen.getByText("dataCatalog.viewEditor.composite.previewStale")).toBeVisible();
+  });
+
+  it.each(["create", "edit"] as const)(
+    "previews and saves a Dataset-backed view on %s",
+    async (mode) => {
+      const longPrefix = "a".repeat(251);
+      const schema = [
+        { name: "address.city_code", displayName: "City code" },
+        { name: "address_city.code", displayName: "Alternate city code" },
+        { name: "address_city_code", displayName: "Existing code" },
+        { name: "address_city_code_2", displayName: "Second existing code" },
+        { name: `${longPrefix}.end`, displayName: "Long path" },
+        { name: `${longPrefix}_end`, displayName: "Existing long name" },
+      ];
+      const aliases = [
+        "address_city_code_3",
+        "address_city_code_4",
+        "address_city_code",
+        "address_city_code_2",
+        `${longPrefix}_e_2`,
+        `${longPrefix}_end`,
+      ];
+      const dataset: CatalogResource = {
+        ...source,
+        id: "dataset-1",
+        name: "Events Dataset",
+        sourceIdentifier: "events_dataset",
+        category: "dataset",
+        localIndexStatus: "available",
+        localIndexName: "events",
+        schema: schema.map((field) => ({
+          ...field,
+          originalName: field.name,
+          type: "integer",
+          filterable: false,
+        })),
+      };
+      const view: CatalogResource = {
+        ...source,
+        id: "view-1",
+        name: "events_view",
+        category: "logical_view",
+        logicalType: "derived",
+        expectedUpdateTime: 42,
+        logicalViewDefinition: { sourceResourceId: dataset.id },
+        sourceMetadata: { sourceCategory: "dataset" },
+        schema: dataset.schema.map((field, index) => ({
+          ...field,
+          name: index === 0 ? "shipping_city_code" : aliases[index],
+        })),
+      };
+      getCatalogMock.mockResolvedValue({ ...catalog, type: "logical", category: "" });
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === dataset.id ? dataset : id === view.id ? view : null),
+      );
+      listResourcesMock.mockImplementation(({ category }: { category: string }) =>
+        Promise.resolve(
+          category === "dataset" ? { items: [dataset], total: 1 } : { items: [], total: 0 },
+        ),
+      );
+      previewDerivedMock.mockResolvedValue({ schema: dataset.schema, rows: [] });
+      renderEditor(mode === "create" ? { catalogId: dataset.catalogId } : { resourceId: view.id });
+      if (mode === "create") {
+        fireEvent.click(await screen.findByText("dataCatalog.viewEditor.derivedType"));
+        fireEvent.click(screen.getByText("common.next"));
+        fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.name"), {
+          target: { value: view.name },
+        });
+        fireEvent.mouseDown(
+          screen.getByLabelText("dataCatalog.viewEditor.sourceSearch", { selector: "input" }),
+        );
+        fireEvent.click(await screen.findByText("events_dataset"));
+      }
+      const firstOutput = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+      const outputNames = () =>
+        screen
+          .getAllByRole<HTMLInputElement>("textbox", { name: /dataCatalog.viewEditor.outputName/ })
+          .map(({ value }) => value);
+      let expectedSchema = view.schema;
+      if (mode === "create") {
+        expect(outputNames()).toEqual(aliases);
+        fireEvent.click(
+          within(firstOutput.closest("tr")!).getByRole("button", {
+            name: "dataCatalog.viewEditor.removeField",
+          }),
+        );
+        fireEvent.mouseDown(
+          screen.getByRole("combobox", { name: "dataCatalog.viewEditor.sourceField" }),
+        );
+        const dropdown = document.querySelector<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        )!;
+        fireEvent.click(
+          await within(dropdown).findByText("address.city_code", { selector: "small" }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.addField" }));
+        expect(outputNames()).toEqual([...aliases.slice(1), aliases[0]]);
+        expectedSchema = [1, 2, 3, 4, 5, 0].map((index) => ({
+          ...dataset.schema[index],
+          name: aliases[index],
+        }));
+      } else {
+        expect(outputNames()).toEqual(["shipping_city_code", ...aliases.slice(1)]);
+      }
+      const input: unknown = expect.objectContaining({
+        catalogId: dataset.catalogId,
+        sourceResourceId: dataset.id,
+        schema: expectedSchema,
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+      );
+      await screen.findByText("dataCatalog.viewEditor.sqlNoRows");
+      expect(previewDerivedMock).toHaveBeenCalledWith(input, mode === "edit" ? view.id : undefined);
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `dataCatalog.viewEditor.${mode === "create" ? "create" : "save"}`,
+        }),
+      );
+      if (mode === "create") {
+        await waitFor(() => expect(createViewMock).toHaveBeenCalledWith(input));
+      } else {
+        await waitFor(() => expect(updateViewMock).toHaveBeenCalledWith(view.id, input));
+      }
+    },
+  );
+
+  it("previews and saves a legacy derived field with its inferred source binding", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      name: "orders_view",
+      category: "logical_view",
+      logicalType: "derived",
+      expectedUpdateTime: 42,
+      logicalViewDefinition: { sourceResourceId: source.id },
+      schema: [{ name: "id", type: "integer", displayName: "Order ID" }],
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    previewDerivedMock.mockResolvedValue({ schema: view.schema, rows: [] });
+    renderEditor({ resourceId: view.id });
+
+    const outputName = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    await waitFor(() =>
+      expect(previewDerivedMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [expect.objectContaining({ name: "id", originalName: "id" })],
+        }),
+        view.id,
+      ),
+    );
+
+    fireEvent.change(outputName, { target: { value: "order_id" } });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(updateViewMock).toHaveBeenCalledWith(
+        view.id,
+        expect.objectContaining({
+          expectedUpdateTime: 42,
+          schema: [expect.objectContaining({ name: "order_id", originalName: "id" })],
+        }),
+      ),
+    );
+  });
+
+  it("rejects a derived output alias that belongs to an unpublished source field", async () => {
+    await openDerivedEditorWithTwoFields();
+    const removedOutput = screen.getByLabelText("dataCatalog.viewEditor.outputName 2");
+    fireEvent.click(
+      within(removedOutput.closest("tr")!).getByRole("button", {
+        name: "dataCatalog.viewEditor.removeField",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.outputName 1"), {
+      target: { value: " order_no " },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    expect(await screen.findByText("dataCatalog.viewEditor.sourceFieldNameConflict")).toBeVisible();
+    expect(previewDerivedMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.create" }));
+    expect(await screen.findByText("dataCatalog.viewEditor.sourceFieldNameConflict")).toBeVisible();
+    expect(createViewMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["preview", "save"] as const)(
+    "lets a derived draft %s after a source name conflict is removed",
+    async (action) => {
+      await openDerivedEditorWithTwoFields();
+      fireEvent.change(screen.getByLabelText("dataCatalog.viewEditor.outputName 1"), {
+        target: { value: "external_id" },
+      });
+      getResourceMock.mockResolvedValueOnce({
+        ...source,
+        schema: [
+          ...source.schema,
+          { name: "order_no", displayName: "Order Number", type: "string" },
+          { name: "id_external", originalName: "external_id", type: "integer" },
+        ],
+      });
+      const save = screen.getByRole("button", { name: "dataCatalog.viewEditor.create" });
+      fireEvent.click(save);
+      expect(
+        await screen.findByText("dataCatalog.viewEditor.sourceFieldNameConflict"),
+      ).toBeVisible();
+      expect(createViewMock).not.toHaveBeenCalled();
+      await waitFor(() => expect(save).toBeEnabled());
+      getResourceMock.mockClear();
+
+      if (action === "preview") {
+        previewDerivedMock.mockResolvedValueOnce({
+          schema: [{ name: "external_id", type: "string" }],
+          rows: [{ external_id: "Recovered preview" }],
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+        );
+        expect(await screen.findByText("Recovered preview")).toBeVisible();
+      } else {
+        fireEvent.click(save);
+        await waitFor(() => expect(createViewMock).toHaveBeenCalledOnce());
+      }
+      const request = action === "preview" ? previewDerivedMock : createViewMock;
+      expect(request.mock.calls[0]?.[0]).toMatchObject({
+        schema: [
+          { name: "external_id", originalName: "id" },
+          { name: "order_no", originalName: "order_no" },
+        ],
+      });
+      expect(getResourceMock).toHaveBeenCalledWith(source.id);
+      expect(screen.queryByText("dataCatalog.viewEditor.sourceFieldNameConflict")).toBeNull();
+    },
+  );
+
+  it("discards a source refresh when the derived preview draft changes", async () => {
+    await openDerivedEditorWithTwoFields();
+    const output = screen.getByLabelText("dataCatalog.viewEditor.outputName 1");
+    fireEvent.change(output, { target: { value: "order_no" } });
+    let finishRefresh!: (value: CatalogResource) => void;
+    const refresh = new Promise<CatalogResource>((resolve) => {
+      finishRefresh = resolve;
+    });
+    getResourceMock.mockReturnValueOnce(refresh);
+    getResourceMock.mockClear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+    );
+    expect(getResourceMock).toHaveBeenCalledWith(source.id);
+    fireEvent.change(output, { target: { value: "renamed_id" } });
+    await act(async () => {
+      finishRefresh(source);
+      await refresh;
+    });
+    expect(previewDerivedMock).not.toHaveBeenCalled();
+    expect(output).toHaveValue("renamed_id");
+    expect(screen.queryByText("dataCatalog.viewEditor.sourceFieldNameConflict")).toBeNull();
   });
 
   it("creates a SQL view and ignores stale previews after the SQL changes", async () => {
@@ -1692,6 +1955,38 @@ describe("ViewEditorScene", () => {
     );
   });
 
+  it("warns when saving new output names invalidates a readable view index", async () => {
+    const view: CatalogResource = {
+      ...source,
+      id: "view-1",
+      category: "logical_view",
+      logicalType: "derived",
+      localIndexStatus: "readonly",
+      expectedUpdateTime: 42,
+      logicalViewDefinition: { sourceResourceId: source.id },
+    };
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === view.id ? view : source),
+    );
+    renderEditor({ resourceId: view.id });
+    const name = await screen.findByLabelText("dataCatalog.viewEditor.outputName 1");
+    fireEvent.change(name, { target: { value: "order_id" } });
+    expect(showMessageWarningMock).not.toHaveBeenCalled();
+    const updated: CatalogResource = { ...view, localIndexStatus: "stale" };
+    updateViewMock.mockImplementationOnce(() => {
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === view.id ? updated : source),
+      );
+      return Promise.resolve({ id: view.id });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+    await waitFor(() =>
+      expect(showMessageWarningMock).toHaveBeenCalledExactlyOnceWith(
+        "dataCatalog.resource.localIndexStaleHint",
+      ),
+    );
+  });
+
   it.each([false, true])(
     "guards unsupported view field filtering and permits repairing enabled=%s history",
     async (filterable) => {
@@ -2030,27 +2325,30 @@ describe("ViewEditorScene", () => {
     expect(updateViewMock).not.toHaveBeenCalled();
   });
 
-  it("rejects a persisted output name above the backend limit on save", async () => {
-    const view = {
-      ...source,
-      id: "view-1",
-      category: "logical_view",
-      logicalType: "derived",
-      name: "orders_view",
-      expectedUpdateTime: 42,
-      schema: [{ ...source.schema[0], name: "a".repeat(256) }],
-      logicalViewDefinition: { sourceResourceId: "source-1" },
-    } as CatalogResource;
-    getResourceMock.mockImplementation((id: string) =>
-      Promise.resolve(id === "view-1" ? view : source),
-    );
-    renderEditor({ resourceId: "view-1" });
-    await screen.findByDisplayValue("orders_view");
+  it.each(["a".repeat(256), "order.id", "_score"])(
+    "rejects an invalid persisted output name %j on save",
+    async (outputName) => {
+      const view = {
+        ...source,
+        id: "view-1",
+        category: "logical_view",
+        logicalType: "derived",
+        name: "orders_view",
+        expectedUpdateTime: 42,
+        schema: [{ ...source.schema[0], name: outputName }],
+        logicalViewDefinition: { sourceResourceId: "source-1" },
+      } as CatalogResource;
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === "view-1" ? view : source),
+      );
+      renderEditor({ resourceId: "view-1" });
+      await screen.findByDisplayValue("orders_view");
 
-    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
-    expect(await screen.findByText("dataCatalog.viewEditor.invalidFields")).toBeTruthy();
-    expect(updateViewMock).not.toHaveBeenCalled();
-  });
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.save" }));
+      expect(await screen.findByText("dataCatalog.resource.invalidFieldName")).toBeTruthy();
+      expect(updateViewMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a source moved out of the view Catalog before saving", async () => {
     const view = {
@@ -2889,6 +3187,66 @@ describe("ViewEditorScene", () => {
       ),
     );
   });
+
+  it.each(["preview", "save"] as const)(
+    "lets a derived draft %s after a hidden fixed-filter field is restored",
+    async (action) => {
+      const sourceWithFilter = {
+        ...source,
+        schema: [
+          ...source.schema,
+          { name: "status", originalName: "status", type: "string", filterable: true },
+        ],
+      };
+      const condition = { field: "status", operation: "==", value: "open" };
+      const view = {
+        ...source,
+        id: "view-1",
+        category: "logical_view",
+        logicalType: "derived",
+        name: "orders_view",
+        expectedUpdateTime: 42,
+        logicalViewDefinition: { sourceResourceId: source.id, filterCondition: condition },
+      } as CatalogResource;
+      let latestSource = sourceWithFilter;
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(id === view.id ? view : latestSource),
+      );
+      renderEditor({ resourceId: view.id });
+      await screen.findByDisplayValue("orders_view");
+      const save = screen.getByRole("button", { name: "dataCatalog.viewEditor.save" });
+      latestSource = source;
+      fireEvent.click(save);
+      expect(await screen.findByText("dataCatalog.viewEditor.sourceSchemaChanged")).toBeVisible();
+      expect(updateViewMock).not.toHaveBeenCalled();
+      await waitFor(() => expect(save).toBeEnabled());
+
+      latestSource = sourceWithFilter;
+      getResourceMock.mockClear();
+      if (action === "preview") {
+        previewDerivedMock.mockResolvedValueOnce({ rows: [{ id: 7 }], schema: view.schema });
+        fireEvent.click(
+          screen.getByRole("button", { name: "dataCatalog.viewEditor.composite.preview" }),
+        );
+        expect(await screen.findByRole("cell", { name: "7" })).toBeVisible();
+      } else {
+        fireEvent.click(save);
+        await waitFor(() => expect(updateViewMock).toHaveBeenCalledOnce());
+      }
+      const input: unknown =
+        action === "preview"
+          ? previewDerivedMock.mock.calls[0]?.[0]
+          : updateViewMock.mock.calls[0]?.[1];
+      expect(input).toMatchObject({
+        filterCondition: {
+          operation: "and",
+          sub_conditions: [{ ...condition, value_from: "const" }],
+        },
+      });
+      expect(getResourceMock).toHaveBeenCalledWith(source.id);
+      expect(screen.queryByText("dataCatalog.viewEditor.sourceSchemaChanged")).toBeNull();
+    },
+  );
 
   it("still validates the latest source schema after an incompatible filter is explicitly deleted", async () => {
     const view = {

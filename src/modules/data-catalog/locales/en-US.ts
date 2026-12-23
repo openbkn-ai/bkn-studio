@@ -76,6 +76,8 @@ export const dataCatalogEnUS = {
       editConfigLink: "Edit",
       launchConfigSummary:
         "Primary key {{primaryKey}} · incremental key {{incremental}} · vector {{embedding}} · full-text {{fulltext}} · model {{model}} · analyzer {{analyzer}}",
+      launchFullConfigSummary:
+        "Primary key {{primaryKey}} · vector {{embedding}} · full-text {{fulltext}} · model {{model}} · analyzer {{analyzer}}",
       viewConfig: "Configure index",
       viewTasks: "Index tasks",
       tasksUnavailableForDataset: "Dataset resources do not support index tasks yet.",
@@ -422,7 +424,7 @@ export const dataCatalogEnUS = {
       editConfigTitle: "Edit logical view configuration",
       configDescription: "Set the view name, source, and output definition.",
       derivedType: "Derived logical view",
-      derivedTypeDescription: "Map fields from one table or index.",
+      derivedTypeDescription: "Map fields from one table, index, or dataset.",
       queryType: "Custom query logical view",
       queryTypeDescription: "Write SQL over one or more resources in the same physical catalog.",
       sqlRequiresTableCatalog: "Create SQL query views in a table catalog.",
@@ -522,7 +524,7 @@ export const dataCatalogEnUS = {
       noAccess:
         "This catalog cannot create or edit logical views. Check access and catalog status.",
       unsupported: "Only derived logical views can be edited.",
-      invalidSource: "Select an available table or index with query access.",
+      invalidSource: "Select an available table, index, or dataset with query access.",
       sourceSchemaChanged:
         "Source fields changed. Review output fields and fixed filters before saving.",
       invalidName: "Enter a logical view name.",
@@ -531,6 +533,8 @@ export const dataCatalogEnUS = {
       invalidFields:
         "Keep at least one field. Output names and display names must be nonempty, unique, and at most 255 characters.",
       duplicateOutputName: 'Output name "{{name}}" is duplicated. Change it.',
+      sourceFieldNameConflict:
+        'Output name "{{name}}" is already used by another source field. Choose a different name.',
       duplicateDisplayName: 'Display name "{{name}}" is duplicated. Change it.',
       saveError: "Could not save the logical view. Check your input and try again.",
       saved: "Logical view saved",
@@ -770,6 +774,9 @@ export const dataCatalogEnUS = {
       estimatedRowCount_other: "Approximately {{formattedCount}} rows",
       indexState: "Local index status",
       indexName: "Local index name",
+      localIndexStaleHint: "The local index is stale. Rebuild it manually to use it again.",
+      updatedWhileEditing:
+        "The resource changed while you were editing. Copy any changes you want to keep, then cancel editing to load the latest version.",
       localIndexStatuses: {
         available: "Available",
         readonly: "Read-only",
@@ -818,6 +825,18 @@ export const dataCatalogEnUS = {
       schemaHint:
         "One field per line: name type. Leave empty to use the default schema (id / name / updated_at); discovery can populate it later.",
       fieldName: "Field name",
+      invalidFieldName:
+        'Field name "{{name}}" is invalid. Custom names must start with an ASCII letter and use only ASCII letters, digits, and underscores, up to 255 characters.',
+      invalidDatasetFieldName:
+        'Dataset field name "{{name}}" is invalid. Separate segments with dots. Each segment must start with an ASCII letter and use only ASCII letters, digits, and underscores. The full name can be up to 255 characters.',
+      datasetFieldBindingMismatch: 'The original name of field "{{name}}" must match its name.',
+      datasetFieldPathConflict:
+        'Field "{{name}}" conflicts with the declared field "{{parent}}". Use different names for a field and its parent path.',
+      duplicateFieldName: 'Field name "{{name}}" is duplicated.',
+      fieldBindingMissing:
+        'Field "{{name}}" has no source binding. Run discovery again before editing fields.',
+      fieldNameReserved:
+        "Field “{{name}}” uses a reserved name. Run discovery again before editing the schema.",
       fieldDisplayName: "Business name",
       fieldDescription: "Description",
       fieldType: "Type",
@@ -902,6 +921,23 @@ export const dataCatalogEnUS = {
       goEnable: "Open connections",
     },
     preview: {
+      paging: {
+        title: "Choose a paging mode",
+        sequential: "Sequential browsing (recommended)",
+        sequentialHint:
+          "Browse one query result with Previous and Next. Page jumps are unavailable.",
+        numbered: "Page-number browsing",
+        numberedHint:
+          "Jump to a specific page. Without a deterministic order, pages may contain duplicate or missing rows.",
+        numberedWarning:
+          "Without a deterministic order, numbered pages may contain duplicate or missing rows.",
+        start: "View data",
+        change: "Paging mode",
+        collapse: "Hide paging options",
+        selectToView: "Choose a paging mode to view the data.",
+        restart: "Reload from the first page",
+        continuationFailed: "Unable to continue this query. Reload from the first page.",
+      },
       keywordLimitExceeded:
         "The value for {{field}} exceeds the maximum indexed keyword length ({{limit}} UTF-16 code units).",
       keywordLimitExceededGeneric: "The filter value exceeds the maximum indexed keyword length.",
@@ -914,6 +950,7 @@ export const dataCatalogEnUS = {
         "This resource contains field types that this query channel cannot read yet.",
       noQueryableFields: "This resource has no queryable fields.",
       filter: "Filter rows",
+      collapseFilter: "Hide filters",
       applyFilter: "Apply filter",
       clearFilter: "Clear filter",
       apiFilterRequestHint:
@@ -1056,6 +1093,8 @@ export const dataCatalogEnUS = {
       incrementalFieldsPlaceholder: "Select incremental key",
       primaryKeyFieldsHint:
         "Choose fields that uniquely identify a source row; composite keys follow tag order. Primary-key fields not covered by the incremental key are appended to the internal batch cursor.",
+      fullBuildPrimaryKeyFieldsHint:
+        "Choose fields that uniquely identify a source row. Composite keys follow tag order.",
       incrementalFieldsHint:
         "Choose fields that advance batch-build cursors; ensure they can be stably sorted in tag order. Missing primary-key fields are appended internally.",
       fieldFeatureConfig: "Field feature configuration",
@@ -1094,13 +1133,15 @@ export const dataCatalogEnUS = {
         "The default keyword maximum indexed length must be an integer from 1 to 8191.",
       defaultFulltextAnalyzer: "Default analyzer",
       defaultEmbeddingModel: "Default embedding model",
-      defaultAnalyzerRequired: "Full-text fields are selected; set the resource default analyzer.",
+      fulltextAnalyzerIndexDefault: "Use the index default analyzer",
       configCanBuild: "Configuration status",
       decimalSchemaUnsupported:
         "These decimal fields have missing or unsupported precision declarations: {{fields}}. Check the source precision and refresh the resource. Actual values are also checked for safe encoding during the build.",
       configCanBuildYes: "Ready",
       configChecking: "Checking",
       configCannotBuild: "Configuration incomplete",
+      saveMissingBuildFeatures:
+        "Save the index configuration to add the required default features.",
       primaryKeyRequired: "Primary key is not configured",
       incrementalKeyRequired: "Configure an incremental key to run an incremental build.",
       notConfigured: "Not configured",

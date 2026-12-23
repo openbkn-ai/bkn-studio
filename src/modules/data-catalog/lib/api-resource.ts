@@ -11,7 +11,13 @@ import { isDefinitionObject, objectValue } from "@/shared/api-definition/model";
 import BigNumber from "bignumber.js";
 import type { CatalogResource } from "../types/data-catalog";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
-import type { ApiResource, ApiResourceInput, ApiResourcePreview } from "../types/api-resource";
+import type {
+  ApiResource,
+  ApiResourceField,
+  ApiResourceInput,
+  ApiResourcePreview,
+} from "../types/api-resource";
+import { isReservedResourceFieldName } from "./resource-field-names";
 
 export function createApiResourceInput(catalogId: string): ApiResourceInput {
   return {
@@ -68,13 +74,220 @@ export function apiResourceChanges(input: ApiResourceInput, saved?: ApiResource)
   const schema =
     transformNumberLiteralJSONRequest(input.schema_definition) !==
     transformNumberLiteralJSONRequest(saved.schema_definition);
-  // Display names and descriptions are saved with the schema but do not affect invocation.
+  // Saving a schema that still uses a reserved name triggers a backend rename and validation.
   const requiresValidation =
     definition ||
     (schema &&
-      transformNumberLiteralJSONRequest(outputMapping(input.schema_definition)) !==
-        transformNumberLiteralJSONRequest(outputMapping(saved.schema_definition)));
+      (input.schema_definition.some(
+        ({ name, original_name }) => name === original_name && isReservedResourceFieldName(name),
+      ) ||
+        transformNumberLiteralJSONRequest(outputMapping(input.schema_definition)) !==
+          transformNumberLiteralJSONRequest(outputMapping(saved.schema_definition))));
   return { definition, schema, requiresValidation };
+}
+
+function isGeneratedApiFieldName(name: string, reservedName: string): boolean {
+  if (!isReservedResourceFieldName(reservedName)) return false;
+  const base = `field${reservedName}`;
+  return (
+    name === base ||
+    (name.startsWith(base) && /^_(?:[2-9]|[1-9][0-9]+)$/.test(name.slice(base.length)))
+  );
+}
+
+export function apiResourceSavedFieldNames(fields: readonly ApiResourceField[] = []) {
+  const names = new Map<string, string>();
+  for (const { name, original_name } of fields) {
+    if (name === original_name || isGeneratedApiFieldName(name, original_name)) {
+      names.set(original_name, name);
+    }
+  }
+  return names;
+}
+
+function isApiFieldFeatureSupported(type: string, feature: unknown): boolean {
+  const { feature_type: featureType } = objectValue(feature);
+  switch (type) {
+    case "string":
+    case "text":
+      return featureType === "keyword" || featureType === "fulltext" || featureType === "vector";
+    case "large_integer":
+      return featureType === "keyword";
+    default:
+      return false;
+  }
+}
+
+export function apiResourceSchemaForSave(
+  schema: ApiResourceInput["schema_definition"],
+  saved?: ApiResource,
+) {
+  const savedNames = apiResourceSavedFieldNames(saved?.schema_definition);
+  // The final submitted schema determines which aliases are available on the server.
+  return schema.map((field) => {
+    const publishedName = savedNames.get(field.original_name) ?? field.original_name;
+    const submitted = isGeneratedApiFieldName(field.name, publishedName)
+      ? { ...field, name: publishedName }
+      : field;
+    const features =
+      submitted.features ??
+      saved?.schema_definition.find(
+        (item) => item.name === submitted.name && item.original_name === submitted.original_name,
+      )?.features;
+    if (!Array.isArray(features)) return submitted;
+    return {
+      ...submitted,
+      features: features.filter((feature: unknown) =>
+        isApiFieldFeatureSupported(submitted.type, feature),
+      ),
+    };
+  });
+}
+
+export function apiResourceFieldNameChanges(
+  draftSchema: ApiResourceField[],
+  submittedSchema = draftSchema,
+): Map<string, string> {
+  const renamed = new Map<string, string>();
+  if (draftSchema === submittedSchema) return renamed;
+  const submittedNames = new Map(submittedSchema.map((field) => [field.original_name, field.name]));
+  for (const { name, original_name } of draftSchema) {
+    const submittedName = submittedNames.get(original_name);
+    if (submittedName && name !== submittedName) renamed.set(name, submittedName);
+  }
+  return renamed;
+}
+
+/** Keep temporary filter references aligned with the field names used to validate a schema. */
+export function apiResourceFilterForSchema(
+  condition: Record<string, unknown> | undefined,
+  renamed: ReadonlyMap<string, string>,
+): Record<string, unknown> | undefined {
+  if (!condition || !renamed.size) return condition;
+
+  function remap(node: Record<string, unknown>): Record<string, unknown> {
+    const { field, value, value_from: valueFrom, sub_conditions: children } = node;
+    const renamedField = typeof field === "string" ? renamed.get(field) : undefined;
+    const renamedValue =
+      valueFrom === "field" && typeof value === "string" ? renamed.get(value) : undefined;
+    return {
+      ...node,
+      ...(renamedField ? { field: renamedField } : {}),
+      ...(renamedValue ? { value: renamedValue } : {}),
+      ...(Array.isArray(children)
+        ? {
+            sub_conditions: children.map((child: unknown) =>
+              isDefinitionObject(child) ? remap(child) : child,
+            ),
+          }
+        : {}),
+    };
+  }
+  return remap(condition);
+}
+
+function directFilterReference(expression: string): string | undefined {
+  const match =
+    /^(?:__filter_values|\[("(?:[^"\\]|\\.)*")\])(?:\.([a-zA-Z0-9_]+)|\[("(?:[^"\\]|\\.)*")\])$/.exec(
+      expression.trim(),
+    );
+  if (!match) return undefined;
+  const [, quotedRoot, bareName, quotedName] = match;
+  try {
+    const root: unknown = quotedRoot === undefined ? "__filter_values" : JSON.parse(quotedRoot);
+    const name: unknown = bareName ?? JSON.parse(quotedName);
+    if (root === "__filter_values" && typeof name === "string") return name;
+  } catch {
+    // The server validates malformed expressions.
+  }
+  return undefined;
+}
+
+/** Match the request values that the connector evaluates, leaving definition metadata intact. */
+export function apiResourceDefinitionForSchema(
+  definition: ApiResourceInput["api_definition"],
+  renamed: ReadonlyMap<string, string>,
+): ApiResourceInput["api_definition"] {
+  if (!renamed.size || !isDefinitionObject(definition.request)) return definition;
+
+  function remapTemplate(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    return value.replace(/\{\{([\s\S]*?)\}\}/g, (template: string, expression: string) => {
+      const name = directFilterReference(expression);
+      const replacement = name && renamed.get(name);
+      return replacement ? `{{ __filter_values.${replacement} }}` : template;
+    });
+  }
+
+  function remapValue(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(remapValue);
+    return isDefinitionObject(value) ? remapConstruction(value) : remapTemplate(value);
+  }
+
+  function remapConstruction(node: Record<string, unknown>): Record<string, unknown> {
+    if (Object.hasOwn(node, "value")) {
+      const options = node.serialize_options;
+      if (
+        node.serialize === "sql" &&
+        isDefinitionObject(options) &&
+        isDefinitionObject(options.fields)
+      ) {
+        const fields = new Map(Object.entries(options.fields));
+        for (const [name, newName] of renamed) {
+          if (fields.has(name) && !fields.has(newName)) {
+            fields.set(newName, fields.get(name));
+            fields.delete(name);
+          }
+        }
+        return {
+          ...node,
+          value: remapValue(node.value),
+          serialize_options: { ...options, fields: Object.fromEntries(fields) },
+        };
+      }
+      return { ...node, value: remapValue(node.value) };
+    }
+    if (node.type !== "object" || !isDefinitionObject(node.properties)) return node;
+    const properties = Object.entries(node.properties).map(([key, child]) => [
+      key,
+      isDefinitionObject(child) ? remapConstruction(child) : child,
+    ]);
+    return { ...node, properties: Object.fromEntries(properties) };
+  }
+
+  const request = definition.request;
+  return {
+    ...definition,
+    request: {
+      ...request,
+      ...(Object.hasOwn(request, "path") ? { path: remapTemplate(request.path) } : {}),
+      ...(isDefinitionObject(request.headers)
+        ? {
+            headers: Object.fromEntries(
+              Object.entries(request.headers).map(([key, value]) => [key, remapTemplate(value)]),
+            ),
+          }
+        : {}),
+      ...(Array.isArray(request.parameters)
+        ? {
+            parameters: request.parameters.map((parameter: unknown) =>
+              isDefinitionObject(parameter)
+                ? {
+                    ...parameter,
+                    ...(Object.hasOwn(parameter, "value")
+                      ? { value: remapValue(parameter.value) }
+                      : {}),
+                    ...(Object.hasOwn(parameter, "default_value")
+                      ? { default_value: remapValue(parameter.default_value) }
+                      : {}),
+                  }
+                : parameter,
+            ),
+          }
+        : {}),
+      ...(isDefinitionObject(request.body) ? { body: remapConstruction(request.body) } : {}),
+    },
+  };
 }
 
 export function apiResourcePagingRule(
@@ -85,7 +298,7 @@ export function apiResourcePagingRule(
   return mode === "offset" || mode === "page" ? { ...rule, mode } : undefined;
 }
 
-function statusResponse(responses: Record<string, unknown>, status: number) {
+export function apiResourceStatusResponse(responses: Record<string, unknown>, status: number) {
   const exact = String(status);
   const statusClass = `${Math.floor(status / 100)}XX`;
   if (Object.hasOwn(responses, exact)) return objectValue(responses[exact]);
@@ -109,7 +322,7 @@ export function applyApiResourcePreviewResponse(
   const statuses = objectValue(response.statuses);
   const status = preview.api_preview.status_code;
   const candidate = preview.api_definition?.response;
-  const current = statusResponse(statuses, status);
+  const current = apiResourceStatusResponse(statuses, status);
   const suggested = candidate?.statuses[status];
   if (!selection && !suggested) return input;
 
@@ -138,17 +351,22 @@ export function applyApiResourcePreviewResponse(
 export function applyApiResourcePreviewFields(
   input: ApiResourceInput,
   fields: ApiResourcePreview["schema_definition"],
+  saved?: ApiResource,
 ): ApiResourceInput {
-  const nameInUse = new Set(input.schema_definition.map((field) => field.name));
-  const originalNameInUse = new Set(input.schema_definition.map((field) => field.original_name));
-  const additions = [];
+  const savedNames = apiResourceSavedFieldNames(saved?.schema_definition);
+  // Draft names may already be referenced by validation filters and request templates.
+  const schema = [...input.schema_definition];
+  const nameInUse = new Set(schema.map((field) => field.name));
+  const originalNameInUse = new Set(schema.map((field) => field.original_name));
   for (const field of fields) {
-    if (nameInUse.has(field.name) || originalNameInUse.has(field.original_name)) continue;
-    nameInUse.add(field.name);
+    const publishedName = savedNames.get(field.original_name) ?? field.original_name;
+    const name = isGeneratedApiFieldName(field.name, publishedName) ? field.name : publishedName;
+    if (nameInUse.has(name) || originalNameInUse.has(field.original_name)) continue;
+    nameInUse.add(name);
     originalNameInUse.add(field.original_name);
-    additions.push({ ...field, display_name: field.display_name || field.name });
+    schema.push({ ...field, name, display_name: field.display_name || name });
   }
-  return { ...input, schema_definition: [...input.schema_definition, ...additions] };
+  return { ...input, schema_definition: schema };
 }
 
 export function apiResourceSupportsTotal(definition: ApiResourceInput["api_definition"]): boolean {
@@ -163,7 +381,7 @@ export function apiResourceSupportsTotal(definition: ApiResourceInput["api_defin
       return false;
 
     // Match the server's exact, class, and default precedence, including explicitly empty entries.
-    const { schema, result_total: totalPath } = statusResponse(responses, status);
+    const { schema, result_total: totalPath } = apiResourceStatusResponse(responses, status);
     return (schema === true || isDefinitionObject(schema)) && typeof totalPath === "string";
   });
 }
@@ -174,10 +392,11 @@ export function validateApiResourceInput(
     definition: true,
     schema: true,
   },
+  saved?: ApiResource,
 ): string | undefined {
   if (!input.name.trim()) return "dataCatalog.apiResource.errors.metadata";
   if (changes.schema) {
-    const error = validateApiResourceSchema(input.schema_definition);
+    const error = validateApiResourceSchema(input.schema_definition, saved);
     if (error) return error;
   }
   if (!changes.definition) return;
@@ -194,15 +413,30 @@ export function validateApiResourceInput(
   return validateApiLoginDefinition(input.api_definition);
 }
 
-function validateApiResourceSchema(fields: ApiResourceInput["schema_definition"]) {
+function validateApiResourceSchema(
+  fields: ApiResourceInput["schema_definition"],
+  saved?: ApiResource,
+) {
+  const submittedFields = apiResourceSchemaForSave(fields, saved);
+  const savedNames = apiResourceSavedFieldNames(saved?.schema_definition);
   if (
     !fields.length ||
-    new Set(fields.map((f) => f.name)).size !== fields.length ||
+    new Set(submittedFields.map((f) => f.name)).size !== fields.length ||
+    new Set(fields.map((f) => f.original_name)).size !== fields.length ||
     fields.some(
       (f) => !f.name.trim() || !f.display_name?.trim() || !f.original_name.trim() || !f.type,
     )
   )
     return "dataCatalog.apiResource.errors.mapping";
+  const savedSources = new Map([...savedNames].map(([source, name]) => [name, source]));
+  if (
+    submittedFields.some(
+      ({ name, original_name }) =>
+        name !== (savedNames.get(original_name) ?? original_name) ||
+        (savedSources.has(name) && savedSources.get(name) !== original_name),
+    )
+  )
+    return "dataCatalog.apiResource.errors.fieldName";
   for (const field of fields) {
     if (field.type !== "decimal") continue;
     const precision = field.attributes?.precision;

@@ -831,6 +831,38 @@ describe("ObjectTypeLogicAttributeEditDrawer", () => {
     expect(request.knId).toBe("kn-1");
     expect(request.message).toContain("knowledgeNetwork.objectTypeLogicAi.request");
     expect(request.message).toContain("- knowledgeNetwork.objectTypeLogicAi.anchor");
+    expect(request.message).toContain("- knowledgeNetwork.objectTypeLogicAi.fidelity");
+  });
+
+  const askForUnsupported = async () => {
+    render(drawerFor({} as ObjectTypeLogicProperty));
+    const input = await screen.findByLabelText("knowledgeNetwork.objectTypeLogicAi.input");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "promised date 30 days after the order date" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "knowledgeNetwork.objectTypeLogicAi.generate" }),
+    );
+  };
+
+  it("shows the Agent's explanation when its answer holds no query", async () => {
+    generateCypher.mockResolvedValue({
+      answer: "  Cypher has no date arithmetic, so 30 days cannot be expressed.\n",
+      query: "",
+      threadId: "thread",
+    });
+    await askForUnsupported();
+
+    expect(
+      await screen.findByText("Cypher has no date arithmetic, so 30 days cannot be expressed."),
+    ).not.toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.objectTypeLogicAi.noQuery")).toBeNull();
+  });
+
+  it("keeps the generic message when the answer without a query is empty", async () => {
+    generateCypher.mockResolvedValue({ answer: "  \n", query: "", threadId: "thread" });
+    await askForUnsupported();
+
+    expect(await screen.findByText("knowledgeNetwork.objectTypeLogicAi.noQuery")).not.toBeNull();
   });
 
   it("puts an answer the form cannot show in the Cypher editor, with its parameters", async () => {

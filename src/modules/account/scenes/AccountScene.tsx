@@ -7,7 +7,7 @@
 
 import { extensionAccountWorkOrders } from "@/framework/extension/registry";
 import { Spin } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
@@ -98,12 +98,29 @@ export function AccountScene({ section }: { section: AccountSection }) {
   };
 
   return (
+    <AccountSectionFrame description={description} title={title}>
+      {renderSection()}
+    </AccountSectionFrame>
+  );
+}
+
+/** A personal-centre section: its title, the line under it, and the content. */
+export function AccountSectionFrame({
+  children,
+  description,
+  title,
+}: {
+  children: ReactNode;
+  description: string;
+  title: string;
+}) {
+  return (
     <section className={styles.page}>
       <header className={styles.contentHeader}>
         <h1>{title}</h1>
         <p>{description}</p>
       </header>
-      <div className={styles.contentBody}>{renderSection()}</div>
+      <div className={styles.contentBody}>{children}</div>
     </section>
   );
 }

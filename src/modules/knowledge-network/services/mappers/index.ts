@@ -68,6 +68,7 @@ export function mapKnowledgeNetwork(item: BackendKnowledgeNetwork): KnowledgeNet
     updaterName: item.updater?.name ?? item.updater?.id ?? "-",
     embeddingModelId: item.embedding_model_id,
     embeddingDim: item.embedding_dim,
+    mcpIgnoreLocalIndex: item.mcp_ignore_local_index,
     statistics: {
       objectTypesTotal: item.statistics?.object_types_total ?? 0,
       relationTypesTotal: item.statistics?.relation_types_total ?? 0,

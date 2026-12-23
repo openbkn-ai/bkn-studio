@@ -114,7 +114,7 @@ function Where() {
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
-function renderBell(todoCount: number | null) {
+function renderBell(todoCount: number | null, onOpenTodo?: () => void) {
   return render(
     <MemoryRouter initialEntries={["/home"]}>
       <Routes>
@@ -122,6 +122,7 @@ function renderBell(todoCount: number | null) {
           element={
             <>
               <NotificationBell
+                onOpenTodo={onOpenTodo}
                 todoCount={todoCount}
                 todoPath="/account/permission-requests?tab=todo"
               />
@@ -194,6 +195,24 @@ describe("NotificationBell", () => {
     expect(await screen.findByText("待处理 4 项")).toBeTruthy();
     expect(screen.queryByText("全部")).toBeNull();
     expect(api.listNotifications).not.toHaveBeenCalled();
+  });
+
+  it("goes to the todos, or lets the page open them in place", async () => {
+    api.getNotificationSummary.mockRejectedValue(new api.NotificationsUnavailableError());
+    const { unmount } = renderBell(4);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，4 条新消息" }));
+    fireEvent.click(await screen.findByText("待处理 4 项"));
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/account/permission-requests?tab=todo",
+    );
+    unmount();
+
+    const onOpenTodo = vi.fn();
+    renderBell(4, onOpenTodo);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，4 条新消息" }));
+    fireEvent.click(await screen.findByText("待处理 4 项"));
+    expect(onOpenTodo).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("location").textContent).toBe("/home");
   });
 
   it("leaves out the todo entry in a build without todos", async () => {

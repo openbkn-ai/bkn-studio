@@ -7,14 +7,22 @@
 
 import axios from "axios";
 
+import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { http } from "@/framework/request/http";
+import { throwMockRequestError } from "@/framework/request/mock-error";
 import { parsePrecisionPreservingJSON } from "@/framework/request/precision-safe-json";
+import { invalidKeyFields, isPrimaryKeyField } from "@/modules/data-catalog/lib/build-guards";
 import { resourceCountForPagination } from "@/modules/data-catalog/lib/resource-count";
+import { supportsIndexBuild } from "@/modules/data-catalog/lib/resource-index-access";
+import { buildMockApiIndex, validateMockApiFullBuild } from "./api-resource-mock";
 import {
   emitMockChange,
+  formatMockTimestamp,
+  mockApiIndexes,
   mockCatalogName,
   mockBuildSchedules,
   mockBuildTasks,
+  mockIndexConfigSnapshot,
   mockResources,
   mockSlug,
 } from "@/modules/data-catalog/services/mock-db";
@@ -442,6 +450,23 @@ function hasActiveTaskForResource(resourceId: string) {
   );
 }
 
+const mockBuildTaskSnapshots = new WeakMap<BuildTask, string>();
+
+function validateMockBuildTaskRestart(task: BuildTask) {
+  const snapshot = mockBuildTaskSnapshots.get(task);
+  if (snapshot === undefined) return;
+
+  const resource = mockResources.find(({ id }) => id === task.resourceId);
+  if (!resource || mockIndexConfigSnapshot(resource) !== snapshot) {
+    throwMockRequestError(
+      409,
+      "VegaBackend.BuildTask.IndexConfigChanged",
+      "The resource index configuration has changed. Create a new build task.",
+    );
+  }
+  if (resource.category === "api") validateMockApiFullBuild(resource.id);
+}
+
 function settleInteractiveMockBuildTask(task: BuildTask) {
   const now = Date.now();
   task.startTime = task.startTime ?? now;
@@ -451,9 +476,28 @@ function settleInteractiveMockBuildTask(task: BuildTask) {
     task.finishTime = null;
     return;
   }
+  task.finishTime = now;
+  const resource = mockResources.find(({ id }) => id === task.resourceId);
+  if (resource?.category === "api") {
+    try {
+      const index = buildMockApiIndex(resource.id, task.primaryKeyFields ?? []);
+      mockApiIndexes.set(resource.id, index);
+      task.totalCount = index.entries.length;
+    } catch (error) {
+      task.status = "failed";
+      task.syncedCount = 0;
+      task.error = extractRequestErrorMessage(error);
+      return;
+    }
+  }
   task.status = "completed";
   task.syncedCount = task.totalCount;
-  task.finishTime = now;
+  if (resource && resource.category !== "table" && supportsIndexBuild(resource, "full")) {
+    resource.localIndexName = `idx_${task.id}`;
+    resource.localIndexStatus = "available";
+    resource.expectedUpdateTime = Math.max(now, resource.expectedUpdateTime + 1);
+    resource.updateTime = formatMockTimestamp(resource.expectedUpdateTime);
+  }
 }
 
 export class BuildTaskConflictError extends Error {}
@@ -465,6 +509,31 @@ export async function createBuildTask(input: BuildTaskCreateInput): Promise<Buil
     }
 
     const resource = mockResources.find((item) => item.id === input.resourceId);
+    const executeType = input.mode === "batch" ? (input.executeType ?? "full") : undefined;
+    const usesFullBuild =
+      resource && resource.category !== "table" && supportsIndexBuild(resource, "full");
+    if (usesFullBuild) {
+      if (executeType !== "full") {
+        throwMockRequestError(
+          400,
+          "VegaBackend.BuildTask.InvalidExecuteType",
+          "This resource only supports full batch builds.",
+        );
+      }
+      const keys = resource.indexConfig?.primaryKeyFields ?? [];
+      if (
+        keys.length === 0 ||
+        new Set(keys).size !== keys.length ||
+        invalidKeyFields(resource.schema, keys, isPrimaryKeyField).length > 0
+      ) {
+        throwMockRequestError(
+          400,
+          "VegaBackend.BuildTask.InvalidParameter.PrimaryKeyFields",
+          "A full build requires valid, distinct primary key fields.",
+        );
+      }
+      if (resource.category === "api") validateMockApiFullBuild(resource.id);
+    }
     const form = resource
       ? indexFormValuesFromResource(resource)
       : {
@@ -485,7 +554,7 @@ export async function createBuildTask(input: BuildTaskCreateInput): Promise<Buil
       resourceId: input.resourceId,
       resourceName: resource?.name,
       mode: input.mode,
-      executeType: input.mode === "batch" ? (input.executeType ?? "full") : undefined,
+      executeType,
       status: "pending",
       embeddingFields: form.embeddingFields,
       primaryKeyFields: form.primaryKeyFields ?? [],
@@ -502,6 +571,7 @@ export async function createBuildTask(input: BuildTaskCreateInput): Promise<Buil
       startTime: null,
       error: null,
     };
+    if (usesFullBuild) mockBuildTaskSnapshots.set(task, mockIndexConfigSnapshot(resource));
     settleInteractiveMockBuildTask(task);
     mockBuildTasks.unshift(task);
     emitMockChange();
@@ -543,6 +613,7 @@ export async function resumeBuildTask(id: string) {
   if (useMock) {
     const task = mockBuildTasks.find((item) => item.id === id);
     if (task && task.status === "stopped") {
+      validateMockBuildTaskRestart(task);
       task.startTime = null;
       task.finishTime = null;
       task.lastProgressTime = null;
@@ -603,6 +674,7 @@ export async function retryBuildTask(id: string, reset = false): Promise<BuildTa
     if (!source) {
       return wait(null);
     }
+    validateMockBuildTaskRestart(source);
     if (reset && source.executeType === "full") {
       source.syncedCount = 0;
     }

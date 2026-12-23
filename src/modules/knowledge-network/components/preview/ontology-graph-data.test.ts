@@ -52,6 +52,35 @@ const decorate = (overrides: Partial<Parameters<typeof buildOntologyDecorations>
   });
 
 describe("buildOntologyStructure", () => {
+  it("renders colored business path nodes with legible labels and lightweight connectors", () => {
+    const structure = buildOntologyStructure({
+      graph: {
+        ...graph,
+        nodes: graph.nodes.map((node) =>
+          node.id === "customer" ? { ...node, marked: true, name: "起点 · 客户" } : node,
+        ),
+      },
+      layout,
+      renderMode: "force",
+      tokens,
+      ungroupedLabel: "Ungrouped",
+      pathPresentation: "flow",
+    });
+    expect(structure.nodes[0].style).toMatchObject({
+      fill: "#2563eb",
+      size: 46,
+      labelPlacement: "bottom",
+      labelFontSize: 14,
+      halo: true,
+    });
+    expect(structure.nodes[1].style).toMatchObject({ fill: "#16a34a", size: 40 });
+    expect(structure.edges[0].style).toMatchObject({
+      stroke: tokens.primary,
+      labelFontSize: 12,
+      labelBackgroundFill: tokens.surface,
+    });
+  });
+
   it("draws a faded type faint and a faded relation faint and dashed", () => {
     const structure = buildOntologyStructure({
       graph: {
@@ -340,6 +369,19 @@ describe("buildOntologyDecorations", () => {
       ),
     ).toEqual(["Places", ""]);
   });
+
+  it.each(["flow", "context"] as const)(
+    "hides all relation labels in the %s path view while preserving highlights",
+    (pathPresentation) => {
+      const options = { pathPresentation, selectedEdgeIds: new Set(["places", "contains"]) };
+      const hidden = decorate({ ...options, edgeLabelsVisible: false });
+      expect(hidden.edges.map((edge) => edge.style?.labelText)).toEqual(["", ""]);
+      expect(hidden.states["edge:places"]).toEqual(["active"]);
+      expect(hidden.states["edge:contains"]).toEqual(["active"]);
+      const visible = decorate({ ...options, edgeLabelsVisible: true });
+      expect(visible.edges.map((edge) => edge.style?.labelText)).toEqual(["Places", "relation"]);
+    },
+  );
 
   it("shows colliding relation names when requested and avoids collisions when showing only the selection", () => {
     // "customer" and "product" sit together, so both relations to "order" meet at one midpoint.

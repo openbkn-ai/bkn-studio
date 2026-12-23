@@ -45,6 +45,8 @@ export type NotificationPanelProps = {
   /** Pending todos; null leaves out the todo entry (community builds, or the count failed). */
   todoCount: number | null;
   todoPath: string;
+  /** What the todo entry does instead of going to todoPath. */
+  onOpenTodo?: () => void;
   /** Whether bkn-notify answers; without it the panel shows only the todo entry. */
   notificationsAvailable: boolean;
   unreadCount: number | null;
@@ -71,6 +73,7 @@ function olderThan(id: string, other: string) {
 export function NotificationPanel({
   todoCount,
   todoPath,
+  onOpenTodo,
   notificationsAvailable,
   unreadCount,
   pollTick,
@@ -518,7 +521,11 @@ export function NotificationPanel({
           className={todoCount > 0 ? `${styles.todo} ${styles.todoPending}` : styles.todo}
           onClick={() => {
             onNavigate();
-            void navigate(todoPath);
+            if (onOpenTodo) {
+              onOpenTodo();
+            } else {
+              void navigate(todoPath);
+            }
           }}
           type="button"
         >

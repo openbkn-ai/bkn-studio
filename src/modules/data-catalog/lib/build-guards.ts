@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import BigNumber from "bignumber.js";
+import { precisionPreservingValueText } from "@/framework/request/precision-safe-json";
 import type {
   CatalogResource,
   ResourceSchemaField,
@@ -26,6 +28,29 @@ export function isPrimaryKeyField(field: ResourceSchemaField): boolean {
 
 export function isIncrementalField(field: ResourceSchemaField): boolean {
   return INCREMENTAL_FIELD_TYPES.has(field.type.trim().toLowerCase());
+}
+
+export function buildKeyFieldValidators({
+  category,
+  sourceMetadata,
+}: Pick<CatalogResource, "category" | "sourceMetadata">) {
+  if (category !== "table") {
+    return { primary: isPrimaryKeyField, incremental: isIncrementalField };
+  }
+
+  const columns = new Map(sourceMetadata?.columns?.map((column) => [column.name, column]));
+  const isIntegerDecimalField = (field: ResourceSchemaField): boolean => {
+    if (field.type.trim().toLowerCase() !== "decimal") return false;
+    const scale = decimalBuildScale(field, columns.get(field.originalName ?? ""));
+    return scale !== undefined && scale <= 0;
+  };
+
+  return {
+    primary: (field: ResourceSchemaField) =>
+      isPrimaryKeyField(field) || isIntegerDecimalField(field),
+    incremental: (field: ResourceSchemaField) =>
+      isIncrementalField(field) || isIntegerDecimalField(field),
+  };
 }
 
 export function invalidKeyFields(
@@ -51,35 +76,50 @@ export function decimalBuildSchemaIssues(
   resource: Pick<CatalogResource, "schema" | "sourceMetadata">,
 ): ResourceSchemaField[] {
   const columns = new Map(resource.sourceMetadata?.columns?.map((column) => [column.name, column]));
-  return resource.schema.filter((field) => {
-    if (field.type.trim().toLowerCase() !== "decimal") return false;
-    const column = columns.get(field.originalName ?? "");
-    let precision: unknown;
-    let scale: unknown;
-    if (column && column.numPrecision > 0) {
-      precision = column.numPrecision;
-      scale = column.numScale;
-    } else if (
-      field.attributes &&
-      ("precision" in field.attributes || "scale" in field.attributes)
-    ) {
-      precision = field.attributes.precision;
-      scale = field.attributes.scale;
-    } else {
-      const match = field.originalType?.match(
-        /^\s*(?:decimal|numeric|number|dec|fixed)\s*\(\s*([0-9]+)\s*,\s*(-?[0-9]+)\s*\)(?:\s+unsigned)?\s*$/i,
-      );
-      precision = match ? Number(match[1]) : undefined;
-      scale = match ? Number(match[2]) : undefined;
-    }
-    return (
-      typeof precision !== "number" ||
-      !Number.isSafeInteger(precision) ||
-      precision < 1 ||
-      typeof scale !== "number" ||
-      !Number.isSafeInteger(scale) ||
-      scale < -2147483648 ||
-      scale > 308
+  return resource.schema.filter(
+    (field) =>
+      field.type.trim().toLowerCase() === "decimal" &&
+      decimalBuildScale(field, columns.get(field.originalName ?? "")) === undefined,
+  );
+}
+
+function decimalMetadataInteger(value: unknown): bigint | undefined {
+  if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
+  if (BigNumber.isBigNumber(value)) {
+    const literal = precisionPreservingValueText(value);
+    if (/^-?[0-9]+$/.test(literal)) return BigInt(literal);
+  }
+  return undefined;
+}
+
+function decimalBuildScale(
+  field: ResourceSchemaField,
+  column?: { numPrecision: number; numScale: number },
+): number | undefined {
+  let precision: bigint | undefined;
+  let scale: bigint | undefined;
+  if (column && column.numPrecision > 0) {
+    precision = decimalMetadataInteger(column.numPrecision);
+    scale = decimalMetadataInteger(column.numScale);
+  } else if (field.attributes && ("precision" in field.attributes || "scale" in field.attributes)) {
+    precision = decimalMetadataInteger(field.attributes.precision);
+    scale = decimalMetadataInteger(field.attributes.scale);
+  } else {
+    const match = field.originalType?.match(
+      /^\s*(?:decimal|numeric|number|dec|fixed)\s*\(\s*([0-9]+)\s*,\s*(-?[0-9]+)\s*\)(?:\s+unsigned)?\s*$/i,
     );
-  });
+    precision = match ? BigInt(match[1]) : undefined;
+    scale = match ? BigInt(match[2]) : undefined;
+  }
+  if (
+    precision === undefined ||
+    precision < 1n ||
+    precision > 9223372036854775807n ||
+    scale === undefined ||
+    scale < -2147483648n ||
+    scale > 308n
+  ) {
+    return undefined;
+  }
+  return Number(scale);
 }

@@ -24,28 +24,28 @@ const orderSchema = {
 };
 const fields: ApiResourceField[] = [
   {
-    name: "id",
+    name: "order_id",
     original_name: "order_id",
     display_name: "订单 ID",
     type: "string",
     filterable: true,
   },
   {
-    name: "order_number",
+    name: "order_no",
     original_name: "order_no",
     display_name: "订单编号",
     type: "string",
     filterable: false,
   },
   {
-    name: "customer",
+    name: "customer_name",
     original_name: "customer_name",
     display_name: "客户",
     type: "string",
     filterable: false,
   },
   {
-    name: "total_amount",
+    name: "amount",
     original_name: "amount",
     display_name: "订单金额",
     type: "decimal",
@@ -90,7 +90,7 @@ export const mockApiResourceFixtures: ApiResource[] = [
     operations: ["view_detail", "query_data", "modify", "delete"],
     update_time: timestamp,
     schema_definition: fields.map((field) =>
-      field.name === "order_number" || field.name === "customer"
+      field.name === "order_no" || field.name === "customer_name"
         ? { ...field, filterable: true }
         : field,
     ),
@@ -107,9 +107,9 @@ export const mockApiResourceFixtures: ApiResource[] = [
         parameters: [
           { name: "tenant", value: "{{ tenant }}", default_value: "demo", required: true },
           { name: "status", value: "{{ order_status }}", required: false },
-          { name: "order_id", value: "{{ __filter_values.id }}", required: false },
-          { name: "order_no", value: "{{ __filter_values.order_number }}", required: false },
-          { name: "customer_name", value: "{{ __filter_values.customer }}", required: false },
+          { name: "order_id", value: "{{ __filter_values.order_id }}", required: false },
+          { name: "order_no", value: "{{ __filter_values.order_no }}", required: false },
+          { name: "customer_name", value: "{{ __filter_values.customer_name }}", required: false },
           { name: "offset", value: "{{ __paging.offset }}", default_value: 0, required: true },
           { name: "limit", value: "{{ __paging.limit }}", default_value: 2, required: true },
         ],
@@ -181,7 +181,7 @@ export const mockApiResourceFixtures: ApiResource[] = [
         },
         parameters: [
           { name: "tenant", value: "{{ tenant }}", default_value: "demo", required: true },
-          { name: "order_id", value: "{{ __filter_values.id }}", required: false },
+          { name: "order_id", value: "{{ __filter_values.order_id }}", required: false },
         ],
         body: {
           type: "object",

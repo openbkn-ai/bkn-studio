@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type { TFunction } from "i18next";
+
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { getIndexCapabilities } from "@/modules/data-catalog/services/index-capability.service";
 
@@ -45,4 +47,39 @@ export function findUnavailableAnalyzers(
         .filter((item): item is string => Boolean(item && !available.has(item))),
     ),
   ];
+}
+
+export function resolveFulltextAnalyzers(
+  fieldAnalyzers: Array<string | undefined>,
+  resourceAnalyzer = "",
+): string[] {
+  const fallback = resourceAnalyzer.trim();
+  return [
+    ...new Set(fieldAnalyzers.map((analyzer) => analyzer?.trim() || fallback).filter(Boolean)),
+  ];
+}
+
+export function getAnalyzerCapabilitiesError(
+  t: TFunction,
+  state: AnalyzerCapabilitiesLoadState,
+  errorMessage: string | null,
+  unavailableAnalyzers: string[],
+): string | null {
+  if (state === "loading" || state === "idle") {
+    return t("dataCatalog.build.analyzersLoading");
+  }
+  if (state === "error") {
+    return t("dataCatalog.build.analyzersLoadError", {
+      message: errorMessage ?? t("dataCatalog.build.analyzersLoadErrorFallback"),
+    });
+  }
+  if (state === "empty") {
+    return t("dataCatalog.build.noAnalyzers");
+  }
+  if (unavailableAnalyzers.length > 0) {
+    return t("dataCatalog.build.savedAnalyzerUnavailable", {
+      analyzers: unavailableAnalyzers.join(", "),
+    });
+  }
+  return null;
 }

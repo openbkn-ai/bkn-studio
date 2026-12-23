@@ -13,8 +13,9 @@ import type {
   ResourceSchemaField,
 } from "@/modules/data-catalog/types/data-catalog";
 import { formatDateTimeYmdHms } from "@/framework/i18n/format";
+import { canonicalNumberLiteralJSON } from "@/framework/request/precision-safe-json";
 import { apiResourceMockSummary, mockApiResourceFixtures } from "./api-resource-mock-data";
-import type { ApiResource } from "../types/api-resource";
+import type { ApiResource, ApiResourceResult } from "../types/api-resource";
 
 /**
  * Shared mock storage for data resources, build tasks, and discovery records. It models SDK behavior:
@@ -53,6 +54,26 @@ export function mockSlug(length = 20) {
 
 export function formatMockTimestamp(value: number) {
   return formatDateTimeYmdHms(value);
+}
+
+export function mockIndexConfigSnapshot(resource: CatalogResource): string {
+  return canonicalNumberLiteralJSON({
+    indexConfig: resource.indexConfig,
+    schema: resource.schema.map(
+      ({ name, type, originalName, originalType, attributes, features }) => ({
+        name,
+        type,
+        originalName,
+        originalType,
+        attributes,
+        features: (features ?? [])
+          .map(({ name, featureType, refProperty, config }) =>
+            canonicalNumberLiteralJSON({ name, featureType, refProperty, config }),
+          )
+          .sort(),
+      }),
+    ),
+  });
 }
 
 const now = Date.now();
@@ -1574,6 +1595,8 @@ export const mockResources: CatalogResource[] = [
 ];
 
 export { mockBuildSchedules } from "@/shared/schedule/build-schedule-mock";
+
+export const mockApiIndexes = new Map<string, ApiResourceResult>();
 
 /** Definitions share lifecycle metadata with mockResources instead of a second resource store. */
 export const mockApiDefinitions = new Map<

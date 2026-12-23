@@ -67,6 +67,7 @@ function renderForm(
   options: {
     initialValue?: BuildSchedule;
     onSubmit?: (input: BuildScheduleInput) => Promise<void>;
+    resource?: CatalogResource;
   } = {},
 ) {
   const onSubmit = options.onSubmit ?? vi.fn().mockResolvedValue(undefined);
@@ -76,7 +77,7 @@ function renderForm(
       onCancel={vi.fn()}
       onSubmit={onSubmit}
       open
-      resource={resource}
+      resource={options.resource ?? resource}
       submitting={false}
     />,
   );
@@ -120,6 +121,22 @@ describe("BuildScheduleFormModal", () => {
     expect(
       screen.queryByRole("combobox", { name: "dataCatalog.taskManagement.columns.catalog" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("only submits full schedules for SQL views", async () => {
+    const onSubmit = renderForm({
+      resource: { ...resource, category: "logical_view", logicalType: "composite" },
+    });
+    fireEvent.change(await screen.findByLabelText("dataCatalog.buildSchedule.name"), {
+      target: { value: "Refresh view" },
+    });
+    expect(
+      screen.getByRole("combobox", { name: "dataCatalog.buildSchedule.executeType" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ executeType: "full" })),
+    );
   });
 
   it("locks the resource and enabled state and preserves both on edit", async () => {

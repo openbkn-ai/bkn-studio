@@ -22,6 +22,7 @@ import {
 import { objectValue, replaceMember, type DefinitionObject } from "@/shared/api-definition/model";
 import { EditorValidity } from "@/shared/api-definition/EditorValidity";
 import apiEditorStyles from "@/shared/api-definition/editor.module.css";
+import { apiResourceSavedFieldNames } from "../lib/api-resource";
 import type { ApiResourceInput, ApiResourceField } from "../types/api-resource";
 import viewStyles from "../scenes/ViewEditorScene.module.css";
 import styles from "./ApiResourceEditor.module.css";
@@ -29,6 +30,7 @@ import { OutputFieldActions } from "./OutputFieldActions";
 
 type Props = {
   value: ApiResourceInput;
+  savedFields?: ApiResourceField[];
   onChange: (value: ApiResourceInput) => void;
   disabled?: boolean;
   showOutputFieldErrors?: boolean;
@@ -36,7 +38,7 @@ type Props = {
   catalogVariableNames?: string[];
 };
 
-function RequiredOutputName({
+function RequiredOutputText({
   label,
   value,
   onChange,
@@ -219,6 +221,7 @@ function ResponseExtractionFields({
 
 export function ApiResourceDefinitionEditor({
   value,
+  savedFields,
   onChange,
   disabled,
   showOutputFieldErrors = false,
@@ -250,6 +253,7 @@ export function ApiResourceDefinitionEditor({
   const pagingField = (key: string, next: unknown) =>
     change("paging_rule", { ...paging, [key]: next });
   const fields = value.schema_definition;
+  const savedNames = apiResourceSavedFieldNames(savedFields);
   const replaceFields = (schema_definition: ApiResourceField[]) =>
     onChange({ ...value, schema_definition });
   const moveField = (index: number, next: number) => {
@@ -453,7 +457,7 @@ export function ApiResourceDefinitionEditor({
                 <tr>
                   {columns.map((column) => (
                     <th key={column} scope="col">
-                      {column === "fieldName" || column === "displayName" ? (
+                      {column === "originalName" || column === "displayName" ? (
                         <span aria-hidden="true" className={styles.validationError}>
                           *{" "}
                         </span>
@@ -469,26 +473,29 @@ export function ApiResourceDefinitionEditor({
                 {fields.map((field, index) => (
                   <tr key={index}>
                     <td>
-                      <Input
+                      <RequiredOutputText
                         disabled={disabled}
-                        aria-label={t("dataCatalog.apiResource.originalName")}
+                        label={t("dataCatalog.apiResource.originalName")}
+                        showErrors={showOutputFieldErrors}
                         value={field.original_name}
-                        onChange={(event) =>
-                          changeField(index, { original_name: event.target.value })
+                        onChange={(originalName) =>
+                          changeField(index, {
+                            original_name: originalName,
+                            name: savedNames.get(originalName) ?? originalName,
+                          })
                         }
                       />
                     </td>
                     <td>
-                      <RequiredOutputName
+                      <Input
+                        readOnly
                         disabled={disabled}
-                        label={t("dataCatalog.apiResource.fieldName")}
-                        showErrors={showOutputFieldErrors}
+                        aria-label={t("dataCatalog.apiResource.fieldName")}
                         value={field.name}
-                        onChange={(name) => changeField(index, { name })}
                       />
                     </td>
                     <td>
-                      <RequiredOutputName
+                      <RequiredOutputText
                         disabled={disabled}
                         label={t("dataCatalog.apiResource.displayName")}
                         showErrors={showOutputFieldErrors}

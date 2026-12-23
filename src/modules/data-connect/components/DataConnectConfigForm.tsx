@@ -57,6 +57,8 @@ type SafeNamePath = string | number | Array<string | number>;
 
 const NAME_MAX_LENGTH = 255;
 const DESCRIPTION_MAX_LENGTH = 1000;
+const PORT_MIN = 1;
+const PORT_MAX = 65535;
 const unicodeCount = (max: number) => ({
   max,
   strategy: (value: string) => Array.from(value).length,
@@ -325,6 +327,18 @@ function ConnectorFieldGroup({
   isEdit,
 }: ConnectorFieldGroupProps) {
   const { t } = useTranslation();
+  const portRule: Rule = {
+    type: "integer",
+    min: PORT_MIN,
+    max: PORT_MAX,
+    message: t("dataConnect.portInvalid", { min: PORT_MIN, max: PORT_MAX }),
+    transform: (value: unknown) => {
+      if (typeof value !== "string") return value;
+      const trimmed = value.trim();
+      if (trimmed === "") return undefined;
+      return /^[0-9]+$/.test(trimmed) ? Number(trimmed) : value;
+    },
+  };
   const visibleFields = group.fields.filter(([fieldName]) =>
     isConnectorFieldVisible(connectorType, fieldName, connectorConfig),
   );
@@ -364,7 +378,12 @@ function ConnectorFieldGroup({
               name={["connectorConfig", fieldName]}
               required={required}
               rules={[
-                { message: t("common.required"), required },
+                {
+                  message: t("common.required"),
+                  required,
+                  ...(control.kind === "port" ? { transform: portRule.transform } : {}),
+                },
+                ...(control.kind === "port" ? [portRule] : []),
                 ...(control.kind === "options"
                   ? [
                       {
@@ -507,6 +526,9 @@ function renderField(options: {
   const placeholder = getConnectorFieldPlaceholder(fieldName, fieldType, connectorType);
 
   switch (control.kind) {
+    case "port":
+      // Preserve invalid text so the form can report it instead of submitting the last valid port.
+      return <Input inputMode="numeric" placeholder={placeholder} />;
     case "number":
       return (
         <InputNumber className={styles.numberInput} controls={false} placeholder={placeholder} />

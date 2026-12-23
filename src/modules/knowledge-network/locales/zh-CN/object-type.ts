@@ -374,6 +374,8 @@ export const objecttypePart = {
     trial:
       "用 run_cypher 试跑时语句保持 $参数原样，把示例值放进 parameters 传入；示例值用 search_instance 找当前对象类真实存在的主键值。",
     answer: "交付时只给一个 cypher 代码块。",
+    fidelity:
+      "描述里的每个条件、阈值和单位都要照实现，不要近似、不要省略或替换成相近的写法。平台的 Cypher 表达不了其中任何一点时，不要给代码块，用一两句话说明缺什么。",
     current:
       "属性现在的语句如下，仅供参考：只有描述明确要求修改它时才在它基础上改，否则按描述重新写，不要沿用其中的条件：",
   },

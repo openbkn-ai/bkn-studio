@@ -6,13 +6,19 @@
  */
 
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  applyResourceIndexView,
+  isExplicitResourceIndexView,
+  readResourceIndexView,
+} from "../lib/index-build-filters";
 import { ApiResourceScene } from "../scenes/ApiResourceScene";
 
 export function ApiResourcePage({ edit = false }: { edit?: boolean }) {
   const { resourceId, catalogId } = useParams<{ resourceId: string; catalogId: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get("tab") === "preview" ? "preview" : "detail";
+  const requestedTab = searchParams.get("tab");
+  const tab = requestedTab === "preview" || requestedTab === "index" ? requestedTab : "detail";
   const detailPath = resourceId
     ? `/data-catalog/api-resource/${encodeURIComponent(resourceId)}`
     : undefined;
@@ -23,10 +29,16 @@ export function ApiResourcePage({ edit = false }: { edit?: boolean }) {
       catalogId={catalogId}
       startInEditMode={edit}
       tab={tab}
+      indexView={readResourceIndexView(tab, searchParams.get("view"))}
+      indexViewExplicit={isExplicitResourceIndexView(searchParams.get("view"))}
+      onIndexViewChange={(view) =>
+        setSearchParams(applyResourceIndexView(searchParams, view), { replace: true })
+      }
       onTabChange={(nextTab) => {
         const nextParams = new URLSearchParams(searchParams);
-        if (nextTab === "preview") nextParams.set("tab", nextTab);
+        if (nextTab !== "detail") nextParams.set("tab", nextTab);
         else nextParams.delete("tab");
+        if (nextTab !== "index") nextParams.delete("view");
         setSearchParams(nextParams, { replace: true });
       }}
       onEdit={detailPath ? () => void navigate(`${detailPath}/edit`) : undefined}

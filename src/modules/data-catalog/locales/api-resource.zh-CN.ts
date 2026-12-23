@@ -123,6 +123,7 @@ export const apiResourceZhCN = {
       "资源变量名须以字母开头，每个变量都须填写非 null 的值。敏感值须为字符串，完整替换定义时请重新填写受保护值。",
     metadata: "请填写资源名称。",
     mapping: "请至少配置一个输出字段，填写原始字段名、公开字段名和显示名称。公开字段名必须唯一。",
+    fieldName: "普通字段使用原始响应键，保留字段使用系统分配的名称。",
     decimal:
       "decimal 必须显式设置正整数 precision 和整数 scale，支持 0、负 scale 及 scale 大于 precision。",
     resource: "资源不存在，或不是只读 API 资源。",

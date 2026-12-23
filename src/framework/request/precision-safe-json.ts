@@ -98,9 +98,33 @@ export function transformPrecisionSafeJSONRequest(data: unknown): string {
 
 /** Preserve the original number spelling when writing editable request definitions. */
 export function transformNumberLiteralJSONRequest(data: unknown): string {
-  if (typeof data === "string") return data;
+  return typeof data === "string" ? data : stringifyNumberLiteralJSON(data);
+}
+
+/** Compare JSON objects independently of key order while retaining exact number literals. */
+export function canonicalNumberLiteralJSON(data: unknown): string {
+  return stringifyNumberLiteralJSON(data, (_key, value) => {
+    if (value && typeof value === "object") {
+      const prototype: unknown = Object.getPrototypeOf(value);
+      if (prototype === Object.prototype || prototype === null) {
+        const fields = value as Record<string, unknown>;
+        return Object.fromEntries(
+          Object.keys(fields)
+            .sort()
+            .map((key) => [key, fields[key]]),
+        );
+      }
+    }
+    return value;
+  });
+}
+
+function stringifyNumberLiteralJSON(
+  data: unknown,
+  replacer?: (key: string, value: unknown) => unknown,
+): string {
   return (
-    stringify(data, undefined, undefined, [
+    stringify(data, replacer, undefined, [
       {
         test: (value) => value instanceof BigNumber && value.isFinite(),
         stringify: precisionPreservingValueText,
