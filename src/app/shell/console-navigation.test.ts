@@ -32,11 +32,11 @@ describe("consoleNavigation — 主线菜单顺序", () => {
 });
 
 describe("consoleNavigation — product stages", () => {
-  it("marks no entry with a product stage", () => {
+  it("marks only the what-ifs with a product stage", () => {
     const staged = consoleNavigation
       .flatMap((item) => [item, ...(item.children ?? [])])
       .filter((item) => item.stage);
-    expect(staged.map((item) => [item.key, item.stage])).toEqual([]);
+    expect(staged.map((item) => [item.key, item.stage])).toEqual([["workshop-whatifs", "beta"]]);
   });
 });
 

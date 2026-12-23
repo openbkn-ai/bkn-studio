@@ -56,7 +56,12 @@ type ObjectTypeResourceSelectModalProps = {
   /** Optional controlled selection for consumers that select multiple resources. */
   selection?: {
     allowedCatalogIds?: string[];
-    category?: "table";
+    category?:
+      | "table"
+      | "api"
+      | "logical_view"
+      | ((group: ObjectTypeResourceGroup) => "table" | "api" | "logical_view");
+    emptyText?: string;
     initialCatalogId?: string;
     checked: (item: ObjectTypeDataSource) => boolean;
     disabled?: (item: ObjectTypeDataSource) => boolean;
@@ -104,10 +109,18 @@ export function ObjectTypeResourceSelectModal({
     () => JSON.parse(allowedCatalogKey) as string[] | null,
     [allowedCatalogKey],
   );
-  const category = selection?.category;
+  const categorySelection = selection?.category;
+  const hasCategorySelection = Boolean(categorySelection);
   const initialCatalogId = selection?.initialCatalogId ?? "";
   const [groups, setGroups] = useState<ObjectTypeResourceGroup[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState(initialCatalogId);
+  const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+  const category =
+    typeof categorySelection === "function"
+      ? selectedGroup
+        ? categorySelection(selectedGroup)
+        : undefined
+      : categorySelection;
   const [searchValue, setSearchValue] = useState("");
   const [debouncedSearchValue, setDebouncedSearchValue] = useState("");
   const [checkedItem, setCheckedItem] = useState<ObjectTypeDataSource | null>(null);
@@ -222,7 +235,7 @@ export function ObjectTypeResourceSelectModal({
             )
           : nextGroups,
       );
-      if (category && !allowedCatalogIds) {
+      if (hasCategorySelection && !allowedCatalogIds) {
         setSelectedGroupId(
           (current) => current || nextGroups.find((group) => group.selectable !== false)?.id || "",
         );
@@ -230,7 +243,7 @@ export function ObjectTypeResourceSelectModal({
     } catch (error) {
       setGroupError(extractRequestErrorMessage(error));
     }
-  }, [networkId, allowedCatalogIds, category]);
+  }, [networkId, allowedCatalogIds, hasCategorySelection]);
 
   const loadPreview = useCallback(
     async (resourceId: string) => {
@@ -309,7 +322,7 @@ export function ObjectTypeResourceSelectModal({
     const requestId = ++listRequestIdRef.current;
     if (
       (allowedCatalogIds && !allowedCatalogIds.includes(selectedGroupId)) ||
-      (category && !selectedGroupId)
+      (hasCategorySelection && (!selectedGroupId || !category))
     ) {
       setListItems([]);
       setListTotal(0);
@@ -350,6 +363,7 @@ export function ObjectTypeResourceSelectModal({
     pagination.pageSize,
     selectedGroupId,
     allowedCatalogIds,
+    hasCategorySelection,
     category,
   ]);
 
@@ -539,7 +553,11 @@ export function ObjectTypeResourceSelectModal({
                 })
               ) : (
                 <div className={styles.previewEmpty}>
-                  <Empty description={t("knowledgeNetwork.objectTypeEmptyNoSearchResult")} />
+                  <Empty
+                    description={
+                      selection?.emptyText ?? t("knowledgeNetwork.objectTypeEmptyNoSearchResult")
+                    }
+                  />
                 </div>
               )}
             </div>

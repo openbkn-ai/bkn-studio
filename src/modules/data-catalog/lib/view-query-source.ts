@@ -5,16 +5,31 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
+import type {
+  CatalogResource,
+  DerivedViewSourceCategory,
+} from "@/modules/data-catalog/types/data-catalog";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import type { FilterQueryPath } from "./filter-tree";
 import { isLocalIndexReadable } from "./index-state";
 
 type SourceBlockReason = "indexRequired" | "unknownFilter";
 
+export const DERIVED_VIEW_SOURCE_CATEGORIES = [
+  "table",
+  "index",
+  "dataset",
+] as const satisfies readonly DerivedViewSourceCategory[];
+
+export function isDerivedViewSourceCategory(
+  category: unknown,
+): category is DerivedViewSourceCategory {
+  return DERIVED_VIEW_SOURCE_CATEGORIES.some((sourceCategory) => sourceCategory === category);
+}
+
 export function isUsableSource(resource: CatalogResource) {
   return (
-    (resource.category === "table" || resource.category === "index") &&
+    isDerivedViewSourceCategory(resource.category) &&
     resource.enabled !== false &&
     resource.status !== "stale" &&
     resource.lastDiscoverStatus !== "missing" &&
@@ -35,6 +50,7 @@ export function sourceFilterQueryPath(
   resource: Pick<CatalogResource, "category" | "localIndexStatus" | "localIndexName"> | null,
 ): FilterQueryPath {
   if (resource?.category === "index") return "local_index";
+  if (resource?.category === "dataset") return "managed_local_index";
   return resource?.category === "table" &&
     isLocalIndexReadable(resource.localIndexStatus) &&
     resource.localIndexName
