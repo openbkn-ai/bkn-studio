@@ -83,6 +83,11 @@ export const homeZhCN = {
       uninstall: "卸载样例",
       retryUninstall: "继续清理",
       continueCleanupTitle: "继续清理 {{name}} {{version}} 的样例资源",
+      historicalConflict:
+        "数据库 {{database}} 属于此样例的历史安装（版本 {{version}}）。点击“继续清理”可确认是否删除历史数据。",
+      historicalCleanupTitle: "确认删除「{{name}}」的历史样例数据？",
+      historicalCleanupWarning:
+        "将继续清理并永久删除历史版本 {{version}} 的数据库 {{database}}、对应的临时库和专属数据库账号。所有新增或修改的业务数据都将丢失，无法恢复。离线包将保留。",
       cleanupFailed: "清理失败安装",
       cleanupFailedTitle: "清理 {{name}} {{version}} 的失败安装",
       cleanupFailedWarning:
@@ -167,7 +172,7 @@ export const homeZhCN = {
         ownership_conflict: "同名知识网络已存在，而且不是这次安装创建的。已有网络不会被改动。",
         database_conflict: "样例数据库的归属或连接信息与本次安装不匹配，无法继续使用该库。",
         service_conflict: "业务服务的配置或归属与本次安装不匹配，请检查服务和数据库连接配置。",
-        resource_conflict: "样例资源归属冲突，请在失败详情中查看具体资源。",
+        resource_conflict: "无法确认样例资源归属，已停止操作。请联系管理员核对资源。",
         service_not_ready: "业务服务未就绪，请检查服务部署、镜像和数据库连接。",
         sample_data_unavailable: "样例数据没有准备完成",
         source_rejected: "样例来源不是官方仓库或版本不一致",

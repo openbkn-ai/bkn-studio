@@ -112,11 +112,12 @@ export async function retrySampleInstallation(
 export async function uninstallSample(
   sampleName: string,
   installationId: string,
+  confirmation?: string,
 ): Promise<SampleInstallation> {
   try {
     const response = await http.post<unknown>(
       `${installationPath(sampleName, installationId)}/uninstall`,
-      {},
+      confirmation ? { confirmHistoricalDatabase: confirmation } : {},
       {
         skipErrorToast: true,
         timeout: INSTALL_TIMEOUT_MS,

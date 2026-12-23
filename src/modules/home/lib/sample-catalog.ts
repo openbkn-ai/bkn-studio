@@ -80,6 +80,7 @@ export type SampleInstallationError = {
 };
 
 export type SampleInstallation = {
+  historicalDatabase?: { name: string; version: string; confirmation: string };
   operation?: "install" | "uninstall";
   attemptId?: string;
   error: SampleInstallationError | null;
@@ -177,9 +178,19 @@ export function parseSampleInstallation(payload: unknown): SampleInstallation {
   const sample = requiredName(payload.sample);
   const status = requiredStatus(payload.status);
   const stages = Array.isArray(payload.stages) ? payload.stages.flatMap(parseStage) : [];
+  const db = payload.historicalDatabase;
 
   return {
     operation: payload.operation === "uninstall" ? "uninstall" : "install",
+    historicalDatabase:
+      status === "uninstall_failed" &&
+      isRecord(db) &&
+      typeof db.name === "string" &&
+      typeof db.version === "string" &&
+      typeof db.confirmation === "string" &&
+      /^[a-f0-9]{64}$/.test(db.confirmation)
+        ? { name: db.name, version: db.version, confirmation: db.confirmation }
+        : undefined,
     attemptId: optionalString(payload.attemptId),
     error: parseInstallationError(payload.error),
     id,
