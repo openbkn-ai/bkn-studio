@@ -12,19 +12,16 @@ import type {
   ResourceSchemaField,
 } from "@/modules/data-catalog/types/data-catalog";
 
-const PRIMARY_KEY_TYPES = new Set(["integer", "unsigned integer", "string", "date"]);
-
-// Table resources also accept date-time keys. Vega checks that the source column carries no
-// time zone when the build task is created.
-const TABLE_DATETIME_KEY_TYPES = new Set(["datetime", "timestamp"]);
-
-const INCREMENTAL_FIELD_TYPES = new Set([
-  ...PRIMARY_KEY_TYPES,
+const PRIMARY_KEY_TYPES = new Set([
+  "integer",
+  "unsigned integer",
+  "string",
   "date",
-  "time",
   "datetime",
   "timestamp",
 ]);
+
+const INCREMENTAL_FIELD_TYPES = new Set([...PRIMARY_KEY_TYPES, "time"]);
 
 export function isPrimaryKeyField(field: ResourceSchemaField): boolean {
   return PRIMARY_KEY_TYPES.has(field.type.trim().toLowerCase());
@@ -51,9 +48,7 @@ export function buildKeyFieldValidators({
 
   return {
     primary: (field: ResourceSchemaField) =>
-      isPrimaryKeyField(field) ||
-      isIntegerDecimalField(field) ||
-      TABLE_DATETIME_KEY_TYPES.has(field.type.trim().toLowerCase()),
+      isPrimaryKeyField(field) || isIntegerDecimalField(field),
     incremental: (field: ResourceSchemaField) =>
       isIncrementalField(field) || isIntegerDecimalField(field),
   };

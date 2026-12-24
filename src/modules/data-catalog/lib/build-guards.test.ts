@@ -27,8 +27,14 @@ const schema = [
 describe("build guards", () => {
   it("distinguishes supported primary and incremental field types", () => {
     expect(isPrimaryKeyField(schema[0])).toBe(true);
-    expect(isPrimaryKeyField(schema[1])).toBe(false);
-    expect(isIncrementalField(schema[1])).toBe(true);
+    for (const type of ["date", "datetime", "timestamp"]) {
+      const field = { name: "recorded_at", type };
+      expect(isPrimaryKeyField(field)).toBe(true);
+      expect(isIncrementalField(field)).toBe(true);
+    }
+    const time = { name: "local_clock", type: "time" };
+    expect(isPrimaryKeyField(time)).toBe(false);
+    expect(isIncrementalField(time)).toBe(true);
     expect(isIncrementalField(schema[2])).toBe(false);
   });
 
@@ -91,30 +97,14 @@ describe("build guards", () => {
     ]);
 
     const index = buildKeyFieldValidators({ category: "index", sourceMetadata });
-    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual(["id"]);
+    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
+    ]);
     expect(decimalSchema.filter(index.incremental).map(({ name }) => name)).toEqual([
       "id",
       "updated_at",
     ]);
-  });
-
-  it("accepts date keys everywhere and date-time keys on tables only", () => {
-    const temporal = [
-      { name: "trade_day", type: "date" },
-      { name: "booked_at", type: "datetime" },
-      { name: "updated_at", type: "Timestamp" },
-      { name: "opens_at", type: "time" },
-    ];
-    const table = buildKeyFieldValidators({ category: "table" });
-    expect(temporal.filter(table.primary).map(({ name }) => name)).toEqual([
-      "trade_day",
-      "booked_at",
-      "updated_at",
-    ]);
-    for (const category of ["api", "logical_view"] as const) {
-      const validators = buildKeyFieldValidators({ category });
-      expect(temporal.filter(validators.primary).map(({ name }) => name)).toEqual(["trade_day"]);
-    }
   });
 
   it("identifies binary and other fields excluded from builds", () => {
