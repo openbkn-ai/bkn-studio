@@ -59,7 +59,7 @@ export function SampleExperience() {
   const [installingNames, setInstallingNames] = useState<string[]>([]);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState(false);
+  const [importError, setImportError] = useState<string>();
   const [offlineDeleting, setOfflineDeleting] = useState<string | null>(null);
   const [offlineSelection, setOfflineSelection] = useState<string | null>(null);
   const [offlineDeleteErrors, setOfflineDeleteErrors] = useState<Record<string, string>>({});
@@ -281,14 +281,14 @@ export function SampleExperience() {
 
   const importPackage = async (file: File) => {
     setImporting(true);
-    setImportError(false);
+    setImportError(undefined);
     try {
       const importedSample = await importSamplePackage(file);
       setOfflineSelection(importedSample);
       setLanguageOverride("all");
       await loadCatalog();
-    } catch {
-      setImportError(true);
+    } catch (error) {
+      setImportError(error instanceof SampleRequestError ? error.code : "invalid_package");
     } finally {
       setImporting(false);
     }
@@ -445,7 +445,15 @@ export function SampleExperience() {
         </div>
       </div>
 
-      {importError ? <div className={styles.banner}>{t("home.sample.importFailed")}</div> : null}
+      {importError ? (
+        <div className={styles.banner} role="alert">
+          {importError === "offline_database_incompatible"
+            ? t("home.sample.importDatabaseIncompatible")
+            : importError === "offline_package_conflict"
+              ? t("home.sample.importPackageConflict")
+              : t("home.sample.importFailed")}
+        </div>
+      ) : null}
 
       {!catalog && !loadError ? <p className={styles.meta}>{t("home.sample.loading")}</p> : null}
 
@@ -762,6 +770,8 @@ function SampleCard({
     t("home.sample.historicalConflict", { database: historical.name, version: historical.version })
   ) : conflict ? (
     t(`home.sample.errors.${conflictCode(errorCode, installation?.error?.stage)}`)
+  ) : errorCode === "database_busy" ? (
+    t("home.sample.errors.database_busy")
   ) : errorCode === "service_not_ready" ? (
     t("home.sample.errors.service_not_ready")
   ) : interrupted ? (

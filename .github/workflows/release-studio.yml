@@ -313,19 +313,3 @@ jobs:
           echo "${{ github.token }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
           helm push "/tmp/charts/${CHART_NAME}-${{ needs.setup.outputs.version }}.tgz" \
             "oci://ghcr.io/${{ github.repository_owner }}/charts"
-
-      - name: Mirror candidate charts to SWR and verify downloads
-        if: needs.setup.outputs.publish == 'true' && github.ref == 'refs/heads/feat/ecommerce-ops-zh-cn-sample'
-        env:
-          SWR_USERNAME: ${{ secrets.HUAWEI_SWR_USERNAME }}
-          SWR_PASSWORD: ${{ secrets.HUAWEI_SWR_PASSWORD }}
-          VERSION: ${{ needs.setup.outputs.version }}
-        run: |
-          set -euo pipefail
-          registry=swr.cn-east-3.myhuaweicloud.com
-          echo "$SWR_PASSWORD" | helm registry login "$registry" -u "$SWR_USERNAME" --password-stdin
-          mkdir -p /tmp/verified
-          name=bkn-studio
-          helm push "/tmp/charts/$name-$VERSION.tgz" "oci://$registry/openbkn-ai/charts"
-          helm pull "oci://$registry/openbkn-ai/charts/$name" --version "$VERSION" -d /tmp/verified
-          cmp "/tmp/charts/$name-$VERSION.tgz" "/tmp/verified/$name-$VERSION.tgz"

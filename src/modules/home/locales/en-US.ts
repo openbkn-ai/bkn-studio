@@ -92,7 +92,7 @@ export const homeEnUS = {
         "Database {{database}} belongs to an earlier installation of this sample (version {{version}}). Continue cleanup to review deletion.",
       historicalCleanupTitle: "Delete historical sample data for {{name}}?",
       historicalCleanupWarning:
-        "Cleanup will permanently delete database {{database}} from version {{version}}, its staging database and dedicated account. All added or edited records will be lost. This cannot be undone. The offline package will be kept.",
+        "Check that no other installation uses this database. Cleanup will permanently delete database {{database}} from version {{version}}, its staging database and dedicated account. All added or edited records will be lost. This cannot be undone. The offline package will be kept.",
       cleanupFailed: "Clean up failed installation",
       cleanupFailedTitle: "Clean up the failed installation of {{name}} {{version}}",
       cleanupFailedWarning:
@@ -186,6 +186,8 @@ export const homeEnUS = {
           "Check business service ownership, configuration and database connection settings.",
         resource_conflict:
           "Cleanup stopped because resource ownership could not be verified. Contact an administrator.",
+        database_busy:
+          "The sample database has open connections or cleanup is pending. Check that other services have stopped using it before retrying.",
         service_not_ready:
           "The business service is not ready. Check its deployment, image and database connection.",
         ownership_conflict:
@@ -214,6 +216,10 @@ export const homeEnUS = {
       reload: "Reload",
       importPackage: "Import offline package",
       importing: "Importing…",
+      importDatabaseIncompatible:
+        "This ecommerce package targets an incompatible database. Import the updated package for ecommerce_ops_cn.",
+      importPackageConflict:
+        "Another package for this sample is already imported. Remove it before importing the new one.",
       importFailed:
         "The offline sample package could not be imported. Check its version, digest, and platform compatibility.",
       offlineImported: "Offline package imported",
