@@ -185,7 +185,7 @@ export const homeEnUS = {
         service_conflict:
           "Check business service ownership, configuration and database connection settings.",
         resource_conflict:
-          "Cleanup stopped because resource ownership could not be verified. Contact an administrator.",
+          "The operation stopped because resource ownership could not be verified. Contact an administrator.",
         database_busy:
           "The sample database has open connections or cleanup is pending. Check that other services have stopped using it before retrying.",
         service_not_ready:

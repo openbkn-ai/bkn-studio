@@ -1549,6 +1549,12 @@ describe("SampleExperience", () => {
     expect(screen.queryByText("home.sample.stageState.running")).toBeNull();
   });
 
+  it("keeps the shared English resource conflict message valid for installation and cleanup", () => {
+    const message = homeEnUS.home.sample.errors.resource_conflict;
+    expect(message).toMatch(/resource ownership/i);
+    expect(message).not.toMatch(/cleanup|uninstall|installation/i);
+  });
+
   it.each(["database_conflict", "service_conflict", "resource_conflict"])(
     "shows %s without reporting a duplicate network",
     async (code) => {
