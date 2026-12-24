@@ -87,7 +87,7 @@ export const homeZhCN = {
         "数据库 {{database}} 属于此样例的历史安装（版本 {{version}}）。点击“继续清理”可确认是否删除历史数据。",
       historicalCleanupTitle: "确认删除「{{name}}」的历史样例数据？",
       historicalCleanupWarning:
-        "将继续清理并永久删除历史版本 {{version}} 的数据库 {{database}}、对应的临时库和专属数据库账号。所有新增或修改的业务数据都将丢失，无法恢复。离线包将保留。",
+        "请先确认没有其他安装实例依赖此库。将永久删除历史版本 {{version}} 的数据库 {{database}}、对应的临时库和专属数据库账号。所有新增或修改的业务数据都将丢失，无法恢复。离线包将保留。",
       cleanupFailed: "清理失败安装",
       cleanupFailedTitle: "清理 {{name}} {{version}} 的失败安装",
       cleanupFailedWarning:
@@ -173,6 +173,7 @@ export const homeZhCN = {
         database_conflict: "样例数据库的归属或连接信息与本次安装不匹配，无法继续使用该库。",
         service_conflict: "业务服务的配置或归属与本次安装不匹配，请检查服务和数据库连接配置。",
         resource_conflict: "无法确认样例资源归属，已停止操作。请联系管理员核对资源。",
+        database_busy: "样例数据库仍有连接或正在清理，请确认其他服务已停止使用后再重试。",
         service_not_ready: "业务服务未就绪，请检查服务部署、镜像和数据库连接。",
         sample_data_unavailable: "样例数据没有准备完成",
         source_rejected: "样例来源不是官方仓库或版本不一致",
@@ -192,6 +193,9 @@ export const homeZhCN = {
       reload: "重新加载",
       importPackage: "导入离线包",
       importing: "正在导入…",
+      importDatabaseIncompatible:
+        "此电商离线包使用的数据库与当前版本不兼容，请导入使用 ecommerce_ops_cn 的新版样例包。",
+      importPackageConflict: "已导入同一样例的另一份离线包。请先移除旧包，再导入新包。",
       importFailed: "离线样例包导入失败，请检查包版本、摘要和平台兼容性。",
       offlineImported: "已导入离线包",
       installProgress: "安装进度：{{stage}}",

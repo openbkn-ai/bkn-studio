@@ -910,6 +910,20 @@ describe("SampleExperience", () => {
     expect(screen.getByRole("button", { name: "home.sample.removeOffline" })).toBeEnabled();
   });
 
+  it.each([
+    ["offline_database_incompatible", "importDatabaseIncompatible"],
+    ["offline_package_conflict", "importPackageConflict"],
+    ["invalid_package", "importFailed"],
+  ])("explains import error %s", async (code, message) => {
+    listSamples.mockResolvedValue({ canImport: true, samples: [sample()] });
+    importSamplePackage.mockRejectedValue(new SampleRequestError(code, "private details"));
+    renderExperience();
+    const input = await screen.findByLabelText("home.sample.importPackage");
+    fireEvent.change(input, { target: { files: [new File(["archive"], "package.tar.gz")] } });
+    expect(await screen.findByText(`home.sample.${message}`)).toBeInTheDocument();
+    expect(screen.queryByText("private details")).not.toBeInTheDocument();
+  });
+
   it("selects the just-imported offline package even when its language differs", async () => {
     const existing = sample({ source: "offline" });
     const incoming = sample({

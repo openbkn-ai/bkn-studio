@@ -19,11 +19,15 @@ const SAMPLE_API = "/studio/samples";
 const INSTALL_TIMEOUT_MS = 30000;
 
 export async function importSamplePackage(file: File): Promise<string> {
-  const response = await http.post<unknown>(`${SAMPLE_API}/import`, file, {
-    headers: { "Content-Type": "application/gzip" },
-    skipErrorToast: true,
-    timeout: 120000,
-  });
+  const response = await http
+    .post<unknown>(`${SAMPLE_API}/import`, file, {
+      headers: { "Content-Type": "application/gzip" },
+      skipErrorToast: true,
+      timeout: 120000,
+    })
+    .catch((error: unknown) => {
+      throw toSampleRequestError(error);
+    });
   const data = response.data;
   if (
     typeof data !== "object" ||

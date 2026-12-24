@@ -43,6 +43,18 @@ describe("sample catalog service", () => {
     await expect(importSamplePackage(file)).resolves.toBe("northwind");
   });
 
+  it("preserves the import error code", async () => {
+    postMock.mockRejectedValue({
+      isAxiosError: true,
+      response: { data: { code: "offline_database_incompatible" } },
+    });
+    await expect(
+      importSamplePackage(new File(["archive"], "package.tar.gz")),
+    ).rejects.toMatchObject({
+      code: "offline_database_incompatible",
+    });
+  });
+
   it("rejects an import response without a valid sample identity", async () => {
     postMock.mockResolvedValue({ data: { sample: "../invalid" } });
     await expect(importSamplePackage(new File(["archive"], "package.tar.gz"))).rejects.toThrow(
