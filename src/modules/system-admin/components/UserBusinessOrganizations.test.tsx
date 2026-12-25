@@ -104,9 +104,7 @@ describe("UserBusinessOrganizations", () => {
     render(<UserBusinessOrganizations userId="alice" />);
     expect(await screen.findAllByText("Viewer")).toHaveLength(2);
     expect(screen.getByText("/Kingdee/Finance")).toBeVisible();
-    expect(
-      screen.queryByText("systemAdmin.businessOrganizations.roleWithoutDepartment"),
-    ).toBeNull();
+    expect(screen.queryByText("0")).not.toBeInTheDocument();
     expect(
       screen.getByText("systemAdmin.businessOrganizations.includesSubdepartments"),
     ).toBeVisible();
