@@ -88,6 +88,11 @@ export const homeEnUS = {
       uninstall: "Uninstall sample",
       retryUninstall: "Continue cleanup",
       continueCleanupTitle: "Continue cleaning up resources for {{name}} {{version}}",
+      historicalConflict:
+        "Database {{database}} belongs to an earlier installation of this sample (version {{version}}). Continue cleanup to review deletion.",
+      historicalCleanupTitle: "Delete historical sample data for {{name}}?",
+      historicalCleanupWarning:
+        "Check that no other installation uses this database. Cleanup will permanently delete database {{database}} from version {{version}}, its staging database and dedicated account. All added or edited records will be lost. This cannot be undone. The offline package will be kept.",
       cleanupFailed: "Clean up failed installation",
       cleanupFailedTitle: "Clean up the failed installation of {{name}} {{version}}",
       cleanupFailedWarning:
@@ -106,6 +111,7 @@ export const homeEnUS = {
       actions: {
         collapse: "Collapse",
         expand: "Expand",
+        openBusinessSystem: "Open business system",
         failureDetails: "View failure details",
         refreshProgress: "Refresh status",
         cancel: "Cancel",
@@ -126,8 +132,7 @@ export const homeEnUS = {
         network: "Knowledge network {{network}}",
         title: "Install {{name}} {{version}}",
       },
-      conflictHint:
-        "Ask an administrator to check ownership of the existing knowledge network. Retry after the conflict is resolved.",
+      conflictHint: "Check resource ownership and configuration before retrying.",
       empty: "No samples are available to install",
       refreshSource: "Refresh samples",
       downloadOffline: "download an offline package",
@@ -175,6 +180,16 @@ export const homeEnUS = {
         forbidden: "An administrator is required to install",
         image_unavailable: "The sample database image cannot be pulled right now",
         install_failed: "Installation did not finish. Existing resources were kept.",
+        database_conflict:
+          "The sample database ownership or connection settings do not match this installation.",
+        service_conflict:
+          "Check business service ownership, configuration and database connection settings.",
+        resource_conflict:
+          "The operation stopped because resource ownership could not be verified. Contact an administrator.",
+        database_busy:
+          "The sample database has open connections or cleanup is pending. Check that other services have stopped using it before retrying.",
+        service_not_ready:
+          "The business service is not ready. Check its deployment, image and database connection.",
         ownership_conflict:
           "A knowledge network with the same name already exists and was not created by this installer. The existing network is left unchanged.",
         sample_data_unavailable: "The sample data is not ready",
@@ -201,6 +216,10 @@ export const homeEnUS = {
       reload: "Reload",
       importPackage: "Import offline package",
       importing: "Importing…",
+      importDatabaseIncompatible:
+        "This ecommerce package targets an incompatible database. Import the updated package for ecommerce_ops_cn.",
+      importPackageConflict:
+        "Another package for this sample is already imported. Remove it before importing the new one.",
       importFailed:
         "The offline sample package could not be imported. Check its version, digest, and platform compatibility.",
       offlineImported: "Offline package imported",
@@ -236,7 +255,7 @@ export const homeEnUS = {
         uninstalling: "Uninstalling",
         uninstall_failed: "Uninstall incomplete",
         uninstalled: "Uninstalled",
-        conflict: "Name conflict",
+        conflict: "Resource conflict",
         failed: "Install failed",
         installed: "Installed",
         installing: "Installing",

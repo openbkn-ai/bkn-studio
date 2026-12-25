@@ -280,6 +280,46 @@ describe("SampleExperience", () => {
     expect(uninstallSample).not.toHaveBeenCalled();
   });
 
+  it("requires explicit confirmation for the previous installation's database", async () => {
+    const confirmation = "a".repeat(64);
+    listSamples.mockResolvedValue({
+      samples: [
+        sample({ status: "uninstall_failed", installationId: "inst-old", canUninstall: true }),
+      ],
+      sourceRejected: false,
+    });
+    getSampleInstallation.mockResolvedValue({
+      id: "inst-old",
+      sample: "northwind",
+      status: "uninstall_failed",
+      operation: "uninstall",
+      stages: [],
+      historicalDatabase: { name: "northwind_db", version: "0.1.2", confirmation },
+      error: { code: "resource_conflict", stage: "preflight", message: "conflict" },
+    });
+    uninstallSample.mockResolvedValue({
+      id: "inst-old",
+      sample: "northwind",
+      operation: "uninstall",
+      status: "uninstalling",
+      stages: [],
+    });
+    renderExperience();
+    await screen.findByText(/home.sample.historicalConflict/);
+    const button = screen.getByRole("button", { name: "home.sample.retryUninstall" });
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(/home.sample.historicalCleanupWarning.*northwind_db.*0.1.2/),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    expect(uninstallSample).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("button", { name: "common.delete" }));
+    await waitFor(() =>
+      expect(uninstallSample).toHaveBeenCalledWith("northwind", "inst-old", confirmation),
+    );
+  });
+
   it("continues incomplete cleanup through the existing uninstall endpoint", async () => {
     listSamples.mockResolvedValue({
       samples: [
@@ -868,6 +908,20 @@ describe("SampleExperience", () => {
       "unknown",
     );
     expect(screen.getByRole("button", { name: "home.sample.removeOffline" })).toBeEnabled();
+  });
+
+  it.each([
+    ["offline_database_incompatible", "importDatabaseIncompatible"],
+    ["offline_package_conflict", "importPackageConflict"],
+    ["invalid_package", "importFailed"],
+  ])("explains import error %s", async (code, message) => {
+    listSamples.mockResolvedValue({ canImport: true, samples: [sample()] });
+    importSamplePackage.mockRejectedValue(new SampleRequestError(code, "private details"));
+    renderExperience();
+    const input = await screen.findByLabelText("home.sample.importPackage");
+    fireEvent.change(input, { target: { files: [new File(["archive"], "package.tar.gz")] } });
+    expect(await screen.findByText(`home.sample.${message}`)).toBeInTheDocument();
+    expect(screen.queryByText("private details")).not.toBeInTheDocument();
   });
 
   it("selects the just-imported offline package even when its language differs", async () => {
@@ -1494,6 +1548,34 @@ describe("SampleExperience", () => {
     expect(screen.queryByText("1. home.sample.stages.verify")).toBeNull();
     expect(screen.queryByText("home.sample.stageState.running")).toBeNull();
   });
+
+  it("keeps the shared English resource conflict message valid for installation and cleanup", () => {
+    const message = homeEnUS.home.sample.errors.resource_conflict;
+    expect(message).toMatch(/resource ownership/i);
+    expect(message).not.toMatch(/cleanup|uninstall|installation/i);
+  });
+
+  it.each(["database_conflict", "service_conflict", "resource_conflict"])(
+    "shows %s without reporting a duplicate network",
+    async (code) => {
+      listSamples.mockResolvedValue({
+        samples: [sample({ installationId: "inst-1", installable: true, status: "conflict" })],
+        sourceRejected: false,
+      });
+      getSampleInstallation.mockResolvedValue({
+        error: { code, message: "conflict", stage: "database" },
+        id: "inst-1",
+        requestedBy: "admin",
+        sample: "northwind",
+        stages: [{ id: "database", name: "Prepare database", state: "failed" }],
+        status: "conflict",
+        version: "0.1.0",
+      });
+      renderExperience();
+      expect(await screen.findByText(`home.sample.errors.${code}`)).toBeTruthy();
+      expect(screen.queryByText("home.sample.errors.ownership_conflict")).toBeNull();
+    },
+  );
 
   it("shows a name conflict with retry and the finished steps", async () => {
     listSamples.mockResolvedValue({
