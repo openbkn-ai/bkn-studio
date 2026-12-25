@@ -8,23 +8,28 @@
 export const systemAdminEnUS = {
   systemAdmin: {
     businessOrganizations: {
-      title: "Business system departments",
+      title: "Business system departments and roles",
       disabled: "The account or identity provider is disabled. Showing the last synced records.",
       failed: "The latest sync failed. Showing the last successful data.",
       lastSuccess: "Last successful sync",
       neverSynced: "The first sync has not completed",
-      empty: "No business system accounts or departments",
+      empty: "No business system accounts, department memberships, or roles",
       account: "Account",
       defaultAccount: "Default account",
       emptyDepartments: "No active department memberships",
       primaryDepartment: "Primary department",
+      roles: "Business roles",
+      includesSubdepartments: "Includes subdepartments",
     },
     sso: {
       unified: "Casdoor (business organizations)",
       sync: {
-        unifiedEnabled: "Sync users and business organizations",
+        unifiedEnabled: "Sync users, business organizations, and roles",
         unifiedScopeHint:
-          "Sync Casdoor users, active business accounts and department memberships.",
+          "Sync Casdoor users, business accounts, department memberships, and business role information.",
+        unifiedRoleSyncEnabled: "Import roles and sync members",
+        unifiedRoleSyncHint:
+          "Requires user sync. Synced members receive the role permissions configured in OpenBKN. Turning off sync keeps imported roles and members.",
         title: "Directory sync",
         scopeHint:
           "Choose to sync users and departments, roles, or both from one Casdoor organization. User sync does not immediately revoke existing tokens.",
@@ -1146,6 +1151,7 @@ export const systemAdminEnUS = {
       actions: {
         members: "Members",
         edit: "Edit",
+        configurePermissions: "Configure permissions",
         delete: "Delete",
       },
       deleteTitle: "Delete role",

@@ -102,6 +102,34 @@ function BusinessOrganizationsContent({ userId }: { userId: string }) {
                           </div>
                         ))
                       )}
+                      {!!system.roles?.length && (
+                        <Space direction="vertical" size={4}>
+                          <Typography.Text strong>{label("roles")}</Typography.Text>
+                          {system.roles.map((role) => {
+                            const scoped = role.scope_unified_node_id !== "0";
+                            const scope =
+                              role.scope_unified_path ||
+                              role.scope_external_dept_id ||
+                              role.scope_unified_node_id;
+                            return (
+                              <Space
+                                key={JSON.stringify([role.role_code, role.scope_unified_node_id])}
+                                wrap
+                              >
+                                <Typography.Text>
+                                  {role.role_name || role.role_code}
+                                </Typography.Text>
+                                {scoped && (
+                                  <Typography.Text type="secondary">{scope}</Typography.Text>
+                                )}
+                                {scoped && role.include_descendants && (
+                                  <Tag>{label("includesSubdepartments")}</Tag>
+                                )}
+                              </Space>
+                            );
+                          })}
+                        </Space>
+                      )}
                     </Space>
                   </Card>
                 ))

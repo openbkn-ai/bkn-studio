@@ -80,6 +80,37 @@ describe("UserBusinessOrganizations", () => {
     render(<UserBusinessOrganizations userId="alice" />);
     expect(mocks.get).not.toHaveBeenCalled();
   });
+  it("renders business roles with separate department scopes", async () => {
+    const data = result();
+    data.providers[0].systems[1].roles = [
+      {
+        role_code: "VIEW",
+        role_name: "Viewer",
+        scope_unified_node_id: "0",
+        scope_unified_path: "",
+        scope_external_dept_id: "",
+        include_descendants: false,
+      },
+      {
+        role_code: "VIEW",
+        role_name: "Viewer",
+        scope_unified_node_id: "42",
+        scope_unified_path: "/Kingdee/Finance",
+        scope_external_dept_id: "KD-42",
+        include_descendants: true,
+      },
+    ];
+    mocks.get.mockResolvedValueOnce(data);
+    render(<UserBusinessOrganizations userId="alice" />);
+    expect(await screen.findAllByText("Viewer")).toHaveLength(2);
+    expect(screen.getByText("/Kingdee/Finance")).toBeVisible();
+    expect(
+      screen.queryByText("systemAdmin.businessOrganizations.roleWithoutDepartment"),
+    ).toBeNull();
+    expect(
+      screen.getByText("systemAdmin.businessOrganizations.includesSubdepartments"),
+    ).toBeVisible();
+  });
   it("distinguishes first sync and a successful empty result", async () => {
     const data = result();
     data.providers[0].systems = [];
