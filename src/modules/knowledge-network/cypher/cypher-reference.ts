@@ -47,6 +47,7 @@ const EXAMPLES: string[][] = [
     "MATCH (a:ObjectType)\nWHERE a.status <> 'closed' AND a.code IN ['A', 'B']\nRETURN a LIMIT 25",
     "MATCH (a:ObjectType)\nWHERE a.name STARTS WITH 'Bra' OR a.name CONTAINS 'many'\nRETURN a LIMIT 25",
     "MATCH (a:ObjectType) WHERE a.amount > 80 AND a.owner IS NOT NULL RETURN count(*) AS n",
+    "MATCH (a:ObjectType) WHERE a.date.year = 2026\nRETURN a.date.month AS month, count(*) AS n ORDER BY month",
   ],
   [
     "MATCH (a:ObjectType)<-[:RELATION]-(b:OtherType)\nRETURN a, count(b) AS n, count(DISTINCT b.owner) AS owners, max(b.amount) AS top\nLIMIT 25",
@@ -57,6 +58,7 @@ const EXAMPLES: string[][] = [
   ],
   [
     "MATCH (a:ObjectType)<-[:RELATION]-(b:OtherType)\nWITH a, count(*) AS n WHERE n > 100\nRETURN a.name AS name, n ORDER BY n DESC",
+    "MATCH (a:ObjectType)<-[:RELATION]-(b:OtherType)\nWITH a.region AS region, a, count(b) AS n\nRETURN region, count(*) AS objects, avg(n) AS mean ORDER BY mean DESC",
     "MATCH (a:ObjectType) WHERE a.name = 'X'\nWITH collect(a.id) AS ids\nMATCH (b:OtherType) WHERE b.owner_id IN ids\nRETURN count(*) AS n",
     "MATCH (a:ObjectType {code: 'A'})-[:RELATION]->(m:OtherType)\nWITH collect(DISTINCT m.code) AS l1\nMATCH (b:ObjectType {code: 'B'})-[:RELATION]->(m2:OtherType)\nWITH l1, collect(DISTINCT m2.code) AS l2\nRETURN size([x IN l1 WHERE x IN l2]) AS common, size(l1) AS n1, size(l2) AS n2",
     "MATCH (a:ObjectType)<-[:RELATION_A]-(b:OtherType)\nWITH a, count(b) AS total WHERE total >= 10\nMATCH (a)<-[:RELATION_A]-(b2:OtherType)-[:RELATION_B]->(c:ThirdType)\nRETURN a AS source, 'LINKED_TO' AS relationType, c AS target, count(b2) AS n, total\nLIMIT 25",
