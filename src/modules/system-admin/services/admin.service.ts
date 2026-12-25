@@ -1001,6 +1001,7 @@ type BackendDept = {
 type BackendRole = {
   accessor_ids?: string[];
   built_in?: boolean;
+  identity_managed?: boolean;
   created_at?: string;
   description?: string;
   id: string;
@@ -1107,6 +1108,7 @@ function mapRole(item: BackendRole): AdminRole {
     name: item.name ?? item.id,
     description: item.description ?? "",
     builtin: item.built_in ?? false,
+    identityManaged: item.identity_managed ?? false,
     source: item.source,
     permissions: (item.permissions ?? []).map((perm) => ({
       resource: { type: perm.resource?.type ?? "", id: perm.resource?.id ?? "*" },

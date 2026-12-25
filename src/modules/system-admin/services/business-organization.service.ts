@@ -21,11 +21,20 @@ export type BusinessDepartment = {
   is_primary_dept: boolean;
   title: string;
 };
+export type BusinessRole = {
+  role_code: string;
+  role_name: string;
+  scope_unified_node_id: string;
+  scope_unified_path: string;
+  scope_external_dept_id: string;
+  include_descendants: boolean;
+};
 export type BusinessSystem = {
   system_key: string;
   system_name: string;
   accounts: BusinessAccount[];
   departments: BusinessDepartment[];
+  roles?: BusinessRole[];
 };
 export type BusinessProvider = {
   provider_id: string;

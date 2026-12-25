@@ -139,6 +139,12 @@ export function RoleManagementScene() {
       currentPermissions: rolePermissions,
       requiredPermissions: "admin-role:delete",
     });
+  const canEditRolePermissions =
+    rbacBasicAvailable &&
+    hasPermissions({
+      currentPermissions: rolePermissions,
+      requiredPermissions: "admin-role:permissions",
+    });
 
   // Keep the first render in a loading state so an entitled cluster never briefly shows an upgrade CTA.
   const { loading: entitlementLoading } = useEntitlementContext();
@@ -298,14 +304,17 @@ export function RoleManagementScene() {
           label: t("systemAdmin.roles.actions.members"),
         });
       }
-      if (canEditRole && !role.builtin) {
+      if (canEditRole && !role.builtin && !role.identityManaged) {
         items.push({
           disabled: isSuperAdminRole(role),
           key: "edit",
           label: t("systemAdmin.roles.actions.edit"),
         });
       }
-      if (canDeleteRole && !role.builtin) {
+      if (canEditRolePermissions && role.identityManaged) {
+        items.push({ key: "edit", label: t("systemAdmin.roles.actions.configurePermissions") });
+      }
+      if (canDeleteRole && !role.builtin && !role.identityManaged) {
         items.push({
           danger: true,
           key: "delete",
@@ -331,7 +340,7 @@ export function RoleManagementScene() {
         },
       };
     },
-    [canDeleteRole, canEditRole, canManageRoleMembers, handleDeleteRole, t],
+    [canDeleteRole, canEditRole, canEditRolePermissions, canManageRoleMembers, handleDeleteRole, t],
   );
 
   const columns: ColumnsType<AdminRole> = useMemo(
@@ -666,7 +675,7 @@ export function RoleManagementScene() {
       {detailRole ? (
         <RoleDetailDrawer
           canEdit={
-            canEditRole &&
+            (detailRole.identityManaged ? canEditRolePermissions : canEditRole) &&
             !detailRole.builtin &&
             !resolveBuiltinRoleKey(detailRole) &&
             !isSuperAdminRole(detailRole)

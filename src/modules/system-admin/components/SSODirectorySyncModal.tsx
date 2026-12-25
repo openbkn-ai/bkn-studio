@@ -41,12 +41,15 @@ export function SSODirectorySyncModal({
 }) {
   const { t } = useTranslation();
   const { message, runtimeConfig } = useAppServices();
-  const supportsRoleSync = provider?.adapter !== "casdoor_unified";
+  const unified = provider?.adapter === "casdoor_unified";
+  const supportsRoleSync = provider?.adapter !== "generic";
   const canSyncRoles =
     supportsRoleSync &&
     hasPermissions({
       currentPermissions: runtimeConfig.currentUser.permissions,
-      requiredPermissions: [authzPoints.roleCreate, authzPoints.roleEdit],
+      requiredPermissions: unified
+        ? [authzPoints.roleCreate, authzPoints.roleEdit, authzPoints.roleMembers]
+        : [authzPoints.roleCreate, authzPoints.roleEdit],
     });
   const label = (key: string) => t(`systemAdmin.sso.sync.${key}`);
   const formId = useId();
@@ -245,7 +248,7 @@ export function SSODirectorySyncModal({
                 {supportsRoleSync && (
                   <Form.Item
                     name="role_sync_enabled"
-                    label={label("roleSyncEnabled")}
+                    label={label(unified ? "unifiedRoleSyncEnabled" : "roleSyncEnabled")}
                     valuePropName="checked"
                   >
                     <Switch disabled={!canSyncRoles} />
@@ -254,7 +257,7 @@ export function SSODirectorySyncModal({
               </div>
               {supportsRoleSync && (
                 <Typography.Paragraph type="secondary">
-                  {label("roleSyncHint")}
+                  {label(unified ? "unifiedRoleSyncHint" : "roleSyncHint")}
                 </Typography.Paragraph>
               )}
             </Form>

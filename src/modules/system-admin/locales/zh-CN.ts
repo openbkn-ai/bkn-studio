@@ -8,22 +8,27 @@
 export const systemAdminZhCN = {
   systemAdmin: {
     businessOrganizations: {
-      title: "业务系统部门",
+      title: "业务系统部门和角色",
       disabled: "账号或身份源已停用，以下为最近同步记录",
       failed: "最近同步失败，当前展示上次成功的数据",
       lastSuccess: "最近成功同步",
       neverSynced: "尚未完成首次同步",
-      empty: "暂无业务系统账号及部门归属",
+      empty: "暂无业务系统账号、部门归属或角色",
       account: "账号",
       defaultAccount: "默认账号",
       emptyDepartments: "暂无有效部门归属",
       primaryDepartment: "主部门",
+      roles: "业务角色",
+      includesSubdepartments: "含下级部门",
     },
     sso: {
       unified: "Casdoor（多系统组织）",
       sync: {
-        unifiedEnabled: "同步用户及业务系统组织",
-        unifiedScopeHint: "同步 Casdoor 用户及各业务系统的有效账号和部门归属。",
+        unifiedEnabled: "同步用户、业务系统组织及角色",
+        unifiedScopeHint: "同步 Casdoor 用户、业务账号、部门归属和业务角色信息。",
+        unifiedRoleSyncEnabled: "同步到角色管理并绑定成员",
+        unifiedRoleSyncHint:
+          "需同时开启用户同步。同步成员获得角色在 OpenBKN 配置的权限，权限范围以 OpenBKN 的配置为准。关闭后保留已同步的角色和成员。",
         title: "目录同步",
         scopeHint:
           "选择同步指定 Casdoor 组织的用户和部门、角色，或同时同步两者。用户同步不包含已有 Token 的即时撤销。",
@@ -1067,6 +1072,7 @@ export const systemAdminZhCN = {
       actions: {
         members: "成员管理",
         edit: "编辑",
+        configurePermissions: "配置权限",
         delete: "删除",
       },
       deleteTitle: "删除角色",
