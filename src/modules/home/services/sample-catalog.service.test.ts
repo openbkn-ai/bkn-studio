@@ -16,6 +16,7 @@ vi.mock("@/framework/request/http", () => ({
 
 import {
   createSampleInstallation,
+  getSampleInstallation,
   importSamplePackage,
   uninstallSample,
   listSamples,
@@ -42,6 +43,18 @@ describe("sample catalog service", () => {
     await expect(importSamplePackage(file)).resolves.toBe("northwind");
   });
 
+  it("preserves the import error code", async () => {
+    postMock.mockRejectedValue({
+      isAxiosError: true,
+      response: { data: { code: "offline_database_incompatible" } },
+    });
+    await expect(
+      importSamplePackage(new File(["archive"], "package.tar.gz")),
+    ).rejects.toMatchObject({
+      code: "offline_database_incompatible",
+    });
+  });
+
   it("rejects an import response without a valid sample identity", async () => {
     postMock.mockResolvedValue({ data: { sample: "../invalid" } });
     await expect(importSamplePackage(new File(["archive"], "package.tar.gz"))).rejects.toThrow(
@@ -61,6 +74,33 @@ describe("sample catalog service", () => {
       "/studio/samples/supply-chain/installations/inst-old/uninstall",
       {},
       { skipErrorToast: true, timeout: 30000 },
+    );
+  });
+
+  it("round trips only the historical database confirmation, never a user-selected database", async () => {
+    const historicalDatabase = {
+      name: "sample_db",
+      version: "0.1.0",
+      confirmation: "f".repeat(64),
+    };
+    getMock.mockResolvedValue({
+      data: {
+        ...installation,
+        status: "uninstall_failed",
+        operation: "uninstall",
+        historicalDatabase,
+      },
+    });
+    const view = await getSampleInstallation("northwind", "inst-1");
+    expect(view.historicalDatabase).toEqual(historicalDatabase);
+    postMock.mockResolvedValue({
+      data: { ...installation, status: "uninstalling", operation: "uninstall" },
+    });
+    await uninstallSample("northwind", "inst-1", view.historicalDatabase?.confirmation);
+    expect(postMock).toHaveBeenCalledWith(
+      "/studio/samples/northwind/installations/inst-1/uninstall",
+      { confirmHistoricalDatabase: historicalDatabase.confirmation },
+      expect.anything(),
     );
   });
 
