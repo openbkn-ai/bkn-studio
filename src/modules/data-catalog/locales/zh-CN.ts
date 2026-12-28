@@ -1074,6 +1074,7 @@ export const dataCatalogZhCN = {
       featureDescriptionPlaceholder: "特征描述",
       defaultFeature: "默认",
       featureGroupHint: "每个字段的每类特征仅支持配置一组。",
+      nativeTextFeatureReadOnly: "原生索引的关键词和全文特征仅可查看。",
       featureEnableHint: "启用后会为该字段创建此类特征。",
       featureEmpty: "尚未配置{{feature}}",
       featureNotEnabled: "未启用",

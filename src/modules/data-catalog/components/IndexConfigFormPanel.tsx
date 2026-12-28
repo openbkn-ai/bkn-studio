@@ -54,7 +54,6 @@ import {
 } from "@/modules/data-catalog/utils/build-task-guards";
 import {
   findUnregisteredEmbeddingModel,
-  isRegisteredEmbeddingModel,
   loadEmbeddingModelOptions,
   type EmbeddingModelsLoadState,
 } from "@/modules/data-catalog/utils/embedding-model-options";
@@ -186,6 +185,7 @@ export function IndexConfigFormPanel({
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [primaryKeyFields, setPrimaryKeyFields] = useState<string[]>([]);
   const [incrementalFields, setIncrementalFields] = useState<string[]>([]);
+  const isNativeIndex = resource.category === "index";
   const supportsBuild = supportsIndexBuild(resource, "full");
   const supportsIncrementalKey = supportsIndexBuild(resource, "incremental");
   const canViewTasks = supportsBuild && canViewBuildTasks;
@@ -474,6 +474,27 @@ export function IndexConfigFormPanel({
       ),
     [eligibleEmbeddingModelGroups],
   );
+  const embeddingModelSelections = useMemo(() => {
+    const selections = Object.values(eligibleEmbeddingModelGroups).flatMap((groups) =>
+      groups.map((feature) => feature.value?.trim() ?? ""),
+    );
+    for (const field of schema) {
+      for (const feature of field.features ?? []) {
+        if (feature.featureType !== "vector") {
+          continue;
+        }
+        const retainsVectorOwner = feature.refProperty
+          ? feature.refProperty === field.name
+          : !featureConfigFieldNames.has(field.name);
+        if (retainsVectorOwner) {
+          const modelId = feature.config?.embedding_model;
+          selections.push(typeof modelId === "string" ? modelId.trim() : "");
+        }
+      }
+    }
+    return selections;
+  }, [eligibleEmbeddingModelGroups, featureConfigFieldNames, schema]);
+  const hasEmbeddingFeatures = embeddingModelSelections.length > 0;
   const fulltextFields = useMemo(
     () =>
       Object.keys(eligibleFulltextAnalyzerGroups).filter(
@@ -481,25 +502,35 @@ export function IndexConfigFormPanel({
       ),
     [eligibleFulltextAnalyzerGroups],
   );
+  const configurableFulltextAnalyzerGroups = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(eligibleFulltextAnalyzerGroups).map(([field, groups]) => [
+          field,
+          groups.filter((feature) => !feature.isSourceFeature),
+        ]),
+      ),
+    [eligibleFulltextAnalyzerGroups],
+  );
   const fulltextAnalyzerOverrides = useMemo(
     () =>
-      Object.entries(eligibleFulltextAnalyzerGroups).flatMap(([field, groups]) =>
+      Object.entries(configurableFulltextAnalyzerGroups).flatMap(([field, groups]) =>
         groups
           .map((feature) => feature.value?.trim())
           .filter((analyzer): analyzer is string => Boolean(analyzer))
           .map((analyzer) => `${field}: ${analyzer}`),
       ),
-    [eligibleFulltextAnalyzerGroups],
+    [configurableFulltextAnalyzerGroups],
   );
   const effectiveFulltextAnalyzers = useMemo(
     () =>
       resolveFulltextAnalyzers(
-        Object.values(eligibleFulltextAnalyzerGroups).flatMap((groups) =>
+        Object.values(configurableFulltextAnalyzerGroups).flatMap((groups) =>
           groups.map((feature) => feature.value),
         ),
         defaultFulltextAnalyzer,
       ),
-    [defaultFulltextAnalyzer, eligibleFulltextAnalyzerGroups],
+    [configurableFulltextAnalyzerGroups, defaultFulltextAnalyzer],
   );
   const hasConfiguredAnalyzer = effectiveFulltextAnalyzers.length > 0;
   const unavailableSavedAnalyzers = useMemo(
@@ -509,7 +540,7 @@ export function IndexConfigFormPanel({
   const duplicateUnsupportedFeatureTypes = useMemo(() => {
     const duplicates: string[] = [];
     for (const [field, groups] of Object.entries(eligibleKeywordGroups)) {
-      if (groups.length > 1) {
+      if (groups.filter((feature) => !feature.isSourceFeature).length > 1) {
         duplicates.push(`${field}: keyword`);
       }
     }
@@ -518,13 +549,13 @@ export function IndexConfigFormPanel({
         duplicates.push(`${field}: vector`);
       }
     }
-    for (const [field, groups] of Object.entries(eligibleFulltextAnalyzerGroups)) {
+    for (const [field, groups] of Object.entries(configurableFulltextAnalyzerGroups)) {
       if (groups.length > 1) {
         duplicates.push(`${field}: fulltext`);
       }
     }
     return duplicates;
-  }, [eligibleEmbeddingModelGroups, eligibleFulltextAnalyzerGroups, eligibleKeywordGroups]);
+  }, [configurableFulltextAnalyzerGroups, eligibleEmbeddingModelGroups, eligibleKeywordGroups]);
   const duplicateFeatureNames = useMemo(() => {
     const namesByField = new Map<string, string[]>();
     const collectNames = (
@@ -616,7 +647,7 @@ export function IndexConfigFormPanel({
     ) {
       return t("dataCatalog.build.defaultKeywordIgnoreAboveInvalid");
     }
-    for (const groups of Object.values(eligibleKeywordGroups)) {
+    for (const groups of isNativeIndex ? [] : Object.values(eligibleKeywordGroups)) {
       for (const feature of groups) {
         if (!feature.value?.trim()) {
           continue;
@@ -635,21 +666,19 @@ export function IndexConfigFormPanel({
       (groups) => groups.length > 0,
     );
     const requiresSearchFeatures =
-      !supportsBuild ||
-      supportsIncrementalKey ||
-      schema.some((field) => isFeatureConfigField(field.type));
+      !isNativeIndex &&
+      (!supportsBuild ||
+        supportsIncrementalKey ||
+        schema.some((field) => isFeatureConfigField(field.type)));
     if (
       requiresSearchFeatures &&
       !hasKeywordFeature &&
-      embeddingFields.length === 0 &&
+      !hasEmbeddingFeatures &&
       fulltextFields.length === 0
     ) {
       return t("dataCatalog.build.fieldsRequired");
     }
-    const embeddingNeedsDefault = embeddingFields.some((field) =>
-      (eligibleEmbeddingModelGroups[field] ?? []).some((feature) => !feature.value?.trim()),
-    );
-    if (embeddingNeedsDefault && !defaultModelId) {
+    if (embeddingModelSelections.includes("") && !defaultModelId?.trim()) {
       return t("dataCatalog.build.modelRequired");
     }
     if (!includeCapabilityState) {
@@ -664,7 +693,7 @@ export function IndexConfigFormPanel({
       );
       if (analyzerError) return analyzerError;
     }
-    if (embeddingFields.length > 0) {
+    if (hasEmbeddingFeatures) {
       if (modelsLoadState === "loading" || modelsLoadState === "idle") {
         return t("dataCatalog.build.modelsLoading");
       }
@@ -676,20 +705,12 @@ export function IndexConfigFormPanel({
       if (modelsLoadState === "empty" || models.length === 0) {
         return t("dataCatalog.build.noModels");
       }
-      if (
-        embeddingNeedsDefault &&
-        defaultModelId &&
-        !isRegisteredEmbeddingModel(defaultModelId, models)
-      ) {
-        return t("dataCatalog.build.savedModelUnavailable", { model: defaultModelId });
-      }
-      for (const field of embeddingFields) {
-        for (const feature of eligibleEmbeddingModelGroups[field] ?? []) {
-          const override = feature.value?.trim();
-          if (override && !isRegisteredEmbeddingModel(override, models)) {
-            return t("dataCatalog.build.savedModelUnavailable", { model: override });
-          }
-        }
+      const unavailableModel = findUnregisteredEmbeddingModel(
+        models,
+        embeddingModelSelections.map((modelId) => modelId || defaultModelId),
+      );
+      if (unavailableModel) {
+        return t("dataCatalog.build.savedModelUnavailable", { model: unavailableModel });
       }
     }
     return null;
@@ -749,7 +770,7 @@ export function IndexConfigFormPanel({
           fulltextAnalyzer: defaultFulltextAnalyzer,
         },
         // Managed builds resolve the resource default on the server. Dataset mappings read field config.
-        { materializeDefaultFulltextAnalyzer: !supportsBuild },
+        { category: detail.category, materializeDefaultFulltextAnalyzer: !supportsBuild },
       );
       const savedIndexKeys = detail.category === "index" ? detail.indexConfig : undefined;
       const nextIndexConfig = {
@@ -939,7 +960,7 @@ export function IndexConfigFormPanel({
   const capabilityCheckPending =
     decimalIssues.length === 0 &&
     configurationIssues.length === 0 &&
-    ((hasConfiguredAnalyzer && analyzersLoading) || (embeddingFields.length > 0 && modelsLoading));
+    ((hasConfiguredAnalyzer && analyzersLoading) || (hasEmbeddingFeatures && modelsLoading));
   const summaryFieldLabel = (fieldName: string) => {
     const field = schema.find((item) => item.name === fieldName);
     const displayName = field?.displayName?.trim();
@@ -1028,6 +1049,7 @@ export function IndexConfigFormPanel({
     }
     const isEmbedding = kind === "embedding";
     const isKeyword = kind === "keyword";
+    const isNativeTextFeature = isNativeIndex && !isEmbedding;
     const featureNameEditable =
       (isKeyword && isTextType(featureField.type)) ||
       (kind === "fulltext" && !isTextType(featureField.type));
@@ -1037,13 +1059,15 @@ export function IndexConfigFormPanel({
         ? t("dataCatalog.build.fieldEmbeddingModel")
         : t("dataCatalog.build.fieldFulltextAnalyzer");
     const selectOptions = [isEmbedding ? inheritModelOption : inheritAnalyzerOption, ...options];
-    const disabledReason = !disabled
-      ? ""
-      : isEmbedding
-        ? embeddingSelectionDisabledReason
-        : !isTextField(featureField.type)
-          ? t("dataCatalog.build.fulltextTypeHint")
-          : analyzerSelectionDisabledReason;
+    const disabledReason = isNativeTextFeature
+      ? t("dataCatalog.build.nativeTextFeatureReadOnly")
+      : !disabled
+        ? ""
+        : isEmbedding
+          ? embeddingSelectionDisabledReason
+          : !isTextField(featureField.type)
+            ? t("dataCatalog.build.fulltextTypeHint")
+            : analyzerSelectionDisabledReason;
     const addFeature = () => {
       updateFeatureGroups(kind, featureField.name, [
         ...groups,
@@ -1074,7 +1098,7 @@ export function IndexConfigFormPanel({
               </span>
             </div>
             <div className={formStyles.fieldHint}>
-              {groups.length > 0
+              {groups.length > 0 && !isNativeTextFeature
                 ? t("dataCatalog.build.featureGroupHint")
                 : disabledReason || t("dataCatalog.build.featureEnableHint")}
             </div>
@@ -1137,11 +1161,13 @@ export function IndexConfigFormPanel({
                         updateFeatureGroups(kind, featureField.name, copy);
                       }}
                       placeholder={
-                        defaultKeywordIgnoreAbove.trim()
-                          ? t("dataCatalog.build.inheritDefaultWithValue", {
-                              value: defaultKeywordIgnoreAbove,
-                            })
-                          : t("dataCatalog.build.inheritDefaultMissing")
+                        isNativeTextFeature
+                          ? undefined
+                          : defaultKeywordIgnoreAbove.trim()
+                            ? t("dataCatalog.build.inheritDefaultWithValue", {
+                                value: defaultKeywordIgnoreAbove,
+                              })
+                            : t("dataCatalog.build.inheritDefaultMissing")
                       }
                       step={1}
                       type="number"
@@ -1159,7 +1185,7 @@ export function IndexConfigFormPanel({
                         updateFeatureGroups(kind, featureField.name, copy);
                       }}
                       options={selectOptions}
-                      value={feature.value || INHERIT_VALUE}
+                      value={feature.value || (isNativeTextFeature ? undefined : INHERIT_VALUE)}
                     />
                   )}
                   <Tooltip
@@ -1816,19 +1842,19 @@ export function IndexConfigFormPanel({
               t("dataCatalog.build.roleKeyword"),
               selectedKeywordGroups,
               [],
-              readOnly || actionsLocked,
-              isFeatureConfigField(featureField.type),
+              isNativeIndex || actionsLocked,
+              !isNativeIndex && isFeatureConfigField(featureField.type),
             )}
             {renderFeatureRows(
               "fulltext",
               t("dataCatalog.build.roleFulltext"),
               selectedFulltextGroups,
               analyzerOptions,
-              readOnly ||
+              isNativeIndex ||
                 actionsLocked ||
                 !isTextField(featureField.type) ||
                 analyzerSelectionDisabled,
-              isTextType(featureField.type),
+              !isNativeIndex && isTextType(featureField.type),
             )}
             {renderFeatureRows(
               "embedding",
@@ -1857,7 +1883,7 @@ export function IndexConfigFormPanel({
                 actionsLocked ||
                 (hasConfiguredAnalyzer && analyzerBlocked) ||
                 duplicateUnsupportedFeatureTypes.length > 0 ||
-                (embeddingFields.length > 0 && embeddingBlocked)
+                (hasEmbeddingFeatures && embeddingBlocked)
               }
               loading={saving}
               onClick={() => void saveConfig()}

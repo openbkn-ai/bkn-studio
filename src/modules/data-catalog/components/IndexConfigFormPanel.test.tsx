@@ -256,6 +256,216 @@ describe("IndexConfigFormPanel", () => {
     );
   });
 
+  it("explicitly clears a saved field analyzer when switching to the resource default", async () => {
+    const configured: CatalogResource = {
+      ...resource,
+      category: "api",
+      indexConfig: { defaultFulltextAnalyzer: "standard", primaryKeyFields: ["id"] },
+      schema: [
+        { name: "id", type: "integer" },
+        {
+          name: "title",
+          type: "text",
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+            {
+              config: { analyzer: "english", search_analyzer: "standard" },
+              featureType: "fulltext",
+              name: "fulltext",
+            },
+          ],
+        },
+      ],
+    };
+    loadAnalyzerCapabilitiesMock.mockResolvedValue({
+      errorMessage: null,
+      options: ["standard", "english"],
+      state: "ready",
+    });
+    updateCatalogResourceMock.mockResolvedValue(configured);
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={configured} />
+      </MemoryRouter>,
+    );
+
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.featureConfig" }));
+    const editor = await screen.findByRole("dialog");
+    fireEvent.mouseDown(within(editor).getByRole("combobox"));
+    fireEvent.click(await screen.findByText("dataCatalog.build.inheritDefaultWithValue"));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.indexConfig?.defaultFulltextAnalyzer).toBe("standard");
+    expect(payload.schema?.find((field) => field.name === "title")?.features).toContainEqual(
+      expect.objectContaining({
+        config: { analyzer: "", search_analyzer: "standard" },
+        featureType: "fulltext",
+      }),
+    );
+  });
+
+  it("clears the field embedding model when switching to the resource default", async () => {
+    const configured: CatalogResource = {
+      ...resource,
+      category: "api",
+      indexConfig: { defaultEmbeddingModel: "model-1", primaryKeyFields: ["id"] },
+      schema: [
+        { name: "id", type: "integer" },
+        {
+          name: "title",
+          type: "string",
+          features: [
+            { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+            {
+              config: { dimension: 512, embedding_model: "model-2", space_type: "l2" },
+              featureType: "vector",
+              name: "vector",
+            },
+          ],
+        },
+      ],
+    };
+    loadEmbeddingModelOptionsMock.mockResolvedValue({
+      errorMessage: null,
+      options: [
+        { dimensions: 1024, id: "model-1", name: "Model 1" },
+        { dimensions: 512, id: "model-2", name: "Model 2" },
+      ],
+      state: "ready",
+    });
+    updateCatalogResourceMock.mockResolvedValue(configured);
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active canViewTasks={false} resource={configured} />
+      </MemoryRouter>,
+    );
+
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.featureConfig" }));
+    const editor = await screen.findByRole("dialog");
+    fireEvent.mouseDown(within(editor).getByRole("combobox"));
+    fireEvent.click(await screen.findByText("dataCatalog.build.inheritDefaultWithValue"));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.indexConfig?.defaultEmbeddingModel).toBe("model-1");
+    expect(payload.schema?.find((field) => field.name === "title")?.features).toContainEqual(
+      expect.objectContaining({
+        config: { embedding_model: "", space_type: "l2" },
+        featureType: "vector",
+      }),
+    );
+  });
+
+  it.each([
+    { action: "switch the default model", modelOverride: "", nextDefault: "model-2" },
+    { action: "clear the default with a model override", modelOverride: "model-1" },
+    { action: "clear the default used by the vector result", modelOverride: "" },
+  ])(
+    "validates the vector result model when users $action",
+    async ({ modelOverride, nextDefault }) => {
+      const configured: CatalogResource = {
+        ...resource,
+        category: "table",
+        indexConfig: { defaultEmbeddingModel: "model-1", primaryKeyFields: ["id"] },
+        schema: [
+          {
+            name: "id",
+            originalName: "id",
+            originalType: "integer",
+            type: "integer",
+            filterable: false,
+          },
+          {
+            name: "title",
+            originalName: "title",
+            originalType: "varchar",
+            type: "string",
+            filterable: false,
+            features: [
+              { config: { ignore_above: 256 }, featureType: "keyword", name: "keyword" },
+              { featureType: "vector", name: "vector", refProperty: "title_embedding" },
+            ],
+          },
+          {
+            name: "title_embedding",
+            originalName: "title_embedding",
+            originalType: "vector",
+            type: "vector",
+            filterable: false,
+            features: [
+              {
+                config: { dimension: 512, embedding_model: modelOverride, space_type: "l2" },
+                featureType: "vector",
+                name: "embedding",
+              },
+            ],
+          },
+        ],
+      };
+      loadEmbeddingModelOptionsMock.mockResolvedValue({
+        errorMessage: null,
+        options: [
+          { dimensions: 512, id: "model-1", name: "Model 1" },
+          { dimensions: 768, id: "model-2", name: "Model 2" },
+        ],
+        state: "ready",
+      });
+      updateCatalogResourceMock.mockResolvedValue(configured);
+
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active canViewTasks={false} resource={configured} />
+        </MemoryRouter>,
+      );
+
+      const select = await screen.findByRole("combobox", {
+        name: "dataCatalog.build.defaultEmbeddingModel",
+      });
+      await waitFor(() => expect(select).toBeEnabled());
+      if (nextDefault) {
+        fireEvent.mouseDown(select);
+        fireEvent.click(await screen.findByText("Model 2 - 768d"));
+      } else {
+        const clear = select.closest(".ant-select")?.querySelector(".ant-select-clear");
+        expect(clear).toBeInTheDocument();
+        fireEvent.mouseDown(clear as HTMLElement);
+      }
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+
+      if (!nextDefault && !modelOverride) {
+        expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+        expect(
+          screen.getByText("dataCatalog.build.modelRequired", { selector: ".ant-alert-message" }),
+        ).toBeInTheDocument();
+        return;
+      }
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+      expect(payload.indexConfig?.defaultEmbeddingModel).toBe(nextDefault);
+      expect(payload.schema?.find((field) => field.name === "title")?.features).toContainEqual({
+        featureType: "vector",
+        name: "vector",
+        refProperty: "title_embedding",
+      });
+      expect(payload.schema?.find((field) => field.name === "title_embedding")?.features).toEqual([
+        {
+          config: { embedding_model: modelOverride, space_type: "l2" },
+          featureType: "vector",
+          name: "embedding",
+        },
+      ]);
+    },
+  );
+
   it.each([
     { action: "cleared", resourceAnalyzer: undefined },
     { action: "changed", resourceAnalyzer: "english" },
@@ -990,11 +1200,48 @@ describe("IndexConfigFormPanel", () => {
     },
   );
 
-  it("keeps native index field configuration editable with its saved build keys hidden", async () => {
+  it("preserves native index subfields and their source analyzers when saving resource defaults", async () => {
     const nativeIndex: CatalogResource = {
       ...resource,
       category: "index",
       indexConfig: { primaryKeyFields: ["title"], incrementalFields: ["updated_at"] },
+      schema: [
+        {
+          name: "title",
+          originalName: "title",
+          originalType: "text",
+          type: "text",
+          filterable: false,
+          features: [
+            { config: { doc_values: false }, featureType: "keyword", name: "raw", isNative: true },
+            {
+              config: { ignore_above: 10000 },
+              featureType: "keyword",
+              name: "folded",
+              isNative: true,
+            },
+            {
+              config: { analyzer: "source_custom", search_analyzer: "standard" },
+              featureType: "fulltext",
+              name: "search",
+              isNative: true,
+            },
+            {
+              config: { analyzer: "standard" },
+              featureType: "fulltext",
+              name: "alternate",
+              isNative: true,
+            },
+          ],
+        },
+        {
+          name: "summary",
+          originalName: "summary",
+          originalType: "keyword",
+          type: "string",
+          filterable: false,
+        },
+      ],
     };
     updateCatalogResourceMock.mockResolvedValue(nativeIndex);
     render(
@@ -1009,7 +1256,9 @@ describe("IndexConfigFormPanel", () => {
     expect(listBuildTaskPageMock).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "512" } });
-    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
     await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
     const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
     expect(payload.indexConfig).toMatchObject({
@@ -1017,7 +1266,55 @@ describe("IndexConfigFormPanel", () => {
       primaryKeyFields: ["title"],
       incrementalFields: ["updated_at"],
     });
+    expect(payload.schema).toEqual(nativeIndex.schema);
+
+    const title = screen.getByRole("row", { name: /title/ });
+    fireEvent.click(within(title).getByRole("button", { name: "dataCatalog.build.featureConfig" }));
+    const editor = await screen.findByRole("dialog");
+    const keywordLimits = within(editor).getAllByRole("spinbutton");
+    expect(keywordLimits).toHaveLength(2);
+    keywordLimits.forEach((input) => expect(input).toBeDisabled());
+    const analyzerSelectors = within(editor).getAllByRole("combobox");
+    expect(analyzerSelectors).toHaveLength(2);
+    analyzerSelectors.forEach((select) => expect(select).toBeDisabled());
+    expect(within(editor).getByText("source_custom")).toBeInTheDocument();
   });
+
+  it.each([
+    { isNative: false, name: "folded", error: "dataCatalog.build.duplicateFeatureTypeUnsupported" },
+    { isNative: true, name: "raw", error: "dataCatalog.build.duplicateFeatureNames" },
+  ])(
+    "still rejects native index duplicate configurations with $error",
+    async ({ isNative, name, error }) => {
+      const nativeIndex: CatalogResource = {
+        ...resource,
+        category: "index",
+        schema: [
+          {
+            name: "title",
+            type: "text",
+            features: [
+              { featureType: "keyword", name: "raw", isNative },
+              { featureType: "keyword", name, isNative },
+            ],
+          },
+        ],
+      };
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active resource={nativeIndex} />
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "dataCatalog.build.saveIndexConfig" }),
+      );
+      expect(
+        (await screen.findAllByText(error, { selector: ".ant-alert-message" })).length,
+      ).toBeGreaterThan(0);
+      expect(updateCatalogResourceMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("uses the new resource version after successfully saving the form", async () => {
     const before = { ...resource, expectedUpdateTime: 100 };

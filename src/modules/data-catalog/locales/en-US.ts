@@ -1171,6 +1171,7 @@ export const dataCatalogEnUS = {
       featureDescriptionPlaceholder: "Feature description",
       defaultFeature: "Default",
       featureGroupHint: "One feature of each type is supported per field.",
+      nativeTextFeatureReadOnly: "Keyword and full-text features are read-only for native indexes.",
       featureEnableHint: "Enable to create the feature for this field.",
       featureEmpty: "No {{feature}} configured",
       featureNotEnabled: "Off",
