@@ -22,6 +22,7 @@ export const bknProjectNavigation: ConsoleNavContribution = {
       paidEdition: "professional",
       key: "bkn-project",
       labelKey: "shell.items.bknProject",
+      stage: "beta",
       icon: <ProjectOutlined />,
       path: "/bkn-project",
     },
