@@ -63,11 +63,12 @@ describe("resource-index-config", () => {
           ],
         },
         { name: "note", type: "string" },
+        { name: "summary", type: "string" },
       ],
       {
         primaryKeyFields: ["id"],
         incrementalFields: ["id"],
-        embeddingFields: ["body", "note"],
+        embeddingFields: ["body", "note", "summary"],
         embeddingModel: "embed-default",
         fieldEmbeddingModels: { note: "embed-special" },
         fulltextFields: ["title", "body"],
@@ -107,7 +108,7 @@ describe("resource-index-config", () => {
         featureType: "vector",
         isDefault: true,
         isNative: true,
-        config: { embedding_model: "embed-default", space_type: "l2" },
+        config: { embedding_model: "", space_type: "l2" },
       },
     ]);
     expect(result.schema.find((f) => f.name === "note")?.features).toEqual([
@@ -120,6 +121,9 @@ describe("resource-index-config", () => {
         config: { embedding_model: "embed-special" },
       },
     ]);
+    const inherited = result.schema.find((f) => f.name === "summary")?.features?.[0];
+    expect(inherited?.featureType).toBe("vector");
+    expect(inherited?.config).toBeUndefined();
   });
 
   it("writes one feature per type", () => {
@@ -158,6 +162,43 @@ describe("resource-index-config", () => {
         config: { embedding_model: "embed-a" },
       },
     ]);
+  });
+
+  it.each([
+    { materializeDefaultFulltextAnalyzer: false, defaultAnalyzer: "standard", inherited: "" },
+    { materializeDefaultFulltextAnalyzer: false, defaultAnalyzer: undefined, inherited: "" },
+    {
+      materializeDefaultFulltextAnalyzer: true,
+      defaultAnalyzer: "standard",
+      inherited: "standard",
+    },
+    { materializeDefaultFulltextAnalyzer: true, defaultAnalyzer: undefined, inherited: "" },
+  ])("preserves the analyzer configuration key when returning to the default (%j)", (testCase) => {
+    const { materializeDefaultFulltextAnalyzer, defaultAnalyzer, inherited } = testCase;
+    const result = applyIndexFormToSchema(
+      [
+        {
+          name: "body",
+          type: "text",
+          features: [{ featureType: "fulltext", config: { analyzer: "english" } }],
+        },
+        { name: "notes", type: "text" },
+      ],
+      {
+        embeddingFields: [],
+        embeddingModel: "",
+        fieldEmbeddingModels: {},
+        fieldFulltextAnalyzers: {},
+        fulltextAnalyzer: defaultAnalyzer,
+        fulltextFields: ["body", "notes"],
+      },
+      { materializeDefaultFulltextAnalyzer },
+    );
+
+    expect(result.schema[0].features?.[0].config).toEqual({ analyzer: inherited });
+    expect(result.schema[1].features?.[0].config).toEqual(
+      inherited ? { analyzer: inherited } : undefined,
+    );
   });
 
   it("writes and reads keyword feature name and ignore_above", () => {
@@ -301,6 +342,36 @@ describe("resource-index-config", () => {
     }
   });
 
+  it("keeps a field override matching the previous resource model when the default changes", () => {
+    const resource = {
+      indexConfig: { defaultEmbeddingModel: "model-1" },
+      schema: [
+        {
+          name: "title",
+          type: "string",
+          features: [{ featureType: "vector" as const, config: { embedding_model: "model-1" } }],
+        },
+        {
+          name: "summary",
+          type: "string",
+          features: [{ featureType: "vector" as const, config: { embedding_model: "" } }],
+        },
+      ],
+    };
+    const values = indexFormValuesFromResource(resource, { inferEmbeddingModel: false });
+    const result = applyIndexFormToSchema(resource.schema, {
+      ...values,
+      embeddingModel: "model-2",
+    });
+
+    expect(result.indexConfig.defaultEmbeddingModel).toBe("model-2");
+    expect(
+      result.schema.map(
+        ({ features }) => features?.find((feature) => feature.featureType === "vector")?.config,
+      ),
+    ).toEqual([{ embedding_model: "model-1" }, { embedding_model: "" }]);
+  });
+
   it("adds the default keyword and full-text features implied by field types", () => {
     const values = indexFormValuesFromResource({
       schema: [
@@ -358,7 +429,8 @@ describe("resource-index-config", () => {
     });
   });
 
-  it("preserves the vector feature that owns a referenced vector result", () => {
+  it("preserves the vector result owner's model and leaves its dimension to the backend", () => {
+    const embeddingConfig = { dimension: 1024, embedding_model: "embed-default" };
     const resource = {
       schema: [
         {
@@ -369,7 +441,7 @@ describe("resource-index-config", () => {
         {
           features: [
             {
-              config: { dimension: 1024, embedding_model: "embed-default" },
+              config: embeddingConfig,
               featureType: "vector" as const,
               name: "embedding",
             },
@@ -392,6 +464,16 @@ describe("resource-index-config", () => {
       featureType: "vector",
       refProperty: "content_embedding",
     });
-    expect(result.schema[1]).toEqual(resource.schema[1]);
+    expect(result.schema[1]).toEqual({
+      ...resource.schema[1],
+      features: [
+        {
+          config: { embedding_model: "embed-default" },
+          featureType: "vector",
+          name: "embedding",
+        },
+      ],
+    });
+    expect(embeddingConfig.dimension).toBe(1024);
   });
 });

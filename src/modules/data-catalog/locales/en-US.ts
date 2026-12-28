@@ -1150,6 +1150,9 @@ export const dataCatalogEnUS = {
       fulltextAnalyzerOverrides:
         'Field analyzers override the default: {{overrides}}. Update them in "Field feature configuration" or choose "Use default".',
       fieldEmbeddingModel: "Embedding model",
+      nativeVectorDimension: "Vector dimensions",
+      nativeVectorQueryModel: "Query embedding model",
+      nativeVectorNumericOnly: "No model (query with numeric vectors)",
       fieldFulltextAnalyzer: "Analyzer",
       keywordIgnoreAbove: "Maximum indexed length",
       keywordIgnoreAboveInvalid:
@@ -1171,6 +1174,7 @@ export const dataCatalogEnUS = {
       featureDescriptionPlaceholder: "Feature description",
       defaultFeature: "Default",
       featureGroupHint: "One feature of each type is supported per field.",
+      nativeTextFeatureReadOnly: "Keyword and full-text features are read-only for native indexes.",
       featureEnableHint: "Enable to create the feature for this field.",
       featureEmpty: "No {{feature}} configured",
       featureNotEnabled: "Off",
