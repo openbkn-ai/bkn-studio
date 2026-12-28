@@ -164,6 +164,7 @@ describe("ObjectAuthorizationCreateScene object picker", () => {
     render(<ObjectAuthorizationCreateScene />);
     await act(async () => {});
 
+    expect(listUsersMock).toHaveBeenCalledWith({ excludeAppAccounts: true });
     const [typePicker] = screen.getAllByRole("combobox");
     fireEvent.mouseDown(typePicker);
 

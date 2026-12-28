@@ -264,6 +264,9 @@ export async function listUsersPage(
       if (query.enabled !== undefined && user.enabled !== query.enabled) {
         return false;
       }
+      if (query.excludeAppAccounts && user.accountType === "app") {
+        return false;
+      }
       if (query.departmentId) {
         const ids = user.departmentIds ?? [];
         if (query.includeSubtree) {
@@ -298,6 +301,7 @@ export async function listUsersPage(
     params: {
       search: query.search?.trim() || undefined,
       enabled: query.enabled === undefined ? undefined : String(query.enabled),
+      exclude_app_accounts: query.excludeAppAccounts ? "true" : undefined,
       department_id: query.departmentId || undefined,
       include_subtree: query.departmentId && query.includeSubtree ? "true" : undefined,
       role_id: query.roleId || undefined,
@@ -312,14 +316,20 @@ export async function listUsersPage(
   };
 }
 
-export async function listUsers(options?: { skipErrorToast?: boolean }): Promise<AdminUser[]> {
+export async function listUsers(options?: {
+  excludeAppAccounts?: boolean;
+  skipErrorToast?: boolean;
+}): Promise<AdminUser[]> {
   const pageSize = 500;
   const allUsers: AdminUser[] = [];
   let offset = 0;
   let total = Infinity;
 
   while (offset < total) {
-    const result = await listUsersPage({ offset, limit: pageSize }, options);
+    const result = await listUsersPage(
+      { offset, limit: pageSize, excludeAppAccounts: options?.excludeAppAccounts },
+      options,
+    );
     allUsers.push(...result.users);
     offset += result.users.length;
     total = result.total;
