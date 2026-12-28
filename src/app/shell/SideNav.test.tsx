@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { noteAccountReturn, resetAccountReturnForTesting } from "@/app/shell/account-return";
 import { SideNav } from "@/app/shell/SideNav";
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+import { bknTraceNavigation } from "@/modules/bkn-trace/navigation";
 import { dataCatalogNavigation } from "@/modules/data-catalog/navigation";
 import type { EntitlementView } from "@/framework/entitlement/types";
 
@@ -27,8 +28,8 @@ describe("shouldAlwaysShowEditionBadge", () => {
     expect(shouldAlwaysShowEditionBadge({})).toBe(true);
   });
 
-  it("keeps the badge for capabilities that are not reported by bkn-safe", () => {
-    expect(shouldAlwaysShowEditionBadge({ paidCapability: CAPABILITIES.BUSINESS_PROVENANCE })).toBe(
+  it("keeps the static badge for other unreported capabilities", () => {
+    expect(shouldAlwaysShowEditionBadge({ paidCapability: CAPABILITIES.KN_TOOL_MOUNTS })).toBe(
       true,
     );
   });
@@ -56,6 +57,7 @@ vi.mock("@/app/shell/navigation/use-console-navigation", () => ({
       labelKey: "group",
       children: dataCatalogNavigation.items,
     },
+    ...bknTraceNavigation.items,
   ],
 }));
 vi.mock("react-i18next", () => ({
@@ -71,6 +73,30 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 afterEach(cleanup);
+describe("business provenance sidebar label", () => {
+  it.each([
+    ["community", "unlicensed", true],
+    ["professional", "valid", true],
+    ["enterprise", "valid", false],
+    ["enterprise", "invalid", true],
+  ] as const)("%s (%s) shows the enterprise badge: %s", (edition, state, visible) => {
+    badgeState.snapshot = {
+      edition,
+      state,
+      licensed: state === "valid",
+      capabilities: [],
+      extensions: [],
+      limits: {},
+    };
+    render(<SideNav collapsed={false} onToggleCollapsed={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /shell.items.observability$/ }));
+    const entry = screen.getByRole("button", { name: /shell.items.businessProvenance/ });
+    expect(Boolean(within(entry).queryByText("common.entitlement.editionsShort.enterprise"))).toBe(
+      visible,
+    );
+  });
+});
+
 describe("knowledge base sidebar labels", () => {
   // The same rule as project management: the label goes only once the licence covers it and the
   // deployment reports the knowledge base, so a Professional licence on community images keeps it.

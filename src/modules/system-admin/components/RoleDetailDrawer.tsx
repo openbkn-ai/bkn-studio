@@ -138,7 +138,11 @@ export function RoleDetailDrawer({
           ) : null}
           {canEdit ? (
             <AppButton onClick={onEdit} size="small" type="primary">
-              {t("systemAdmin.roles.actions.edit")}
+              {t(
+                role.identityManaged
+                  ? "systemAdmin.roles.actions.configurePermissions"
+                  : "systemAdmin.roles.actions.edit",
+              )}
             </AppButton>
           ) : null}
         </Space>

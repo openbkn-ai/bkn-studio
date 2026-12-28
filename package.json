@@ -1,7 +1,7 @@
 {
   "name": "bkn-studio",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@11.5.1",
@@ -39,7 +39,7 @@
     "@monaco-editor/react": "^4.7.0",
     "ai": "^7.0.4",
     "antd": "^5.29.2",
-    "axios": "^1.21.0",
+    "axios": "^1.23.0",
     "bignumber.js": "^9.3.1",
     "crypto-js": "^4.2.0",
     "d3-force": "3.0.0",

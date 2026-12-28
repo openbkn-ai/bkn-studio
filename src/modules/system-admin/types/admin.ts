@@ -72,6 +72,7 @@ export type AdminRole = {
   /** Direct member accessor ID from role-bindings; resolve its type through users/departments. */
   accessorIds: string[];
   builtin: boolean;
+  identityManaged?: boolean;
   description: string;
   id: string;
   name: string;
@@ -128,6 +129,7 @@ export type RoleInput = {
 export type UserListQuery = {
   departmentId?: string;
   enabled?: boolean;
+  excludeAppAccounts?: boolean;
   includeSubtree?: boolean;
   limit?: number;
   offset?: number;

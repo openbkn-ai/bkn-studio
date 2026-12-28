@@ -39,6 +39,18 @@ function item(overrides: Record<string, unknown> = {}) {
 }
 
 describe("sample catalog", () => {
+  it("limits the business system link to installed samples and HTTPS origins", () => {
+    const parse = (status: string, businessSystemUrl: string) =>
+      parseSampleCatalog({ samples: [item({ status, businessSystemUrl })] }).samples[0]
+        ?.businessSystemUrl;
+    expect(parse("installed", "/ecommerce-admin/")).toBe("/ecommerce-admin/");
+    expect(parse("installed", "//external/")).toBeUndefined();
+    expect(parse("installed", "https://commerce.internal")).toBe("https://commerce.internal");
+    expect(parse("failed", "https://commerce.internal")).toBeUndefined();
+    expect(parse("installed", "javascript:alert(1)")).toBeUndefined();
+    expect(parse("installed", "https://commerce.internal@other")).toBeUndefined();
+  });
+
   it.each(["not_installed", "installing", "failed", "conflict", "unavailable"])(
     "keeps a remote %s sample before its knowledge network is created",
     (status) => {

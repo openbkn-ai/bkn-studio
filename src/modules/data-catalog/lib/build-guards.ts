@@ -12,15 +12,16 @@ import type {
   ResourceSchemaField,
 } from "@/modules/data-catalog/types/data-catalog";
 
-const PRIMARY_KEY_TYPES = new Set(["integer", "unsigned integer", "string"]);
-
-const INCREMENTAL_FIELD_TYPES = new Set([
-  ...PRIMARY_KEY_TYPES,
+const PRIMARY_KEY_TYPES = new Set([
+  "integer",
+  "unsigned integer",
+  "string",
   "date",
-  "time",
   "datetime",
   "timestamp",
 ]);
+
+const INCREMENTAL_FIELD_TYPES = new Set([...PRIMARY_KEY_TYPES, "time"]);
 
 export function isPrimaryKeyField(field: ResourceSchemaField): boolean {
   return PRIMARY_KEY_TYPES.has(field.type.trim().toLowerCase());

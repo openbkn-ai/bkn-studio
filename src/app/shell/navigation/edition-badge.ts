@@ -8,13 +8,13 @@
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { capabilityReportedByEndpoint } from "@/modules/subscription/capability-catalog";
 
-/**
- * A nav item's static tier label is useful only when the frontend cannot
- * determine whether its capability is currently available. When the item has
- * a capability key, EditionBadge can use the entitlement snapshot instead.
- */
+// These routes use RequireEdition because bkn-safe does not report their capabilities.
+// Let EditionBadge use the same licence check, even with an empty capability list.
 export function shouldAlwaysShowEditionBadge(item: { paidCapability?: string }) {
-  if (item.paidCapability === CAPABILITIES.EXECUTION_FACTORY) {
+  if (
+    item.paidCapability === CAPABILITIES.EXECUTION_FACTORY ||
+    item.paidCapability === CAPABILITIES.BUSINESS_PROVENANCE
+  ) {
     return false;
   }
   return !item.paidCapability || !capabilityReportedByEndpoint(item.paidCapability);

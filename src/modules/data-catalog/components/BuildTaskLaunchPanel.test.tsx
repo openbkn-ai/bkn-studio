@@ -172,10 +172,10 @@ describe("BuildTaskLaunchPanel", () => {
   });
 
   it.each([
-    { category: "api" as const },
-    { category: "logical_view" as const, logicalType: "query" as const },
-    { category: "logical_view" as const, logicalType: "composite" as const },
-  ])("offers and submits only full builds for %j", async (target) => {
+    { category: "api", keyType: "date" },
+    { category: "logical_view", logicalType: "query", keyType: "datetime" },
+    { category: "logical_view", logicalType: "composite", keyType: "timestamp" },
+  ] as const)("offers and submits only full builds for %j", async ({ keyType, ...target }) => {
     createBuildTaskMock.mockResolvedValue({ id: "build-1" });
     render(
       <BuildTaskLaunchPanel
@@ -185,8 +185,8 @@ describe("BuildTaskLaunchPanel", () => {
         resource={{
           ...resource,
           ...target,
-          indexConfig: { primaryKeyFields: ["id"] },
-          schema: [{ name: "id", type: "integer" }],
+          indexConfig: { primaryKeyFields: ["recorded_at"] },
+          schema: [{ name: "recorded_at", type: keyType }],
         }}
       />,
     );
@@ -334,7 +334,11 @@ describe("BuildTaskLaunchPanel", () => {
         active
         onGoConfigure={vi.fn()}
         onStarted={vi.fn()}
-        resource={{ ...resource, indexConfig: { primaryKeyFields: ["id"] } }}
+        resource={{
+          ...resource,
+          indexConfig: { primaryKeyFields: ["recorded_at"] },
+          schema: [...resource.schema, { name: "recorded_at", type: "timestamp" }],
+        }}
       />,
     );
 

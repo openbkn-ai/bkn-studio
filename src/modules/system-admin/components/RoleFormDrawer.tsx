@@ -126,7 +126,9 @@ export function RoleFormDrawer({ onClose, onSaved, open, role }: RoleFormDrawerP
       let savedRoleId: string;
       try {
         if (isEdit && role) {
-          await updateRole(role.id, roleInput, { skipErrorToast: true });
+          if (!role.identityManaged) {
+            await updateRole(role.id, roleInput, { skipErrorToast: true });
+          }
           savedRoleId = role.id;
         } else {
           savedRoleId = await createRole(roleInput, { skipErrorToast: true });
@@ -206,11 +208,14 @@ export function RoleFormDrawer({ onClose, onSaved, open, role }: RoleFormDrawerP
           name="name"
           rules={[{ required: true, message: t("common.required") }]}
         >
-          <Input disabled={locked} placeholder={t("systemAdmin.roles.drawer.namePlaceholder")} />
+          <Input
+            disabled={locked || role?.identityManaged}
+            placeholder={t("systemAdmin.roles.drawer.namePlaceholder")}
+          />
         </Form.Item>
         <Form.Item label={t("systemAdmin.roles.drawer.description")} name="description">
           <Input
-            disabled={locked}
+            disabled={locked || role?.identityManaged}
             placeholder={t("systemAdmin.roles.drawer.descriptionPlaceholder")}
           />
         </Form.Item>

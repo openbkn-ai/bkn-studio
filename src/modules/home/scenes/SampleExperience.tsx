@@ -59,7 +59,7 @@ export function SampleExperience() {
   const [installingNames, setInstallingNames] = useState<string[]>([]);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState(false);
+  const [importError, setImportError] = useState<string>();
   const [offlineDeleting, setOfflineDeleting] = useState<string | null>(null);
   const [offlineSelection, setOfflineSelection] = useState<string | null>(null);
   const [offlineDeleteErrors, setOfflineDeleteErrors] = useState<Record<string, string>>({});
@@ -214,6 +214,7 @@ export function SampleExperience() {
   const runInstallation = async (
     item: SampleCatalogItem,
     mode: "install" | "retry" | "uninstall",
+    confirmation?: string,
   ) => {
     if (runningRef.current.has(item.name)) {
       return;
@@ -239,7 +240,9 @@ export function SampleExperience() {
               })
             : await createSampleInstallation(item.name)
           : mode === "uninstall"
-            ? await uninstallSample(item.name, item.installationId!)
+            ? confirmation
+              ? await uninstallSample(item.name, item.installationId!, confirmation)
+              : await uninstallSample(item.name, item.installationId!)
             : await retrySampleInstallation(item.name, item.installationId!);
       setInstallations((current) => ({ ...current, [item.name]: installation }));
       await loadCatalog();
@@ -278,14 +281,14 @@ export function SampleExperience() {
 
   const importPackage = async (file: File) => {
     setImporting(true);
-    setImportError(false);
+    setImportError(undefined);
     try {
       const importedSample = await importSamplePackage(file);
       setOfflineSelection(importedSample);
       setLanguageOverride("all");
       await loadCatalog();
-    } catch {
-      setImportError(true);
+    } catch (error) {
+      setImportError(error instanceof SampleRequestError ? error.code : "invalid_package");
     } finally {
       setImporting(false);
     }
@@ -442,7 +445,15 @@ export function SampleExperience() {
         </div>
       </div>
 
-      {importError ? <div className={styles.banner}>{t("home.sample.importFailed")}</div> : null}
+      {importError ? (
+        <div className={styles.banner} role="alert">
+          {importError === "offline_database_incompatible"
+            ? t("home.sample.importDatabaseIncompatible")
+            : importError === "offline_package_conflict"
+              ? t("home.sample.importPackageConflict")
+              : t("home.sample.importFailed")}
+        </div>
+      ) : null}
 
       {!catalog && !loadError ? <p className={styles.meta}>{t("home.sample.loading")}</p> : null}
 
@@ -553,9 +564,9 @@ export function SampleExperience() {
                 setExpandedName(item.name);
                 void runInstallation(selected, "install");
               }}
-              onUninstall={() => {
+              onUninstall={(confirmation) => {
                 setExpandedName(item.name);
-                return runInstallation(item, "uninstall");
+                return runInstallation(item, "uninstall", confirmation);
               }}
               onOpen={() =>
                 void navigate(`/knowledge-network/workspace/${item.knowledgeNetwork.id}/overview`)
@@ -595,7 +606,7 @@ function SampleCard({
   onInstall: (selected: SampleCatalogItem) => void;
   onOpen: () => void;
   onRetry: () => void;
-  onUninstall: () => Promise<void>;
+  onUninstall: (confirmation?: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const uninstallConfirmation = useDangerDelete();
@@ -736,7 +747,12 @@ function SampleCard({
     !progressUnavailable &&
     Boolean(item.installationId) &&
     ["failed", "conflict"].includes(installation?.status ?? "");
-  const conflict = item.status === "conflict" || installation?.error?.code === "ownership_conflict";
+  const errorCode = installation?.error?.code;
+  const historical =
+    item.status === "uninstall_failed" && installation?.id === item.installationId
+      ? installation?.historicalDatabase
+      : undefined;
+  const conflict = item.status === "conflict" || conflictCodes.includes(errorCode ?? "");
   const failedCleanup = ["failed", "conflict"].includes(item.status);
   const interrupted = ["install_interrupted", "uninstall_interrupted"].includes(
     installation?.error?.code ?? "",
@@ -750,8 +766,14 @@ function SampleCard({
       </a>
       {t("home.sample.downloadFailedAfterLink")}
     </>
+  ) : historical ? (
+    t("home.sample.historicalConflict", { database: historical.name, version: historical.version })
   ) : conflict ? (
-    t("home.sample.errors.ownership_conflict")
+    t(`home.sample.errors.${conflictCode(errorCode, installation?.error?.stage)}`)
+  ) : errorCode === "database_busy" ? (
+    t("home.sample.errors.database_busy")
+  ) : errorCode === "service_not_ready" ? (
+    t("home.sample.errors.service_not_ready")
   ) : interrupted ? (
     t(
       installation?.operation === "uninstall"
@@ -876,6 +898,16 @@ function SampleCard({
               {t("home.sample.actions.open")}
             </button>
           ) : null}
+          {action === "open" && item.businessSystemUrl ? (
+            <a
+              className={styles.open}
+              href={item.businessSystemUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("home.sample.actions.openBusinessSystem")}
+            </a>
+          ) : null}
           {item.canUninstall ? (
             <button
               className={styles.reload}
@@ -883,22 +915,31 @@ function SampleCard({
               type="button"
               onClick={() =>
                 uninstallConfirmation.open({
-                  title: t(
-                    failedCleanup
-                      ? "home.sample.cleanupFailedTitle"
-                      : item.status === "uninstall_failed"
-                        ? "home.sample.continueCleanupTitle"
-                        : "home.sample.uninstallTitle",
-                    {
-                      name: item.displayName,
-                      version:
-                        installation?.version ||
-                        item.installedVersion ||
-                        (failedCleanup ? t("home.sample.versionUnknown") : item.version),
-                    },
-                  ),
+                  title: historical
+                    ? t("home.sample.historicalCleanupTitle", { name: item.displayName })
+                    : t(
+                        failedCleanup
+                          ? "home.sample.cleanupFailedTitle"
+                          : item.status === "uninstall_failed"
+                            ? "home.sample.continueCleanupTitle"
+                            : "home.sample.uninstallTitle",
+                        {
+                          name: item.displayName,
+                          version:
+                            installation?.version ||
+                            item.installedVersion ||
+                            (failedCleanup ? t("home.sample.versionUnknown") : item.version),
+                        },
+                      ),
                   targetName: item.displayName,
-                  impact: (
+                  impact: historical ? (
+                    <p>
+                      {t("home.sample.historicalCleanupWarning", {
+                        database: historical.name,
+                        version: historical.version,
+                      })}
+                    </p>
+                  ) : (
                     <p>
                       {t(
                         failedCleanup
@@ -909,7 +950,7 @@ function SampleCard({
                   ),
                   onOk: async () => {
                     toggleRef.current?.focus();
-                    await onUninstall();
+                    await onUninstall(historical?.confirmation);
                   },
                 })
               }
@@ -1136,6 +1177,19 @@ function SampleCard({
   );
 }
 
+const conflictCodes = [
+  "ownership_conflict",
+  "database_conflict",
+  "service_conflict",
+  "resource_conflict",
+];
+
+function conflictCode(code?: string, stage?: string) {
+  if (!code || !conflictCodes.includes(code)) return "resource_conflict";
+  if (code === "ownership_conflict" && stage !== "knowledge") return "resource_conflict";
+  return code;
+}
+
 function knownError(code: string) {
   const known = [
     "uninstall_failed",
@@ -1149,7 +1203,8 @@ function knownError(code: string) {
     "install_interrupted",
     "release_withdrawn",
     "runtime_upgrade_required",
-    "ownership_conflict",
+    ...conflictCodes,
+    "service_not_ready",
     "sample_data_unavailable",
     "source_rejected",
     "storage_class_missing",

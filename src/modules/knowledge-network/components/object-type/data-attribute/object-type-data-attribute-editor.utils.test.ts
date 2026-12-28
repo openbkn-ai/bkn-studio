@@ -506,6 +506,19 @@ describe("applyPrimaryKeySelection", () => {
     expect(result.changed).toBe(true);
     expect(result.nextProperties.map((item) => item.primaryKey)).toEqual([false, true]);
   });
+
+  it("accepts date and date-time keys but not time", () => {
+    const properties = ["date", "datetime", "timestamp", "time"].map((type) =>
+      createProperty({ name: type, type }),
+    );
+
+    const result = applyPrimaryKeySelection(
+      properties,
+      properties.map(({ name }) => name),
+    );
+
+    expect(result.nextProperties.map((item) => item.primaryKey)).toEqual([true, true, true, false]);
+  });
 });
 
 describe("applyDisplayKeySelection", () => {

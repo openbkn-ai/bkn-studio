@@ -27,8 +27,14 @@ const schema = [
 describe("build guards", () => {
   it("distinguishes supported primary and incremental field types", () => {
     expect(isPrimaryKeyField(schema[0])).toBe(true);
-    expect(isPrimaryKeyField(schema[1])).toBe(false);
-    expect(isIncrementalField(schema[1])).toBe(true);
+    for (const type of ["date", "datetime", "timestamp"]) {
+      const field = { name: "recorded_at", type };
+      expect(isPrimaryKeyField(field)).toBe(true);
+      expect(isIncrementalField(field)).toBe(true);
+    }
+    const time = { name: "local_clock", type: "time" };
+    expect(isPrimaryKeyField(time)).toBe(false);
+    expect(isIncrementalField(time)).toBe(true);
     expect(isIncrementalField(schema[2])).toBe(false);
   });
 
@@ -81,6 +87,7 @@ describe("build guards", () => {
     const table = buildKeyFieldValidators({ category: "table", sourceMetadata });
     expect(decimalSchema.filter(table.primary).map(({ name }) => name)).toEqual([
       "id",
+      "updated_at",
       ...eligibleDecimals,
     ]);
     expect(decimalSchema.filter(table.incremental).map(({ name }) => name)).toEqual([
@@ -90,7 +97,10 @@ describe("build guards", () => {
     ]);
 
     const index = buildKeyFieldValidators({ category: "index", sourceMetadata });
-    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual(["id"]);
+    expect(decimalSchema.filter(index.primary).map(({ name }) => name)).toEqual([
+      "id",
+      "updated_at",
+    ]);
     expect(decimalSchema.filter(index.incremental).map(({ name }) => name)).toEqual([
       "id",
       "updated_at",

@@ -275,7 +275,7 @@ export const CAPABILITY_CATALOG: CapabilityCatalogEntry[] = [
   {
     category: "observability",
     key: CAPABILITIES.BUSINESS_PROVENANCE,
-    // 上游状态仍是 planned,没有真实现,端点里自然没有它;今天由前端按档位判。
+    // 业务溯源由 bkn-trace 实现，bkn-safe 不上报，前端按授权档位判断。
     reportedByEndpoint: false,
     minEdition: "enterprise",
     sinceVersion: "0.1.3",
