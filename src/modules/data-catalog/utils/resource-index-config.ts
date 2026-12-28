@@ -6,6 +6,7 @@
  */
 
 import type {
+  ResourceCategory,
   ResourceFieldFeature,
   ResourceIndexConfig,
   ResourceSchemaField,
@@ -36,11 +37,25 @@ export type ResourceIndexFormValues = {
 export type ResourceFeatureDraft = {
   description?: string;
   isDefault?: boolean;
+  isSourceFeature?: boolean;
   name?: string;
   value?: string;
 };
 
 export type ResourceFeatureDraftInput = ResourceFeatureDraft | string;
+
+export function isNativeIndexVectorField(
+  category: ResourceCategory | undefined,
+  field: ResourceSchemaField,
+): boolean {
+  return category === "index" && field.type === "vector" && field.originalType === "knn_vector";
+}
+
+export function ownsVectorFeature(fieldName: string, feature: ResourceFieldFeature): boolean {
+  return (
+    feature.featureType === "vector" && (!feature.refProperty || feature.refProperty === fieldName)
+  );
+}
 
 /** Reports whether persisted features satisfy the backend build contract. */
 export function hasPersistedBuildFeatures(
@@ -134,11 +149,15 @@ function normalizeDefaultFeature(
 export function applyIndexFormToSchema(
   schema: ResourceSchemaField[],
   values: ResourceIndexFormValues,
-  { materializeDefaultFulltextAnalyzer = true } = {},
+  {
+    category,
+    materializeDefaultFulltextAnalyzer = true,
+  }: { category?: ResourceCategory; materializeDefaultFulltextAnalyzer?: boolean } = {},
 ): { indexConfig: ResourceIndexConfig; schema: ResourceSchemaField[] } {
   const embeddingSet = new Set(values.embeddingFields);
   const fulltextSet = new Set(values.fulltextFields);
-  const managesKeyword = values.fieldKeywordGroups !== undefined;
+  const managesFulltext = category !== "index";
+  const managesKeyword = category !== "index" && values.fieldKeywordGroups !== undefined;
   const defaultKeywordIgnoreAbove = values.defaultKeywordIgnoreAbove ?? 256;
   const defaultAnalyzer = values.fulltextAnalyzer?.trim() ?? "";
   const defaultFieldAnalyzer = materializeDefaultFulltextAnalyzer ? defaultAnalyzer : "";
@@ -151,7 +170,7 @@ export function applyIndexFormToSchema(
       (feature) =>
         !managesTextFeatures ||
         ((feature.featureType !== "vector" || Boolean(feature.refProperty)) &&
-          feature.featureType !== "fulltext" &&
+          (!managesFulltext || feature.featureType !== "fulltext") &&
           (!managesKeyword || feature.featureType !== "keyword")),
     );
     const features: ResourceFieldFeature[] = [...kept];
@@ -178,7 +197,7 @@ export function applyIndexFormToSchema(
       }
     }
 
-    if (managesTextFeatures && fulltextSet.has(field.name)) {
+    if (managesTextFeatures && managesFulltext && fulltextSet.has(field.name)) {
       const savedFulltext = savedFeatures.find((feature) => feature.featureType === "fulltext");
       const analyzers = values.fieldFulltextAnalyzerGroups?.[field.name] ?? [
         values.fieldFulltextAnalyzers[field.name] ?? "",
@@ -186,10 +205,8 @@ export function applyIndexFormToSchema(
       for (const [index, item] of normalizeDefaultFeature(analyzers, "fulltext").entries()) {
         const analyzer = item.value?.trim() || defaultFieldAnalyzer;
         const config = { ...savedFulltext?.config };
-        if (analyzer) {
+        if (analyzer || Object.hasOwn(config, "analyzer")) {
           config.analyzer = analyzer;
-        } else {
-          delete config.analyzer;
         }
         const name = item.name?.trim() || featureName("fulltext", index);
         features.push({
@@ -212,14 +229,10 @@ export function applyIndexFormToSchema(
         values.fieldEmbeddingModels[field.name] ?? "",
       ];
       for (const [index, item] of normalizeDefaultFeature(models, "vector").entries()) {
-        const embeddingModel = item.value?.trim() || defaultModel;
+        const embeddingModel = item.value?.trim() ?? "";
         const config = { ...savedVector?.config };
-        // Vega resolves the dimension from the selected model on save.
-        delete config.dimension;
-        if (embeddingModel) {
+        if (embeddingModel || Object.hasOwn(config, "embedding_model")) {
           config.embedding_model = embeddingModel;
-        } else {
-          delete config.embedding_model;
         }
         const name = item.name?.trim() || featureName("vector", index);
         features.push({
@@ -234,9 +247,46 @@ export function applyIndexFormToSchema(
       }
     }
 
+    if (isNativeIndexVectorField(category, field) && embeddingSet.has(field.name)) {
+      const inputs = values.fieldEmbeddingModelGroups?.[field.name] ?? [
+        values.fieldEmbeddingModels[field.name] ?? "",
+      ];
+      const [item] = normalizeDefaultFeature(inputs, "vector");
+      const embeddingModel = item?.value?.trim() ?? "";
+      const existingIndex = features.findIndex((feature) => ownsVectorFeature(field.name, feature));
+      const existing = features[existingIndex];
+      if (existing && (embeddingModel || Object.hasOwn(existing.config ?? {}, "embedding_model"))) {
+        features[existingIndex] = {
+          ...existing,
+          config: { ...existing.config, embedding_model: embeddingModel },
+        };
+      } else if (!existing && embeddingModel) {
+        features.push({
+          name: "vector",
+          featureType: "vector",
+          isNative: false,
+          config: { embedding_model: embeddingModel },
+        });
+      }
+    }
+
+    // Native vector dimensions come from the source attributes. Vega derives managed dimensions.
+    const featuresToSave = features.map((feature) => {
+      if (
+        !ownsVectorFeature(field.name, feature) ||
+        !feature.config ||
+        !Object.hasOwn(feature.config, "dimension")
+      ) {
+        return feature;
+      }
+      const config = { ...feature.config };
+      delete config.dimension;
+      return { ...feature, config: Object.keys(config).length > 0 ? config : undefined };
+    });
+
     return {
       ...field,
-      features: features.length > 0 ? features : undefined,
+      features: featuresToSave.length > 0 ? featuresToSave : undefined,
     };
   });
 
@@ -254,7 +304,11 @@ export function applyIndexFormToSchema(
 
 /** Derive flat field lists from resource schema features for form/display. */
 export function indexFormValuesFromResource(
-  resource: { indexConfig?: ResourceIndexConfig; schema: ResourceSchemaField[] },
+  resource: {
+    category?: ResourceCategory;
+    indexConfig?: ResourceIndexConfig;
+    schema: ResourceSchemaField[];
+  },
   { inferEmbeddingModel = true, inferFulltextAnalyzer = true } = {},
 ): ResourceIndexFormValues {
   const embeddingFields: string[] = [];
@@ -268,9 +322,12 @@ export function indexFormValuesFromResource(
   let embeddingModel = resource.indexConfig?.defaultEmbeddingModel ?? "";
   let fulltextAnalyzer = resource.indexConfig?.defaultFulltextAnalyzer ?? "";
   const defaultKeywordIgnoreAbove = resource.indexConfig?.defaultKeywordIgnoreAbove ?? 256;
+  const isNativeIndex = resource.category === "index";
 
   for (const field of resource.schema) {
+    const isNativeVector = isNativeIndexVectorField(resource.category, field);
     for (const feature of field.features ?? []) {
+      const isSourceFeature = isNativeIndex && feature.isNative;
       if (feature.featureType === "keyword") {
         const ignoreAbove = feature.config?.ignore_above;
         fieldKeywordGroups[field.name] = [
@@ -278,6 +335,7 @@ export function indexFormValuesFromResource(
           {
             description: feature.description,
             isDefault: feature.isDefault,
+            ...(isSourceFeature ? { isSourceFeature } : {}),
             name: feature.name,
             value:
               typeof ignoreAbove === "number" || typeof ignoreAbove === "string"
@@ -286,36 +344,17 @@ export function indexFormValuesFromResource(
           },
         ];
       }
-      if (feature.featureType === "vector" && !feature.refProperty) {
+      const hasOwnVectorModel = isNativeVector
+        ? ownsVectorFeature(field.name, feature)
+        : feature.featureType === "vector" && !feature.refProperty;
+      if (hasOwnVectorModel) {
         if (!embeddingFields.includes(field.name)) {
           embeddingFields.push(field.name);
         }
         const model = readStringConfig(feature.config, "embedding_model");
+        const override = !inferEmbeddingModel || model !== embeddingModel ? model : "";
         fieldEmbeddingModelGroups[field.name] = [
           ...(fieldEmbeddingModelGroups[field.name] ?? []),
-          {
-            description: feature.description,
-            isDefault: feature.isDefault,
-            name: feature.name,
-            value: model && model !== embeddingModel ? model : "",
-          },
-        ];
-        if (model && model !== embeddingModel) {
-          if (inferEmbeddingModel && !embeddingModel) {
-            embeddingModel = model;
-          } else {
-            fieldEmbeddingModels[field.name] = model;
-          }
-        }
-      }
-      if (feature.featureType === "fulltext") {
-        if (!fulltextFields.includes(field.name)) {
-          fulltextFields.push(field.name);
-        }
-        const analyzer = readStringConfig(feature.config, "analyzer");
-        const override = !inferFulltextAnalyzer || analyzer !== fulltextAnalyzer ? analyzer : "";
-        fieldFulltextAnalyzerGroups[field.name] = [
-          ...(fieldFulltextAnalyzerGroups[field.name] ?? []),
           {
             description: feature.description,
             isDefault: feature.isDefault,
@@ -324,6 +363,33 @@ export function indexFormValuesFromResource(
           },
         ];
         if (override) {
+          if (inferEmbeddingModel && !embeddingModel) {
+            embeddingModel = override;
+          } else {
+            fieldEmbeddingModels[field.name] = override;
+          }
+        }
+      }
+      if (feature.featureType === "fulltext") {
+        if (!fulltextFields.includes(field.name)) {
+          fulltextFields.push(field.name);
+        }
+        const analyzer = readStringConfig(feature.config, "analyzer");
+        const override =
+          isSourceFeature || !inferFulltextAnalyzer || analyzer !== fulltextAnalyzer
+            ? analyzer
+            : "";
+        fieldFulltextAnalyzerGroups[field.name] = [
+          ...(fieldFulltextAnalyzerGroups[field.name] ?? []),
+          {
+            description: feature.description,
+            isDefault: feature.isDefault,
+            ...(isSourceFeature ? { isSourceFeature } : {}),
+            name: feature.name,
+            value: override,
+          },
+        ];
+        if (override && !isSourceFeature) {
           if (inferFulltextAnalyzer && !fulltextAnalyzer) {
             fulltextAnalyzer = override;
           } else {
@@ -333,6 +399,9 @@ export function indexFormValuesFromResource(
       }
     }
 
+    if (isNativeIndex) {
+      continue;
+    }
     const fieldType = field.type.trim().toLowerCase();
     if (
       (fieldType === "string" || fieldType === "text") &&

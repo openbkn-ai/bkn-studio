@@ -1056,6 +1056,9 @@ export const dataCatalogZhCN = {
       fulltextAnalyzerOverrides:
         "字段级分词器覆盖默认值：{{overrides}}。请在字段特征配置中修改或选择“跟随默认”。",
       fieldEmbeddingModel: "Embedding 模型",
+      nativeVectorDimension: "向量维度",
+      nativeVectorQueryModel: "查询 Embedding 模型",
+      nativeVectorNumericOnly: "不绑定模型（使用数值向量查询）",
       fieldFulltextAnalyzer: "分词器",
       keywordIgnoreAbove: "最大索引长度",
       keywordIgnoreAboveInvalid: "关键字特征的最大索引长度必须是 1–8191 之间的整数。",
@@ -1074,6 +1077,7 @@ export const dataCatalogZhCN = {
       featureDescriptionPlaceholder: "特征描述",
       defaultFeature: "默认",
       featureGroupHint: "每个字段的每类特征仅支持配置一组。",
+      nativeTextFeatureReadOnly: "原生索引的关键词和全文特征仅可查看。",
       featureEnableHint: "启用后会为该字段创建此类特征。",
       featureEmpty: "尚未配置{{feature}}",
       featureNotEnabled: "未启用",
