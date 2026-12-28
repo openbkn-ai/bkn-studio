@@ -733,11 +733,9 @@ export function mapObjectGrantEntry(item: BackendEntry): ObjectGrant {
  * listing above.
  */
 
-type BackendMeGrantEntry = {
-  accessor_account?: string;
-  accessor_id?: string;
-  accessor_name?: string;
-} & BackendEntry;
+type BackendMeGrantEntry = BackendEntry & {
+  accessor_account_type?: string;
+};
 
 /** Grantees of one object, with accounts resolved server-side (the user directory is admin-only). */
 export async function listObjectGrantsForObject(
@@ -763,10 +761,15 @@ export async function listObjectGrantsForObject(
     // Shaped as AdminUser only so the shared display cache can be primed from it. The fields this
     // surface cannot know (roles, departments, enabled) stay empty rather than being invented.
     accounts: entries
-      .filter((entry) => entry.accessor_account || entry.accessor_name)
+      .filter(
+        (entry) =>
+          entry.accessor_type === "user" &&
+          entry.accessor_account_type !== "app" &&
+          (entry.accessor_account || entry.accessor_name),
+      )
       .map((entry) => ({
         account: entry.accessor_account ?? "",
-        accountType: "",
+        accountType: entry.accessor_account_type ?? "",
         email: "",
         enabled: true,
         id: entry.accessor_id ?? "",
@@ -851,7 +854,7 @@ export async function listGrantableUsersForObject(
       offset: 0,
       search: normalizedSearch,
     });
-    return result.users;
+    return result.users.filter((user) => user.accountType !== "app");
   }
   const response = await http.get<{ users?: { account?: string; id?: string; name?: string }[] }>(
     "/safe/v1/me/grantable-users",
