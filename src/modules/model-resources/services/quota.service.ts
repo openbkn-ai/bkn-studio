@@ -430,7 +430,7 @@ export async function searchAssignableUsers(keyword?: string): Promise<Assignabl
 
     while (offset < total) {
       const result = await listUsersPage(
-        { search: keyword, offset, limit: pageSize },
+        { search: keyword, offset, limit: pageSize, excludeAppAccounts: true },
         { skipErrorToast: true },
       );
       users.push(...result.users);

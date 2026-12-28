@@ -129,6 +129,7 @@ export type RoleInput = {
 export type UserListQuery = {
   departmentId?: string;
   enabled?: boolean;
+  excludeAppAccounts?: boolean;
   includeSubtree?: boolean;
   limit?: number;
   offset?: number;

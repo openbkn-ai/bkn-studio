@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   listGrantableUsersForObject,
@@ -15,6 +15,42 @@ import {
 } from "@/modules/system-admin/services/authz.service";
 
 describe("object-grant backend contract", () => {
+  it("keeps all grants but only seeds the picker with human users", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "false");
+    vi.resetModules();
+    try {
+      const { http } = await import("@/framework/request/http");
+      vi.spyOn(http, "get").mockResolvedValueOnce({
+        data: {
+          entries: [
+            { accessor_id: "user", accessor_type: "user", accessor_name: "普通用户" },
+            { accessor_id: "role", accessor_type: "role", accessor_name: "采购角色" },
+            { accessor_id: "public", accessor_type: "public", accessor_name: "所有人" },
+            {
+              accessor_id: "storage",
+              accessor_type: "user",
+              accessor_account_type: "app",
+              accessor_account: "bkn-project-dataset-storage",
+              accessor_name: "BKN Project Document Storage",
+            },
+          ],
+        },
+      });
+      const { listObjectGrantsForObject } = await import("./authz.service");
+      const { accounts, grants } = await listObjectGrantsForObject("object_type", "contract");
+      expect(accounts.map((user) => user.id)).toEqual(["user"]);
+      expect(grants.map((grant) => grant.accessorId)).toEqual([
+        "user",
+        "role",
+        "public",
+        "storage",
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns searchable enabled candidates in mock mode", async () => {
     const candidates = await listGrantableUsersForObject(
       "knowledge_network",

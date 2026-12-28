@@ -104,6 +104,20 @@ describe("DirectoryUserPicker", () => {
     }));
   });
 
+  it("excludes application accounts from preloaded and returned candidates", async () => {
+    const app = { ...thirdUser, accountType: "app", name: "BKN Project Document Storage" };
+    mocks.listUsersPage.mockResolvedValue({ total: 3, users: [...users, app] });
+    render(<DirectoryUserPicker ariaLabel="授权用户" initialUsers={[app]} onChange={vi.fn()} />);
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "授权用户" }));
+    expect(await screen.findByRole("option", { name: /Mubai Li/ })).not.toBeNull();
+    expect(screen.queryByText(app.name)).toBeNull();
+    expect(mocks.listUsersPage).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeAppAccounts: true, offset: 0 }),
+      { skipErrorToast: true },
+    );
+  });
+
   it("uses the organization tree to request users from a department subtree", async () => {
     render(<DirectoryUserPicker ariaLabel="授权用户" onChange={vi.fn()} />);
 
@@ -164,6 +178,7 @@ describe("DirectoryUserPicker", () => {
       expect(mocks.listUsersPage).toHaveBeenCalledWith(
         expect.objectContaining({
           departmentId: "engineering",
+          excludeAppAccounts: true,
           includeSubtree: true,
           search: "Yanqiu",
         }),
@@ -214,7 +229,7 @@ describe("DirectoryUserPicker", () => {
 
     await waitFor(() => {
       expect(mocks.listUsersPage).toHaveBeenLastCalledWith(
-        expect.objectContaining({ limit: 100, offset: 2 }),
+        expect.objectContaining({ excludeAppAccounts: true, limit: 100, offset: 2 }),
         { skipErrorToast: true },
       );
     });
