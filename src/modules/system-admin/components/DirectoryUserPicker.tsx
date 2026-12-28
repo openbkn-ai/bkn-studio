@@ -125,13 +125,17 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     disabled = false,
     disabledUserIds = EMPTY_USER_IDS,
     id,
-    initialUsers = EMPTY_USERS,
+    initialUsers: providedUsers = EMPTY_USERS,
     loading = false,
     onUsersChange,
     placeholder,
     presentation = "select",
   } = props;
   const inline = presentation === "inline";
+  const initialUsers = useMemo(
+    () => providedUsers.filter((user) => user.accountType !== "app"),
+    [providedUsers],
+  );
   const multiple = props.mode === "multiple";
   const selectedIds = useMemo(
     () => (multiple ? (props.value ?? []) : props.value ? [props.value] : []),
@@ -199,6 +203,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
         listUsersPage(
           {
             departmentId: activeDepartmentId !== ALL_DEPARTMENTS ? activeDepartmentId : undefined,
+            excludeAppAccounts: true,
             includeSubtree: activeDepartmentId !== ALL_DEPARTMENTS,
             limit: USER_PAGE_LIMIT,
             offset: 0,
@@ -211,7 +216,9 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
         if (sequence !== requestSequence.current) {
           return;
         }
-        const users = result.users.filter((user) => !disabledIdSet.has(user.id));
+        const users = result.users.filter(
+          (user) => user.accountType !== "app" && !disabledIdSet.has(user.id),
+        );
         setVisibleUsers(users);
         setKnownUsers((current) => mergeUsers(current, users));
         setLoadedUserCount(result.users.length);
@@ -245,6 +252,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
         listUsersPage(
           {
             departmentId: activeDepartmentId !== ALL_DEPARTMENTS ? activeDepartmentId : undefined,
+            excludeAppAccounts: true,
             includeSubtree: activeDepartmentId !== ALL_DEPARTMENTS,
             limit: USER_PAGE_LIMIT,
             offset,
@@ -257,7 +265,9 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
         if (sequence !== requestSequence.current) {
           return;
         }
-        const users = result.users.filter((user) => !disabledIdSet.has(user.id));
+        const users = result.users.filter(
+          (user) => user.accountType !== "app" && !disabledIdSet.has(user.id),
+        );
         setVisibleUsers((current) => {
           const existingIds = new Set(current.map((user) => user.id));
           return [...current, ...users.filter((user) => !existingIds.has(user.id))];
@@ -297,7 +307,9 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
           .catch(() => null),
       ),
     ).then((users) => {
-      const resolved = users.filter((user): user is AdminUser => Boolean(user));
+      const resolved = users.filter((user): user is AdminUser =>
+        Boolean(user && user.accountType !== "app"),
+      );
       if (resolved.length) {
         setKnownUsers((current) => mergeUsers(current, resolved));
       }

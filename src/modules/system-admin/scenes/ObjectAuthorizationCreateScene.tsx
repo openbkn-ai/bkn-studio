@@ -184,7 +184,7 @@ export function ObjectAuthorizationCreateScene() {
     setLoading(true);
     setLoadError(null);
     try {
-      setUsers(await listUsers());
+      setUsers(await listUsers({ excludeAppAccounts: true }));
     } catch (error) {
       setLoadError(extractRequestErrorMessage(error));
     } finally {

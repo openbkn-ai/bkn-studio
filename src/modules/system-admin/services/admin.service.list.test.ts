@@ -38,6 +38,30 @@ describe("admin.service complete lookups", () => {
     expect((await listDepartments())[0]?.source).toBe("sso");
   });
 
+  it("passes the optional application account filter to every preload page", async () => {
+    getMock
+      .mockResolvedValueOnce({ data: { total: 2, users: [{ id: "user-1" }] } })
+      .mockResolvedValueOnce({ data: { total: 2, users: [{ id: "user-2" }] } });
+    const { listUsers } = await import("@/modules/system-admin/services/admin.service");
+
+    await expect(listUsers({ excludeAppAccounts: true })).resolves.toHaveLength(2);
+    for (const offset of [0, 1]) {
+      expect(getMock).toHaveBeenNthCalledWith(offset + 1, "/safe/v1/admin/users", {
+        params: {
+          department_id: undefined,
+          enabled: undefined,
+          exclude_app_accounts: "true",
+          include_subtree: undefined,
+          limit: 500,
+          offset,
+          role_id: undefined,
+          search: undefined,
+        },
+        skipErrorToast: undefined,
+      });
+    }
+  });
+
   it("collects every user page", async () => {
     getMock
       .mockResolvedValueOnce({
@@ -54,6 +78,7 @@ describe("admin.service complete lookups", () => {
       params: {
         department_id: undefined,
         enabled: undefined,
+        exclude_app_accounts: undefined,
         include_subtree: undefined,
         limit: 500,
         offset: 500,
