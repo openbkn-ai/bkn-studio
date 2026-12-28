@@ -46,6 +46,8 @@ import {
   applyIndexFormToSchema,
   hasPersistedBuildFeatures,
   indexFormValuesFromResource,
+  isNativeIndexVectorField,
+  ownsVectorFeature,
   type ResourceFeatureDraft,
 } from "@/modules/data-catalog/utils/resource-index-config";
 import {
@@ -198,7 +200,7 @@ export function IndexConfigFormPanel({
   const [fieldFulltextAnalyzerGroups, setFieldFulltextAnalyzerGroups] = useState<
     Record<string, ResourceFeatureDraft[]>
   >({});
-  const [featureField, setFeatureField] = useState<ResourceSchemaField | null>(null);
+  const [featureFieldName, setFeatureFieldName] = useState<string | null>(null);
   const [defaultKeywordIgnoreAbove, setDefaultKeywordIgnoreAbove] = useState(
     DEFAULT_KEYWORD_IGNORE_ABOVE,
   );
@@ -315,7 +317,7 @@ export function IndexConfigFormPanel({
     setFieldEmbeddingModelGroups({});
     setFieldKeywordGroups({});
     setFieldFulltextAnalyzerGroups({});
-    setFeatureField(null);
+    setFeatureFieldName(null);
     setDefaultKeywordIgnoreAbove(DEFAULT_KEYWORD_IGNORE_ABOVE);
     setDefaultFulltextAnalyzer("");
     setError(null);
@@ -442,14 +444,23 @@ export function IndexConfigFormPanel({
       ),
     [schema],
   );
+  const nativeVectorFieldNames = useMemo(
+    () =>
+      new Set(
+        schema
+          .filter((field) => isNativeIndexVectorField(resource.category, field))
+          .map((field) => field.name),
+      ),
+    [resource.category, schema],
+  );
   const eligibleEmbeddingModelGroups = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(fieldEmbeddingModelGroups).filter(([field]) =>
-          featureConfigFieldNames.has(field),
+        Object.entries(fieldEmbeddingModelGroups).filter(
+          ([field]) => featureConfigFieldNames.has(field) || nativeVectorFieldNames.has(field),
         ),
       ),
-    [featureConfigFieldNames, fieldEmbeddingModelGroups],
+    [featureConfigFieldNames, fieldEmbeddingModelGroups, nativeVectorFieldNames],
   );
   const eligibleKeywordGroups = useMemo(
     () =>
@@ -475,10 +486,17 @@ export function IndexConfigFormPanel({
     [eligibleEmbeddingModelGroups],
   );
   const embeddingModelSelections = useMemo(() => {
-    const selections = Object.values(eligibleEmbeddingModelGroups).flatMap((groups) =>
-      groups.map((feature) => feature.value?.trim() ?? ""),
-    );
+    const selections = Object.entries(eligibleEmbeddingModelGroups).flatMap(([field, groups]) => {
+      const modelIds = groups.map((feature) => feature.value?.trim() ?? "");
+      if (nativeVectorFieldNames.has(field)) {
+        return modelIds.map((modelId) => modelId || defaultModelId?.trim() || "").filter(Boolean);
+      }
+      return modelIds;
+    });
     for (const field of schema) {
+      if (nativeVectorFieldNames.has(field.name)) {
+        continue;
+      }
       for (const feature of field.features ?? []) {
         if (feature.featureType !== "vector") {
           continue;
@@ -493,7 +511,13 @@ export function IndexConfigFormPanel({
       }
     }
     return selections;
-  }, [eligibleEmbeddingModelGroups, featureConfigFieldNames, schema]);
+  }, [
+    defaultModelId,
+    eligibleEmbeddingModelGroups,
+    featureConfigFieldNames,
+    nativeVectorFieldNames,
+    schema,
+  ]);
   const hasEmbeddingFeatures = embeddingModelSelections.length > 0;
   const fulltextFields = useMemo(
     () =>
@@ -989,6 +1013,14 @@ export function IndexConfigFormPanel({
       </div>
     );
   };
+  const featureField = schema.find((field) => field.name === featureFieldName);
+  const configuresNativeVector = Boolean(
+    featureField && nativeVectorFieldNames.has(featureField.name),
+  );
+  const nativeVectorDimension = featureField?.attributes?.dimension;
+  const nativeVectorModelOption = defaultModelId?.trim()
+    ? inheritModelOption
+    : { value: INHERIT_VALUE, label: t("dataCatalog.build.nativeVectorNumericOnly") };
   const selectedEmbeddingGroups = featureField
     ? (eligibleEmbeddingModelGroups[featureField.name] ?? [])
     : [];
@@ -1687,7 +1719,9 @@ export function IndexConfigFormPanel({
                     </thead>
                     <tbody>
                       {pagedFeatureFields.map((field) => {
-                        const canConfigureFeature = isFeatureConfigField(field.type);
+                        const canConfigureFeature =
+                          featureConfigFieldNames.has(field.name) ||
+                          nativeVectorFieldNames.has(field.name);
                         const rowActive = featureCountOf(field.name) > 0;
                         const featureSummary = featureSummaryOf(field.name);
                         return (
@@ -1746,7 +1780,7 @@ export function IndexConfigFormPanel({
                                     </div>
                                     <AppButton
                                       className={formStyles.featureConfigLink}
-                                      onClick={() => setFeatureField(field)}
+                                      onClick={() => setFeatureFieldName(field.name)}
                                       type="link"
                                     >
                                       {t("dataCatalog.build.featureConfig")}
@@ -1782,8 +1816,11 @@ export function IndexConfigFormPanel({
 
       <Drawer
         destroyOnHidden
-        onClose={() => setFeatureField(null)}
-        open={Boolean(featureField && isFeatureConfigField(featureField.type))}
+        onClose={() => setFeatureFieldName(null)}
+        open={Boolean(
+          featureField &&
+          (featureConfigFieldNames.has(featureField.name) || configuresNativeVector),
+        )}
         title={
           featureField
             ? `${t("dataCatalog.build.featureConfig")}: ${featureField.name}`
@@ -1829,6 +1866,14 @@ export function IndexConfigFormPanel({
                   <code>{featureField.originalType || "-"}</code>
                 </dd>
               </div>
+              {configuresNativeVector &&
+              (typeof nativeVectorDimension === "number" ||
+                typeof nativeVectorDimension === "string") ? (
+                <div className={formStyles.featureFieldMetaItem}>
+                  <dt>{t("dataCatalog.build.nativeVectorDimension")}</dt>
+                  <dd>{nativeVectorDimension}</dd>
+                </div>
+              ) : null}
               <div
                 className={cx(formStyles.featureFieldMetaItem, formStyles.featureFieldMetaItemWide)}
                 data-field-meta="original-description"
@@ -1837,35 +1882,65 @@ export function IndexConfigFormPanel({
                 <dd>{featureField.originalDescription?.trim() || "-"}</dd>
               </div>
             </dl>
-            {renderFeatureRows(
-              "keyword",
-              t("dataCatalog.build.roleKeyword"),
-              selectedKeywordGroups,
-              [],
-              isNativeIndex || actionsLocked,
-              !isNativeIndex && isFeatureConfigField(featureField.type),
+            {configuresNativeVector ? (
+              <div className={formStyles.resourceDefaultItem}>
+                <div className={formStyles.resourceDefaultItemHead}>
+                  {t("dataCatalog.build.nativeVectorQueryModel")}
+                </div>
+                <Select
+                  aria-label={t("dataCatalog.build.nativeVectorQueryModel")}
+                  disabled={actionsLocked || modelsLoading}
+                  onChange={(value) => {
+                    const model = value === INHERIT_VALUE ? "" : value;
+                    const { name: fieldName, features: savedFeatures = [] } = featureField;
+                    const hasSavedBinding = savedFeatures.some((feature) =>
+                      ownsVectorFeature(fieldName, feature),
+                    );
+                    updateFeatureGroups(
+                      "embedding",
+                      fieldName,
+                      model || hasSavedBinding
+                        ? [{ ...selectedEmbeddingGroups[0], value: model }]
+                        : [],
+                    );
+                  }}
+                  options={[nativeVectorModelOption, ...modelOptions]}
+                  value={selectedEmbeddingGroups[0]?.value || INHERIT_VALUE}
+                />
+              </div>
+            ) : (
+              <>
+                {renderFeatureRows(
+                  "keyword",
+                  t("dataCatalog.build.roleKeyword"),
+                  selectedKeywordGroups,
+                  [],
+                  isNativeIndex || actionsLocked,
+                  !isNativeIndex && isFeatureConfigField(featureField.type),
+                )}
+                {renderFeatureRows(
+                  "fulltext",
+                  t("dataCatalog.build.roleFulltext"),
+                  selectedFulltextGroups,
+                  analyzerOptions,
+                  isNativeIndex ||
+                    actionsLocked ||
+                    !isTextField(featureField.type) ||
+                    analyzerSelectionDisabled,
+                  !isNativeIndex && isTextType(featureField.type),
+                )}
+                {renderFeatureRows(
+                  "embedding",
+                  t("dataCatalog.build.roleEmbedding"),
+                  selectedEmbeddingGroups,
+                  modelOptions,
+                  readOnly || actionsLocked || embeddingBlocked,
+                )}
+                {!isTextField(featureField.type) ? (
+                  <Alert message={t("dataCatalog.build.fulltextTypeHint")} showIcon type="info" />
+                ) : null}
+              </>
             )}
-            {renderFeatureRows(
-              "fulltext",
-              t("dataCatalog.build.roleFulltext"),
-              selectedFulltextGroups,
-              analyzerOptions,
-              isNativeIndex ||
-                actionsLocked ||
-                !isTextField(featureField.type) ||
-                analyzerSelectionDisabled,
-              !isNativeIndex && isTextType(featureField.type),
-            )}
-            {renderFeatureRows(
-              "embedding",
-              t("dataCatalog.build.roleEmbedding"),
-              selectedEmbeddingGroups,
-              modelOptions,
-              readOnly || actionsLocked || embeddingBlocked,
-            )}
-            {!isTextField(featureField.type) ? (
-              <Alert message={t("dataCatalog.build.fulltextTypeHint")} showIcon type="info" />
-            ) : null}
           </div>
         ) : null}
       </Drawer>

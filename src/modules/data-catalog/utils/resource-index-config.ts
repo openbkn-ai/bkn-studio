@@ -44,6 +44,19 @@ export type ResourceFeatureDraft = {
 
 export type ResourceFeatureDraftInput = ResourceFeatureDraft | string;
 
+export function isNativeIndexVectorField(
+  category: ResourceCategory | undefined,
+  field: ResourceSchemaField,
+): boolean {
+  return category === "index" && field.type === "vector" && field.originalType === "knn_vector";
+}
+
+export function ownsVectorFeature(fieldName: string, feature: ResourceFieldFeature): boolean {
+  return (
+    feature.featureType === "vector" && (!feature.refProperty || feature.refProperty === fieldName)
+  );
+}
+
 /** Reports whether persisted features satisfy the backend build contract. */
 export function hasPersistedBuildFeatures(
   resource: { schema: ResourceSchemaField[] },
@@ -234,12 +247,33 @@ export function applyIndexFormToSchema(
       }
     }
 
-    // Vega derives the dimension for every vector owner, including features kept by the form.
+    if (isNativeIndexVectorField(category, field) && embeddingSet.has(field.name)) {
+      const inputs = values.fieldEmbeddingModelGroups?.[field.name] ?? [
+        values.fieldEmbeddingModels[field.name] ?? "",
+      ];
+      const [item] = normalizeDefaultFeature(inputs, "vector");
+      const embeddingModel = item?.value?.trim() ?? "";
+      const existingIndex = features.findIndex((feature) => ownsVectorFeature(field.name, feature));
+      const existing = features[existingIndex];
+      if (existing && (embeddingModel || Object.hasOwn(existing.config ?? {}, "embedding_model"))) {
+        features[existingIndex] = {
+          ...existing,
+          config: { ...existing.config, embedding_model: embeddingModel },
+        };
+      } else if (!existing && embeddingModel) {
+        features.push({
+          name: "vector",
+          featureType: "vector",
+          isNative: false,
+          config: { embedding_model: embeddingModel },
+        });
+      }
+    }
+
+    // Native vector dimensions come from the source attributes. Vega derives managed dimensions.
     const featuresToSave = features.map((feature) => {
-      const referencesAnotherField = feature.refProperty && feature.refProperty !== field.name;
       if (
-        feature.featureType !== "vector" ||
-        referencesAnotherField ||
+        !ownsVectorFeature(field.name, feature) ||
         !feature.config ||
         !Object.hasOwn(feature.config, "dimension")
       ) {
@@ -291,6 +325,7 @@ export function indexFormValuesFromResource(
   const isNativeIndex = resource.category === "index";
 
   for (const field of resource.schema) {
+    const isNativeVector = isNativeIndexVectorField(resource.category, field);
     for (const feature of field.features ?? []) {
       const isSourceFeature = isNativeIndex && feature.isNative;
       if (feature.featureType === "keyword") {
@@ -309,7 +344,10 @@ export function indexFormValuesFromResource(
           },
         ];
       }
-      if (feature.featureType === "vector" && !feature.refProperty) {
+      const hasOwnVectorModel = isNativeVector
+        ? ownsVectorFeature(field.name, feature)
+        : feature.featureType === "vector" && !feature.refProperty;
+      if (hasOwnVectorModel) {
         if (!embeddingFields.includes(field.name)) {
           embeddingFields.push(field.name);
         }

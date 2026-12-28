@@ -1200,6 +1200,173 @@ describe("IndexConfigFormPanel", () => {
     },
   );
 
+  it.each([
+    {
+      label: "binds",
+      savedModel: undefined,
+      selection: "Model 1 - 1024d",
+      expectedModel: "model-1",
+    },
+    {
+      label: "clears",
+      savedModel: "model-1",
+      selection: "dataCatalog.build.nativeVectorNumericOnly",
+      expectedModel: "",
+      emptyRegistry: true,
+    },
+    {
+      label: "inherits the resource default as",
+      savedModel: "model-1",
+      defaultModel: "model-1",
+      selfReference: true,
+      selection: "dataCatalog.build.inheritDefaultWithValue",
+      expectedModel: "",
+    },
+  ])(
+    "$label the optional query model for a native physical vector field",
+    async ({
+      savedModel,
+      defaultModel,
+      emptyRegistry,
+      selfReference,
+      selection,
+      expectedModel,
+    }) => {
+      const vector = {
+        name: "payload.embedding",
+        originalName: "payload.embedding",
+        originalType: "knn_vector",
+        type: "vector",
+        attributes: { dimension: 1024, data_type: "float" },
+        filterable: false,
+        ...(savedModel
+          ? {
+              features: [
+                {
+                  name: "vector",
+                  featureType: "vector" as const,
+                  isNative: false,
+                  ...(selfReference ? { refProperty: "payload.embedding" } : {}),
+                  config: {
+                    dimension: 1024,
+                    embedding_model: savedModel,
+                    space_type: "cosinesimil",
+                  },
+                },
+              ],
+            }
+          : {}),
+      };
+      const alias = {
+        name: "embedding_alias",
+        originalName: "embedding_alias",
+        originalType: "alias",
+        type: "vector",
+        attributes: { path: "payload.embedding" },
+        filterable: false,
+      };
+      const configured: CatalogResource = {
+        ...resource,
+        category: "index",
+        ...(defaultModel ? { indexConfig: { defaultEmbeddingModel: defaultModel } } : {}),
+        schema: [vector, alias],
+      };
+      if (emptyRegistry) {
+        loadEmbeddingModelOptionsMock.mockResolvedValueOnce({
+          errorMessage: null,
+          options: [],
+          state: "empty",
+        });
+      }
+      updateCatalogResourceMock.mockResolvedValue(configured);
+
+      render(
+        <MemoryRouter>
+          <IndexConfigFormPanel active resource={configured} />
+        </MemoryRouter>,
+      );
+
+      const edit = { name: "dataCatalog.build.featureConfig" };
+      const vectorRow = screen.getByRole("row", { name: /payload\.embedding/ });
+      const aliasRow = screen.getByRole("row", { name: /embedding_alias/ });
+      expect(within(aliasRow).queryByRole("button", edit)).toBeNull();
+      fireEvent.click(within(vectorRow).getByRole("button", edit));
+      const drawer = await screen.findByRole("dialog");
+      expect(within(drawer).getByText("dataCatalog.build.nativeVectorDimension")).toBeVisible();
+      expect(within(drawer).getByText("1024")).toBeVisible();
+      const model = within(drawer).getByRole("combobox", {
+        name: "dataCatalog.build.nativeVectorQueryModel",
+      });
+      await waitFor(() => expect(model).toBeEnabled());
+      fireEvent.mouseDown(model);
+      fireEvent.click(
+        await screen.findByText(selection, { selector: ".ant-select-item-option-content" }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" }));
+      await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+      const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+      expect(payload.schema?.[0]).toMatchObject({ attributes: vector.attributes });
+      expect(payload.schema?.[0].features).toEqual([
+        expect.objectContaining({
+          featureType: "vector",
+          isNative: false,
+          config: {
+            embedding_model: expectedModel,
+            ...(savedModel ? { space_type: "cosinesimil" } : {}),
+          },
+        }),
+      ]);
+      expect(payload.schema?.[0].features?.[0].refProperty).toBe(
+        selfReference ? vector.name : undefined,
+      );
+      expect(payload.schema?.[1]).toEqual(alias);
+    },
+  );
+
+  it("saves native vector fields without a model or adding a binding when the model registry is empty", async () => {
+    const vector = {
+      name: "embedding",
+      originalName: "embedding",
+      originalType: "knn_vector",
+      type: "vector",
+      attributes: { dimension: 1024 },
+      filterable: false,
+    };
+    const inherited = {
+      ...vector,
+      name: "other_embedding",
+      originalName: "other_embedding",
+      features: [
+        { name: "vector", featureType: "vector" as const, config: { embedding_model: "" } },
+      ],
+    };
+    const configured: CatalogResource = {
+      ...resource,
+      category: "index",
+      schema: [vector, inherited],
+    };
+    loadEmbeddingModelOptionsMock.mockResolvedValueOnce({
+      errorMessage: null,
+      options: [],
+      state: "empty",
+    });
+    updateCatalogResourceMock.mockResolvedValue(configured);
+
+    render(
+      <MemoryRouter>
+        <IndexConfigFormPanel active resource={configured} />
+      </MemoryRouter>,
+    );
+
+    const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(updateCatalogResourceMock).toHaveBeenCalledOnce());
+    const [, payload] = updateCatalogResourceMock.mock.calls[0] as [string, ResourceUpdateInput];
+    expect(payload.schema).toEqual([vector, inherited]);
+  });
+
   it("preserves native index subfields and their source analyzers when saving resource defaults", async () => {
     const nativeIndex: CatalogResource = {
       ...resource,
