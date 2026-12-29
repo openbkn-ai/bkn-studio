@@ -63,6 +63,8 @@ export const assistantEnUS = {
       removeFile: "Remove {{name}}",
       unreadable: "“{{name}}” cannot be read. Please attach it again.",
       fileCut: "(The file is too long; the rest was left out.)",
+      tooManyFiles: "A message takes at most {{max}} files; the others were not added.",
+      pastedPage: "Pasted page",
       running: "Running in the background: {{count}}",
     },
     answer: {

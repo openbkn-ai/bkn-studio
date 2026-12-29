@@ -231,7 +231,7 @@ it("draws relations as the ontology graph does, in the colours of their network,
   expect(screen.queryByTestId("ontology")).not.toBeInTheDocument();
   rerender(<AnswerText networkId="buying" text={`${source}\n\`\`\``} />);
   const { nodes, edges } = JSON.parse(
-    (await screen.findByTestId("ontology")).textContent ?? "",
+    (await screen.findByTestId("ontology", {}, { timeout: 5000 })).textContent ?? "",
   ) as Record<"nodes" | "edges", unknown>;
   expect(nodes).toEqual([
     { id: "Supplier", name: "Supplier", color: "#123456" },

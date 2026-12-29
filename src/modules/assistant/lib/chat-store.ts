@@ -46,7 +46,7 @@ import {
   type Sending,
   type ThreadFacts,
 } from "./chat-reducer";
-import { composerStore } from "./composer-store";
+import { composerStore, putDraft } from "./composer-store";
 import { failureText } from "./failure-text";
 import { fileTexts } from "./file-texts";
 import { openView, panelStore, showPanel } from "./panel-store";
@@ -298,8 +298,8 @@ export function askInPanel({ text = "", draft, agent = "", files = [] }: Assista
   }
   composerStore.set({
     agent,
-    ...(text ? { text } : {}),
-    ...(files.length ? { files } : {}),
+    ...(text ? { text: putDraft(text) } : {}),
+    ...(files.length ? { files, tooMany: false } : {}),
     asked: composerStore.get().asked + 1,
   });
 }

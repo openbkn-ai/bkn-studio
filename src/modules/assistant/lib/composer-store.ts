@@ -24,8 +24,30 @@ export const composerStore = createStore<{
   withoutPage: string;
   /** Grows when something else asks for the cursor. */
   asked: number;
-}>({ text: "", files: [], mentions: [], agent: "", withoutPage: "", asked: 0 });
+  /** More files were given last than go with one message. */
+  tooMany: boolean;
+}>({
+  text: "",
+  files: [],
+  mentions: [],
+  agent: "",
+  withoutPage: "",
+  asked: 0,
+  tooMany: false,
+});
 
 export function addFiles(files: File[]) {
-  composerStore.set({ files: [...composerStore.get().files, ...files].slice(0, MAX_FILES) });
+  const all = [...composerStore.get().files, ...files];
+  composerStore.set({ files: all.slice(0, MAX_FILES), tooMany: all.length > MAX_FILES });
+}
+
+/** What was last put before the user in the box, by a page or the panel. */
+let draft = "";
+
+/** Puts words before the user to go on writing; what they have written themselves stays. */
+export function putDraft(text: string) {
+  const { text: written } = composerStore.get();
+  const own = Boolean(written.trim()) && written !== draft;
+  draft = own ? "" : text;
+  return own ? `${written}\n${text}` : text;
 }

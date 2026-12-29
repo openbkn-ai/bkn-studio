@@ -26,11 +26,14 @@ import { isRunning } from "@/modules/assistant/lib/polling";
 import { loadTasks, tasksStore } from "@/modules/assistant/lib/tasks-store";
 import { mentionQuery, useMentions } from "@/modules/assistant/lib/use-mentions";
 import { AssistantSlotOutlet, getAssistantPage, useAssistantAgents } from "@/shared/assistant";
-import { Icon, StateIcon } from "@/shared/assistant/kit";
+import { Icon, Note, StateIcon } from "@/shared/assistant/kit";
 
 import panel from "../panel.module.css";
 import styles from "./chat.module.css";
 import { Queue } from "./Queue";
+
+/** The source of a whole page is a file to work from, not a message. */
+const isWholePage = (text: string) => /^\s*(<!doctype\s+html|<html[\s>])/i.test(text);
 
 /** The page as it goes along with a message: with what it names, or without all the user hid. */
 function pageOf(text: string, mentions: Mention[], hidden: boolean) {
@@ -76,7 +79,7 @@ function Strip() {
 export function Composer() {
   const { t } = useTranslation();
   const { running } = chatStore.use();
-  const { agent, asked, files, mentions, text, withoutPage } = composerStore.use();
+  const { agent, asked, files, mentions, text, tooMany, withoutPage } = composerStore.use();
   const agents = useAssistantAgents();
   const page = getAssistantPage();
   const area = useRef<HTMLTextAreaElement>(null);
@@ -118,7 +121,7 @@ export function Composer() {
   };
   const send = () => {
     if (!text.trim()) return;
-    composerStore.set({ text: "", files: [], mentions: [] });
+    composerStore.set({ text: "", files: [], mentions: [], tooMany: false });
     void (running ? queueMessage : sendMessage)(text, {
       files,
       agent: addressed?.id,
@@ -190,13 +193,18 @@ export function Composer() {
               <button
                 aria-label={t("globalAssistant.composer.removeFile", { name: file.name })}
                 className={styles.remove}
-                onClick={() => composerStore.set({ files: files.filter((one) => one !== file) })}
+                onClick={() =>
+                  composerStore.set({ files: files.filter((one) => one !== file), tooMany: false })
+                }
                 type="button"
               >
                 <Icon name="close" size={12} />
               </button>
             </span>
           ))}
+          {tooMany ? (
+            <Note>{t("globalAssistant.composer.tooManyFiles", { max: MAX_FILES })}</Note>
+          ) : null}
         </div>
         <textarea
           aria-activedescendant={options.length ? `assistant-mention-${marked}` : undefined}
@@ -205,9 +213,15 @@ export function Composer() {
           onChange={(event) => write(event.target.value, event.target.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={(event) => {
-            if (!event.clipboardData.files.length) return;
+            const pasted = [...event.clipboardData.files];
+            const text = event.clipboardData.getData("text/plain");
+            if (!pasted.length && isWholePage(text)) {
+              const name = `${t("globalAssistant.composer.pastedPage")}.html`;
+              pasted.push(new File([text], name, { type: "text/html" }));
+            }
+            if (!pasted.length) return;
             event.preventDefault();
-            addFiles([...event.clipboardData.files]);
+            addFiles(pasted);
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           placeholder={

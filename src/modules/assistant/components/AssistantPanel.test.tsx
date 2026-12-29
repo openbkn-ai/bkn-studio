@@ -178,6 +178,26 @@ describe("AssistantPanel", () => {
     );
   });
 
+  it("takes a pasted page as a file, and says when there are too many files", async () => {
+    show();
+    toggle();
+    const box = await within(panel()).findByLabelText("发送给助手的消息");
+    const paste = (text: string, files: File[] = []) =>
+      fireEvent.paste(box, { clipboardData: { files, getData: () => text } });
+
+    paste("<p>a fragment</p>");
+    expect(within(panel()).queryByText("粘贴的页面.html")).not.toBeInTheDocument();
+    paste("<!DOCTYPE html><html><body>board</body></html>");
+    expect(within(panel()).getByText("粘贴的页面.html")).toBeInTheDocument();
+
+    const shots = Array.from({ length: 5 }, (_, no) => new File(["x"], `${no}.png`));
+    paste("", shots);
+    expect(within(panel()).getByText(/最多附带 5 个文件/)).toBeInTheDocument();
+    expect(within(panel()).queryByText("4.png")).not.toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "移除 0.png" }));
+    expect(within(panel()).queryByText(/最多附带 5 个文件/)).not.toBeInTheDocument();
+  });
+
   it("shows the conversations beside when it is wide", async () => {
     show();
     toggle();

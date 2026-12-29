@@ -63,6 +63,8 @@ export const assistantZhCN = {
       removeFile: "移除 {{name}}",
       unreadable: "无法读取“{{name}}”，请重新添加。",
       fileCut: "（文件过长，超出部分未包含）",
+      tooManyFiles: "一条消息最多附带 {{max}} 个文件，其余未添加。",
+      pastedPage: "粘贴的页面",
       running: "{{count}} 项任务正在后台运行",
     },
     answer: {

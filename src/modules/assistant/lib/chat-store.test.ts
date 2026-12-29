@@ -286,9 +286,17 @@ describe("chat store", () => {
   });
 
   it("puts what a page suggests before the user, and sends only what it asks to send", () => {
+    composerStore.set({ text: "" });
     askInPanel({ text: "Every night", draft: true });
     expect(stream).not.toHaveBeenCalled();
     expect(composerStore.get()).toMatchObject({ text: "Every night", agent: "" });
+    askInPanel({ text: "Every week", draft: true });
+    expect(composerStore.get().text).toBe("Every week");
+
+    // What the user has written themselves stays.
+    composerStore.set({ text: "Every week, at nine" });
+    askInPanel({ text: "Every month", draft: true });
+    expect(composerStore.get().text).toBe("Every week, at nine\nEvery month");
 
     answers("t7");
     askInPanel({ text: "go" });
