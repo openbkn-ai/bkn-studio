@@ -61,6 +61,7 @@ import {
 import { NotificationBell } from "@/modules/notification";
 import { AssistantButton } from "@/modules/assistant/components/AssistantButton";
 import { openAssistantLink } from "@/modules/assistant/lib/open-link";
+import { useAssistantPanel } from "@/shared/assistant";
 
 /**
  * A project's name, as bkn-project serves it. The project pages ship in the enterprise image, so
@@ -106,6 +107,7 @@ export function TopBar({
   const navigate = useNavigate();
   const { networkId, projectId } = useParams<{ networkId?: string; projectId?: string }>();
   const runtimeConfig = useRuntimeConfig();
+  const assistant = useAssistantPanel();
   const updateLocale = useUpdateLocale();
   const resolvedTheme = useResolvedTheme();
   const toggleTheme = useToggleTheme();
@@ -460,9 +462,9 @@ export function TopBar({
 
       <div className="console-topbar-actions">
         {actions ?? extensionActions.map(({ component: Action, key }) => <Action key={key} />)}
-        {runtimeConfig.features?.globalAssistant ? <AssistantButton /> : null}
+        {assistant ? <AssistantButton /> : null}
         <NotificationBell
-          onOpenLink={runtimeConfig.features?.globalAssistant ? openAssistantLink : undefined}
+          onOpenLink={assistant ? openAssistantLink : undefined}
           onOpenTodo={onOpenTodo}
           todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
           todoPath="/account/permission-requests?tab=todo"

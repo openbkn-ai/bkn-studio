@@ -8,7 +8,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { askAssistant, attachPanel } from "./panel";
+import { useAssistantPage } from "./hooks";
+import { askAssistant, attachPanel, useAssistantAgents } from "./panel";
 import { AssistantSlot, AssistantSlotOutlet } from "./slots";
 
 describe("askAssistant", () => {
@@ -25,6 +26,28 @@ describe("askAssistant", () => {
     const next = vi.fn();
     attachPanel(next)();
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAssistantAgents", () => {
+  it("drops the assistants of a page that has left", () => {
+    function Page() {
+      useAssistantPage({
+        agents: [{ id: "cypher", name: "Query", description: "", run: () => Promise.resolve("") }],
+      });
+      return null;
+    }
+    const Panel = () => <p>{useAssistantAgents().map((agent) => agent.name)}</p>;
+    const { rerender } = render(
+      <>
+        <Panel />
+        <Page />
+      </>,
+    );
+    expect(screen.getByText("Query")).toBeInTheDocument();
+
+    rerender(<Panel />);
+    expect(screen.queryByText("Query")).not.toBeInTheDocument();
   });
 });
 

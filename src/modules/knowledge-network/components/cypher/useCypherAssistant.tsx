@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -56,6 +56,10 @@ export function useCypherAssistant(options: Options) {
   const panel = useAssistantPanel();
   const target = useRef<Target | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const editorNow = useRef(options.editor);
+  useEffect(() => {
+    editorNow.current = options.editor;
+  }, [options.editor]);
 
   const run = async ({ turnId, threadId, text: said, signal, emit }: AssistantAgentRequest) => {
     const { base, tokenProvider, knId, texts, editor } = options;
@@ -111,7 +115,9 @@ export function useCypherAssistant(options: Options) {
       threads.set(key, generated.threadId);
       if (signal.aborted) return "";
       const next = generated.query;
-      if (!next || bare(next) === bare(query)) return generated.answer;
+      // What the user has typed meanwhile stays; the answer holds the query.
+      if (!next || bare(next) === bare(query) || editorNow.current !== editor)
+        return generated.answer;
       options.setEditor(next);
       options.run(next);
       setTurns((current) => [...current, { id: turnId, previous: editor }]);

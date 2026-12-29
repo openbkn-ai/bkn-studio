@@ -55,8 +55,15 @@ let bridge: Bridge | null = null;
 let channel: BroadcastChannel | null = null;
 /** Grows each time a page registers or tells something new. */
 let revision = 0;
+/** Grows with every call of the listeners, also when a page leaves. */
+let version = 0;
 
 const pageListeners = new Set<() => void>();
+
+function notify() {
+  version += 1;
+  pageListeners.forEach((listener) => listener());
+}
 
 /** Calls back whenever what is on screen, or what it offers, has changed. */
 export function onPageChange(listener: () => void) {
@@ -66,18 +73,18 @@ export function onPageChange(listener: () => void) {
 
 function told() {
   revision += 1;
-  pageListeners.forEach((listener) => listener());
+  notify();
 }
 
 /** For `useSyncExternalStore`: another number each time something has changed. */
-export const pageRevision = () => revision;
+export const pageVersion = () => version;
 
 export function registerPage(page: Ref<AssistantPageOptions>) {
   pages.add(page);
   told();
   return () => {
     pages.delete(page);
-    pageListeners.forEach((listener) => listener());
+    notify();
   };
 }
 
@@ -87,7 +94,7 @@ export function pageChanged() {
 
 export function setRoute(next: CurrentRoute) {
   route = next;
-  pageListeners.forEach((listener) => listener());
+  notify();
 }
 
 export function currentRoute() {

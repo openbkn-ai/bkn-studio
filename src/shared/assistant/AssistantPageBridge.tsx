@@ -41,6 +41,12 @@ function highlight(changes: AssistantChange[]) {
   );
 }
 
+/** The user may have filled in a form in a dialog of the page; only the dialog could tell. */
+const formInDialog = () =>
+  document.querySelector(
+    ".ant-modal-wrap:not([style*='display: none']) form, .ant-drawer-open form",
+  ) !== null;
+
 /** Mounted once, inside the router: it moves between pages and passes changes to them. */
 export function AssistantPageBridge() {
   const router = useContext(UNSAFE_DataRouterContext)?.router;
@@ -95,6 +101,15 @@ export function AssistantPageBridge() {
       });
     };
 
+    const mayLeave = async () =>
+      (!isDirty() && !formInDialog()) ||
+      (await modal.confirm({
+        title: t("assistantPage.leaveTitle"),
+        content: t("assistantPage.leaveContent"),
+        okText: t("assistantPage.leave"),
+        cancelText: t("assistantPage.stay"),
+      }));
+
     return attachBridge({
       open: async (pageId, params) => {
         const destination = routeDirectory(router?.routes ?? []).find(
@@ -110,15 +125,7 @@ export function AssistantPageBridge() {
         if (path === currentRoute().path) {
           return undefined;
         }
-        if (
-          isDirty() &&
-          !(await modal.confirm({
-            title: t("assistantPage.leaveTitle"),
-            content: t("assistantPage.leaveContent"),
-            okText: t("assistantPage.leave"),
-            cancelText: t("assistantPage.stay"),
-          }))
-        ) {
+        if (!(await mayLeave())) {
           return "The user chose to stay: the page has unsaved edits.";
         }
         await navigate(path);
@@ -138,7 +145,10 @@ export function AssistantPageBridge() {
             knId &&
             changes.some((change) => change.kn_id === knId)
           ) {
-            offerRefresh(t("assistantPage.updated"), () => window.location.reload());
+            offerRefresh(
+              t("assistantPage.updated"),
+              () => void mayLeave().then((yes) => yes && window.location.reload()),
+            );
           }
           return;
         }

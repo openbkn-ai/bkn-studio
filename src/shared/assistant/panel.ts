@@ -7,7 +7,7 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-import { onPageChange, pageRevision, registeredAgents } from "./registry";
+import { onPageChange, pageVersion, registeredAgents } from "./registry";
 
 /** What a page asks of the panel. */
 export type AssistantAsk = {
@@ -50,6 +50,6 @@ export function attachPanel(next: (ask: AssistantAsk) => void) {
 
 /** The assistants of the page on screen, kept up to date. */
 export function useAssistantAgents() {
-  useSyncExternalStore(onPageChange, pageRevision);
+  useSyncExternalStore(onPageChange, pageVersion);
   return registeredAgents();
 }

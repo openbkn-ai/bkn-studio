@@ -72,7 +72,7 @@ export function ObjectTypeGraphSidebar({
                 <span
                   className={listStyles.objectIconSquare}
                   style={{
-                    backgroundColor: objectTypeColors.get(item.id),
+                    backgroundColor: objectTypeColors.get(item.id) ?? "var(--color-text-tertiary)",
                     // The pages' own icon colours are made for a light square.
                     color: "var(--color-text-inverse)",
                   }}

@@ -5,7 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -159,6 +160,30 @@ describe("assistant page bridge", () => {
     expect(router.state.location.pathname).toBe("/home");
   });
 
+  it("asks before it leaves a form in an open dialog", async () => {
+    modal.confirm.mockResolvedValue(false);
+    const router = renderAt("/home");
+    const go = () =>
+      runClientAction({ kind: "navigate", page_id: "kn.cypher", params: { kn_id: "k" } });
+    const { rerender } = render(
+      <div className="ant-modal-wrap">
+        <form />
+      </div>,
+    );
+
+    await expect(go()).resolves.toMatchObject({ ok: false });
+    expect(router.state.location.pathname).toBe("/home");
+
+    // A closed dialog stays in the document, hidden.
+    rerender(
+      <div className="ant-modal-wrap" style={{ display: "none" }}>
+        <form />
+      </div>,
+    );
+    await expect(go()).resolves.toMatchObject({ ok: true });
+    expect(modal.confirm).toHaveBeenCalledOnce();
+  });
+
   it("runs only a registered action with arguments that fit its schema", async () => {
     renderAt("/home");
     const run = (action_id: string, params: Record<string, unknown>) =>
@@ -262,6 +287,18 @@ describe("assistant page bridge", () => {
     expect(message.open).toHaveBeenCalledOnce();
     expect(screen.getByText("plain")).toBeInTheDocument();
     expect(getAssistantPage().actions).toEqual([]);
+
+    // The page cannot say whether it has edits; an open form says it does.
+    modal.confirm.mockResolvedValue(false);
+    render(
+      <div className="ant-drawer-open">
+        <form />
+      </div>,
+    );
+    const { content } = message.open.mock.calls[0]?.[0] as { content: ReactNode };
+    render(content);
+    fireEvent.click(screen.getByRole("button"));
+    expect(modal.confirm).toHaveBeenCalledOnce();
   });
 
   it("tells the other tabs, and hears of theirs", async () => {

@@ -11,6 +11,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from "react-router-do
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { accountReturnPath, resetAccountReturnForTesting } from "@/app/shell/account-return";
+import { AssistantPanelProvider } from "@/shared/assistant";
 import { TopBar, type TopBarProps } from "@/app/shell/TopBar";
 import type { EntitlementView } from "@/framework/entitlement/types";
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
@@ -67,7 +68,7 @@ function Where() {
   return <output data-testid="location">{location.pathname}</output>;
 }
 
-function renderTopBar(props?: TopBarProps, path = "/apps") {
+function renderTopBar(props?: TopBarProps, path = "/apps", assistant = false) {
   const page = (content: ReactNode) => (
     <>
       {content}
@@ -82,7 +83,11 @@ function renderTopBar(props?: TopBarProps, path = "/apps") {
     ],
     { initialEntries: [path] },
   );
-  render(<RouterProvider router={router} />);
+  return render(
+    <AssistantPanelProvider value={assistant}>
+      <RouterProvider router={router} />
+    </AssistantPanelProvider>,
+  );
 }
 
 afterEach(() => {
@@ -133,6 +138,15 @@ describe("TopBar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "App center" }));
     expect(screen.getByTestId("location").textContent).toBe("/apps");
+  });
+
+  it("has the assistant's button only where there is a panel to open", () => {
+    entitlement.snapshot = enterprise([]);
+    renderTopBar(undefined, "/apps", true);
+    expect(screen.getByRole("button", { name: "globalAssistant.title" })).toBeTruthy();
+    cleanup();
+    renderTopBar();
+    expect(screen.queryByRole("button", { name: "globalAssistant.title" })).toBeNull();
   });
 
   it("notes the page for the personal centre's back button", async () => {

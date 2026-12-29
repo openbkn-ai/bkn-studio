@@ -266,6 +266,38 @@ describe("CypherQueryScene", () => {
     expect(editor().value).toBe(previous);
   });
 
+  it("keeps what the user typed while the assistant wrote a query", async () => {
+    let written: (value: unknown) => void = () => undefined;
+    mocks.generateCypher.mockReturnValue(new Promise((resolve) => (written = resolve)));
+    render(
+      <AssistantPanelProvider value>
+        <CypherQueryScene knId="worldcup" networkId="kn-1" />
+      </AssistantPanelProvider>,
+    );
+    await screen.findByTestId("cypher-schema-object-goals");
+    const answer = runClientAction(
+      { kind: "ask_agent", client_action_id: "t2", agent_id: "cypher", request: "all teams" },
+      {
+        threadId: "thread",
+        files: [],
+        signal: new AbortController().signal,
+        emit: vi.fn(),
+        keep: vi.fn(),
+      },
+    );
+    await waitFor(() => expect(mocks.generateCypher).toHaveBeenCalled());
+
+    fireEvent.change(editor(), { target: { value: "MATCH (g:goals) RETURN g" } });
+    await act(async () => {
+      written({ query: "MATCH (t:teams) RETURN t", answer: "Lists the teams.", threadId: "s" });
+      await answer;
+    });
+
+    expect(editor().value).toBe("MATCH (g:goals) RETURN g");
+    expect(mocks.runCypherQuery).not.toHaveBeenCalled();
+    expect(JSON.stringify(await answer)).toContain("Lists the teams.");
+  });
+
   it("lists the network's types from bkn-backend, not from the size-bounded get_kn_detail", async () => {
     render(<CypherQueryScene knId="worldcup" networkId="kn-1" />);
 

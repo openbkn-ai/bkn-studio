@@ -44,6 +44,7 @@ import {
 import { resourceTypeLabel } from "@/modules/system-admin/utils/resource-catalog";
 import { useAuthorizationRegistry } from "@/modules/system-admin/hooks/use-authorization-registry";
 import { useResourceTypeAvailability } from "@/modules/system-admin/hooks/use-resource-type-availability";
+import { useAssistantPage } from "@/shared/assistant";
 
 import styles from "./admin.module.css";
 
@@ -139,6 +140,9 @@ export function ObjectAuthorizationCreateScene() {
   const objectRequestRef = useRef(0);
   const selectedObjectValueRef = useRef(objectValue);
   selectedObjectValueRef.current = objectValue;
+  useAssistantPage({
+    context: { dirty: granteeIds.length > 0 || objectValue !== supportedDeepLinkedObject },
+  });
 
   const selectedObject = useMemo(() => {
     const parsed = parseObjValue(objectValue);

@@ -670,5 +670,14 @@ describe("TraceAnalysisScene", () => {
     );
     await act(() => runPageAction("open_detail", { id: "c2c97a9e8afd1259218a9d975ad63e91" }));
     await waitFor(() => expect(getTechnicalTrace).toHaveBeenCalled());
+
+    // The form is off screen now, and the filter still reaches the list.
+    await waitFor(() => expect(document.querySelector("form")).toBeNull());
+    await act(() => runPageAction("filter_by_name", { name: "query_object" }));
+    await waitFor(() =>
+      expect(vi.mocked(listTechnicalTraces).mock.calls.at(-1)?.[0]).toMatchObject({
+        tool: "query_object",
+      }),
+    );
   });
 });

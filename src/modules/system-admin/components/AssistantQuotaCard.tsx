@@ -72,16 +72,16 @@ export function AssistantQuotaCard() {
   }, [page, params, revision]);
 
   const reload = () => setRevision((current) => current + 1);
-  if (error && !quotas)
-    return (
-      <Alert
-        action={<Button onClick={reload}>{t("common.retry")}</Button>}
-        message={error}
-        showIcon
-        style={{ marginBottom: 16 }}
-        type="error"
-      />
-    );
+  const failed = error ? (
+    <Alert
+      action={<Button onClick={reload}>{t("common.retry")}</Button>}
+      message={error}
+      showIcon
+      style={{ marginBottom: 16 }}
+      type="error"
+    />
+  ) : null;
+  if (failed && !quotas) return failed;
   if (!quotas) return <Card loading style={{ marginBottom: 16 }} title={t(`${Q}.title`)} />;
 
   const limitText = (limit: number) =>
@@ -123,6 +123,7 @@ export function AssistantQuotaCard() {
       style={{ marginBottom: 16 }}
       title={t(`${Q}.title`)}
     >
+      {failed}
       <Space style={{ marginBottom: 4 }} wrap>
         <span>{t(`${Q}.everybody`)}</span>
         <strong>{limitText(quotas.daily_tokens)}</strong>

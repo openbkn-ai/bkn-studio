@@ -205,7 +205,8 @@ export function KnowledgeNetworkListScene({ onOpenWorkspace }: KnowledgeNetworkL
       filterByNameAction(setKeyword),
       openDetailAction((id) => {
         const record = items.find((item) => item.id === id);
-        if (record) openWorkspace(record);
+        if (!record) throw new Error("No such knowledge network in the list.");
+        openWorkspace(record);
       }),
     ],
   });
