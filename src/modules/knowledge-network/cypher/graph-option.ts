@@ -53,17 +53,20 @@ function paletteColor(id: string): string {
   return STYLE_COLORS[hash % STYLE_COLORS.length];
 }
 
-/** Each object type's color: the one chosen for it, else one from the palette. */
+/** Each object type's color: the one chosen for it, else the one it has in its network. */
 export function typeColors(
   graph: CypherGraph,
   style: GraphStyle = EMPTY_GRAPH_STYLE,
+  ofNetwork?: ReadonlyMap<string, string>,
 ): Map<string, string> {
   const colors = new Map<string, string>();
   for (const node of graph.nodes)
     if (!colors.has(node.objectTypeId))
       colors.set(
         node.objectTypeId,
-        style.nodes[node.objectTypeId]?.color ?? paletteColor(node.objectTypeId),
+        style.nodes[node.objectTypeId]?.color ??
+          ofNetwork?.get(node.objectTypeId) ??
+          paletteColor(node.objectTypeId),
       );
   return colors;
 }
@@ -79,13 +82,14 @@ export function buildGraphOption(
   graph: CypherGraph,
   style: GraphStyle = EMPTY_GRAPH_STYLE,
   settings: FrameGraphSettings = {},
+  ofNetwork?: ReadonlyMap<string, string>,
 ): GraphDrawing {
   const mode = settings.edgeLabels ?? "auto";
   const edgeLabels = mode === "on" || (mode === "auto" && graph.edges.length <= EDGE_LABEL_LIMIT);
   const nodeLabels = graph.nodes.length <= NODE_LABEL_LIMIT;
   const arrows = graph.edges.length <= ARROW_LIMIT;
   const density = densityFor(graph.nodes.length);
-  const colors = typeColors(graph, style);
+  const colors = typeColors(graph, style, ofNetwork);
   const nodeIds = new Set(graph.nodes.map((node) => node.id));
 
   const nodes: NodeData[] = graph.nodes.map((node) => ({

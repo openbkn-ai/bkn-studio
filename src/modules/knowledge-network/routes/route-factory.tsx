@@ -10,10 +10,12 @@ import { Suspense } from "react";
 import type { RouteObject } from "react-router-dom";
 
 import { RouteLoading } from "@/app/router/RouteLoading";
+import type { AssistantRouteMeta } from "@/shared/assistant";
 
 const KNOWLEDGE_NETWORK_MANAGEMENT_MENU_KEY = "domain-knowledge-network-management";
 
 type KnowledgeNetworkRouteMeta = {
+  assistant?: AssistantRouteMeta;
   descriptionKey: string;
   menuKey?: string;
   titleKey: string;
@@ -31,6 +33,7 @@ export function createKnowledgeNetworkRoute(
   return {
     path,
     handle: {
+      assistant: meta.assistant,
       console: {
         descriptionKey: meta.descriptionKey,
         menuKey: meta.menuKey ?? KNOWLEDGE_NETWORK_MANAGEMENT_MENU_KEY,

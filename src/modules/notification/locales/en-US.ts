@@ -25,6 +25,53 @@ export const notificationEnUS = {
         },
       },
     },
+    "bkn-agent": {
+      subagent_group: {
+        finished: {
+          name: "Task group finished",
+          title: "Task group finished: {{finished}} done, {{failed}} failed",
+          actions: { view_group: "View results" },
+        },
+      },
+      approval: {
+        pending: {
+          name: "Waiting for your approval",
+          title: "Waiting for your approval: {{title}}",
+          actions: { review: "Review" },
+        },
+      },
+      ontology_optimization: {
+        finished: {
+          name: "Ontology optimization finished",
+          title: "Ontology optimization finished: {{network}}, changes: {{changes}}",
+          actions: { view_result: "View result" },
+        },
+      },
+      schedule: {
+        finished: {
+          name: "Scheduled task run ended",
+          title: "Scheduled task run ended: {{title}}",
+          actions: { view_schedule: "View task" },
+        },
+        reminder: {
+          name: "Reminder",
+          title: "Reminder: {{text}}",
+          actions: { view_schedule: "View reminder" },
+        },
+        paused: {
+          name: "Scheduled task paused",
+          title: "Scheduled task paused: {{title}}",
+          actions: { view_schedule: "View task" },
+        },
+      },
+      message: {
+        received: {
+          name: "New message",
+          title: "{{sender}} sent you a message",
+          actions: { view_message: "View message" },
+        },
+      },
+    },
     "bkn-safe": {
       permission_request: {
         created: {
@@ -89,11 +136,26 @@ export const notificationEnUS = {
     },
   },
   notificationSource: {
+    "bkn-agent": "Assistant",
     "vega-backend": "Data tasks",
     "bkn-safe": "Permission requests",
     "agent-retrieval": "Agent permissions",
   },
   notificationCenter: {
+    settings: {
+      title: "Notification settings",
+      external: "External reminders",
+      sent: "Only the title and a link are sent, not the content.",
+      channels: { email: "Email", feishu: "Feishu" },
+      modes: { off: "Off", todo: "Only to-dos", all: "All" },
+      reasons: {
+        no_address: "Your account has no email address",
+        no_mapping: "No Feishu account is linked to your account",
+        lookup_failed: "Your contact details cannot be read right now",
+      },
+      loadFailed: "Could not load notification settings",
+      noChannels: "The administrator has set up neither email nor Feishu.",
+    },
     title: "Notifications",
     bell: "Notifications",
     bellWithCount_one: "Notifications, {{count}} new item",

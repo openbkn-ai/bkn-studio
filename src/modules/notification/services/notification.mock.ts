@@ -7,6 +7,8 @@
 
 import type {
   AppNotification,
+  NotificationChannel,
+  NotificationChannelMode,
   NotificationFilter,
   NotificationPage,
   NotificationSearch,
@@ -207,7 +209,20 @@ function found({ keyword, source }: NotificationSearch, item: AppNotification) {
   );
 }
 
+const seedChannels = (): NotificationChannel[] => [
+  { channel: "email", mode: "off", available: true, reason: null },
+  { channel: "feishu", mode: "off", available: false, reason: "not_configured" },
+];
+let channels = seedChannels();
+
 export const mockNotificationApi = {
+  channels() {
+    return Promise.resolve(channels);
+  },
+  setChannel(channel: NotificationChannel["channel"], mode: NotificationChannelMode) {
+    channels = channels.map((entry) => (entry.channel === channel ? { ...entry, mode } : entry));
+    return Promise.resolve(channels);
+  },
   summary(): Promise<NotificationSummary> {
     const live = store.filter((item) => item.deleted_at === null);
     return Promise.resolve({
@@ -269,4 +284,5 @@ export const mockNotificationApi = {
 /** Tests only. */
 export function resetMockNotificationsForTesting() {
   store = seed();
+  channels = seedChannels();
 }

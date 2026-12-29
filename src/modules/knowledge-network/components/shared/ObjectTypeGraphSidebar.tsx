@@ -21,6 +21,8 @@ type Props = {
   emptyContent: ReactNode;
   items: KnowledgeNetworkObjectTypeRecord[];
   loading: boolean;
+  /** Of every type in the network, by ID; see `useTypeColors`. */
+  objectTypeColors: ReadonlyMap<string, string>;
   onPageChange: (page: number) => void;
   onSelect: (record: KnowledgeNetworkObjectTypeRecord) => void;
   page: number;
@@ -36,6 +38,7 @@ export function ObjectTypeGraphSidebar({
   emptyContent,
   items,
   loading,
+  objectTypeColors,
   onPageChange,
   onSelect,
   page,
@@ -68,7 +71,11 @@ export function ObjectTypeGraphSidebar({
               >
                 <span
                   className={listStyles.objectIconSquare}
-                  style={{ backgroundColor: item.color || "#1677ff" }}
+                  style={{
+                    backgroundColor: objectTypeColors.get(item.id),
+                    // The pages' own icon colours are made for a light square.
+                    color: "var(--color-text-inverse)",
+                  }}
                 >
                   {renderResourceIcon(item.icon)}
                 </span>

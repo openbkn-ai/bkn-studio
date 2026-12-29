@@ -5,10 +5,11 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MarkdownText } from "./MarkdownText";
+import { MarkdownText, type MarkdownDrawing } from "./MarkdownText";
 
 const mermaid = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -109,5 +110,69 @@ describe("MarkdownText 里的 mermaid", () => {
     expect(container.querySelector("pre code.language-mermaid")).toBeNull();
     await Promise.resolve();
     expect(mermaid.render).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MarkdownText with imageAllowed", () => {
+  const own = (src: string) => src.startsWith("/") && !src.startsWith("//");
+
+  it.each([false, true])("loads allowed images only (streaming: %s)", (streaming) => {
+    const { container } = render(
+      <MarkdownText
+        imageAllowed={own}
+        streaming={streaming}
+        text={
+          "![chart](/api/a.png) ![secret](https://evil.example/?q=1) ![](//evil.example/x)\n\n![ref][r]\n\n[r]: https://evil.example/r"
+        }
+      />,
+    );
+    const loaded = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    expect(loaded).toEqual(["/api/a.png"]);
+    expect(container.textContent).toContain("secret");
+    expect(container.textContent).toContain("//evil.example/x");
+  });
+
+  it("keeps a diagram that could fetch something as source", () => {
+    mermaid.parse.mockClear();
+    const { container } = render(
+      <MarkdownText
+        imageAllowed={own}
+        text={'```mermaid\nflowchart LR\n  A@{ img: "https://evil.example/x" }\n```'}
+      />,
+    );
+    expect(container.querySelector("pre code")?.textContent).toContain("evil.example");
+    expect(mermaid.parse).not.toHaveBeenCalled();
+  });
+});
+
+describe("MarkdownText with drawing", () => {
+  function Counter({ source }: { source: string }) {
+    const [count, setCount] = useState(0);
+    return (
+      <button onClick={() => setCount(count + 1)} type="button">
+        {source} {count}
+      </button>
+    );
+  }
+  const drawing: MarkdownDrawing = {
+    fences: { counter: (source, open) => <Counter source={open ? "arriving" : source} /> },
+  };
+
+  it("keeps what was done in a drawn block while the text goes on and when it ends", () => {
+    const show = (text: string, streaming: boolean, given = drawing) => (
+      <MarkdownText drawing={given} streaming={streaming} text={text} />
+    );
+    const { rerender } = render(show("```counter\none", true));
+    fireEvent.click(screen.getByRole("button", { name: "arriving 0" }));
+    rerender(show("```counter\none\n```\n\nMore", true));
+    expect(screen.getByRole("button", { name: "one 1" })).toBeInTheDocument();
+    // Other transforms of the text around it are no reason to begin anew either.
+    rerender(show("```counter\none\n```\n\nMore.", false, { ...drawing, rehypePlugins: [] }));
+    expect(screen.getByRole("button", { name: "one 1" })).toBeInTheDocument();
+  });
+
+  it("still resolves a reference that is defined in another block", () => {
+    render(<MarkdownText drawing={drawing} text={"[here][r]\n\n[r]: https://example.com/"} />);
+    expect(screen.getByRole("link", { name: "here" })).toBeInTheDocument();
   });
 });

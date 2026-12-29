@@ -202,7 +202,23 @@
   justify-content: space-between;
 }
 
+/* The keys give way first when an open panel narrows the page. */
+.editorToolbar .editorHints + .editorHints {
+  min-width: 0;
+}
+
+.editorToolbar .editorHints:first-child {
+  flex: none;
+}
+
+.editorToolbar .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .editorActions {
+  flex-wrap: wrap;
   justify-content: flex-end;
 }
 
@@ -263,6 +279,7 @@
 .frameFullscreen {
   position: fixed;
   inset: 16px;
+  right: calc(16px + var(--assistant-dock));
   z-index: 1000;
   display: flex;
   flex-direction: column;

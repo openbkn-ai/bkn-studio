@@ -14,7 +14,7 @@
 
 import type { ComboData, EdgeData, GraphData, NodeData } from "@antv/g6";
 
-import { GRAPH_PALETTE, type GraphTokens } from "@/modules/knowledge-network/lib/graph-style";
+import { typeColors, type GraphTokens } from "@/modules/knowledge-network/lib/graph-style";
 import type {
   KnowledgeNetworkPreviewEdge,
   KnowledgeNetworkPreviewGraph,
@@ -36,26 +36,7 @@ import {
 } from "@/modules/knowledge-network/utils/ontology-graph-layout";
 
 const DEFAULT_NODE_COLOR = "#2e68ff";
-/**
- * What the object type mapping fills in when the definition sets no colour. Taken as no colour:
- * a network whose types all carry it would otherwise be drawn in one blue.
- */
-const UNSET_COLOR = "#1677ff";
 
-/** Each type's colour: its own, or a palette slot by its place in the network when it sets none. */
-export function typeColors(nodes: readonly { id: string; color?: string }[]): Map<string, string> {
-  const out = new Map<string, string>();
-  let slot = 0;
-  for (const node of nodes) {
-    const own = node.color?.trim();
-    if (own && own.toLowerCase() !== UNSET_COLOR) out.set(node.id, own);
-    else {
-      out.set(node.id, GRAPH_PALETTE[slot % GRAPH_PALETTE.length]);
-      slot += 1;
-    }
-  }
-  return out;
-}
 /** Relations per type, added previews aside: showing one changes no dot's size. */
 function drawnDegree(graph: KnowledgeNetworkPreviewGraph): Map<string, number> {
   const degree = new Map<string, number>();
@@ -317,6 +298,8 @@ export type OntologyDecorationInput = {
   /** The colour of a marked type's dot; the theme's primary colour when not given. */
   markColor?: string;
   edgeLabelsVisible: boolean;
+  /** Relation names wherever there is room for them; the rest show with the selection. */
+  edgeLabelsWhereRoom?: boolean;
   /** The toolbar's object type names switch; the selected type is named either way. */
   nodeLabelsVisible?: boolean;
   zoom: number;
@@ -498,7 +481,9 @@ export function buildOntologyDecorations(input: OntologyDecorationInput): Ontolo
   graph.edges
     .filter(
       (edge) =>
-        input.edgeLabelsVisible || (!input.pathPresentation && (isActive(edge) || edge.preview)),
+        input.edgeLabelsVisible ||
+        input.edgeLabelsWhereRoom ||
+        (!input.pathPresentation && (isActive(edge) || edge.preview)),
     )
     .sort(
       (a, b) =>

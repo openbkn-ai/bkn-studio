@@ -536,6 +536,16 @@ export const evalPart = {
       unnamedRun: "运行记录",
       decision: "判定项 {{index}}",
     },
+    panel: {
+      name: "评测助手",
+      step: "读取资源、规则和运行记录",
+      repairAsk: "分析“{{name}}”中未通过的用例，并给出修复方案",
+      add: "加入测试集（{{count}} 道）",
+      drop: "全部不加入",
+      addNote: "在打开的页面中确认后，才会保存到测试集。",
+      opened: "已打开 {{count}} 道题，请在页面中确认保存",
+      reopen: "重新打开",
+    },
     repair: {
       runEntryHelp:
         "分析本次运行的原因、讨论修复方案；确认后才会提交支持的修改，并使用原用例复测。",

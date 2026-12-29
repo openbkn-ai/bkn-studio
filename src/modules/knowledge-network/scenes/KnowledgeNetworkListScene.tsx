@@ -59,6 +59,8 @@ import type {
 } from "@/modules/knowledge-network/types/knowledge-network";
 
 import styles from "./KnowledgeNetworkListScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 
 const CARD_GRID_PAGE_SIZE_OPTIONS = ["12", "24", "36"];
 
@@ -197,6 +199,17 @@ export function KnowledgeNetworkListScene({ onOpenWorkspace }: KnowledgeNetworkL
       state: knowledgeNetworkListReturnState(listReturnPath),
     });
   };
+
+  useAssistantPage({
+    actions: [
+      filterByNameAction(setKeyword),
+      openDetailAction((id) => {
+        const record = items.find((item) => item.id === id);
+        if (record) openWorkspace(record);
+      }),
+    ],
+  });
+  useAssistantRefresh([{ type: "knowledge_network" }], reloadData);
 
   /** Exports a network; resolves to whether the file was downloaded. */
   const runExport = async (

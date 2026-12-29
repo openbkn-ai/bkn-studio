@@ -29,6 +29,7 @@ import { getRuntimeConfig } from "@/framework/runtime/config";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { ValueTypeListDrawer } from "@/modules/knowledge-network/components/value-type/ValueTypeListDrawer";
+import { useTypeColors } from "@/modules/knowledge-network/hooks/useTypeColors";
 import {
   ObjectTypeResourceGraph,
   type ObjectTypeGraphSelectedResource,
@@ -72,6 +73,8 @@ import {
 } from "@/modules/knowledge-network/hooks/useKnVersionView";
 import styles from "@/modules/knowledge-network/components/shared/ResourceListPanel.module.css";
 import graphStyles from "@/modules/knowledge-network/components/shared/ResourceGraphExplorer.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction, selectAction } from "@/shared/assistant/actions";
 
 type ObjectTypeListPanelProps = {
   canDelete: boolean;
@@ -150,7 +153,28 @@ export function ObjectTypeListPanel({
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const objectTypeColors = useTypeColors(viewMode === "graph" ? networkId : "", refreshVersion);
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
+  useAssistantPage({
+    context: { selection: selectedRowKeys.map((id) => ({ type: "object_type", id })) },
+    actions: [
+      filterByNameAction((name) => {
+        setKeyword(name);
+        setPage(1);
+      }),
+      selectAction((id) => {
+        setViewMode("graph");
+        setSelectedGraphObjectTypeId(id);
+      }),
+      openDetailAction(
+        (id) =>
+          void navigate(`/knowledge-network/workspace/${networkId}/object-types/${id}/detail`),
+      ),
+    ],
+  });
+  useAssistantRefresh([{ type: "object_type", knId: networkId }], () =>
+    setRefreshVersion((current) => current + 1),
+  );
   const versioned = useKnVersioned(networkId);
   const [versionView] = useKnVersionView(networkId);
   const eventTypes = useObjectTypeEventClasses(networkId, refreshVersion);
@@ -991,7 +1015,7 @@ export function ObjectTypeListPanel({
                       >
                         <span
                           className={styles.objectIconSquare}
-                          style={{ backgroundColor: item.color || "#1d4ed8" }}
+                          style={{ backgroundColor: objectTypeColors.get(item.id) }}
                         >
                           {renderResourceIcon(item.icon)}
                         </span>
@@ -1034,9 +1058,7 @@ export function ObjectTypeListPanel({
                     networkId={networkId}
                     networkName={networkName}
                     objectType={selectedGraphObjectType}
-                    objectTypeColors={Object.fromEntries(
-                      items.map((item) => [item.id, item.color]),
-                    )}
+                    objectTypeColors={objectTypeColors}
                     objectWritable={objectWritable}
                     onEditObject={(nextObjectTypeId) => {
                       if (eventTypes.byClassId.has(nextObjectTypeId)) {

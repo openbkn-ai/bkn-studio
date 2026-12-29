@@ -36,6 +36,7 @@ auth:
 # app's own (and its enterprise build's), for example:
 #   runtime:
 #     hiddenNavigation: [bkn-project, observability]   # leave services not deployed out of the menu
+#     features: { globalAssistant: true }              # the assistant (needs bkn-agent); default off
 # With auth.enabled=false the chart adds mode: "hosted" itself. Empty: the image's config.js
 # is left as it is.
 runtime: {}

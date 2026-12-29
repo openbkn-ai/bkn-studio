@@ -19,7 +19,7 @@ import { listKnowledgeNetworkRelationTypes } from "@/modules/knowledge-network/s
  * not Context Loader: its answers are shaped for agents and narrow past their limits.
  */
 
-export type NetworkSchemaObjectType = { id: string; name: string };
+export type NetworkSchemaObjectType = { id: string; name: string; color?: string };
 
 export type NetworkSchemaRelationType = {
   id: string;
@@ -40,7 +40,7 @@ export async function loadNetworkSchema(networkId: string): Promise<NetworkSchem
     listKnowledgeNetworkRelationTypes(networkId, { skipErrorToast: true }),
   ]);
   return {
-    objectTypes: objectTypes.map((item) => ({ id: item.id, name: item.name })),
+    objectTypes: objectTypes.map(({ id, name, color }) => ({ id, name, color })),
     relationTypes: relationTypes.map((item) => ({
       id: item.id,
       name: item.name,

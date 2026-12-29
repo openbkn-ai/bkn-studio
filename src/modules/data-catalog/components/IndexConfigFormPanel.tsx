@@ -66,6 +66,7 @@ import {
 } from "@/modules/data-catalog/lib/build-guards";
 
 import formStyles from "./BuildTaskFormPanel.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 import styles from "./shared.module.css";
 
 export type IndexConfigFormPanelProps = {
@@ -217,6 +218,7 @@ export function IndexConfigFormPanel({
   const [defaultModelId, setDefaultModelId] = useState<string>();
   const [error, setError] = useState<RequestErrorDetails | null>(null);
   const [dirty, setDirty] = useState(false);
+  useAssistantPage({ context: { dirty } });
   const [saving, setSaving] = useState(false);
   const [featureFieldsPage, setFeatureFieldsPage] = useState(1);
 

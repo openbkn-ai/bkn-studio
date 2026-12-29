@@ -59,6 +59,8 @@ import {
   onPermissionRequestTodoSummaryChanged,
 } from "@/modules/account/services/permission-requests.service";
 import { NotificationBell } from "@/modules/notification";
+import { AssistantButton } from "@/modules/assistant/components/AssistantButton";
+import { openAssistantLink } from "@/modules/assistant/lib/open-link";
 
 /**
  * A project's name, as bkn-project serves it. The project pages ship in the enterprise image, so
@@ -458,7 +460,9 @@ export function TopBar({
 
       <div className="console-topbar-actions">
         {actions ?? extensionActions.map(({ component: Action, key }) => <Action key={key} />)}
+        {runtimeConfig.features?.globalAssistant ? <AssistantButton /> : null}
         <NotificationBell
+          onOpenLink={runtimeConfig.features?.globalAssistant ? openAssistantLink : undefined}
           onOpenTodo={onOpenTodo}
           todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
           todoPath="/account/permission-requests?tab=todo"

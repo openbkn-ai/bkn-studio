@@ -81,6 +81,11 @@ export function formatNumber(
   return new Intl.NumberFormat(locale, numberOptions).format(value);
 }
 
+/** Several words as one phrase: "A, B and C". */
+export function formatList(parts: string[]) {
+  return new Intl.ListFormat(getRuntimeConfig().locale).format(parts);
+}
+
 export function formatPercent(
   value: number | null | undefined,
   options: Intl.NumberFormatOptions & LocaleFormatOptions = {},

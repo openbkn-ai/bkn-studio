@@ -1,0 +1,878 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+/* The assistant, beside the page or in a place of it. */
+
+.panel {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* What docks the page beside it is in `global.css`. */
+.docked {
+  position: fixed;
+  z-index: 990;
+  top: var(--assistant-top);
+  right: 0;
+  bottom: 0;
+  width: min(var(--assistant-width), 100vw);
+  border-left: 1px solid var(--color-border);
+}
+
+.wide {
+  left: 0;
+  width: auto;
+  border-left: 0;
+}
+
+/* Its left edge, to drag it wider or narrower. */
+.edge {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  outline: 0;
+  touch-action: none;
+}
+
+.edge::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background 0.15s;
+}
+
+.edge:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--color-accent-primary);
+}
+
+@media (max-width: 1099px) {
+  .edge {
+    display: none;
+  }
+}
+
+.panel button {
+  font: inherit;
+  transition:
+    background 0.14s,
+    box-shadow 0.14s,
+    color 0.14s,
+    opacity 0.14s,
+    scale 0.14s;
+}
+
+.panel button:enabled:active {
+  scale: 0.98;
+}
+
+/* What unfolds does so in one movement, where the browser can; else at once. */
+.panel {
+  interpolate-size: allow-keywords;
+}
+
+.panel details::details-content {
+  overflow: clip;
+  block-size: 0;
+  opacity: 0;
+  transition:
+    block-size 0.18s ease-out,
+    opacity 0.18s,
+    content-visibility 0.18s allow-discrete;
+}
+
+.panel details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+.main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.rail {
+  display: flex;
+  width: 264px;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-page);
+  padding: 12px 10px;
+}
+
+.rail > div {
+  overflow: auto;
+  flex: 1;
+}
+
+.header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  height: 52px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 0 14px;
+}
+
+/* What scrolls under the header fades out. */
+.header::after {
+  position: absolute;
+  top: 100%;
+  right: 12px;
+  left: 0;
+  height: 12px;
+  background: linear-gradient(var(--color-bg-surface), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 0 -3px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 5px 7px;
+}
+
+.panel .title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  display: inline-flex;
+  min-width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.title:hover,
+.icon:hover {
+  background: var(--color-fill-secondary);
+}
+
+.icon[aria-pressed="true"] {
+  background: var(--color-bg-selected);
+  color: var(--color-link);
+}
+
+.count {
+  min-width: 17px;
+  height: 17px;
+  border-radius: 9px;
+  background: var(--color-accent-primary);
+  color: var(--color-bg-surface);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  padding: 0 5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll {
+  overflow: auto;
+  flex: 1;
+  padding: 10px 20px 24px;
+}
+
+.wide .scroll {
+  padding: 18px 32px 32px;
+}
+
+.column {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+/* Lists: what waits, what ran, what is planned. */
+.section {
+  margin: 0 0 22px;
+}
+
+.section > h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.waiting {
+  border-radius: 14px;
+  background: var(--color-fill-secondary);
+  padding: 4px;
+}
+
+.row {
+  display: grid;
+  width: calc(100% + 16px);
+  align-items: center;
+  gap: 1px 10px;
+  margin: 0 -8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  padding: 10px 8px;
+  text-align: left;
+}
+
+.waiting .row {
+  width: 100%;
+  margin: 0;
+}
+
+button.row,
+.row[role="button"] {
+  cursor: pointer;
+}
+
+button.row:hover,
+.row[role="button"]:hover {
+  background: var(--color-bg-hover);
+}
+
+.waiting .row:hover {
+  background: var(--color-bg-surface);
+}
+
+.row b {
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+}
+
+.row p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  grid-column: 2;
+  -webkit-line-clamp: 2;
+  line-height: 1.5;
+}
+
+.row > :is(svg, i, span):first-child {
+  margin: auto;
+}
+
+.aside {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.waiting .aside {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+.unfolded {
+  margin: 0 0 12px 30px;
+}
+
+.focused {
+  animation: found 1.6s ease-out;
+}
+
+@keyframes found {
+  0%,
+  40% {
+    background: var(--color-bg-selected);
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 18px;
+}
+
+.chip {
+  height: 29px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0 12px;
+}
+
+.panel .chip {
+  font-size: 12px;
+}
+
+.chip:hover {
+  background: var(--color-bg-hover);
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--color-text-primary);
+  box-shadow: none;
+  color: var(--color-bg-surface);
+}
+
+.quiet {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.link {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+
+.panel .link {
+  font-size: 12px;
+}
+
+.link:hover {
+  background: var(--color-fill-secondary);
+  color: var(--color-text-primary);
+}
+
+/* A name that is a button too. */
+.plain {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.plain:hover {
+  color: var(--color-link);
+}
+
+.inline {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+
+.failed {
+  display: grid;
+  gap: 2px 10px;
+  margin: 4px 0 14px;
+  color: var(--color-text-primary);
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.failed > svg {
+  margin: 4px auto 0;
+  color: var(--color-error-text);
+}
+
+.failed > small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+
+.failed > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  grid-column: 2;
+}
+
+.raw {
+  overflow: auto;
+  max-height: 260px;
+  margin: 8px 0 0;
+  border-radius: 8px;
+  background: var(--color-fill-secondary);
+  color: var(--color-text-secondary);
+  font:
+    12px/1.7 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The same as names and values. */
+.values {
+  overflow: auto;
+  max-height: 320px;
+  margin: 8px 0 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 10px 13px;
+}
+
+.values dl,
+.values ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+
+.values dl {
+  column-gap: 16px;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+}
+
+.values dl > div {
+  display: contents;
+}
+
+.values dt {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.values em {
+  color: var(--color-text-placeholder);
+  font-style: normal;
+}
+
+/* A value with values of its own goes below its name. */
+.values [data-deep] > :is(dt, dd) {
+  grid-column: 1 / -1;
+}
+
+.values [data-deep] > dd {
+  margin: -2px 0 2px 1px;
+  border-left: 1px solid var(--color-border-strong);
+  padding-left: 12px;
+}
+
+.values li + li {
+  border-top: 1px solid var(--color-border);
+  padding-top: 6px;
+}
+
+.values ul[data-plain] {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.values [data-plain] > li {
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-fill-tertiary);
+  padding: 1px 8px;
+}
+
+.panel .reason {
+  margin: 4px 0 10px;
+  border-radius: 8px;
+}
+
+.said {
+  margin: 14px 0;
+}
+
+.said > h5 {
+  margin: 0 0 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.said > div,
+.said > pre {
+  margin: 0;
+}
+
+/* The conversations. */
+.threads {
+  width: 100%;
+}
+
+.pop {
+  overflow: auto;
+  width: 316px;
+  max-height: 440px;
+}
+
+.threads h5 {
+  margin: 10px 10px 3px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.search {
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: var(--color-fill-secondary);
+  color: var(--color-text-tertiary);
+  padding: 0 10px;
+}
+
+.search input {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  outline: 0;
+}
+
+.thread {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.thread:hover,
+.thread[data-current] {
+  background: var(--color-fill-secondary);
+}
+
+.thread > button:first-child {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.thread > button:first-child span:first-child {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread .icon {
+  display: none;
+  min-width: 28px;
+  height: 28px;
+  color: var(--color-text-tertiary);
+}
+
+.thread:is(:hover, :focus-within) .icon {
+  display: inline-flex;
+}
+
+.thread:is(:hover, :focus-within) .aside {
+  display: none;
+}
+
+.item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.item:hover,
+.item[aria-current="true"],
+.item[aria-selected="true"] {
+  background: var(--color-fill-secondary);
+}
+
+.item > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* Settings. */
+.set {
+  border-top: 1px solid var(--color-border);
+  margin-top: 22px;
+  padding-top: 16px;
+}
+
+.set h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.set > p {
+  margin: 0 0 10px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 0;
+}
+
+.option small,
+.memory small {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.memory {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  border-top: 1px solid var(--color-border);
+  line-height: 1.55;
+  padding: 9px 0;
+}
+
+.memory > :first-child {
+  flex: 1;
+}
+
+.memory .icon {
+  min-width: 28px;
+  height: 28px;
+  color: var(--color-text-tertiary);
+}
+
+@media (hover: hover) {
+  .memory:not(:hover, :focus-within) .icon {
+    opacity: 0;
+  }
+}
+
+.meter {
+  overflow: hidden;
+  height: 7px;
+  margin: 8px 0 6px;
+  border-radius: 4px;
+  background: var(--color-fill-tertiary);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--color-accent-primary);
+}
+
+.spread {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+/* What became of a task, above what it brought. */
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 14px;
+  color: var(--color-text-tertiary);
+  font-size: 13px;
+}
+
+.state > :first-child {
+  margin: 0;
+}
+
+.buttonsEnd {
+  scroll-margin-bottom: 40px;
+}
+
+.written {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.changes {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* How often and when, beside each other. */
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.times > :global(.ant-select-multiple) {
+  min-width: 160px;
+  flex: 1;
+}
+
+.worse td {
+  color: var(--color-error-text);
+}
+
+/* The one filled button of the top bar, so that it is found at a glance. */
+.launch {
+  --launch-fill: #2563eb;
+  --color-mark-rim: #ffffff;
+  --color-accent-primary: #ffffff;
+  --color-mark-node: #5eead4;
+  --color-bg-surface: var(--launch-fill);
+
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 14px;
+  background: var(--launch-fill);
+  box-shadow: 0 4px 12px rgb(37 99 235 / 28%);
+  color: var(--color-mark-rim);
+  cursor: pointer;
+  padding: 0;
+  place-items: center;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+/* Takes clicks up to halfway to its neighbours. */
+.launch::after {
+  position: absolute;
+  content: "";
+  inset: -8px -6px;
+}
+
+.launch:hover {
+  --launch-fill: #1d4ed8;
+
+  transform: translateY(-1px);
+}
+
+.launch:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.launch[aria-expanded="true"] {
+  --launch-fill: #1e40af;
+
+  box-shadow: none;
+}
+
+/* What waits is red on blue: a white ring parts the two. */
+.launch.waiting {
+  --color-bg-surface: #ffffff;
+  --color-error-text: #ef4444;
+}
+
+@media (max-width: 1099px) {
+  .panel:not(.wide) {
+    box-shadow: var(--shadow-dropdown);
+  }
+
+  .rail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focused {
+    animation: none;
+  }
+
+  .panel *,
+  .panel details::details-content {
+    transition: none;
+  }
+}

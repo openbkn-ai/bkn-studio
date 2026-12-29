@@ -26,10 +26,13 @@ type FormValues = {
 
 export function IssueApiKeyModal({
   open,
+  name,
   onCancel,
   onIssued,
 }: {
   open: boolean;
+  /** Filled in when the form opens. */
+  name?: string;
   onCancel: () => void;
   onIssued: (issued: IssuedApiKey) => void;
 }) {
@@ -82,7 +85,7 @@ export function IssueApiKeyModal({
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ expiryMode: "default" }}
+        initialValues={{ name, expiryMode: "default" }}
         preserve={false}
       >
         <Form.Item

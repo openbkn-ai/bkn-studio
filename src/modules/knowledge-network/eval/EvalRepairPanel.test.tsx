@@ -411,3 +411,44 @@ it("renders named execution references in repair prose while preserving machine 
   expect(screen.queryByText(/caseRunId cr-1/)).toBeNull();
   expect(named.changes[0].evidence_case_run_ids).toEqual(["cr-1"]);
 });
+
+it("says where the repair stands, or why not, when it cannot take a prompt", async () => {
+  const confirm = vi.spyOn(Modal, "confirm").mockReturnValue({ destroy: vi.fn(), update: vi.fn() });
+  vi.mocked(applyEvalRepair).mockReturnValue(new Promise(() => undefined));
+  const controller = createRef<EvalRepairController>();
+  const onViewChange = vi.fn<(view: EvalRepairConversationView) => void>();
+  render(
+    <EvalRepairPanel
+      networkId="kn-1"
+      request={session.request}
+      controllerRef={controller}
+      onViewChange={onViewChange}
+      onUpdated={vi.fn()}
+      onInspectRun={vi.fn()}
+    />,
+  );
+  await screen.findByRole("button", { name: "确认修复并复测" });
+
+  await act(() => {
+    expect(controller.current?.submit("x".repeat(8001))).toBeUndefined();
+    return Promise.resolve();
+  });
+  expect(onViewChange.mock.calls.at(-1)?.[0].messages.at(-1)).toMatchObject({
+    role: "assistant",
+    tone: "error",
+  });
+
+  vi.mocked(runEvalAssistant).mockResolvedValue({ answer: plan.summary, repair: plan });
+  await act(() => {
+    controller.current?.submit("again");
+    return Promise.resolve();
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "确认修复并复测" }));
+  await act(async () => {
+    await confirm.mock.calls.at(-1)?.[0].onOk?.();
+  });
+  const asked = onViewChange.mock.calls.at(-1)?.[0].messages.length;
+
+  expect(controller.current?.submit("how is it going?")).toEqual(expect.any(String));
+  expect(onViewChange.mock.calls.at(-1)?.[0].messages).toHaveLength(asked ?? 0);
+});

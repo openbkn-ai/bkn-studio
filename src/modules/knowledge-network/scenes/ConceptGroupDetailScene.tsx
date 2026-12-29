@@ -40,6 +40,8 @@ import type {
 import { downloadConceptGroupExport } from "@/modules/knowledge-network/utils/concept-group-export";
 
 import styles from "./ConceptGroupDetailScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 type RelatedTabKey = "object" | "relation" | "action";
 
@@ -180,6 +182,12 @@ export function ConceptGroupDetailScene() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useAssistantPage({
+    context: { title: detail?.name, selection: [{ type: "concept_group", id: conceptGroupId }] },
+    actions: [switchTabAction(["object", "relation"], (tab) => setActiveTab(tab as RelatedTabKey))],
+  });
+  useAssistantRefresh([{ type: "concept_group", knId: networkId, id: conceptGroupId }], loadData);
 
   useEffect(() => {
     setPage(1);

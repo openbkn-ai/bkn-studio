@@ -5,9 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Ref } from "react";
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 
+import { runClientAction } from "@/shared/assistant";
+import { AssistantPanelProvider } from "@/shared/assistant/panel";
+import { AssistantSlotOutlet } from "@/shared/assistant/slots";
 import { useAppServices } from "@/framework/context/use-app-services";
 
 import { runEvalAssistant } from "./eval-case-designer.service";
@@ -33,11 +37,32 @@ vi.mock("@/framework/context/use-app-services", () => ({ useAppServices: vi.fn()
 vi.mock("./rule-application.service", () => ({ previewRuleApplication: vi.fn() }));
 vi.mock("./case-form.service", () => ({ getCaseTargetSchema: vi.fn() }));
 vi.mock("./eval-case-designer.service", () => ({ runEvalAssistant: vi.fn() }));
-vi.mock("./EvalRepairPanel", () => ({
-  EvalRepairPanel: ({ request }: { request: { target: { name: string } } }) => (
-    <section aria-label="修复目标">{request.target.name}</section>
-  ),
-}));
+const repair = vi.hoisted(
+  (): { submit: Mock<(prompt: string) => string | undefined>; view: unknown } => ({
+    submit: vi.fn(),
+    view: undefined,
+  }),
+);
+vi.mock("./EvalRepairPanel", async () => {
+  const { useEffect, useImperativeHandle } = await import("react");
+  return {
+    EvalRepairPanel: ({
+      controllerRef,
+      onViewChange,
+      request,
+    }: {
+      controllerRef?: Ref<unknown>;
+      onViewChange?: (view: unknown) => void;
+      request: { target: { name: string } };
+    }) => {
+      useImperativeHandle(controllerRef, () => ({ submit: repair.submit, stop: vi.fn() }));
+      useEffect(() => {
+        if (repair.view) onViewChange?.(repair.view);
+      }, [onViewChange]);
+      return <section aria-label="修复目标">{request.target.name}</section>;
+    },
+  };
+});
 vi.mock("./m0-run.service", () => ({
   getEvalOverview: vi.fn(),
   getM0Run: vi.fn(),
@@ -718,3 +743,152 @@ it.each([
     );
   },
 );
+
+it("proposes cases in the assistant panel and hands the chosen ones to the apply flow", async () => {
+  vi.mocked(previewRuleApplication).mockResolvedValue({
+    entries: [
+      {
+        key: "target:default",
+        target_key: "target",
+        resource: { kind: "objectType", id: "material" },
+        resource_name: "物料",
+        target_id: "material",
+        target_name: "物料",
+        rule_id: "object-definition",
+        rule_title: "对象结构与主显键",
+        rule_checksum: "rule",
+        resource_checksum: "resource",
+        match: "applicable",
+        configuration: "complete",
+        execution: "ready",
+        execution_reason: "当前检查不能自动执行",
+        missing: ["独立预期"],
+        sample: {
+          target_key: "target",
+          sample_id: "default",
+          title: "物料检查",
+          question: "问题",
+          arguments: {},
+          scope: { mode: "sample", limit: 100 },
+        },
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 100,
+    scope_revision: 0,
+  });
+  const onApplyRules = vi.fn();
+  render(
+    <AssistantPanelProvider value>
+      <AssistantSlotOutlet id="t1" />
+      <EvalAssistantDrawer
+        networkId="kn-1"
+        open
+        onAdopted={vi.fn()}
+        onClose={vi.fn()}
+        onApplyRules={onApplyRules}
+      />
+    </AssistantPanelProvider>,
+  );
+  expect(screen.queryByLabelText("向质量评测 AI 助手提问")).toBeNull();
+
+  let answer: unknown;
+  await act(async () => {
+    answer = await runClientAction(
+      { kind: "ask_agent", client_action_id: "t1", agent_id: "eval", request: "验证物料对象类" },
+      {
+        threadId: "panel",
+        files: [],
+        signal: new AbortController().signal,
+        emit: vi.fn(),
+        keep: vi.fn(),
+      },
+    );
+  });
+
+  expect(JSON.stringify(answer)).toContain("建议验证物料对象类结构");
+  fireEvent.click(await screen.findByText("knowledgeNetwork.eval.panel.add"));
+  expect(onApplyRules).toHaveBeenCalledWith(
+    expect.objectContaining({ ruleIds: ["object-definition"] }),
+  );
+});
+
+function askRepair(request: string) {
+  return runClientAction(
+    { kind: "ask_agent", client_action_id: "c", agent_id: "eval", request },
+    {
+      threadId: "panel",
+      files: [],
+      signal: new AbortController().signal,
+      emit: vi.fn(),
+      keep: vi.fn(),
+    },
+  );
+}
+
+const repairOf = (id: string) => (
+  <AssistantPanelProvider value>
+    <EvalAssistantDrawer
+      networkId="kn-1"
+      open
+      onAdopted={vi.fn()}
+      onClose={vi.fn()}
+      repairRequest={{
+        networkId: "kn-1",
+        id,
+        target: { kind: "objectType", id: "material", name: "物料" },
+        cases: [],
+      }}
+    />
+  </AssistantPanelProvider>
+);
+const repairing = repairOf("repair-2");
+
+it("answers at once with where the repair stands while it takes no prompt", async () => {
+  repair.view = { messages: [], thinking: false, locked: true };
+  repair.submit.mockReturnValue("Retest in progress.");
+  render(repairing);
+  // The repair's own question starts its panel; it is answered when the analysis is.
+  let first: Promise<unknown> | undefined;
+  await act(async () => {
+    first = askRepair("knowledgeNetwork.eval.panel.repairAsk");
+    await Promise.resolve();
+  });
+
+  let answer: unknown;
+  await act(async () => {
+    answer = await askRepair("how is it going?");
+  });
+
+  expect(JSON.stringify(answer)).toContain("Retest in progress.");
+  void first;
+});
+
+it("ends the wait for the repair when the page is left", async () => {
+  repair.view = undefined;
+  const view = render(repairing);
+  let first: Promise<unknown> | undefined;
+  await act(async () => {
+    first = askRepair("knowledgeNetwork.eval.panel.repairAsk");
+    await Promise.resolve();
+  });
+
+  view.unmount();
+
+  await expect(first).resolves.toMatchObject({ ok: false });
+});
+
+it("ends the wait for the repair when another one takes its place", async () => {
+  repair.view = undefined;
+  const view = render(repairing);
+  let first: Promise<unknown> | undefined;
+  await act(async () => {
+    first = askRepair("knowledgeNetwork.eval.panel.repairAsk");
+    await Promise.resolve();
+  });
+
+  view.rerender(repairOf("repair-3"));
+
+  await expect(first).resolves.toMatchObject({ ok: false });
+});

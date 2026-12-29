@@ -27,6 +27,30 @@ export const GRAPH_PALETTE = [
   "#7cb305",
 ] as const;
 
+/**
+ * What the object type mapping fills in when the definition sets no colour. Taken as no colour:
+ * a network whose types all carry it would otherwise be drawn in one blue.
+ */
+const UNSET_COLOR = "#1677ff";
+
+/**
+ * Each type's colour on every page that draws it: its own, or a palette slot by its place among
+ * the network's types when it sets none. Takes all types of the network, in any order.
+ */
+export function typeColors(nodes: readonly { id: string; color?: string }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let slot = 0;
+  for (const node of [...nodes].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const own = node.color?.trim();
+    if (own && own.toLowerCase() !== UNSET_COLOR) out.set(node.id, own);
+    else {
+      out.set(node.id, GRAPH_PALETTE[slot % GRAPH_PALETTE.length]);
+      slot += 1;
+    }
+  }
+  return out;
+}
+
 /** Theme colours a graph canvas draws with. */
 export type GraphTokens = {
   text: string;

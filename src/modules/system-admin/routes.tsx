@@ -75,6 +75,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/sso",
     handle: {
+      assistant: { pageId: "system.sso" },
       console: {
         descriptionKey: "systemAdmin.sso.description",
         menuKey: "sso-management",
@@ -86,6 +87,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/users",
     handle: {
+      assistant: { pageId: "system.users" },
       console: {
         descriptionKey: "systemAdmin.users.description",
         menuKey: "user-management",
@@ -97,6 +99,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/roles",
     handle: {
+      assistant: { pageId: "system.roles" },
       console: {
         descriptionKey: "systemAdmin.roles.description",
         menuKey: "role-management",
@@ -108,6 +111,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/authorizations",
     handle: {
+      assistant: { pageId: "system.authorizations" },
       console: {
         descriptionKey: "systemAdmin.objectGrants.description",
         menuKey: "authorization-management",
@@ -119,6 +123,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/authorizations/new",
     handle: {
+      assistant: { pageId: "system.authorization-new" },
       console: {
         menuKey: "authorization-management",
         titleKey: "systemAdmin.objectGrants.createPageTitle",
@@ -131,6 +136,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/license",
     handle: {
+      assistant: { pageId: "system.license" },
       console: {
         descriptionKey: "systemAdmin.license.description",
         menuKey: "license-management",
@@ -142,6 +148,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/access-addresses",
     handle: {
+      assistant: { pageId: "system.access-addresses" },
       console: {
         descriptionKey: "systemAdmin.accessOrigins.pageDescription",
         menuKey: "access-address-management",
@@ -153,6 +160,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/agent-config",
     handle: {
+      assistant: { pageId: "system.agent-config" },
       console: {
         descriptionKey: "systemAdmin.agentConfig.description",
         menuKey: "agent-config",
@@ -164,6 +172,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/agent-config/:agentId",
     handle: {
+      assistant: { pageId: "system.agent-config-detail", params: ["agent_id"] },
       console: {
         menuKey: "agent-config",
         titleKey: "systemAdmin.agentConfig.detailTitle",
@@ -174,6 +183,7 @@ export const systemAdminRoutes: RouteObject[] = [
   {
     path: "system/audit",
     handle: {
+      assistant: { pageId: "system.audit" },
       console: {
         descriptionKey: "systemAdmin.audit.description",
         menuKey: "log-management",

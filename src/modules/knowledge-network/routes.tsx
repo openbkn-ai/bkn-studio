@@ -22,6 +22,7 @@ export const knowledgeNetworkRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "knowledge-network/integration",
     {
+      assistant: { pageId: "knowledge-network.integration" },
       descriptionKey: "knowledgeNetwork.integrationDescription",
       menuKey: "domain-knowledge-network-integration",
       titleKey: "knowledgeNetwork.integrationTitle",
@@ -31,6 +32,7 @@ export const knowledgeNetworkRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "knowledge-network",
     {
+      assistant: { pageId: "knowledge-network" },
       descriptionKey: "knowledgeNetwork.description",
       titleKey: "knowledgeNetwork.title",
     },

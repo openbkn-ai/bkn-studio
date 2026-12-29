@@ -207,8 +207,11 @@ export function CypherGraphView({
   const { t } = useTranslation();
   const [selection, setSelection] = useState<Selection>(null);
   const [detailsOpen, setDetailsOpen] = useState(true);
-  const { style, nodeLimit } = useGraphStyle();
-  const drawing = useMemo(() => buildGraphOption(graph, style, settings), [graph, style, settings]);
+  const { style, networkColors, nodeLimit } = useGraphStyle();
+  const drawing = useMemo(
+    () => buildGraphOption(graph, style, settings, networkColors),
+    [graph, style, settings, networkColors],
+  );
 
   if (graph.nodes.length === 0) {
     return <Empty description={t("knowledgeNetwork.cypherQuery.graph.noNodes")} />;

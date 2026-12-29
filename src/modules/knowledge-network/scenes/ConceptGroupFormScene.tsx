@@ -35,6 +35,7 @@ import {
 import type { ConceptGroupMutationPayload } from "@/modules/knowledge-network/types/knowledge-network";
 
 import styles from "./ConceptGroupFormScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 type ConceptGroupFormSceneProps = {
   mode: "create" | "edit";
@@ -52,6 +53,8 @@ export function ConceptGroupFormScene({ mode }: ConceptGroupFormSceneProps) {
   const [form] = Form.useForm<ConceptGroupMutationPayload>();
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
+  const [touched, setTouched] = useState(false);
+  useAssistantPage({ context: { dirty: touched } });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pageTitle, setPageTitle] = useState(t("knowledgeNetwork.conceptGroupCreateTitle"));
 
@@ -147,6 +150,7 @@ export function ConceptGroupFormScene({ mode }: ConceptGroupFormSceneProps) {
         <Form
           colon={false}
           form={form}
+          onValuesChange={() => setTouched(true)}
           initialValues={{
             color: DEFAULT_RESOURCE_COLOR,
             description: "",

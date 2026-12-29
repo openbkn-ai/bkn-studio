@@ -58,6 +58,7 @@ import {
   generateCypher,
   type CypherAgentTexts,
 } from "@/modules/knowledge-network/cypher/cypher-ai";
+import { useCypherAssistant } from "@/modules/knowledge-network/components/cypher/useCypherAssistant";
 import { pickAskExample } from "@/modules/knowledge-network/cypher/ask-placeholder";
 import type { CypherCompletionSchema } from "@/modules/knowledge-network/cypher/cypher-completion";
 import {
@@ -108,6 +109,7 @@ import {
 } from "@/modules/knowledge-network/cypher/graph-values";
 import type { AgentTokenProvider } from "@/modules/knowledge-network/services/agent-chat.service";
 import { cancelExecution } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
+import { typeColors } from "@/modules/knowledge-network/lib/graph-style";
 import { loadNetworkSchema } from "@/modules/knowledge-network/services/network-schema.service";
 
 import styles from "./CypherQueryScene.module.css";
@@ -116,7 +118,7 @@ type Mode = "cypher" | "ask";
 
 /** The object and relation types the schema panel lists and completion offers. */
 type CypherSchema = {
-  object_types: Array<{ id: string; name?: string }>;
+  object_types: Array<{ id: string; name?: string; color?: string }>;
   relation_types: Array<{ id: string; name?: string; sourceId: string; targetId: string }>;
 };
 
@@ -150,6 +152,12 @@ function writeFlag(key: string, value: boolean): void {
   } catch {
     /* Private mode: the choice lasts for this visit. */
   }
+}
+
+function errorText(frame: CypherFrame) {
+  return frame.error
+    ? [frame.error.code, frame.error.message].filter(Boolean).join(" | ")
+    : undefined;
 }
 
 function isAbort(error: unknown): boolean {
@@ -239,6 +247,7 @@ export function CypherQueryScene({
     return () => controller.abort();
   }, [networkId]);
 
+  const networkColors = useMemo(() => typeColors(schema?.object_types ?? []), [schema]);
   const names = useMemo<CypherSchemaNames>(
     () => ({
       objectTypes: Object.fromEntries(
@@ -601,8 +610,13 @@ export function CypherQueryScene({
   };
 
   const fixFrame = (frame: CypherFrame) => {
-    if (!frame.ai?.threadId || !frame.error) return;
-    const error = [frame.error.code, frame.error.message].filter(Boolean).join(" | ");
+    if (!frame.error) return;
+    const error = errorText(frame);
+    if (assistant.panel) {
+      assistant.fix(frame.query, error ?? "");
+      return;
+    }
+    if (!frame.ai?.threadId) return;
     void generateAndRun(
       `${t("knowledgeNetwork.cypherQuery.frames.fixWithAi")}：${frame.ai.question}`,
       t("knowledgeNetwork.cypherQuery.frames.fixMessage", { query: frame.query, error }),
@@ -641,6 +655,24 @@ export function CypherQueryScene({
     [properties, schema],
   );
 
+  const latest = frames[0];
+  const lastError = latest && latest.query === cypherText.trim() ? errorText(latest) : undefined;
+  const assistant = useCypherAssistant({
+    base,
+    tokenProvider,
+    knId,
+    texts: agentTexts,
+    editor: cypherText,
+    lastError,
+    schemaContextFor,
+    setEditor: (query) => {
+      historyPosition.current = -1;
+      setMode("cypher");
+      setCypherText(query);
+    },
+    run: runNew,
+  });
+
   /**
    * Asks the Agent to explain the frame's query in business terms, with the error when the run
    * failed. A frame the Agent wrote continues its thread, so it explains its own query.
@@ -654,9 +686,7 @@ export function CypherQueryScene({
           updateFrame(current, frame.id, (item) => ({ ...item, explanation })),
         );
       setExplanation({ status: "running", tools: [] });
-      const error = frame.error
-        ? [frame.error.code, frame.error.message].filter(Boolean).join(" | ")
-        : undefined;
+      const error = errorText(frame);
       try {
         const explained = await explainCypher(
           {
@@ -734,6 +764,10 @@ export function CypherQueryScene({
   const explainEditorQuery = () => {
     const query = cypherText.trim();
     if (!query) return;
+    if (assistant.panel) {
+      assistant.explain(query, lastError);
+      return;
+    }
     const frame: CypherFrame = { id: newFrameId(), createdAt: Date.now(), query, status: "done" };
     addFrame(frame);
     void explainFrame(frame);
@@ -762,7 +796,6 @@ export function CypherQueryScene({
     writeFlag(AGENT_NOTICE_DISMISSED_KEY, true);
   };
 
-  const latest = frames[0];
   const errorMark =
     mode === "cypher" && latest?.error && latest.query === cypherText.trim()
       ? errorMarkFrom(latest.error.message, latest.query)
@@ -943,6 +976,7 @@ export function CypherQueryScene({
       value={{
         style: graphStyle,
         setStyle: setGraphStyle,
+        networkColors,
         properties,
         nodeLimit: graphStyle.nodeLimit ?? GRAPH_NODE_LIMIT,
         loadNodeProperties,
@@ -978,19 +1012,28 @@ export function CypherQueryScene({
                     />
                   </Tooltip>
                 ) : null}
-                <Segmented<Mode>
-                  onChange={setMode}
-                  options={[
-                    { value: "cypher", label: t("knowledgeNetwork.cypherQuery.editor.modeCypher") },
-                    {
-                      value: "ask",
-                      label: t("knowledgeNetwork.cypherQuery.editor.modeAsk"),
-                      icon: <RobotOutlined />,
-                    },
-                  ]}
-                  size="small"
-                  value={mode}
-                />
+                {assistant.panel ? (
+                  <Button icon={<RobotOutlined />} onClick={assistant.write} size="small">
+                    {t("knowledgeNetwork.cypherQuery.assistant.button")}
+                  </Button>
+                ) : (
+                  <Segmented<Mode>
+                    onChange={setMode}
+                    options={[
+                      {
+                        value: "cypher",
+                        label: t("knowledgeNetwork.cypherQuery.editor.modeCypher"),
+                      },
+                      {
+                        value: "ask",
+                        label: t("knowledgeNetwork.cypherQuery.editor.modeAsk"),
+                        icon: <RobotOutlined />,
+                      },
+                    ]}
+                    size="small"
+                    value={mode}
+                  />
+                )}
               </div>
               <div className={styles.editorHints}>
                 <span className={styles.muted}>
@@ -1228,6 +1271,10 @@ export function CypherQueryScene({
                 onEditObjectType={onEditObjectType}
                 onFix={() => fixFrame(frame)}
                 onFollowUp={() => {
+                  if (assistant.panel) {
+                    assistant.write();
+                    return;
+                  }
                   if (!frame.ai?.threadId) return;
                   setFollowUp({ threadId: frame.ai.threadId, question: frame.ai.question });
                   setMode("ask");
@@ -1240,7 +1287,10 @@ export function CypherQueryScene({
                 }}
                 onRerun={() => void runInFrame(frame.id, frame.query, frame.parameters)}
                 onStop={() => stopFrame(frame)}
-                onExplain={() => void explainFrame(frame)}
+                onExplain={() => {
+                  if (assistant.panel) assistant.explain(frame.query, errorText(frame));
+                  else void explainFrame(frame);
+                }}
                 onGraphSettings={(graphSettings) =>
                   setFrames((current) =>
                     updateFrame(current, frame.id, (item) => ({ ...item, graphSettings })),
@@ -1260,6 +1310,10 @@ export function CypherQueryScene({
               runNew(query);
             }}
             onTry={(question) => {
+              if (assistant.panel) {
+                assistant.say(question);
+                return;
+              }
               // The question goes to the Cypher generation Agent, as if typed in Ask mode.
               setMode("ask");
               setFollowUp(null);
@@ -1270,6 +1324,7 @@ export function CypherQueryScene({
           />
         ) : null}
       </div>
+      {assistant.slots}
       <CypherReference
         onClose={() => setReferenceOpen(false)}
         onUse={(query) => {

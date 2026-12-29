@@ -30,6 +30,7 @@ export const accountRoutes: RouteObject[] = [
   {
     path: "account/permission-requests",
     handle: {
+      assistant: { pageId: "account.permission-requests", query: ["tab"] },
       console: {
         descriptionKey: "account.description",
         menuKey: "account",
@@ -45,6 +46,7 @@ export const accountRoutes: RouteObject[] = [
   {
     path: "account/profile",
     handle: {
+      assistant: { pageId: "account.profile" },
       console: {
         descriptionKey: "account.description",
         menuKey: "account",
@@ -56,6 +58,7 @@ export const accountRoutes: RouteObject[] = [
   {
     path: "account/security",
     handle: {
+      assistant: { pageId: "account.security" },
       console: {
         descriptionKey: "account.description",
         menuKey: "account",
@@ -67,6 +70,7 @@ export const accountRoutes: RouteObject[] = [
   {
     path: "account/api-keys",
     handle: {
+      assistant: { pageId: "account.api-keys" },
       console: {
         descriptionKey: "account.description",
         menuKey: "account",
@@ -82,6 +86,7 @@ export function accountExtensionSectionRoute(section: AccountSectionEntry): Rout
   return {
     path: `account/${section.id}`,
     handle: {
+      assistant: { pageId: `account.${section.id}` },
       console: {
         descriptionKey: "account.description",
         menuKey: "account",

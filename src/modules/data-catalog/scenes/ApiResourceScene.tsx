@@ -58,6 +58,7 @@ import type { ApiResourceSceneProps } from "../contracts/api-resource";
 import { hasCatalogResourceOperation } from "../utils/resource-operations";
 import styles from "../components/ApiResourceEditor.module.css";
 import viewStyles from "./ViewEditorScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 type SavedResourceReadback = { id: string; noticeKey: string };
 type DraftPreviewState =
@@ -223,6 +224,7 @@ export function ApiResourceScene({
       (draft !== initialDraft.current &&
         transformNumberLiteralJSONRequest(draft) !==
           transformNumberLiteralJSONRequest(initialDraft.current)));
+  useAssistantPage({ context: { dirty: dirty } });
   const maySave =
     (!saved || dirty) &&
     canEdit &&

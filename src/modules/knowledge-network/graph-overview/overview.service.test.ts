@@ -79,8 +79,8 @@ describe("createOverviewClient", () => {
         return Promise.resolve({
           data: {
             entries: [
-              { id: "player", name: "球员" },
-              { id: "team", name: "球队" },
+              { id: "player", name: "球员", color: "#d4380d" },
+              { id: "team", name: "球队", color: "#08979c" },
             ],
             total_count: 2,
           },
@@ -105,8 +105,8 @@ describe("createOverviewClient", () => {
     await expect(createOverviewClient(NET).loadNetwork()).resolves.toEqual({
       name: "世界杯",
       objectTypes: [
-        { id: "player", name: "球员" },
-        { id: "team", name: "球队" },
+        { id: "player", name: "球员", color: "#d4380d" },
+        { id: "team", name: "球队", color: "#08979c" },
       ],
       relationTypes: [{ id: "plays_for", name: "效力", sourceId: "player", targetId: "team" }],
     });

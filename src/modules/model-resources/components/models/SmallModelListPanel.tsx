@@ -42,6 +42,8 @@ import {
 } from "@/modules/model-resources/utils/model-table-sort";
 
 import styles from "./ModelListPanels.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction } from "@/shared/assistant/actions";
 
 type SmallModelSortRule = "model_name" | "create_time";
 
@@ -50,7 +52,7 @@ const SMALL_MODEL_SORT_FIELD_MAP: Record<string, SmallModelSortRule> = {
   createTime: "create_time",
 };
 
-export function SmallModelListPanel() {
+export function SmallModelListPanel({ active = true }: { active?: boolean }) {
   const { t } = useTranslation();
   const { message, modal } = useAppServices();
   const { pageState, query, setKeyword, setPagination } = usePageState({ pageSize: 10 });
@@ -64,6 +66,8 @@ export function SmallModelListPanel() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [canCreate, setCanCreate] = useState(false);
   const [canSetDefaultOnCreate, setCanSetDefaultOnCreate] = useState(false);
+  // Both tabs stay mounted: only the one on screen offers its actions.
+  useAssistantPage({ actions: active ? [filterByNameAction(setKeyword)] : [] });
   const [activeRecord, setActiveRecord] = useState<SmallModel | null>(null);
   const [formMode, setFormMode] = useState<"create" | "edit" | "view">("create");
   const [formOpen, setFormOpen] = useState(false);
@@ -101,6 +105,7 @@ export function SmallModelListPanel() {
       setLoading(false);
     }
   }, [modelType, query.keyword, query.page, query.pageSize, sortOrder, sortRule]);
+  useAssistantRefresh([{ type: "model" }], loadData);
 
   useEffect(() => {
     void getSmallModelRolePermissions().then((operations) => {

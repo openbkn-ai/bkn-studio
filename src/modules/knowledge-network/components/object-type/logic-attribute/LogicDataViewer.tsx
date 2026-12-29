@@ -21,6 +21,7 @@ import {
   isNumericPropertyType,
   logicPropertyLabel,
   matchesOption,
+  likeLiteral,
 } from "./logic-builder";
 import type { LogicSchemaProperty } from "./useLogicPropertySchema";
 
@@ -65,11 +66,6 @@ type Row = Record<string, unknown> & { [ROW_KEY]: number };
 /** The instance a table row shows, without the field added to tell the rows apart. */
 function instanceOf(row: Row): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).filter(([name]) => name !== ROW_KEY));
-}
-
-/** Text matched literally inside a SQL LIKE pattern. */
-function likeLiteral(text: string) {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 /** The instances of the object types around a logic property, to look at and to pick a sample from. */

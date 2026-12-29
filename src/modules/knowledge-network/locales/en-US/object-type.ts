@@ -70,6 +70,8 @@ export const objecttypePart = {
   objectTypeCreateDescription:
     "Create an object type and its properties through a multi-step form.",
   objectTypeCreateTitle: "Create object type",
+  objectTypeDataConditionContains: "contains",
+  objectTypeDataConditionShown: "first {{shown}} of {{total}}",
   objectTypeDataProperty: "Data properties",
   objectTypeDataPropertyCount: "{{count}} data properties",
   objectTypeDataPropertyCount_one: "{{count}} data property",

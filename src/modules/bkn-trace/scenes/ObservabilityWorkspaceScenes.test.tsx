@@ -39,6 +39,7 @@ import {
   getTraceEvidenceOperation,
 } from "@/modules/bkn-trace/services/trace.service";
 import { AuditLogPage } from "@/modules/system-admin/pages/AuditLogPage";
+import { runClientAction } from "@/shared/assistant/registry";
 import { renderWithoutAntdStyles } from "@/test/render-without-antd-styles";
 
 vi.mock("@/framework/compat/clipboard", () => ({
@@ -147,6 +148,19 @@ const profile = {
   traceEvidenceConfigurationWrite: false,
   observabilityArchiveManage: true,
 };
+
+function runPageAction(actionId: string, params: Record<string, unknown>) {
+  return runClientAction(
+    { kind: "page_action", action_id: actionId, params },
+    {
+      threadId: "t",
+      files: [],
+      signal: new AbortController().signal,
+      emit: () => undefined,
+      keep: () => undefined,
+    },
+  );
+}
 
 describe("observability workspace scenes", () => {
   beforeAll(() => {
@@ -2841,5 +2855,16 @@ describe("observability workspace scenes", () => {
       screen.getByRole("cell", { name: "bknTrace.settings.archive.kinds.trace" }),
     ).not.toBeNull();
     expect(screen.queryByText("bknTrace.settings.archive.noHistory")).toBeNull();
+  });
+
+  it("lets the assistant filter the records by who acted", async () => {
+    renderWithoutAntdStyles(<ObservabilityLogsScene mode="audit" />);
+    await waitFor(() => expect(listLogs).toHaveBeenCalled());
+
+    await act(() => runPageAction("filter_by_name", { name: "lee" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(listLogs).mock.calls.at(-1)?.[0]).toMatchObject({ actorQuery: "lee" }),
+    );
   });
 });

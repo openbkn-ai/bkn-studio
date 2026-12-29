@@ -38,6 +38,7 @@ export const bknTraceRoutes: RouteObject[] = [
   {
     path: "observability/business-provenance",
     handle: {
+      assistant: { pageId: "observability.business-provenance" },
       console: {
         descriptionKey: "bknTrace.businessProvenance.description",
         menuKey: "business-provenance",
@@ -57,6 +58,7 @@ export const bknTraceRoutes: RouteObject[] = [
   {
     path: "observability/traces",
     handle: {
+      assistant: { pageId: "observability.traces" },
       console: {
         descriptionKey: "bknTrace.traceAnalysis.description",
         menuKey: "trace-analysis",
@@ -68,6 +70,7 @@ export const bknTraceRoutes: RouteObject[] = [
   {
     path: "observability/logs",
     handle: {
+      assistant: { pageId: "observability.logs" },
       console: {
         descriptionKey: "bknTrace.logs.description",
         menuKey: "observability-logs",
@@ -79,6 +82,7 @@ export const bknTraceRoutes: RouteObject[] = [
   {
     path: "observability/settings",
     handle: {
+      assistant: { pageId: "observability.settings" },
       console: {
         descriptionKey: "bknTrace.settings.description",
         menuKey: "observability-settings",

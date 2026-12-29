@@ -6,6 +6,7 @@
  */
 
 .page {
+  container: resource-list / inline-size;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -27,6 +28,7 @@
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -36,9 +38,11 @@
 .toolbarLeft,
 .toolbarRight {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .toolbarLeft :global(.ant-upload-wrapper),
@@ -50,6 +54,7 @@
 .toolbarRight {
   flex-shrink: 0;
   justify-content: flex-end;
+  margin-inline-start: auto;
 }
 
 .toolbarButton {
@@ -584,8 +589,6 @@
 
 .actionTypePage .toolbarRight {
   flex: 1 1 auto;
-  flex-wrap: nowrap;
-  min-width: 0;
   gap: 8px;
 }
 
@@ -649,4 +652,26 @@
 
 .dropdownMenu :global(.ant-dropdown-menu-item) {
   border-radius: 0;
+}
+
+/* Beside an open panel the controls share one line instead of taking one each. */
+@container resource-list (max-width: 860px) {
+  .page .toolbarRight {
+    flex: 1 1 100%;
+    gap: 8px;
+  }
+
+  .page .searchInput,
+  .page .filterGroup {
+    flex: 1 1 130px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .page .filterSelect {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
 }

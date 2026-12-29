@@ -18,8 +18,13 @@
   align-items: center;
   justify-content: space-between;
   min-height: 24px;
+  gap: 8px;
   color: var(--color-text-primary);
   font-size: 15px;
+}
+
+.header > strong {
+  margin-right: auto;
 }
 
 .todo {
@@ -234,4 +239,23 @@
   display: flex;
   justify-content: center;
   padding-top: 4px;
+}
+
+.channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.channel:last-child {
+  border-bottom: none;
+}
+
+.channelReason {
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }

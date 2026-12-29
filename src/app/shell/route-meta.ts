@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type { AssistantRouteMeta } from "@/shared/assistant";
+
 export type ConsoleRouteMeta = {
   descriptionKey?: string;
   menuKey?: string;
@@ -12,5 +14,6 @@ export type ConsoleRouteMeta = {
 };
 
 export type AppRouteHandle = {
+  assistant?: AssistantRouteMeta;
   console?: ConsoleRouteMeta;
 };

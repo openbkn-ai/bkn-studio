@@ -25,6 +25,7 @@ export const subscriptionRoutes: RouteObject[] = [
   {
     path: "system/subscription",
     handle: {
+      assistant: { pageId: "subscription" },
       console: {
         descriptionKey: "subscription.subtitle",
         menuKey: "subscription",

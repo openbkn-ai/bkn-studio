@@ -7,7 +7,7 @@
 
 .explorer {
   display: grid;
-  grid-template-columns: var(--data-catalog-tree-width, 320px) minmax(0, 1fr);
+  grid-template-columns: min(var(--data-catalog-tree-width, 320px), 35%) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   padding: 16px 16px 20px;

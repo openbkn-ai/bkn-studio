@@ -82,7 +82,8 @@ export type ObjectTypeResourceGraphProps = {
   networkId: string;
   networkName: string;
   objectType: KnowledgeNetworkObjectTypeRecord;
-  objectTypeColors?: Record<string, string | undefined>;
+  /** Of every type in the network, by ID; see `useTypeColors`. */
+  objectTypeColors: ReadonlyMap<string, string>;
   /** Whether an object type can be edited and deleted here; all can when left out. */
   objectWritable?: (objectTypeId: string) => boolean;
   onAuthorizeObject: (objectType: KnowledgeNetworkObjectTypeRecord) => void;
@@ -114,15 +115,6 @@ const GRAPH_PAGE_SIZE = 30;
 const RESOURCE_REQUEST_SIZE = 30;
 const MIN_ZOOM = 0.65;
 const MAX_ZOOM = 2.5;
-
-function objectNodeColor(objectTypeId: string, configuredColor?: string) {
-  if (configuredColor) return configuredColor;
-  let hash = 0;
-  for (const character of objectTypeId) {
-    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) >>> 0;
-  }
-  return `hsl(${Math.round((hash * 137.508) % 360)} 68% 48%)`;
-}
 
 function truncate(value: string, max = 14) {
   const chars = Array.from(value);
@@ -215,7 +207,7 @@ function RelationObjectTypeResourceGraph({
   networkId,
   networkName,
   objectType,
-  objectTypeColors = {},
+  objectTypeColors,
   objectWritable,
   onEditObject,
   onAuthorizeObject,
@@ -799,7 +791,7 @@ function RelationObjectTypeResourceGraph({
                     <circle
                       r="20"
                       style={{
-                        fill: objectNodeColor(neighbor.id, objectTypeColors[neighbor.id]),
+                        fill: objectTypeColors.get(neighbor.id),
                       }}
                     />
                     <text className={styles.nodeLabel} textAnchor="middle" y="40">
@@ -828,7 +820,7 @@ function RelationObjectTypeResourceGraph({
               tabIndex={0}
               transform={`translate(${ownerPosition.x} ${ownerPosition.y})`}
             >
-              <circle r="28" style={{ fill: objectNodeColor(objectType.id, objectType.color) }} />
+              <circle r="28" style={{ fill: objectTypeColors.get(objectType.id) }} />
               <text className={styles.ownerLabel} textAnchor="middle" y="50">
                 {truncate(objectType.name, 18)}
               </text>

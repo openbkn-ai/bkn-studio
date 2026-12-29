@@ -18,6 +18,8 @@ import {
 export type GraphStyleContextValue = {
   style: GraphStyle;
   setStyle: (change: (style: GraphStyle) => GraphStyle) => void;
+  /** The color each object type has on the other pages of its network. */
+  networkColors?: ReadonlyMap<string, string>;
   /** Per object type, the properties a caption can show. */
   properties: Record<string, ObjectTypeProperty[]>;
   /** How many nodes a graph draws before it asks; the user sets it. */

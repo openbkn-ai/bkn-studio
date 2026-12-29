@@ -73,6 +73,7 @@ import {
   unsetLimitMeansNoCap,
 } from "@/modules/knowledge-network/services/bkn-agent-settings.service";
 import { listLlmModels } from "@/modules/model-resources/services/llm.service";
+import { AssistantQuotaCard } from "@/modules/system-admin/components/AssistantQuotaCard";
 import { useAgentAdminParams } from "@/modules/system-admin/scenes/agent-config-admin";
 
 import styles from "./AgentConfigScene.module.css";
@@ -644,6 +645,7 @@ export function AgentConfigScene({ agentId }: { agentId: string }) {
           style={{ marginBottom: 16 }}
         />
       )}
+      {editable && agentId === "global_assistant" ? <AssistantQuotaCard /> : null}
       {/* Read-only, so outside the danger zone. */}
       {shared.tools ? <AgentTools sources={shared.tools} /> : null}
       <section className={styles.dangerZone} aria-label={t(`${P}.dangerZone`)}>

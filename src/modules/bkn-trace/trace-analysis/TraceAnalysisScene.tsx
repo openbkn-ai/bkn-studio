@@ -45,6 +45,8 @@ import {
 import { RequestErrorAlert } from "@/framework/ui/common/RequestErrorAlert";
 import { useAppServices } from "@/framework/context/use-app-services";
 import type { PayloadEnvelope } from "@/modules/bkn-trace/shared/operation-fact.types";
+import { useAssistantPage } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 import styles from "@/modules/bkn-trace/trace-analysis/TraceAnalysisScene.module.css";
 import {
   getReferencedPayload,
@@ -142,6 +144,20 @@ export function TraceAnalysisScene() {
     setSelectedOperation(undefined);
     window.history.replaceState({}, "", window.location.pathname);
   }
+
+  useAssistantPage({
+    actions: [
+      {
+        ...filterByNameAction((name) => {
+          closeDetail();
+          form.setFieldsValue({ tool: name });
+          form.submit();
+        }),
+        description: "Filter the traces by tool name. An empty name clears that filter.",
+      },
+      openDetailAction((id) => void openTrace(id)),
+    ],
+  });
 
   const columns = useMemo<ColumnsType<TechnicalTraceSummary>>(
     () => [

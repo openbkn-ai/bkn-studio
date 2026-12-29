@@ -31,9 +31,15 @@ import {
 } from "./m0-run.service";
 import { useEvalFeedback } from "./useEvalFeedback";
 import { useEvalTranslation } from "./useEvalTranslation";
+import { AssistantSlot } from "@/shared/assistant";
+import { Action, Card, Change, Lines, Note, Receipt } from "@/shared/assistant/kit";
 import { randomUUID } from "@/framework/compat/random-uuid";
 
-export type EvalRepairController = { submit: (prompt: string) => void; stop: () => void };
+export type EvalRepairController = {
+  /** Answers where the repair stands when it cannot take the prompt now. */
+  submit: (prompt: string) => string | undefined;
+  stop: () => void;
+};
 export type EvalRepairConversationView = {
   messages: AiConversationMessage[];
   thinking: boolean;
@@ -46,6 +52,8 @@ type Props = {
   onInspectRun: (run: M0Run) => void;
   controllerRef?: Ref<EvalRepairController>;
   onViewChange?: (view: EvalRepairConversationView) => void;
+  /** The turn of the assistant panel to draw in, instead of where this is mounted. */
+  slot?: string;
 };
 type Phase =
   "analyzing" | "ready" | "applying" | "retesting" | "unknown" | "error" | "retestFailed";
@@ -57,6 +65,7 @@ export function EvalRepairPanel({
   onInspectRun,
   controllerRef,
   onViewChange,
+  slot,
 }: Props) {
   const { t } = useEvalTranslation();
   const text = (key: string, values?: Record<string, unknown>) =>
@@ -119,19 +128,17 @@ export function EvalRepairPanel({
     },
     [request.id],
   );
+  const busyApplying = useCallback(
+    () =>
+      phaseRef.current === "applying" ||
+      (phaseRef.current === "retesting" &&
+        !["completed", "failed", "cancelled"].includes(currentRun.current?.execution_status ?? "")),
+    [],
+  );
   const analyze = useCallback(
     async (input: string, followup = true) => {
       const prompt = input.trim();
-      if (
-        !prompt ||
-        thinkingRef.current ||
-        phaseRef.current === "applying" ||
-        (phaseRef.current === "retesting" &&
-          !["completed", "failed", "cancelled"].includes(
-            currentRun.current?.execution_status ?? "",
-          ))
-      )
-        return;
+      if (!prompt || thinkingRef.current || busyApplying()) return;
       confirm.current?.destroy();
       planRevision.current++;
       const previousPlan = currentPlan.current;
@@ -143,6 +150,7 @@ export function EvalRepairPanel({
       appendMessage("user", prompt);
       if (instructions.current.join("\n").length + prompt.length > 8000) {
         setError(analysisText("conversationLimit"));
+        appendMessage("assistant", analysisText("conversationLimit"), true);
         if (!submitted.current) updatePhase("error");
         return;
       }
@@ -235,7 +243,15 @@ export function EvalRepairPanel({
         }
       }
     },
-    [networkId, request, runtimeConfig.auth.tokenManager, analysisText, appendMessage, updatePhase],
+    [
+      networkId,
+      request,
+      runtimeConfig.auth.tokenManager,
+      analysisText,
+      appendMessage,
+      updatePhase,
+      busyApplying,
+    ],
   );
   const stop = useCallback(() => {
     if (!thinkingRef.current) return;
@@ -250,11 +266,15 @@ export function EvalRepairPanel({
     controllerRef,
     () => ({
       submit: (prompt) => {
+        if (busyApplying()) {
+          return analysisText(phaseRef.current === "applying" ? "applying" : "running");
+        }
         void analyze(prompt);
+        return undefined;
       },
       stop,
     }),
-    [analyze, stop],
+    [analyze, stop, busyApplying, analysisText],
   );
   useEffect(() => {
     setMessages([]);
@@ -405,6 +425,94 @@ export function EvalRepairPanel({
   }, [networkId, runId, terminal, onUpdated]);
   const readable = (value: string) =>
     session ? readableEvalText(value, repairReadableReferences(session.context, run?.id)) : value;
+  const runTitle = () =>
+    text(
+      !terminal
+        ? "running"
+        : run?.execution_status === "completed" && run?.quality_outcome === "pass"
+          ? "verified"
+          : "notResolved",
+    );
+  const retry = () =>
+    void analyze(
+      instructions.current.at(-1) ?? analysisText("goal", { name: request.target.name }),
+    );
+  if (slot) {
+    const passed = run?.execution_status === "completed" && run.quality_outcome === "pass";
+    const changes = plan?.changes.length ? (
+      <Lines
+        items={plan.changes.map((c) => [
+          c.field,
+          <>
+            <Change after={c.after} before={c.before} />
+            <Note>{readable(c.reason)}</Note>
+          </>,
+        ])}
+      />
+    ) : null;
+    const offered = phase === "ready" && !thinking && Boolean(plan?.changes.length);
+    return (
+      <AssistantSlot id={slot}>
+        {session?.context.analysisOnlyReason ? (
+          <Note>{text(`analysisOnly_${session.context.analysisOnlyReason}`)}</Note>
+        ) : null}
+        {session && !session.context.complete ? <Note>{text("incomplete")}</Note> : null}
+        {plan ? (
+          <Card
+            actions={
+              offered && !submitted.current ? (
+                <Action onClick={apply} primary>
+                  {text("apply")}
+                </Action>
+              ) : null
+            }
+            title={text("target", { name: request.target.name })}
+          >
+            <p>{readable(plan.summary)}</p>
+            {changes}
+            {plan.manual_steps.length > 0 ? (
+              <>
+                <Note>{text("manual")}</Note>
+                <ul>
+                  {plan.manual_steps.map((step, index) => (
+                    <li key={index}>{readable(step)}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {offered ? <Note>{text("confirmHelp")}</Note> : null}
+          </Card>
+        ) : null}
+        {error ? (
+          <Receipt
+            action={
+              phase === "error" || phase === "retestFailed" ? (
+                <Action onClick={phase === "error" ? retry : () => void retest()} small>
+                  {text(phase === "error" ? "retry" : "retryRetest")}
+                </Action>
+              ) : null
+            }
+            state="failed"
+            title={error}
+          />
+        ) : null}
+        {["applying", "retesting"].includes(phase) && !run ? (
+          <Receipt state="running" title={text(phase)} />
+        ) : null}
+        {run ? (
+          <Receipt
+            action={
+              <Action onClick={() => onInspectRun(run)} small>
+                {text("viewRun")}
+              </Action>
+            }
+            state={!terminal ? "running" : passed ? "done" : "failed"}
+            title={runTitle()}
+          />
+        ) : null}
+      </AssistantSlot>
+    );
+  }
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }} aria-label={text("title")}>
       <Typography.Text strong>{text("target", { name: request.target.name })}</Typography.Text>
@@ -427,20 +535,7 @@ export function EvalRepairPanel({
           type="error"
           showIcon
           message={error}
-          action={
-            phase === "error" ? (
-              <Button
-                onClick={() =>
-                  void analyze(
-                    instructions.current.at(-1) ??
-                      analysisText("goal", { name: request.target.name }),
-                  )
-                }
-              >
-                {text("retry")}
-              </Button>
-            ) : undefined
-          }
+          action={phase === "error" ? <Button onClick={retry}>{text("retry")}</Button> : undefined}
         />
       )}
       {session?.context.analysisOnlyReason && (
@@ -519,13 +614,7 @@ export function EvalRepairPanel({
               ? "success"
               : "info"
           }
-          message={text(
-            !terminal
-              ? "running"
-              : run.execution_status === "completed" && run.quality_outcome === "pass"
-                ? "verified"
-                : "notResolved",
-          )}
+          message={runTitle()}
           action={<Button onClick={() => onInspectRun(run)}>{text("viewRun")}</Button>}
         />
       )}

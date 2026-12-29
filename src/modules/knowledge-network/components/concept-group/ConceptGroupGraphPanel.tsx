@@ -16,6 +16,7 @@ import {
   ObjectTypeResourceGraph,
   type ObjectTypeGraphSelectedResource,
 } from "@/modules/knowledge-network/components/object-type/ObjectTypeResourceGraph";
+import { useTypeColors } from "@/modules/knowledge-network/hooks/useTypeColors";
 import {
   knowledgeNetworkReturnState,
   writeKnowledgeNetworkGraphSelection,
@@ -83,6 +84,7 @@ export function ConceptGroupGraphPanel({
   selectedObjectTypeId,
 }: ConceptGroupGraphPanelProps) {
   const { t } = useTranslation();
+  const colors = useTypeColors(networkId, refreshVersion);
   const [result, setResult] = useState<KnowledgeNetworkOverviewGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -148,7 +150,7 @@ export function ConceptGroupGraphPanel({
   const objectTypes = useMemo<KnowledgeNetworkObjectTypeRecord[]>(
     () =>
       (result?.graph.nodes ?? []).map((node) => ({
-        color: node.color || DEFAULT_COLOR,
+        color: colors.get(node.id) ?? node.color ?? DEFAULT_COLOR,
         conceptGroupIds: [group.id],
         conceptGroupNames: [group.name],
         declarations: node.declarations,
@@ -162,7 +164,7 @@ export function ConceptGroupGraphPanel({
         updateTime: "",
         updaterName: "",
       })),
-    [group.id, group.name, result?.graph.nodes],
+    [colors, group.id, group.name, result?.graph.nodes],
   );
   const relationTypes = useMemo<KnowledgeNetworkRelationTypeRecord[]>(() => {
     const names = new Map(objectTypes.map((item) => [item.id, item.name]));
@@ -214,7 +216,7 @@ export function ConceptGroupGraphPanel({
           initialSelectedResource={initialSelectedResource}
           networkId={networkId}
           networkName={networkName}
-          objectTypeColors={Object.fromEntries(objectTypes.map((item) => [item.id, item.color]))}
+          objectTypeColors={colors}
           objectTypeId={focusedObjectTypeId}
           onBack={() => onFocusedObjectTypeIdChange?.(null)}
           onSelectObject={(id) => onFocusedObjectTypeIdChange?.(id)}
@@ -246,7 +248,7 @@ type FocusedObjectTypeGraphProps = {
   initialSelectedResource?: KnowledgeNetworkGraphSelection;
   networkId: string;
   networkName: string;
-  objectTypeColors: Record<string, string | undefined>;
+  objectTypeColors: ReadonlyMap<string, string>;
   objectTypeId: string;
   onBack: () => void;
   onSelectObject: (id: string) => void;

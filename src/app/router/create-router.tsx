@@ -9,6 +9,7 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
 
 import { DefaultLanding } from "@/app/router/DefaultLanding";
+import { AssistantRoot } from "@/app/router/AssistantRoot";
 import { moduleRoutes, standaloneModuleRoutes } from "@/app/router/module-routes";
 import { DEFAULT_APP_ENTRY_PATH } from "@/app/router/app-paths";
 import { NotFoundPage } from "@/app/router/NotFoundPage";
@@ -38,36 +39,41 @@ const AppShell = lazy(async () => {
 export function createAppRouter(basename?: string) {
   return createBrowserRouter(
     [
-      ...[
-        // The app root, outside the shell: a top-level index route outranks the shell's path.
-        { index: true, element: <DefaultLanding /> },
-        ...standaloneModuleRoutes,
-        ...extensionStandaloneRoutes(),
-        ...dynamicModelLicenseRoutes(),
-        ...extensionWorkspacePageRoutes(workspaceExtensionPageRoute),
-      ].map((route) => ({
-        ...route,
-        errorElement: <RouteErrorPage />,
-      })),
       {
-        path: DEFAULT_APP_ENTRY_PATH,
-        errorElement: <RouteErrorPage />,
-        element: (
-          <Suspense fallback={<RouteLoading />}>
-            <AppShell />
-          </Suspense>
-        ),
+        element: <AssistantRoot />,
         children: [
-          ...moduleRoutes,
-          ...extensionAccountSectionRoutes(accountExtensionSectionRoute),
-          ...knowledgeBaseLicenseRoutes(),
-          ...bknProjectLicenseRoutes(),
-          ...executionFactoryLicenseRoutes(),
-          ...workshopLicenseRoutes(),
-          ...extensionRoutes(),
+          ...[
+            // The app root, outside the shell: a top-level index route outranks the shell's path.
+            { index: true, element: <DefaultLanding /> },
+            ...standaloneModuleRoutes,
+            ...extensionStandaloneRoutes(),
+            ...dynamicModelLicenseRoutes(),
+            ...extensionWorkspacePageRoutes(workspaceExtensionPageRoute),
+          ].map((route) => ({
+            ...route,
+            errorElement: <RouteErrorPage />,
+          })),
           {
-            path: "*",
-            element: <NotFoundPage />,
+            path: DEFAULT_APP_ENTRY_PATH,
+            errorElement: <RouteErrorPage />,
+            element: (
+              <Suspense fallback={<RouteLoading />}>
+                <AppShell />
+              </Suspense>
+            ),
+            children: [
+              ...moduleRoutes,
+              ...extensionAccountSectionRoutes(accountExtensionSectionRoute),
+              ...knowledgeBaseLicenseRoutes(),
+              ...bknProjectLicenseRoutes(),
+              ...executionFactoryLicenseRoutes(),
+              ...workshopLicenseRoutes(),
+              ...extensionRoutes(),
+              {
+                path: "*",
+                element: <NotFoundPage />,
+              },
+            ],
           },
         ],
       },

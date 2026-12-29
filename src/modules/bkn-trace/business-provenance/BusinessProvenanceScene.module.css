@@ -417,7 +417,7 @@
   position: fixed;
   z-index: 15;
   top: calc(50% + 40px);
-  right: 32px;
+  right: calc(32px + var(--assistant-dock));
   left: auto;
   width: min(460px, calc(100vw - 56px));
   max-height: min(620px, calc(100vh - 132px));
@@ -515,7 +515,7 @@
   position: fixed;
   z-index: 16;
   top: calc(50% + 40px);
-  right: 32px;
+  right: calc(32px + var(--assistant-dock));
   width: min(440px, calc(100vw - 56px));
   max-height: min(620px, calc(100vh - 132px));
   overflow: auto;
@@ -642,7 +642,7 @@
   position: fixed;
   z-index: 20;
   top: 86px;
-  right: 0;
+  right: var(--assistant-dock);
   bottom: 0;
   left: 0;
   display: flex;
@@ -653,7 +653,7 @@
   position: relative;
   top: auto;
   right: auto;
-  width: min(660px, 100vw);
+  width: min(660px, 100%);
   height: 100%;
   max-height: none;
   transform: none;
@@ -894,7 +894,13 @@
 }
 @container (max-width:900px) {
   .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .filters > * {
+    grid-column: span 2;
+  }
+  .filters > :global(.ant-btn) {
+    grid-column: span 3;
   }
 }
 @container (max-width:480px) {
@@ -1087,7 +1093,9 @@
 }
 
 @container (max-width: 1080px) {
-  .listCard :global(.ant-table),
+  .listCard :global(.ant-table-container) {
+    overflow-x: auto;
+  }
   .listCard :global(table) {
     min-width: 900px;
   }

@@ -101,6 +101,7 @@ import {
 } from "@/shared/catalog/vega-tags";
 
 import styles from "./ViewEditorScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 const SOURCE_PAGE_SIZE = 30;
 const MAX_OUTPUT_NAME_LENGTH = 255;
@@ -373,6 +374,7 @@ export function ViewEditorScene({
       queryFormat: sqlMode ? queryFormat : undefined,
       sql,
     });
+  useAssistantPage({ context: { dirty: dirty } });
 
   useLayoutEffect(() => {
     activeDerivedPreviewKey.current = derivedPreviewKey;

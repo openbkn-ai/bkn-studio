@@ -7,7 +7,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { GRAPH_PALETTE, readGraphTokens } from "@/modules/knowledge-network/lib/graph-style";
+import {
+  GRAPH_PALETTE,
+  readGraphTokens,
+  typeColors,
+} from "@/modules/knowledge-network/lib/graph-style";
 import {
   HUB_RADIUS,
   NODE_RADIUS,
@@ -22,7 +26,6 @@ import {
   labelScale,
   relationNameAt,
   spreadParallelEdges,
-  typeColors,
 } from "./ontology-graph-data";
 
 const graph = {
@@ -201,6 +204,11 @@ describe("typeColors", () => {
       { id: "c", color: "" },
     ]);
     expect([...colors.values()]).toEqual(["#16a34a", GRAPH_PALETTE[0], GRAPH_PALETTE[1]]);
+  });
+
+  it("gives a type the same colour in whatever order a page lists the types", () => {
+    const types = [{ id: "customer" }, { id: "order" }, { id: "product", color: "#1677ff" }];
+    expect(typeColors([...types].reverse())).toEqual(typeColors(types));
   });
 });
 
@@ -397,7 +405,11 @@ describe("buildOntologyDecorations", () => {
         { id: "contains", name: "Contains", sourceId: "product", targetId: "order" },
       ],
     };
-    const labels = (selectedId: string | null, edgeLabelsVisible: boolean) =>
+    const labels = (
+      selectedId: string | null,
+      edgeLabelsVisible: boolean,
+      edgeLabelsWhereRoom = false,
+    ) =>
       buildOntologyDecorations({
         graph: twin,
         hubId: null,
@@ -405,11 +417,14 @@ describe("buildOntologyDecorations", () => {
         selectedId,
         indexedIds: new Set(),
         edgeLabelsVisible,
+        edgeLabelsWhereRoom,
         zoom: 1,
         defaultEdgeName: "relation",
       }).edges.map((edge) => edge.style?.labelText);
 
     expect(labels(null, true)).toEqual(["Places", "Contains"]);
+    expect(labels(null, false, true)).toEqual(["Places", ""]);
+    expect(labels("product", false, true)).toEqual(["", "Contains"]);
     expect(labels("order", false)).toEqual(["Places", ""]);
     expect(labels("product", false)).toEqual(["", "Contains"]);
   });

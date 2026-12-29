@@ -760,9 +760,8 @@
 }
 .fullScreen {
   position: fixed;
-  inset: 0;
+  inset: 0 var(--assistant-dock) 0 0;
   z-index: 10000;
-  width: 100vw;
   height: 100vh;
   overflow: auto;
   padding: 18px 24px 32px;

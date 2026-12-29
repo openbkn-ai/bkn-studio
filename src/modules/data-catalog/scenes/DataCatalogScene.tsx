@@ -45,6 +45,8 @@ import {
 } from "@/shared/catalog";
 
 import styles from "./DataCatalogScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { selectAction } from "@/shared/assistant/actions";
 
 const CATALOG_PAGE_SIZE = 100;
 
@@ -285,6 +287,14 @@ export function DataCatalogScene({ selection, suppressAutoSelect = false }: Data
       }
     }
   }, [catalogKeyword, loadCatalogs, refreshResourceTotal]);
+
+  useAssistantPage({
+    context: {
+      selection: selection?.type === "catalog" ? [{ type: "catalog", id: selection.id }] : [],
+    },
+    actions: [selectAction((id) => void navigate(`/data-catalog/catalog/${id}`))],
+  });
+  useAssistantRefresh([{ type: "catalog" }], loadAll);
 
   const handleCatalogSearch = useCallback(
     (searchKeyword = catalogSearchInput) => {

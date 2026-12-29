@@ -29,6 +29,8 @@ import {
 import type { ApiKey, IssuedApiKey } from "@/modules/api-keys/types/api-key";
 import { readApiKeyReturnTo, saveApiKeyHandoff } from "@/modules/api-keys/utils/api-key-handoff";
 
+import { useAssistantPage } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 import styles from "./ApiKeyListScene.module.css";
 
 /** `?tab=clients` opens the connected-clients tab, e.g. from the MCP connect guide. */
@@ -62,6 +64,7 @@ export function ApiKeyListScene({ embedded = false }: { embedded?: boolean } = {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
+  const [issueName, setIssueName] = useState<string>();
   const [secret, setSecret] = useState<IssuedApiKey | null>(null);
 
   const loadData = useCallback(async () => {
@@ -80,6 +83,23 @@ export function ApiKeyListScene({ embedded = false }: { embedded?: boolean } = {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useAssistantPage({
+    actions: [
+      switchTabAction(["keys", CONNECTED_CLIENTS_TAB], changeTab),
+      {
+        id: "open_issue_form",
+        description:
+          "Open the form that issues a new API key, with its name filled in. The user picks the expiry and issues the key; the secret is shown only to the user.",
+        params: { type: "object", properties: { name: { type: "string" } } },
+        run: ({ name }) => {
+          changeTab("keys");
+          setIssueName(name as string | undefined);
+          setIssueOpen(true);
+        },
+      },
+    ],
+  });
 
   const handleRevoke = (record: ApiKey) => {
     void modal.confirm({
@@ -224,7 +244,10 @@ export function ApiKeyListScene({ embedded = false }: { embedded?: boolean } = {
                   <AppButton
                     icon={<PlusOutlined />}
                     type="primary"
-                    onClick={() => setIssueOpen(true)}
+                    onClick={() => {
+                      setIssueName(undefined);
+                      setIssueOpen(true);
+                    }}
                   >
                     {t("apiKeys.issue")}
                   </AppButton>
@@ -279,6 +302,7 @@ export function ApiKeyListScene({ embedded = false }: { embedded?: boolean } = {
       />
 
       <IssueApiKeyModal
+        name={issueName}
         open={issueOpen}
         onCancel={() => setIssueOpen(false)}
         onIssued={(issued) => {

@@ -58,8 +58,8 @@ export function GraphStyleOverview({
   onRerun?: () => void;
 }) {
   const { t } = useTranslation();
-  const { style, setStyle, properties } = useGraphStyle();
-  const colors = typeColors(graph, style);
+  const { style, setStyle, networkColors, properties } = useGraphStyle();
+  const colors = typeColors(graph, style, networkColors);
 
   const nodeTypes = new Map<
     string,

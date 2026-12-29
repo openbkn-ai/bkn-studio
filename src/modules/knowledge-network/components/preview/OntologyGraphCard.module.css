@@ -21,6 +21,7 @@
 
 .graphHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -37,6 +38,7 @@
   color: var(--color-text-primary);
   font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .graphHeaderActions {

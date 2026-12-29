@@ -25,6 +25,53 @@ export const notificationZhCN = {
         },
       },
     },
+    "bkn-agent": {
+      subagent_group: {
+        finished: {
+          name: "子任务组已结束",
+          title: "子任务组已结束：完成 {{finished}} 个，失败 {{failed}} 个",
+          actions: { view_group: "查看结果" },
+        },
+      },
+      approval: {
+        pending: {
+          name: "待确认的操作",
+          title: "待你确认：{{title}}",
+          actions: { review: "去确认" },
+        },
+      },
+      ontology_optimization: {
+        finished: {
+          name: "本体优化完成",
+          title: "本体优化完成：{{network}}，{{changes}} 处修改",
+          actions: { view_result: "查看结果" },
+        },
+      },
+      schedule: {
+        finished: {
+          name: "定时任务运行结束",
+          title: "定时任务运行结束：{{title}}",
+          actions: { view_schedule: "查看任务" },
+        },
+        reminder: {
+          name: "提醒",
+          title: "提醒：{{text}}",
+          actions: { view_schedule: "查看提醒" },
+        },
+        paused: {
+          name: "定时任务已暂停",
+          title: "定时任务已暂停：{{title}}",
+          actions: { view_schedule: "查看任务" },
+        },
+      },
+      message: {
+        received: {
+          name: "收到消息",
+          title: "{{sender}} 给你发了一条消息",
+          actions: { view_message: "查看消息" },
+        },
+      },
+    },
     "bkn-safe": {
       permission_request: {
         created: {
@@ -89,11 +136,26 @@ export const notificationZhCN = {
     },
   },
   notificationSource: {
+    "bkn-agent": "智能助手",
     "vega-backend": "数据任务",
     "bkn-safe": "权限申请",
     "agent-retrieval": "智能体权限",
   },
   notificationCenter: {
+    settings: {
+      title: "通知设置",
+      external: "站外提醒",
+      sent: "只发送标题和链接，不发送通知内容。",
+      channels: { email: "邮件", feishu: "飞书" },
+      modes: { off: "关闭", todo: "只收待办", all: "全部" },
+      reasons: {
+        no_address: "你的账号没有邮箱地址",
+        no_mapping: "你的账号未关联飞书账号",
+        lookup_failed: "暂时无法读取你的联系方式",
+      },
+      loadFailed: "通知设置加载失败",
+      noChannels: "管理员还没有配置邮件或飞书。",
+    },
     title: "通知",
     bell: "通知",
     bellWithCount_one: "通知，{{count}} 条新消息",

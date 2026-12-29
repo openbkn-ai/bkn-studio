@@ -1,0 +1,301 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+/* What the assistant says. Selectors name the text twice: they stand above the shared Markdown
+   styles, whichever of the two is loaded first. */
+
+.text.text {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.text.text p {
+  margin-bottom: 10px;
+}
+
+.text.text strong {
+  font-weight: 650;
+}
+
+.text.text :is(h1, h2, h3, h4) {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.text.text :is(ul, ol) {
+  margin-bottom: 10px;
+}
+
+.text.text li {
+  margin: 3px 0;
+}
+
+.text.text li::marker {
+  color: var(--color-text-tertiary);
+}
+
+.text.text > pre {
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-fill-secondary);
+  padding: 12px 15px;
+}
+
+.text.text table {
+  display: table;
+  width: 100%;
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+
+.text.text :is(th, td) {
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 7px 10px 7px 0;
+  line-height: 1.45;
+  vertical-align: top;
+}
+
+.text.text :is(th, td)[data-whole] {
+  white-space: nowrap;
+}
+
+.text.text td[data-long] {
+  min-width: 6.5em;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+.text.text th {
+  background: none;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  padding-bottom: 5px;
+}
+
+.text.text table[data-figures] :is(th, td):last-child {
+  padding-right: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.text.text table[data-figures] td[aria-hidden] {
+  width: 29%;
+  padding-inline: 4px 12px;
+  vertical-align: middle;
+}
+
+.text.text table[data-figures] td[aria-hidden] i {
+  display: block;
+  min-width: 1px;
+  height: 7px;
+  border-radius: 0 3px 3px 0;
+  background: var(--bar);
+}
+
+.text.text a {
+  color: var(--color-link);
+}
+
+.text.text .thing {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-link) 28%, transparent);
+  line-height: 1.35;
+}
+
+.text.text .thing:hover {
+  border-bottom-color: var(--color-link);
+  text-decoration: none;
+}
+
+.text.text .way .thing {
+  display: inline-block;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  padding: 7px 14px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+}
+
+.text.text .way .thing:hover {
+  background: var(--color-bg-selected);
+}
+
+.number {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  margin: 0 1px 0 3px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-bg-selected);
+  color: var(--color-link);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  place-items: center;
+  vertical-align: 2px;
+}
+
+.number:hover {
+  background: var(--color-accent-primary);
+  color: var(--color-bg-surface);
+}
+
+.sources {
+  margin: 14px 0 8px;
+}
+
+.sources h5 {
+  margin: 0 0 5px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sources details {
+  margin-bottom: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.sources summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sources summary:hover {
+  background: var(--color-bg-hover);
+}
+
+.sources summary i {
+  color: var(--color-link);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.sources summary em {
+  overflow: hidden;
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sources blockquote {
+  margin: 0;
+  padding: 2px 14px 11px 29px;
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.choose {
+  margin-top: 4px;
+}
+
+.arriving {
+  height: 120px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  background: linear-gradient(
+    90deg,
+    var(--color-fill-secondary) 35%,
+    var(--color-fill-tertiary) 50%,
+    var(--color-fill-secondary) 65%
+  );
+  background-size: 200% 100%;
+  animation: sheen 2.2s linear infinite;
+}
+
+@keyframes sheen {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* A chart and its figures. */
+.chart {
+  margin: 6px 0 14px;
+}
+
+.chart figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.chart figcaption b {
+  font-weight: 600;
+}
+
+.chart figcaption button {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
+.chart figcaption button:hover {
+  background: var(--color-fill-secondary);
+  color: var(--color-text-primary);
+}
+
+.plot {
+  height: 190px;
+}
+
+.chart h6 {
+  margin: 8px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chart h6 + .plot {
+  height: 130px;
+}
+
+.text.text .chart :is(td, th:not(:first-child)) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* How things hang together. */
+.graph {
+  margin: 4px 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arriving {
+    animation: none;
+  }
+}

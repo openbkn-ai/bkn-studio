@@ -58,6 +58,11 @@ const OntologyG6Canvas = lazy(async () => ({
 type OntologyGraphViewProps = {
   graph: KnowledgeNetworkPreviewGraph;
   responsiveFit?: boolean;
+  /**
+   * In a small place: only the button that maximizes it, and all tools once it is. Relation names
+   * show where there is room for them.
+   */
+  compact?: boolean;
   layoutOverride?: OntologyLayout;
   edgeLabelsVisible?: boolean;
   onEdgeLabelsVisibleChange?: (visible: boolean) => void;
@@ -100,6 +105,7 @@ export function OntologyGraphView({
   graph,
   indexedIds,
   responsiveFit = false,
+  compact = false,
   layoutOverride,
   edgeLabelsVisible: edgeLabelsVisibleProp,
   onEdgeLabelsVisibleChange,
@@ -139,6 +145,7 @@ export function OntologyGraphView({
     },
     [maximizedProp, onMaximizedChange],
   );
+  const tools = !compact || maximized;
   const wrapRef = useRef<HTMLDivElement | null>(null);
   /** The colour behind the graph where it sits, kept when it is maximized over the window. */
   const [maximizedBackground, setMaximizedBackground] = useState<string | undefined>(undefined);
@@ -212,12 +219,14 @@ export function OntologyGraphView({
         pathPresentation,
         indexedIds,
         markColor: tokens.primary,
-        edgeLabelsVisible,
+        edgeLabelsVisible: edgeLabelsVisible && !compact,
+        edgeLabelsWhereRoom: edgeLabelsVisible && compact,
         nodeLabelsVisible: showNodeLabels,
         zoom,
         defaultEdgeName,
       }),
     [
+      compact,
       defaultEdgeName,
       edgeLabelsVisible,
       showNodeLabels,
@@ -243,68 +252,70 @@ export function OntologyGraphView({
       ref={wrapRef}
       style={maximized ? { background: maximizedBackground } : undefined}
     >
-      <div className={styles.toolbar}>
-        {maximized ? maximizedAction : null}
-        {!layoutOverride ? (
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              selectedKeys: [selectedMode],
-              items: [
-                {
-                  key: "force",
-                  label: t("knowledgeNetwork.previewLayoutForce"),
-                },
-                { key: "circle", label: t("knowledgeNetwork.previewLayoutCircle") },
-                ...(logicalGroupingAvailable
-                  ? [{ key: "group", label: t("knowledgeNetwork.previewLayoutGroup") }]
-                  : []),
-              ],
-              onClick: ({ key }) => setMode(key as OntologyLayoutMode),
+      {tools ? (
+        <div className={styles.toolbar}>
+          {maximized ? maximizedAction : null}
+          {!layoutOverride ? (
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                selectedKeys: [selectedMode],
+                items: [
+                  {
+                    key: "force",
+                    label: t("knowledgeNetwork.previewLayoutForce"),
+                  },
+                  { key: "circle", label: t("knowledgeNetwork.previewLayoutCircle") },
+                  ...(logicalGroupingAvailable
+                    ? [{ key: "group", label: t("knowledgeNetwork.previewLayoutGroup") }]
+                    : []),
+                ],
+                onClick: ({ key }) => setMode(key as OntologyLayoutMode),
+              }}
+            >
+              <button
+                type="button"
+                className={styles.arrange}
+                title={t("knowledgeNetwork.previewRearrange")}
+              >
+                <RetweetOutlined />
+                {selectedMode === "circle"
+                  ? t("knowledgeNetwork.previewLayoutCircle")
+                  : selectedMode === "group"
+                    ? t("knowledgeNetwork.previewLayoutGroup")
+                    : t("knowledgeNetwork.previewLayoutForce")}
+                <DownOutlined className={styles.arrangeCaret} />
+              </button>
+            </Dropdown>
+          ) : null}
+          <button
+            type="button"
+            className={`${styles.edgeToggle} ${showNodeLabels ? styles.edgeToggleOn : ""}`}
+            title={t(
+              showNodeLabels
+                ? "knowledgeNetwork.previewHideNodeLabels"
+                : "knowledgeNetwork.previewShowNodeLabels",
+            )}
+            aria-pressed={showNodeLabels}
+            onClick={() => setShowNodeLabels((value) => !value)}
+          >
+            <TagOutlined />
+          </button>
+          <button
+            type="button"
+            className={`${styles.edgeToggle} ${edgeLabelsVisible ? styles.edgeToggleOn : ""}`}
+            title={edgeLabelAction}
+            aria-label={edgeLabelAction}
+            aria-pressed={edgeLabelsVisible}
+            onClick={() => {
+              if (edgeLabelsVisibleProp === undefined) setShowEdgeLabels(!edgeLabelsVisible);
+              onEdgeLabelsVisibleChange?.(!edgeLabelsVisible);
             }}
           >
-            <button
-              type="button"
-              className={styles.arrange}
-              title={t("knowledgeNetwork.previewRearrange")}
-            >
-              <RetweetOutlined />
-              {selectedMode === "circle"
-                ? t("knowledgeNetwork.previewLayoutCircle")
-                : selectedMode === "group"
-                  ? t("knowledgeNetwork.previewLayoutGroup")
-                  : t("knowledgeNetwork.previewLayoutForce")}
-              <DownOutlined className={styles.arrangeCaret} />
-            </button>
-          </Dropdown>
-        ) : null}
-        <button
-          type="button"
-          className={`${styles.edgeToggle} ${showNodeLabels ? styles.edgeToggleOn : ""}`}
-          title={t(
-            showNodeLabels
-              ? "knowledgeNetwork.previewHideNodeLabels"
-              : "knowledgeNetwork.previewShowNodeLabels",
-          )}
-          aria-pressed={showNodeLabels}
-          onClick={() => setShowNodeLabels((value) => !value)}
-        >
-          <TagOutlined />
-        </button>
-        <button
-          type="button"
-          className={`${styles.edgeToggle} ${edgeLabelsVisible ? styles.edgeToggleOn : ""}`}
-          title={edgeLabelAction}
-          aria-label={edgeLabelAction}
-          aria-pressed={edgeLabelsVisible}
-          onClick={() => {
-            if (edgeLabelsVisibleProp === undefined) setShowEdgeLabels(!edgeLabelsVisible);
-            onEdgeLabelsVisibleChange?.(!edgeLabelsVisible);
-          }}
-        >
-          <LinkOutlined />
-        </button>
-      </div>
+            <LinkOutlined />
+          </button>
+        </div>
+      ) : null}
       <Suspense fallback={<div className={styles.graph} />}>
         <OntologyG6Canvas
           ariaLabel={t("knowledgeNetwork.previewCanvas")}
@@ -334,29 +345,35 @@ export function OntologyGraphView({
           totalNodes={graph.nodes.length}
         />
       </Suspense>
-      <span className={styles.zoomHint}>{t("knowledgeNetwork.previewZoomHint")}</span>
+      {tools ? (
+        <span className={styles.zoomHint}>{t("knowledgeNetwork.previewZoomHint")}</span>
+      ) : null}
       <div className={styles.zoomCtl}>
-        <button
-          type="button"
-          onClick={() => canvasRef.current?.zoomBy(1.25)}
-          title={t("knowledgeNetwork.previewZoomIn")}
-        >
-          <ZoomInOutlined />
-        </button>
-        <button
-          type="button"
-          onClick={() => canvasRef.current?.zoomBy(0.8)}
-          title={t("knowledgeNetwork.previewZoomOut")}
-        >
-          <ZoomOutOutlined />
-        </button>
-        <button
-          type="button"
-          onClick={() => canvasRef.current?.fit()}
-          title={t("knowledgeNetwork.previewFitView")}
-        >
-          <CompressOutlined />
-        </button>
+        {tools ? (
+          <>
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.zoomBy(1.25)}
+              title={t("knowledgeNetwork.previewZoomIn")}
+            >
+              <ZoomInOutlined />
+            </button>
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.zoomBy(0.8)}
+              title={t("knowledgeNetwork.previewZoomOut")}
+            >
+              <ZoomOutOutlined />
+            </button>
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.fit()}
+              title={t("knowledgeNetwork.previewFitView")}
+            >
+              <CompressOutlined />
+            </button>
+          </>
+        ) : null}
         {!hideMaximize ? (
           <button
             type="button"

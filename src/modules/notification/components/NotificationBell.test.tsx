@@ -28,6 +28,8 @@ const api = vi.hoisted(() => {
     restoreNotifications: vi.fn(),
     purgeNotifications: vi.fn(),
     emptyNotificationTrash: vi.fn(),
+    getNotificationChannels: vi.fn(),
+    setNotificationChannel: vi.fn(),
   };
 });
 
@@ -114,9 +116,9 @@ function Where() {
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
-function renderBell(todoCount: number | null, onOpenTodo?: () => void) {
+function renderBell(todoCount: number | null, onOpenTodo?: () => void, path = "/home") {
   return render(
-    <MemoryRouter initialEntries={["/home"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
           element={
@@ -372,5 +374,62 @@ describe("NotificationBell", () => {
     fireEvent.click(await screen.findByRole("button", { name: "External" }));
     await waitFor(() => expect(api.markNotificationsRead).toHaveBeenCalledWith(["9"]));
     expect(screen.getByTestId("location").textContent).toBe("/home");
+  });
+
+  it("sets external reminders, and says why a channel is unavailable", async () => {
+    const email = { channel: "email", mode: "off", available: true, reason: null };
+    const feishu = { channel: "feishu", mode: "off", available: false, reason: "no_mapping" };
+    api.listNotifications.mockResolvedValue(page([]));
+    api.getNotificationChannels.mockResolvedValue([email, feishu]);
+    api.setNotificationChannel.mockResolvedValue([
+      { ...email, mode: "todo" },
+      { ...feishu, available: true, reason: null },
+    ]);
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    fireEvent.click(await screen.findByRole("button", { name: "通知设置" }));
+
+    expect(await screen.findByText("你的账号未关联飞书账号")).toBeTruthy();
+    const [emailTodo, feishuTodo] = screen.getAllByRole("radio", { name: "只收待办" });
+    expect((feishuTodo as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(emailTodo);
+    await waitFor(() => expect(api.setNotificationChannel).toHaveBeenCalledWith("email", "todo"));
+    // The answer of PUT is the list shown from then on.
+    await waitFor(() => expect(screen.queryByText("你的账号未关联飞书账号")).toBeNull());
+  });
+
+  it("still turns off a channel that is unavailable at the moment", async () => {
+    const email = { channel: "email", mode: "all", available: false, reason: "lookup_failed" };
+    api.listNotifications.mockResolvedValue(page([]));
+    api.getNotificationChannels.mockResolvedValue([email]);
+    api.setNotificationChannel.mockResolvedValue([{ ...email, mode: "off" }]);
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    fireEvent.click(await screen.findByRole("button", { name: "通知设置" }));
+
+    expect(await screen.findByText("暂时无法读取你的联系方式")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "只收待办" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "关闭" }));
+    await waitFor(() => expect(api.setNotificationChannel).toHaveBeenCalledWith("email", "off"));
+  });
+
+  it("leaves out a channel the platform has not set up", async () => {
+    api.listNotifications.mockResolvedValue(page([]));
+    api.getNotificationChannels.mockResolvedValue([
+      { channel: "email", mode: "off", available: true, reason: null },
+      { channel: "feishu", mode: "off", available: false, reason: "not_configured" },
+    ]);
+    renderBell(0);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条新消息" }));
+    fireEvent.click(await screen.findByRole("button", { name: "通知设置" }));
+
+    expect(await screen.findByText("邮件")).toBeTruthy();
+    expect(screen.queryByText("飞书")).toBeNull();
+  });
+
+  it("opens by itself on the link of the daily digest", async () => {
+    renderBell(0, undefined, "/account/profile?notifications=open&tab=a");
+    expect(await screen.findByText("Something new happened")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/account/profile?tab=a");
   });
 });

@@ -10,6 +10,7 @@ import { type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ThemeContext } from "@/app/theme/theme-context";
+import { CHART_COLORS } from "@/shared/charts/chart-style";
 
 import { ChartLine } from "./ChartLine";
 
@@ -37,19 +38,29 @@ describe("ChartLine", () => {
     const view = render(withTheme("light", <ChartLine option={firstOption} />));
 
     expect(init).toHaveBeenCalledTimes(1);
-    expect(chart.setOption).toHaveBeenCalledWith(firstOption, true);
+    expect(chart.setOption).toHaveBeenCalledWith(
+      { ...firstOption, color: CHART_COLORS.light },
+      true,
+    );
     expect(chart.on).toHaveBeenCalledWith("click", expect.any(Function));
 
     view.rerender(withTheme("light", <ChartLine option={secondOption} />));
 
     expect(init).toHaveBeenCalledTimes(1);
-    expect(chart.setOption).toHaveBeenLastCalledWith(secondOption, true);
+    expect(chart.setOption).toHaveBeenLastCalledWith(
+      { ...secondOption, color: CHART_COLORS.light },
+      true,
+    );
 
     view.rerender(withTheme("dark", <ChartLine option={secondOption} />));
 
     expect(chart.dispose).toHaveBeenCalledTimes(1);
     expect(init).toHaveBeenCalledTimes(2);
     expect(init).toHaveBeenLastCalledWith(expect.any(HTMLDivElement), "dark");
+    expect(chart.setOption).toHaveBeenLastCalledWith(
+      { ...secondOption, color: CHART_COLORS.dark },
+      true,
+    );
   });
 
   it("forwards chart clicks to the latest callback without recreating the chart", () => {

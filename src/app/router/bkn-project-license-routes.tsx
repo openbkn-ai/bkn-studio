@@ -24,7 +24,10 @@ export function bknProjectLicenseRoutes(): RouteObject[] {
     : [
         {
           path: "bkn-project/*",
-          handle: { console: { menuKey: "bkn-project", titleKey: "shell.items.bknProject" } },
+          handle: {
+            assistant: { pageId: "bkn-project" },
+            console: { menuKey: "bkn-project", titleKey: "shell.items.bknProject" },
+          },
           element: (
             <RequireEdition capability={CAPABILITIES.BKN_PROJECT} minEdition="professional">
               <ProjectListPreview />
