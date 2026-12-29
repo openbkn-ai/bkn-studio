@@ -47,13 +47,12 @@ export const recentName = (at: number) =>
 
 /** How long something took: seconds up to a minute, minutes and seconds above. */
 export function duration(ms: number) {
-  const seconds = ms / 1000;
+  // Rounded first: 119.6 seconds is two minutes, not one minute and sixty seconds.
+  const seconds = ms < 10_000 ? Number((ms / 1000).toFixed(1)) : Math.round(ms / 1000);
   return seconds < 60
-    ? i18n.t("globalAssistant.when.seconds", {
-        count: Number(seconds.toFixed(seconds < 10 ? 1 : 0)),
-      })
+    ? i18n.t("globalAssistant.when.seconds", { count: seconds })
     : i18n.t("globalAssistant.when.minutes", {
         minutes: Math.floor(seconds / 60),
-        seconds: Math.round(seconds % 60),
+        seconds: seconds % 60,
       });
 }

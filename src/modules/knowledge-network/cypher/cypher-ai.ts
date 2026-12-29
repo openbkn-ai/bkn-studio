@@ -11,6 +11,8 @@ import {
   getExecution,
   newClientRequestId,
   startExecution,
+  terminalError,
+  type UpstreamError,
 } from "@/modules/knowledge-network/services/bkn-agent-execution.service";
 import { knVersionAgentContext } from "@/modules/knowledge-network/services/shared/kn-version-context";
 
@@ -87,9 +89,14 @@ function rejectionMessage(error: unknown, texts: CypherAgentTexts): string {
   return texts.network;
 }
 
-function terminalMessage(code: string | undefined, texts: CypherAgentTexts): string {
+function terminalMessage(
+  { code, upstream }: { code?: string; upstream?: UpstreamError },
+  texts: CypherAgentTexts,
+): string {
   if (code === "BknAgent.Chat.Timeout") return texts.timeout;
   if (code === "BknAgent.Execution.Forbidden") return texts.forbidden;
+  // Trying again does not help against a model that is gone or refuses: say what it said.
+  if (code?.startsWith("BknAgent.Model.")) return terminalError(code, { upstream }).message;
   return code ? `${texts.failed} (${code})` : texts.failed;
 }
 
@@ -151,11 +158,10 @@ async function runCypherAgent(
       runId: run.id,
     }).catch(() => null);
     if (record?.status === "succeeded") run.answer = record.result?.answer ?? "";
-    else if (record)
-      throw new CypherAgentError(terminalMessage(record.error?.code ?? undefined, texts));
+    else if (record) throw new CypherAgentError(terminalMessage(record.error ?? {}, texts));
   }
   if (terminal && terminal.status !== "succeeded")
-    throw new CypherAgentError(terminalMessage(terminal.code, texts));
+    throw new CypherAgentError(terminalMessage(terminal, texts));
   if (run.answer === null) throw new CypherAgentError(texts.network);
   return { answer: run.answer, threadId: run.threadId };
 }

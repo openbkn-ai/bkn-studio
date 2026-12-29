@@ -173,6 +173,18 @@ describe("generateCypher", () => {
     );
   });
 
+  it("says why the model refused", async () => {
+    stream([
+      {
+        type: "terminal",
+        status: "failed",
+        code: "BknAgent.Model.Rejected",
+        upstream: { code: "NameNotExist", message: "指定的模型名称或模型 ID 不存在。" },
+      },
+    ]);
+    await expect(generateCypher(params, texts)).rejects.toThrow(/模型配置.*指定的模型名称/);
+  });
+
   it("reads the committed result when the stream drops before its terminal", async () => {
     stream([{ type: "meta", runId: "run-3", threadId: "thread-3" }]);
     vi.mocked(getExecution).mockResolvedValue({
