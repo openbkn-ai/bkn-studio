@@ -40,5 +40,7 @@ describe("times of the panel", () => {
     expect(duration(640)).toBe("0.6 秒");
     expect(duration(12_400)).toBe("12 秒");
     expect(duration(273_000)).toBe("4 分 33 秒");
+    expect(duration(59_700)).toBe("1 分 0 秒");
+    expect(duration(119_600)).toBe("2 分 0 秒");
   });
 });
