@@ -126,6 +126,8 @@ export function ObjectAuthorizationCreateScene() {
       : undefined;
   const supportedDeepLinkedObject = supportedDeepLinkedType ? deepLinkedObject : undefined;
   const [objectValue, setObjectValue] = useState<string | undefined>(supportedDeepLinkedObject);
+  // The link may only be supported a moment later, once the edition is known: no edit of the user.
+  const [openedWith] = useState(objectValue);
   const [selectedObjectMeta, setSelectedObjectMeta] = useState<AuthorizableObject | null>(null);
   const [objectType, setObjectType] = useState<string | undefined>(supportedDeepLinkedType);
   const [granteeIds, setGranteeIds] = useState<string[]>([]);
@@ -141,7 +143,7 @@ export function ObjectAuthorizationCreateScene() {
   const selectedObjectValueRef = useRef(objectValue);
   selectedObjectValueRef.current = objectValue;
   useAssistantPage({
-    context: { dirty: granteeIds.length > 0 || objectValue !== supportedDeepLinkedObject },
+    context: { dirty: granteeIds.length > 0 || objectValue !== openedWith },
   });
 
   const selectedObject = useMemo(() => {
