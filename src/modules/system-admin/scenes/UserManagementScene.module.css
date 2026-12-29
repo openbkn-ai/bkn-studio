@@ -6,6 +6,7 @@
  */
 
 .pageSurface {
+  container: user-page / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -276,5 +277,30 @@
   .userPanelFilters {
     width: 100%;
     justify-content: flex-start;
+  }
+}
+
+/* Beside an open panel: a narrower tree, and the search on a line of its own. */
+@container user-page (max-width: 860px) {
+  .explorer {
+    grid-template-columns: min(var(--dept-panel-width, 280px), 220px) 8px minmax(0, 1fr);
+  }
+
+  .userPanel .userPanelToolbar,
+  .userPanel .userPanelFilters {
+    flex-wrap: wrap;
+  }
+
+  .userPanel .userPanelFilters {
+    flex-basis: 100%;
+  }
+
+  .userPanel .userPanelFilters :global(.ant-input-search) {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .userPanel .userPanelFilters :global(.ant-select) {
+    flex: 1 1 0;
   }
 }

@@ -33,6 +33,8 @@ import {
   presentLogActor,
   presentLogTarget,
 } from "@/modules/bkn-trace/components/log-presentation";
+import { useAssistantPage } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 import styles from "@/modules/bkn-trace/scenes/ObservabilityWorkspace.module.css";
 import {
   isAuditConsumerNotConfigured,
@@ -254,13 +256,17 @@ export function ObservabilityLogsScene({ mode = "logs" }: ObservabilityLogsScene
     [runtimeConfig.currentUser, t],
   );
 
-  const submit = useCallback(() => {
-    if (!profile) return;
-    appliedFilters.current = filters;
-    pageCursors.current = {};
-    syncFiltersToUrl(filters, userTargetScope(associatedScope, filters, profile, mode));
-    void load(profile, filters, 1, pagination.pageSize);
-  }, [associatedScope, filters, load, mode, pagination.pageSize, profile]);
+  const apply = useCallback(
+    (next: Filters) => {
+      if (!profile) return;
+      appliedFilters.current = next;
+      pageCursors.current = {};
+      syncFiltersToUrl(next, userTargetScope(associatedScope, next, profile, mode));
+      void load(profile, next, 1, pagination.pageSize);
+    },
+    [associatedScope, load, mode, pagination.pageSize, profile],
+  );
+  const submit = useCallback(() => apply(filters), [apply, filters]);
 
   const reset = useCallback(() => {
     if (!profile) return;
@@ -286,6 +292,21 @@ export function ObservabilityLogsScene({ mode = "logs" }: ObservabilityLogsScene
     },
     [load, pagination.pageSize, profile, result?.count.accuracy],
   );
+
+  useAssistantPage({
+    actions: [
+      {
+        ...filterByNameAction((name) => {
+          const next = { ...filters, actorId: name };
+          setFilters(next);
+          apply(next);
+        }),
+        description:
+          "Filter the records by the name of who acted. An empty name clears that filter.",
+      },
+      openDetailAction(setSelectedEventId),
+    ],
+  });
 
   if (loading && !profile) return <Spin />;
   if (profile && !canSearchLogs(profile, associatedScope)) {

@@ -55,6 +55,7 @@ import {
   type OverviewNetwork,
 } from "./overview.service";
 import { compactCount, compactTotal } from "./compact-count";
+import { typeColors } from "@/modules/knowledge-network/lib/graph-style";
 import { OverviewNodeDrawer } from "./OverviewNodeDrawer";
 
 // One engine per browser, so each is its own chunk: cosmos.gl and luma.gl alone are ~600 KB.
@@ -65,21 +66,6 @@ const OverviewCanvas = lazy(async () => ({
 }));
 
 const UNKNOWN_COLOR = "#8c8c8c";
-/** Colours for object types whose definition sets none, handed out in network order. */
-const OBJECT_TYPE_PALETTE = [
-  "#2e68ff",
-  "#7c4dff",
-  "#00b8a3",
-  "#f5a623",
-  "#eb5757",
-  "#11a0d8",
-  "#9b51e0",
-  "#2bb673",
-  "#d4380d",
-  "#08979c",
-  "#c41d7f",
-  "#7cb305",
-];
 /** How often a load in progress redraws what has arrived. */
 const PARTIAL_DRAW_MS = 400;
 const SEARCH_OPTIONS = 20;
@@ -264,22 +250,11 @@ export function GraphOverviewScene() {
 
   /* ------------------------------ colours ------------------------------ */
 
-  // The colour an object type's definition sets, as the ontology graph draws it; a type without
-  // one takes a palette slot by its place in the network.
-  const colorByOt = useMemo(() => {
-    const out: Record<string, string> = {};
-    let slot = 0;
-    for (const item of objectTypes) {
-      const defined = metas[item.id]?.color;
-      if (defined) out[item.id] = defined;
-      else {
-        out[item.id] = OBJECT_TYPE_PALETTE[slot % OBJECT_TYPE_PALETTE.length];
-        slot += 1;
-      }
-    }
-    return out;
-  }, [metas, objectTypes]);
-  const colorOf = useCallback((otId: string) => colorByOt[otId] ?? UNKNOWN_COLOR, [colorByOt]);
+  const colors = useMemo(
+    () => typeColors(objectTypes.map(({ id }) => ({ id, color: metas[id]?.color }))),
+    [metas, objectTypes],
+  );
+  const colorOf = useCallback((otId: string) => colors.get(otId) ?? UNKNOWN_COLOR, [colors]);
 
   /* ------------------------------ loading ------------------------------ */
 

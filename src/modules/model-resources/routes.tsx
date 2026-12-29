@@ -39,6 +39,7 @@ export const modelResourcesRoutes: RouteObject[] = [
   {
     path: "model-resources/models",
     handle: {
+      assistant: { pageId: "model-resources.models", query: ["tab"] },
       console: {
         descriptionKey: "modelResources.models.description",
         menuKey: "model-resource-management",
@@ -53,6 +54,7 @@ export const modelResourcesRoutes: RouteObject[] = [
   {
     path: "model-resources/quotas",
     handle: {
+      assistant: { pageId: "model-resources.quotas" },
       console: {
         descriptionKey: "modelResources.quotas.description",
         menuKey: "quota-management",
@@ -72,6 +74,7 @@ export const modelResourcesRoutes: RouteObject[] = [
   {
     path: "model-resources/statistics",
     handle: {
+      assistant: { pageId: "model-resources.statistics" },
       console: {
         descriptionKey: "modelResources.statistics.description",
         menuKey: "model-statistics",

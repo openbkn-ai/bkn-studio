@@ -5,6 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { GRAPH_PALETTE } from "@/modules/knowledge-network/lib/graph-style";
+
 /**
  * How the result graph draws each type, set from the graph's overview like Neo4j Browser's
  * styling: per object type a color, a size and the property shown as the node's caption; per
@@ -39,18 +41,7 @@ export const EMPTY_GRAPH_STYLE: GraphStyle = { nodes: {}, edges: {} };
 export const NODE_SIZE_SCALE: Record<NodeSize, number> = { s: 0.7, m: 1, l: 1.45 };
 
 /** Colors offered for a type; readable on both themes. */
-export const STYLE_COLORS = [
-  "#5470c6",
-  "#91cc75",
-  "#fac858",
-  "#ee6666",
-  "#73c0de",
-  "#3ba272",
-  "#fc8452",
-  "#9a60b4",
-  "#ea7ccc",
-  "#8c8c8c",
-];
+export const STYLE_COLORS = [...GRAPH_PALETTE, "#8c8c8c"];
 
 function storageKey(knId: string): string {
   return `bkn-studio.cypher-graph-style.${knId}`;

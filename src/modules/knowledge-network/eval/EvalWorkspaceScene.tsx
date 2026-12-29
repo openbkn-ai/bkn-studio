@@ -81,6 +81,7 @@ import { EvalTemplatePanel } from "./EvalTemplatePanel";
 import { isLegacyDescriptionRule } from "./eval-template-rules";
 import { EvalAssistantDrawer } from "./EvalTemplateGenerationDrawer";
 import { EvalAssistantResizeHandle } from "./EvalAssistantResizeHandle";
+import { useAssistantPanel, useAssistantRefresh } from "@/shared/assistant";
 import { EvalOverviewExecutionSummary } from "./EvalOverviewExecutionSummary";
 import { EvalOverviewPending } from "./EvalOverviewPending";
 import { EvalOverviewProgressError } from "./eval-overview-progress";
@@ -483,7 +484,10 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
   const [caseEditorOpen, setCaseEditorOpen] = useState(false);
   const [caseInitialResource, setCaseInitialResource] = useState<EvalCaseResource>();
   const [ruleApplication, setRuleApplication] = useState<RuleApplicationSeed>();
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  // With the platform's assistant panel the page has none of its own to open.
+  const panel = useAssistantPanel();
+  const [assistantRequested, setAssistantOpen] = useState(false);
+  const assistantOpen = !panel && assistantRequested;
   // Hidden, the AI assistant stays mounted and keeps its conversation.
   const assistantKept = useOpenedOnce(assistantOpen);
   const [repairRequest, setRepairRequest] = useState<EvalRepairRequest>();
@@ -967,6 +971,15 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
     setRunListRevision((value) => value + 1);
     setRecentRunsRevision((value) => value + 1);
   }, []);
+
+  useAssistantRefresh([{ type: "eval_run", knId: networkId }], () => {
+    refreshRuns();
+    setOverviewRevision((value) => value + 1);
+  });
+  useAssistantRefresh([{ type: "eval_case", knId: networkId }], () => {
+    setCaseListRevision((value) => value + 1);
+    setOverviewRevision((value) => value + 1);
+  });
 
   const currentRunFilters: RunListFilters = {
     search: runSearch,
@@ -1821,13 +1834,15 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
           activeKey={workspaceTab}
           onChange={(key) => onTabChange(key as EvalTab)}
           tabBarExtraContent={
-            <Button
-              icon={<RobotOutlined aria-hidden />}
-              onClick={() => setAssistantOpen((value) => !value)}
-              aria-pressed={assistantOpen}
-            >
-              {t("knowledgeNetwork.eval.runPage.assistant")}
-            </Button>
+            panel ? null : (
+              <Button
+                icon={<RobotOutlined aria-hidden />}
+                onClick={() => setAssistantOpen((value) => !value)}
+                aria-pressed={assistantOpen}
+              >
+                {t("knowledgeNetwork.eval.runPage.assistant")}
+              </Button>
+            )
           }
           items={[
             {
@@ -3358,7 +3373,7 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
         />
       )}
       {assistantOpen && <EvalAssistantResizeHandle containerRef={workspaceRef} />}
-      {assistantKept ? (
+      {assistantKept || panel ? (
         <EvalAssistantDrawer
           repairRequest={repairRequest}
           onClearRepair={() => setRepairRequest(undefined)}
@@ -3373,6 +3388,8 @@ export function EvalWorkspaceScene({ networkId, activeTab, onTabChange }: Props)
           canManageCases={canManageCases}
           onApplyRules={(seed) => {
             setAssistantOpen(false);
+            // The apply drawer needs the rules, which the case library loads.
+            if (panel && !caseLibraryActive) openCaseLibrary();
             setRuleApplication(seed);
           }}
           networkId={networkId}

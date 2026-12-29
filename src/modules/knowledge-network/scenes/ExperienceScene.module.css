@@ -2589,7 +2589,7 @@
 }
 
 @media (max-width: 1360px) {
-  .main {
+  .main:not(.mainMcpVerifyStack, .mainMcpConnectStack) {
     grid-template-columns: 264px minmax(500px, 1fr) minmax(360px, 0.72fr);
   }
 

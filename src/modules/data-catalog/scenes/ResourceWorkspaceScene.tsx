@@ -39,6 +39,7 @@ import {
 import { ResourceIndexPanel } from "@/modules/data-catalog/components/ResourceIndexPanel";
 import { ResourcePreviewPanel } from "@/modules/data-catalog/components/ResourcePreviewPanel";
 import { ResourceSemanticUnderstandingPanel } from "@/modules/data-catalog/components/ResourceSemanticUnderstandingPanel";
+import { TableDescriptionsAgent } from "@/modules/data-catalog/components/TableDescriptionsAgent";
 import { ResourceStatusMessage } from "@/modules/data-catalog/components/ResourceStatusMessage";
 import { ObjectAuthorizeDrawer } from "@/modules/system-admin/components/ObjectAuthorizeDrawer";
 import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/components/shared/ResourcePermissionRequestAction";
@@ -65,6 +66,8 @@ import { getCatalog, hasCatalogOperation } from "@/shared/catalog";
 import type { CatalogRecord } from "@/shared/catalog";
 
 import styles from "./ResourceWorkspaceScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 export type ResourceWorkspaceTab = "detail" | "index" | "preview" | "semantic-understanding";
 
@@ -500,6 +503,25 @@ export function ResourceWorkspaceScene({
     onTabChange(nextTab);
   };
 
+  useAssistantPage({
+    context: {
+      title: resource?.name,
+      selection: [{ type: "resource", id: resourceId }],
+      dirty: detailEditing,
+    },
+    actions: [
+      switchTabAction(["detail", "index", "preview", "semantic-understanding"], handleTabChange),
+    ],
+  });
+  useAssistantRefresh(
+    [{ type: "resource", id: resourceId }],
+    async () => void (await refreshResource()),
+    {
+      dirty: detailEditing,
+    },
+  );
+  useAssistantRefresh([{ type: "build_task" }, { type: "schedule" }], refreshIndexContext);
+
   if (loading) {
     return (
       <section className={styles.contentSurface}>
@@ -874,6 +896,12 @@ export function ResourceWorkspaceScene({
           onChange={handleTabChange}
         />
       </section>
+      <TableDescriptionsAgent
+        catalog={catalog}
+        key={resource.id}
+        onApplied={() => void refreshResource()}
+        resource={resource}
+      />
       <ObjectAuthorizeDrawer
         objId={resource.id}
         objName={resource.name}

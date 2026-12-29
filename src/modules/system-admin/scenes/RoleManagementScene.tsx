@@ -71,6 +71,8 @@ import {
   roleSearchText,
 } from "@/modules/system-admin/utils/role-catalog";
 
+import { useAssistantPage } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 import styles from "./admin.module.css";
 
 function resolveMemberSummary(role: AdminRole, deptIdSet: Set<string>) {
@@ -266,6 +268,20 @@ export function RoleManagementScene() {
   const resetRolePage = () => {
     setPagination(1, pageState.pageSize);
   };
+
+  useAssistantPage({
+    actions: [
+      filterByNameAction((name) => {
+        setKeyword(name);
+        resetRolePage();
+      }),
+      openDetailAction((id) => {
+        const role = roles.find((item) => item.id === id);
+        if (!role) throw new Error("No such role in the list.");
+        setDetailRole(role);
+      }),
+    ],
+  });
 
   const handleDeleteRole = useCallback(
     (role: AdminRole) => {

@@ -59,6 +59,7 @@ import type {
 import { hasCatalogOperation } from "@/shared/catalog";
 
 import styles from "./DataConnectFormScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 export function DataConnectFormScene({
   mode,
@@ -82,6 +83,7 @@ export function DataConnectFormScene({
   const [selectedConnectorType, setSelectedConnectorType] = useState<string>();
   const [currentStep, setCurrentStep] = useState(mode === "edit" ? 1 : 0);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  useAssistantPage({ context: { dirty: hasUnsavedChanges } });
   const [hasConnectorConfigChanges, setHasConnectorConfigChanges] = useState(false);
   const [apiEditorValid, setApiEditorValid] = useState(true);
   const [apiTestOpen, setApiTestOpen] = useState(false);

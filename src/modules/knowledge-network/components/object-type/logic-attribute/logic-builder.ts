@@ -1210,3 +1210,8 @@ export function logicAgentMessage(texts: LogicAgentTexts, statement?: string): s
   if (statement?.trim()) lines.push(`${texts.current}\n\`\`\`cypher\n${statement.trim()}\n\`\`\``);
   return lines.join("\n");
 }
+
+/** Keeps what the user typed from being read as a LIKE pattern. */
+export function likeLiteral(text: string) {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}

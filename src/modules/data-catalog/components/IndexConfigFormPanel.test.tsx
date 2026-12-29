@@ -58,6 +58,7 @@ vi.mock("@/modules/data-catalog/utils/embedding-model-options", async (importOri
   loadEmbeddingModelOptions: loadEmbeddingModelOptionsMock,
 }));
 
+import { getAssistantPage } from "@/shared/assistant/registry";
 import { dataCatalogZhCN } from "@/modules/data-catalog/locales/zh-CN";
 import { dataCatalogEnUS } from "@/modules/data-catalog/locales/en-US";
 
@@ -132,7 +133,9 @@ describe("IndexConfigFormPanel", () => {
       name: "dataCatalog.build.defaultEmbeddingModel",
     });
     const save = screen.getByRole("button", { name: "dataCatalog.build.saveIndexConfig" });
+    expect(getAssistantPage().dirty).toBe(false);
     fireEvent.change(limit, { target: { value: "512" } });
+    expect(getAssistantPage().dirty).toBe(true);
     fireEvent.click(save);
     expect(updateCatalogResourceMock).toHaveBeenCalledOnce();
     expect(limit).toBeDisabled();

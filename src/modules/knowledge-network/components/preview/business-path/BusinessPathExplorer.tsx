@@ -25,7 +25,8 @@ import {
 } from "../../../utils/business-path-layout";
 import type { BusinessPath, PathQuery } from "../../../utils/business-path-search";
 import { OntologyGraphView } from "../OntologyGraphView";
-import { spreadParallelEdges, typeColors } from "../ontology-graph-data";
+import { typeColors } from "@/modules/knowledge-network/lib/graph-style";
+import { spreadParallelEdges } from "../ontology-graph-data";
 import { BusinessPathList, type PathDetailTarget } from "./BusinessPathList";
 import { BusinessPathDetail } from "./BusinessPathDetail";
 import { useBusinessPathExplorer } from "./useBusinessPathExplorer";

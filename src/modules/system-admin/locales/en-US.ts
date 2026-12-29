@@ -1473,7 +1473,32 @@ export const systemAdminEnUS = {
       updateTime: "Updated",
       promptVersion: "Prompt v{{version}}",
       configVersion: "Agent v{{version}}",
+      quota: {
+        title: "Usage and quotas",
+        hint: "Counted in tokens, from midnight to midnight. Conversations, background tasks, schedules and page assistants all count. Once it is used up, no more questions can be asked that day; what already runs is not stopped. Only usage is shown here, never what anybody asked.",
+        everybody: "Each user, per day, at most",
+        everybodyTitle: "Daily quota of each user",
+        tokens_one: "{{tokens}} token",
+        tokens_other: "{{tokens}} tokens",
+        unit: "tokens",
+        none: "No limit",
+        atMost: "At most, per day",
+        follow: "Same as everybody",
+        deployed: "Back to the deployment's setting ({{limit}})",
+        add: "Set a quota for one user",
+        change: "Change",
+        changeOf: "Change the quota of {{name}}",
+        user: "User",
+        today: "Today",
+        month: "Last 30 days",
+        limit: "Daily quota",
+        usedUp: "Used up",
+        saved: "Saved, holds from the next message on",
+        empty: "Nobody used it in the last 30 days",
+      },
       legacyBuiltinNames: {
+        ontology_optimizer: "OntologyOptimizer",
+        workshop_app_builder: "WorkshopAppBuilder",
         business_provenance_claim_attribution: "Business Provenance Claim Attribution Agent",
         business_provenance_optimizer: "Knowledge Network Optimizer Agent",
         "bkn-project-requirements": "BKNProjectRequirements",
@@ -1485,6 +1510,10 @@ export const systemAdminEnUS = {
         "bkn-project-draft-naming": "BKNProjectDraftNaming",
       },
       builtinNames: {
+        global_assistant: "Global Assistant",
+        assistant_worker: "Assistant Sub-Agent",
+        ontology_optimizer: "Ontology Optimization",
+        workshop_app_builder: "Workshop App Builder",
         "bkn-project-document-extraction": "Project - Document Extraction",
         "bkn-project-concept-extraction": "Project - Concept Extraction",
         graph_explorer: "Graph Explorer",
@@ -1502,6 +1531,14 @@ export const systemAdminEnUS = {
         "bkn-project-draft-naming": "Project - Draft Naming",
       },
       builtinDescriptions: {
+        global_assistant:
+          "The assistant on every page: looks up data, follows tasks, takes users to pages, sends out sub-agents, and keeps reminders and schedules. It sees and does only what the user may, and the user confirms changes.",
+        assistant_worker:
+          "Does the background work the global assistant sends out: looks into one thing, read-only, and hands the conclusion back to the conversation.",
+        ontology_optimizer:
+          "Looks in the background for what could be better in a knowledge network and writes it up as a draft to review; never changes the network itself.",
+        workshop_app_builder:
+          "The Agent mode of the Workshop builder: looks up the knowledge network and its data, and creates or changes an app step by step, with every edit checked; changes stay in the draft until the user publishes.",
         "resource-semantic-understanding":
           "Reads data tables and their fields and infers business names and descriptions, used to draft the ontology and extract concepts; the original identifiers of tables and fields stay unchanged.",
         "bkn-project-draft-naming":

@@ -59,6 +59,10 @@ import {
 } from "@/modules/knowledge-network/components/object-type/ObjectTypePropertyTable";
 import { useObjectTypePropertyTableState } from "@/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState";
 import { ObjectTypeDetailLogicPropertyTrialPanel } from "@/modules/knowledge-network/components/object-type/detail/ObjectTypeDetailLogicPropertyTrialPanel";
+import {
+  isNumericPropertyType,
+  likeLiteral,
+} from "@/modules/knowledge-network/components/object-type/logic-attribute/logic-builder";
 import { buildSampleRowKey } from "@/modules/knowledge-network/lib/object-type-instance-identity";
 import {
   clearKnowledgeNetworkGraphSelectionFromPath,
@@ -73,6 +77,8 @@ import {
   getObjectTypeSampleData,
   listKnowledgeNetworkRelationTypePage,
   listKnowledgeNetworkValueTypes,
+  normalizeSampleRows,
+  queryObjectTypeInstances,
 } from "@/modules/knowledge-network/services/knowledge-network.service";
 import type {
   KnowledgeNetworkRelationTypeRecord,
@@ -86,6 +92,8 @@ import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/
 import { useObjectTypeDetailDynamicModel } from "@/modules/knowledge-network/hooks/useObjectTypeExtension";
 
 import styles from "./ObjectTypeDetailScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 function normalizedSearchText(value: unknown) {
   if (typeof value === "string") {
@@ -107,6 +115,36 @@ function getLogicTypeLabel(type: ObjectTypeLogicProperty["type"], t: (key: strin
 
 type ObjectTypeDetailTabKey = "overview" | "properties" | "data" | "related";
 type ObjectTypeDataSectionKey = "instance" | "logic";
+
+/** What the assistant may ask for, as ontology-query names it. */
+const PREVIEW_OPERATORS = {
+  "=": "==",
+  "!=": "!=",
+  ">": ">",
+  ">=": ">=",
+  "<": "<",
+  "<=": "<=",
+  contains: "like",
+} as const;
+type PreviewOperator = keyof typeof PREVIEW_OPERATORS;
+const TEXT_TYPES = new Set(["string", "text", "keyword"]);
+/** How many of the matching instances are read. */
+const PREVIEW_MATCHES = 100;
+/** A value as typed, as a property of this type holds it. */
+function typedValue(text: string, type?: string) {
+  if (type === "boolean" && (text === "true" || text === "false")) return text === "true";
+  // Only when nothing of it is lost: a long id stays text.
+  return isNumericPropertyType(type) && String(Number(text)) === text ? Number(text) : text;
+}
+
+type PreviewCondition = {
+  property: string;
+  label: string;
+  operator: PreviewOperator;
+  value: string;
+  /** The value as the property's type holds it. */
+  typed: string | number | boolean;
+};
 
 const OBJECT_TYPE_DETAIL_TABS: ObjectTypeDetailTabKey[] = [
   "overview",
@@ -241,6 +279,21 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
   const [previewError, setPreviewError] = useState<ObjectTypeProxyReadFailure | null>(null);
   const [previewReloadToken, setPreviewReloadToken] = useState(0);
   const [previewKeyword, setPreviewKeyword] = useState("");
+  const [previewCondition, setPreviewCondition] = useState<PreviewCondition>();
+  /** The instances the assistant has just changed, marked for a moment. */
+  const [changedInstances, setChangedInstances] = useState<Record<string, unknown>[]>([]);
+  useEffect(() => {
+    if (!changedInstances.length) return;
+    const timer = window.setTimeout(() => setChangedInstances([]), 3000);
+    return () => window.clearTimeout(timer);
+  }, [changedInstances]);
+  /** What the server answered to the condition. */
+  const [matches, setMatches] = useState<{
+    condition: PreviewCondition;
+    rows: Array<Record<string, string | number>>;
+    total?: number;
+    error?: ObjectTypeProxyReadFailure;
+  }>();
   const [previewLoadedObjectTypeId, setPreviewLoadedObjectTypeId] = useState<string | null>(null);
   const [relatedRelations, setRelatedRelations] = useState<RelatedRelationRow[]>([]);
   const [relatedRelationsTotalCount, setRelatedRelationsTotalCount] = useState(0);
@@ -394,6 +447,73 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
     requestedRelatedSection: activeTab === "related" ? searchParams.get("relatedSection") : null,
   });
   const relatedSection = dynamicModel.relatedSection;
+  useAssistantPage({
+    context: { title: detail?.name, selection: [{ type: "object_type", id: objectTypeId }] },
+    actions: [
+      switchTabAction(OBJECT_TYPE_DETAIL_TABS, (tab) => openTab(tab as ObjectTypeDetailTabKey)),
+      {
+        id: "filter_instances",
+        description:
+          "Show the instance preview with only the instances whose property meets a condition. An empty value clears it.",
+        params: {
+          type: "object",
+          properties: {
+            property: { type: "string", description: "Name or display name of a property." },
+            operator: { type: "string", enum: Object.keys(PREVIEW_OPERATORS) },
+            value: { type: "string" },
+          },
+          required: ["property", "operator", "value"],
+        },
+        run: ({ property, operator, value }) => {
+          const properties = detail?.dataProperties ?? [];
+          const found = properties.find(
+            (item) => item.name === property || item.displayName === property,
+          );
+          if (!found) {
+            const names = properties.map((item) => item.name).join(", ");
+            throw new Error(`No such property. Properties: ${names}.`);
+          }
+          // The server matches a pattern only against text.
+          if (value && operator === "contains" && !TEXT_TYPES.has(found.type)) {
+            throw new Error(
+              "contains works on text properties only; compare this one with = or <, >.",
+            );
+          }
+          setPreviewCondition(
+            value
+              ? {
+                  property: found.name,
+                  label: found.displayName || found.name,
+                  operator: operator as PreviewOperator,
+                  value: value as string,
+                  typed: typedValue(value as string, found.type),
+                }
+              : undefined,
+          );
+          setPreviewPage(1);
+          setSearchParams(
+            (current) => {
+              const next = new URLSearchParams(current);
+              next.set("tab", "data");
+              ["section", "metricId", "logicProperty"].forEach((key) => next.delete(key));
+              return next;
+            },
+            { replace: true },
+          );
+        },
+      },
+    ],
+  });
+  useAssistantRefresh([{ type: "object_type", knId: networkId, id: objectTypeId }], loadData);
+  useAssistantRefresh(
+    [{ type: "object_instances", knId: networkId, id: objectTypeId }],
+    (changes) => {
+      setChangedInstances(changes.flatMap(({ instances = [] }) => instances));
+      // Loaded rows are kept until they are said to be out of date.
+      setPreviewLoadedObjectTypeId(null);
+      setPreviewReloadToken((current) => current + 1);
+    },
+  );
 
   const confirmDelete = () => {
     if (!detail) {
@@ -585,6 +705,7 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
     setPreview(null);
     setPreviewError(null);
     setPreviewKeyword("");
+    setPreviewCondition(undefined);
     setPreviewLoadedObjectTypeId(null);
     setPreviewPage(1);
     setRelatedRelations([]);
@@ -744,8 +865,34 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
     );
   }, [detail?.logicProperties, keyword]);
 
+  // The condition is asked of the server: the sample holds only a few of the instances.
+  useEffect(() => {
+    if (!previewCondition || !shouldLoadPreview || !networkId || !objectTypeId) return;
+    const controller = new AbortController();
+    const { property, operator, typed } = previewCondition;
+    const answered = (found: Omit<NonNullable<typeof matches>, "condition">) => {
+      if (!controller.signal.aborted) setMatches({ condition: previewCondition, ...found });
+    };
+    void queryObjectTypeInstances(networkId, objectTypeId, {
+      condition: {
+        field: property,
+        operation: PREVIEW_OPERATORS[operator],
+        value: operator === "contains" ? `%${likeLiteral(String(typed))}%` : typed,
+      },
+      limit: PREVIEW_MATCHES,
+      signal: controller.signal,
+    }).then(
+      ({ rows, total }) => answered({ rows: normalizeSampleRows(rows), total }),
+      (nextError) => answered({ rows: [], error: classifyObjectTypeProxyReadFailure(nextError) }),
+    );
+    return () => controller.abort();
+  }, [networkId, objectTypeId, previewCondition, previewReloadToken, shouldLoadPreview]);
+  const matched = matches && matches.condition === previewCondition ? matches : undefined;
+  const readError = previewError ?? matched?.error;
+  const reading = previewLoading || Boolean(previewCondition && !matched);
+
   const filteredPreviewRows = useMemo(() => {
-    const rows = preview?.rows ?? [];
+    const rows = (previewCondition ? matched?.rows : preview?.rows) ?? [];
     const normalized = previewKeyword.trim().toLowerCase();
 
     if (!normalized) {
@@ -759,7 +906,7 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
           .includes(normalized),
       ),
     );
-  }, [preview?.rows, previewKeyword]);
+  }, [matched?.rows, preview?.rows, previewCondition, previewKeyword]);
 
   const pagedDataProperties = useMemo(() => {
     const start = (dataPage - 1) * dataPageSize;
@@ -1450,6 +1597,27 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
           <div className={styles.subSectionToolbarActions}>
             {dataSection === "instance" ? (
               <>
+                {previewCondition ? (
+                  <Tag
+                    closable
+                    onClose={() => {
+                      setPreviewCondition(undefined);
+                      setPreviewPage(1);
+                    }}
+                  >
+                    {`${previewCondition.label} ${
+                      previewCondition.operator === "contains"
+                        ? t("knowledgeNetwork.objectTypeDataConditionContains")
+                        : previewCondition.operator
+                    } ${previewCondition.value}`}
+                    {matched?.total !== undefined && matched.total > matched.rows.length
+                      ? ` · ${t("knowledgeNetwork.objectTypeDataConditionShown", {
+                          shown: matched.rows.length,
+                          total: matched.total,
+                        })}`
+                      : null}
+                  </Tag>
+                ) : null}
                 <Input.Search
                   allowClear
                   disabled={!preview || previewLoading}
@@ -1520,7 +1688,7 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
                 showIcon
                 type="warning"
               />
-            ) : previewError ? (
+            ) : readError ? (
               <Alert
                 action={
                   <Button
@@ -1531,21 +1699,21 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
                   </Button>
                 }
                 description={
-                  previewError.kind === "unknown" && previewError.description
-                    ? previewError.description
-                    : t(getObjectTypeProxyReadFailureTranslationKeys(previewError).description)
+                  readError.kind === "unknown" && readError.description
+                    ? readError.description
+                    : t(getObjectTypeProxyReadFailureTranslationKeys(readError).description)
                 }
-                message={t(getObjectTypeProxyReadFailureTranslationKeys(previewError).message)}
+                message={t(getObjectTypeProxyReadFailureTranslationKeys(readError).message)}
                 showIcon
                 type={
-                  previewError.kind === "caller-forbidden" ||
-                  previewError.kind === "proxy-permission-denied" ||
-                  previewError.kind === "binding-invalid"
+                  readError.kind === "caller-forbidden" ||
+                  readError.kind === "proxy-permission-denied" ||
+                  readError.kind === "binding-invalid"
                     ? "warning"
                     : "error"
                 }
               />
-            ) : previewLoading ? (
+            ) : reading ? (
               <div className={styles.loadingState}>
                 <Spin />
               </div>
@@ -1567,6 +1735,15 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
                     ),
                   }}
                   pagination={false}
+                  rowClassName={(row) =>
+                    changedInstances.some((identity) =>
+                      Object.entries(identity).every(
+                        ([key, value]) => String(row[key]) === String(value),
+                      ),
+                    )
+                      ? "assistant-changed"
+                      : ""
+                  }
                   rowSelection={{
                     onChange: (selectedRowKeys) => {
                       const nextKey = selectedRowKeys[0];

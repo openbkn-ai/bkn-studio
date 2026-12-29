@@ -33,6 +33,16 @@ it("recognizes a shipped English name without treating it as a custom rename", (
   ).toBe("Studio智能问答");
 });
 
+it.each([
+  ["global_assistant", "全局助手", "Global Assistant"],
+  ["assistant_worker", "助手子Agent", "Assistant Sub-Agent"],
+  ["ontology_optimizer", "OntologyOptimizer", "Ontology Optimization"],
+  ["workshop_app_builder", "WorkshopAppBuilder", "Workshop App Builder"],
+])("names and describes %s in both languages", (agent_id, name, english) => {
+  expect(agentDisplayName({ agent_id, name }, i18n.getFixedT("en-US"))).toBe(english);
+  expect(agentDescription({ agent_id }, i18n.getFixedT("zh-CN"))).not.toBe("");
+});
+
 it("localizes the dedicated Eval assistant and describes its controlled scope", () => {
   const agent = { agent_id: "eval_assistant", name: "质量评测助手" };
   expect(agentDisplayName(agent, i18n.getFixedT("en-US"))).toBe("Quality Evaluation Assistant");

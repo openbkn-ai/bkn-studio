@@ -63,35 +63,46 @@ function withPublicRouteLoading(element: ReactNode) {
 export const dataCatalogRoutes: RouteObject[] = [
   {
     path: "data-catalog/catalog/:catalogId/api/new",
-    handle: { console: dataCatalogConsole },
+    handle: {
+      assistant: { pageId: "data-catalog.api-resource-new", params: ["catalog_id"] },
+      console: dataCatalogConsole,
+    },
     element: withRouteLoading(dataCatalogResourceManagePermission, <ApiResourcePage />),
   },
   {
     path: "data-catalog/api-resource/:resourceId/edit",
-    handle: { console: dataCatalogConsole },
+    handle: {
+      assistant: { pageId: "data-catalog.api-resource-edit", params: ["resource_id"] },
+      console: dataCatalogConsole,
+    },
     element: withRouteLoading(catalogDetailPermissions, <ApiResourcePage edit />),
   },
   {
     path: "data-catalog/api-resource/:resourceId",
-    handle: { console: dataCatalogConsole },
+    handle: {
+      assistant: { pageId: "data-catalog.api-resource", params: ["resource_id"] },
+      console: dataCatalogConsole,
+    },
     element: withRouteLoading(catalogDetailPermissions, <ApiResourcePage />),
   },
   {
     path: "data-catalog",
     handle: {
+      assistant: { pageId: "data-catalog" },
       console: dataCatalogConsole,
     },
     element: withPublicRouteLoading(<DataCatalogPage />),
     children: [
       {
         element: <></>,
-        handle: { console: dataCatalogConsole },
+        handle: { assistant: { pageId: "data-catalog" }, console: dataCatalogConsole },
         index: true,
       },
       {
         element: <></>,
         path: "catalog/:catalogId",
         handle: {
+          assistant: { pageId: "data-catalog.catalog", params: ["catalog_id"] },
           console: {
             descriptionKey: "dataCatalog.description",
             menuKey: "data-catalog",
@@ -103,12 +114,18 @@ export const dataCatalogRoutes: RouteObject[] = [
   },
   {
     path: "data-catalog/catalog/:catalogId/views/new",
-    handle: { console: dataCatalogConsole },
+    handle: {
+      assistant: { pageId: "data-catalog.view-new", params: ["catalog_id"] },
+      console: dataCatalogConsole,
+    },
     element: withRouteLoading(dataCatalogResourceManagePermission, <ViewEditorPage />),
   },
   {
     path: "data-catalog/resource/:resourceId/edit",
-    handle: { console: dataCatalogConsole },
+    handle: {
+      assistant: { pageId: "data-catalog.resource-edit", params: ["resource_id"] },
+      console: dataCatalogConsole,
+    },
     element: withRouteLoading(
       [dataCatalogResourceManagePermission, "resource:view_detail"],
       <ViewEditorPage />,
@@ -117,6 +134,12 @@ export const dataCatalogRoutes: RouteObject[] = [
   {
     path: "data-catalog/resource/:resourceId",
     handle: {
+      assistant: {
+        pageId: "data-catalog.resource",
+        params: ["resource_id"],
+        query: ["tab"],
+        agents: true,
+      },
       console: {
         descriptionKey: "dataCatalog.description",
         menuKey: "data-catalog",
@@ -131,6 +154,7 @@ export const dataCatalogRoutes: RouteObject[] = [
   {
     path: "task-management",
     handle: {
+      assistant: { pageId: "task-management", query: ["tab"] },
       console: {
         descriptionKey: "dataCatalog.indexBuildDescription",
         menuKey: "task-management",
@@ -158,7 +182,10 @@ export function knowledgeBaseLicenseRoutes(): RouteObject[] {
     : [
         {
           path: "knowledge-base/*",
-          handle: { console: { menuKey: "knowledge-base", titleKey: "shell.items.knowledgeBase" } },
+          handle: {
+            assistant: { pageId: "knowledge-base" },
+            console: { menuKey: "knowledge-base", titleKey: "shell.items.knowledgeBase" },
+          },
           element: (
             <RequireEdition capability={CAPABILITIES.KNOWLEDGE_BASE} minEdition="professional">
               <ProjectListPreview titleKey="shell.items.knowledgeBase" />

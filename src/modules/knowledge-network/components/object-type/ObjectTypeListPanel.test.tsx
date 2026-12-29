@@ -66,6 +66,7 @@ vi.mock("@/modules/account/services/permission-requests.service", () => ({
 vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectType,
   listKnowledgeNetworkObjectTypePage: mocks.listObjectTypes,
+  listKnowledgeNetworkObjectTypes: () => Promise.resolve([]),
 }));
 
 vi.mock("@/modules/knowledge-network/hooks/useKnVersionView", () => ({

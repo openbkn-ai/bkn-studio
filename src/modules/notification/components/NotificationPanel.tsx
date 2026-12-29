@@ -5,7 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { DownOutlined, MoreOutlined, RightOutlined, SearchOutlined } from "@ant-design/icons";
+import {
+  DownOutlined,
+  MoreOutlined,
+  RightOutlined,
+  SearchOutlined,
+  SettingOutlined,
+} from "@ant-design/icons";
 import { Button, Dropdown, Input, Popconfirm, Segmented, Select, Spin, Tag } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -56,6 +62,9 @@ export type NotificationPanelProps = {
   onChanged: () => void;
   /** The panel navigates away; the bell closes it. */
   onNavigate: () => void;
+  onOpenSettings: () => void;
+  /** See NotificationBell. */
+  onOpenLink?: (link: string) => boolean;
 };
 
 /** Only in-app paths are followed; the service enforces the same rule on publish. */
@@ -79,6 +88,8 @@ export function NotificationPanel({
   pollTick,
   onChanged,
   onNavigate,
+  onOpenSettings,
+  onOpenLink,
 }: NotificationPanelProps) {
   const { i18n, t } = useTranslation();
   const { message } = useAppServices();
@@ -258,7 +269,7 @@ export function NotificationPanel({
     void (item.read_at === null && item.deleted_at === null ? markRead([item]) : Promise.resolve());
     if (!inAppPath(link)) return;
     onNavigate();
-    void navigate(link);
+    if (!onOpenLink?.(link)) void navigate(link);
   };
 
   const rows = useMemo(
@@ -513,6 +524,16 @@ export function NotificationPanel({
               {t("notificationCenter.emptyTrash")}
             </Button>
           </Popconfirm>
+        ) : null}
+        {notificationsAvailable ? (
+          <Button
+            aria-label={t("notificationCenter.settings.title")}
+            icon={<SettingOutlined />}
+            onClick={onOpenSettings}
+            size="small"
+            title={t("notificationCenter.settings.title")}
+            type="text"
+          />
         ) : null}
       </div>
 

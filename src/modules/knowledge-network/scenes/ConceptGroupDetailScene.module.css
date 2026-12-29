@@ -91,6 +91,7 @@
 .sectionToolbar {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   justify-content: space-between;
   margin: 16px 0;
@@ -100,6 +101,7 @@
 .toolbarRight {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 

@@ -10,6 +10,8 @@ import type { AxiosResponse } from "axios";
 import { isRequestNotFound } from "@/framework/request/error-message";
 import { http } from "@/framework/request/http";
 import type {
+  NotificationChannel,
+  NotificationChannelMode,
   NotificationFilter,
   NotificationPage,
   NotificationSearch,
@@ -20,6 +22,7 @@ import { mockNotificationApi } from "./notification.mock";
 
 const useMock = import.meta.env.VITE_USE_MOCK !== "false";
 const base = "/notify/v1/me/notifications";
+const channelsPath = "/notify/v1/settings/channels";
 
 /** The most ids bkn-notify takes in one call. */
 export const notificationIdBatch = 100;
@@ -164,4 +167,26 @@ export function purgeNotifications(ids: string[]) {
 export function emptyNotificationTrash() {
   if (useMock) return mockNotificationApi.emptyTrash();
   return post("purge", { all: true });
+}
+
+/*
+  The channel settings stay outside call(): a bkn-notify without them must not be taken as
+  missing altogether.
+*/
+function channelEntries({ data }: AxiosResponse<{ entries?: NotificationChannel[] }>) {
+  if (!Array.isArray(data?.entries)) throw new Error("Unexpected channel settings response");
+  return data.entries;
+}
+
+export function getNotificationChannels(): Promise<NotificationChannel[]> {
+  if (useMock) return mockNotificationApi.channels();
+  return http.get(channelsPath, quiet).then(channelEntries);
+}
+
+export function setNotificationChannel(
+  channel: NotificationChannel["channel"],
+  mode: NotificationChannelMode,
+): Promise<NotificationChannel[]> {
+  if (useMock) return mockNotificationApi.setChannel(channel, mode);
+  return http.put(channelsPath, { channel, mode }, quiet).then(channelEntries);
 }

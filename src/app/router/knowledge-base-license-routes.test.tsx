@@ -44,7 +44,9 @@ function entitlement(overrides: Partial<Entitlement>): Entitlement {
 
 /** The community fallback exactly as the app router mounts it under the console shell. */
 function open(path: string) {
-  const shell = createAppRouter().routes.find((route) => route.path === DEFAULT_APP_ENTRY_PATH);
+  const shell = createAppRouter().routes[0]?.children?.find(
+    (route) => route.path === DEFAULT_APP_ENTRY_PATH,
+  );
   const fallback = shell?.children?.filter((route) => route.path === "knowledge-base/*") ?? [];
   const router = createMemoryRouter([{ path: "/", children: fallback }], {
     initialEntries: [path],
@@ -96,7 +98,9 @@ describe("knowledge base without the enterprise image", () => {
       capability: CAPABILITIES.KNOWLEDGE_BASE,
       routes: [{ path: "knowledge-base", element: <p>knowledge bases</p> }],
     });
-    const shell = createAppRouter().routes.find((route) => route.path === DEFAULT_APP_ENTRY_PATH);
+    const shell = createAppRouter().routes[0]?.children?.find(
+      (route) => route.path === DEFAULT_APP_ENTRY_PATH,
+    );
     expect(shell?.children?.some((route) => route.path === "knowledge-base/*")).toBe(false);
   });
 });

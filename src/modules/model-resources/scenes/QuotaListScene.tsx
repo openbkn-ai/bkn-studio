@@ -33,6 +33,8 @@ import {
 import pageStyles from "./model-resources-page.module.css";
 import styles from "./QuotaListScene.module.css";
 import toolbarStyles from "../components/models/ModelListPanels.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction } from "@/shared/assistant/actions";
 
 type QuotaSortRule = "model_name" | "total_price" | "update_time";
 
@@ -55,6 +57,7 @@ export function QuotaListScene() {
   const [limitModalOpen, setLimitModalOpen] = useState(false);
   const [limitModalMode, setLimitModalMode] = useState<"create" | "edit">("create");
   const [userModalOpen, setUserModalOpen] = useState(false);
+  useAssistantPage({ actions: [filterByNameAction(setKeyword)] });
 
   const monthLabel = t("modelResources.quotas.month");
   const inLabel = t("modelResources.quotas.in");
@@ -87,6 +90,7 @@ export function QuotaListScene() {
       setLoading(false);
     }
   }, [apiModel, query.keyword, query.page, query.pageSize, sortOrder, sortRule]);
+  useAssistantRefresh([{ type: "model" }], loadData);
 
   useEffect(() => {
     void loadData();

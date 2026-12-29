@@ -5,9 +5,10 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runClientAction, shown } from "@/shared/assistant/registry";
 
 type SetSearchParams = (
   next: URLSearchParams | ((current: URLSearchParams) => URLSearchParams),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getKnowledgeNetworkObjectTypeDetail: vi.fn(),
   getKnowledgeNetworkRelationTypeDetail: vi.fn(),
   getObjectTypeSampleData: vi.fn(),
+  queryObjectTypeInstances: vi.fn(),
   listKnowledgeNetworkObjectTypes: vi.fn(),
   listKnowledgeNetworkRelationTypePage: vi.fn(),
   listKnowledgeNetworkRelationTypes: vi.fn(),
@@ -156,6 +158,8 @@ vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => 
   getKnowledgeNetworkObjectTypeDetail: mocks.getKnowledgeNetworkObjectTypeDetail,
   getKnowledgeNetworkRelationTypeDetail: mocks.getKnowledgeNetworkRelationTypeDetail,
   getObjectTypeSampleData: mocks.getObjectTypeSampleData,
+  normalizeSampleRows: (rows: unknown) => rows,
+  queryObjectTypeInstances: mocks.queryObjectTypeInstances,
   listKnowledgeNetworkObjectTypes: mocks.listKnowledgeNetworkObjectTypes,
   listKnowledgeNetworkRelationTypePage: mocks.listKnowledgeNetworkRelationTypePage,
   listKnowledgeNetworkRelationTypes: mocks.listKnowledgeNetworkRelationTypes,
@@ -217,6 +221,19 @@ beforeEach(() => {
   mocks.extensions.current = ["perm_object_level"];
   mocks.getPermissionRequestProposalPreview.mockResolvedValue({});
 });
+
+function runPageAction(actionId: string, params: Record<string, unknown>) {
+  return runClientAction(
+    { kind: "page_action", action_id: actionId, params },
+    {
+      threadId: "t",
+      files: [],
+      signal: new AbortController().signal,
+      emit: () => undefined,
+      keep: () => undefined,
+    },
+  );
+}
 
 describe("knowledge network detail scene headers", () => {
   it("shows object type operations granted by the detail record", async () => {
@@ -790,5 +807,82 @@ describe("knowledge network detail scene headers", () => {
     expect(screen.getByText("knowledgeNetwork.authorizeAction")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("lets the assistant filter the previewed instances by a property", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      addEventListener: vi.fn(),
+      addListener: vi.fn(),
+      matches: false,
+      removeEventListener: vi.fn(),
+      removeListener: vi.fn(),
+    }));
+    mocks.routeParams.current = { networkId: "network-1", objectTypeId: "object-1" };
+    mocks.searchParams.current = "tab=data";
+    mocks.getKnowledgeNetworkObjectTypeDetail.mockResolvedValue({
+      color: "#126ee3",
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+      dataProperties: [{ displayName: "Amount", name: "amount", type: "integer" }],
+      dataSource: { id: "resource-1", name: "Orders", type: "resource" },
+      description: "",
+      displayKey: "",
+      hasIndex: false,
+      id: "object-1",
+      incrementalKey: "",
+      logicProperties: [],
+      name: "Order",
+      operations: ["view_detail", "query_data"],
+      primaryKeys: [],
+      tags: [],
+      updateTime: "2026-08-20 16:09:36",
+      updaterName: "admin",
+    });
+    mocks.getObjectTypeSampleData.mockResolvedValue({
+      columns: [{ dataIndex: "amount", title: "Amount" }],
+      rows: [{ amount: 9 }, { amount: 120 }],
+    });
+    // 500 is not among the sample rows: only the server knows it.
+    mocks.queryObjectTypeInstances.mockResolvedValue({ rows: [{ amount: 500 }], total: 240 });
+    render(<ObjectTypeDetailScene />);
+    expect(await screen.findByText("120")).not.toBeNull();
+    expect(screen.getByText("9")).not.toBeNull();
+
+    await act(() =>
+      runPageAction("filter_instances", { property: "Amount", operator: ">", value: "10" }),
+    );
+
+    expect(await screen.findByText("500")).not.toBeNull();
+    expect(screen.getByText(/Amount > 10/)).not.toBeNull();
+    expect(screen.queryByText("9")).toBeNull();
+    expect(mocks.queryObjectTypeInstances).toHaveBeenCalledWith(
+      "network-1",
+      "object-1",
+      expect.objectContaining({
+        condition: { field: "amount", operation: ">", value: 10 },
+      }),
+    );
+    act(() =>
+      shown.forEach(({ current }) => {
+        if (current.resources.some(({ type }) => type === "object_instances"))
+          void current.reload([{ type: "object_instances", instances: [{ amount: "500" }] }]);
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("500").closest("tr")?.className).toContain("assistant-changed"),
+    );
+    expect(
+      await runPageAction("filter_instances", {
+        property: "Amount",
+        operator: "contains",
+        value: "5",
+      }),
+    ).toMatchObject({ ok: false });
+    const unknown = await runPageAction("filter_instances", {
+      property: "nope",
+      operator: "=",
+      value: "1",
+    });
+    expect(unknown.error).toContain("amount");
   });
 });

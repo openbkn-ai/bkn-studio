@@ -18,6 +18,8 @@ import {
   SemanticUnderstandingTaskListPanel,
 } from "./TaskManagementTaskPanels";
 import styles from "./TaskManagementScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 type TaskManagementTab = "discover" | "index-build" | "semantic-understanding";
 
@@ -39,6 +41,17 @@ export function TaskManagementScene() {
     nextParams.set("tab", activeTab);
     setSearchParams(nextParams, { replace: true });
   }, [activeTab, searchParams, setSearchParams]);
+
+  useAssistantPage({
+    actions: [
+      switchTabAction(["discover", "index-build", "semantic-understanding"], (tab) => {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set("tab", tab);
+        nextParams.delete(linkedTaskParam);
+        setSearchParams(nextParams, { replace: true });
+      }),
+    ],
+  });
 
   return (
     <section className={styles.page}>

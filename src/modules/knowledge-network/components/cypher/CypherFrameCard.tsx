@@ -41,6 +41,7 @@ import {
   type CypherSchemaNames,
 } from "@/modules/knowledge-network/cypher/graph-values";
 
+import { useAssistantPanel } from "@/shared/assistant";
 import styles from "./CypherQueryScene.module.css";
 
 type View = "table" | "graph" | "raw" | "plan";
@@ -146,6 +147,7 @@ export function CypherFrameCard({
   onGraphSettings: (settings: FrameGraphSettings) => void;
 }) {
   const { t } = useTranslation();
+  const panel = useAssistantPanel();
   const [collapsed, setCollapsed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const holdsGraph = useMemo(
@@ -367,9 +369,13 @@ export function CypherFrameCard({
         <>
           <Alert
             action={
-              frame.ai?.threadId ? (
+              panel || frame.ai?.threadId ? (
                 <Button icon={<RobotOutlined />} onClick={onFix} size="small">
-                  {t("knowledgeNetwork.cypherQuery.frames.fixWithAi")}
+                  {t(
+                    panel
+                      ? "knowledgeNetwork.cypherQuery.assistant.fix"
+                      : "knowledgeNetwork.cypherQuery.frames.fixWithAi",
+                  )}
                 </Button>
               ) : undefined
             }

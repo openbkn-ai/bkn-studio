@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Spin } from "antd";
 
@@ -12,7 +13,12 @@ import { KnowledgeNetworkResourceConfigStandalonePage } from "@/modules/knowledg
 import { KnowledgeNetworkWorkspaceScene } from "@/modules/knowledge-network";
 import { EvalWorkspaceScene } from "./EvalWorkspaceScene";
 import { EVAL_TABS, type EvalTab } from "./types";
-import { readCaseFilters, writeCaseFilters, type EvalCaseFilters } from "./eval-case-navigation";
+import {
+  defaultCaseFilters,
+  readCaseFilters,
+  writeCaseFilters,
+  type EvalCaseFilters,
+} from "./eval-case-navigation";
 import { writeRunDetail } from "./eval-run-navigation";
 import { useEvalAccess } from "./useEvalAccess";
 import { useEvalTranslation } from "./useEvalTranslation";
@@ -30,6 +36,21 @@ export function EvalRoutePage() {
       ? returnTo
       : undefined;
   const activeTab = EVAL_TABS.find((tab) => tab === search.get("tab")) ?? "overview";
+  // A link that names a test set and no tab opens it among the test sets.
+  const linkedSuite = search.get("suite_id");
+  useEffect(() => {
+    if (!linkedSuite || search.get("tab")) return;
+    setSearch(
+      (current) => {
+        const next = writeCaseFilters(current, { ...defaultCaseFilters, view: "suites" });
+        next.set("tab", "cases");
+        return next;
+      },
+      { replace: true },
+    );
+    // Only as the link arrives: leaving the tab afterwards stays left.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedSuite]);
   const changeTab = (tab: EvalTab, filters?: Partial<EvalCaseFilters>) => {
     if (tab === activeTab && !filters) return;
     setSearch((current) => {

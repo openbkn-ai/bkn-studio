@@ -6,6 +6,7 @@
  */
 import "@ant-design/v5-patch-for-react-19";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { matches, shown } from "@/shared/assistant/registry";
 import { App, Modal } from "antd";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
@@ -3043,4 +3044,21 @@ it("restores the three original blocks in each overview tab without mixing resou
   fireEvent.click(screen.getByRole("tab", { name: "资源覆盖" }));
   expect(within(resources).getByLabelText("搜索资源、场景名称或问题字段")).toHaveValue("物料");
   expect(getEvalOverview).toHaveBeenCalledOnce();
+});
+
+it("loads the evaluation again when the assistant changed a run of this network", async () => {
+  render(<EvalWorkspaceScene networkId="kn-1" activeTab="overview" onTabChange={vi.fn()} />);
+  await screen.findByRole("tab", { name: "资源覆盖" });
+  await waitFor(() => expect(getEvalOverview).toHaveBeenCalled());
+  const before = vi.mocked(getEvalOverview).mock.calls.length;
+
+  const change = { type: "eval_run", kn_id: "kn-1", id: "run-1" };
+  act(() => {
+    shown.forEach(({ current }) => {
+      if (current.resources.some((resource) => matches(resource, change)))
+        void current.reload([change]);
+    });
+  });
+
+  await waitFor(() => expect(vi.mocked(getEvalOverview).mock.calls.length).toBeGreaterThan(before));
 });

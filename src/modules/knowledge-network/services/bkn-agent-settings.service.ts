@@ -195,7 +195,7 @@ async function request<T>(
     }
     throw new BknAgentExecutionError(message, response.status, code, text || undefined);
   }
-  return (await response.json()) as T;
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 const agentPath = (agentId: string) => encodeURIComponent(agentId);
@@ -243,6 +243,44 @@ export function resetNetworkSetting(params: Params & { knId: string }): Promise<
 /** The built-in Agents, in seeded order; Agents are not created from the console. */
 export function listShared(params: Params): Promise<SharedAgent[]> {
   return request(params, "/admin/agents");
+}
+
+/** How much one user used the assistant: numbers only. */
+export type AssistantUserQuota = {
+  account_id: string;
+  /** Empty when the directory cannot say. */
+  name: string;
+  today_tokens: number;
+  month_tokens: number;
+  /** The user's own daily limit, 0 for none; null follows everybody's. */
+  daily_tokens: number | null;
+};
+
+export type AssistantQuotas = {
+  /** The daily limit of everybody without one of their own, 0 for none. */
+  daily_tokens: number;
+  /** What the deployment came with. */
+  deployed_tokens: number;
+  entries: AssistantUserQuota[];
+  total: number;
+};
+
+const ASSISTANT_QUOTA = "/admin/agents/global_assistant/quota";
+
+export function getAssistantQuotas(
+  params: Params & { limit: number; offset: number },
+): Promise<AssistantQuotas> {
+  return request(params, `${ASSISTANT_QUOTA}?limit=${params.limit}&offset=${params.offset}`);
+}
+
+/** Without an account it is everybody's limit. 0 is no limit, null takes the limit away again. */
+export function setAssistantQuota(
+  params: Params & { accountId?: string; dailyTokens: number | null },
+): Promise<void> {
+  return request(params, ASSISTANT_QUOTA, {
+    method: "PUT",
+    body: JSON.stringify({ account_id: params.accountId ?? "", daily_tokens: params.dailyTokens }),
+  });
 }
 
 type AgentParams = Params & { agentId: string };

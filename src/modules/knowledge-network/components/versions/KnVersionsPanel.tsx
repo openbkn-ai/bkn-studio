@@ -39,6 +39,7 @@ import type {
   KnVersionView,
   KnVersioning,
 } from "@/modules/knowledge-network/types/kn-version";
+import { useAssistantPage } from "@/shared/assistant";
 
 import styles from "./KnVersions.module.css";
 
@@ -84,6 +85,21 @@ export function KnVersionsPanel({
   const enabled = Boolean(versioning?.enabled);
   const running = versioning?.running_version ?? 0;
   const revision = versioning?.draft?.revision;
+
+  useAssistantPage({
+    actions:
+      enabled && running > 0 && canModify
+        ? [
+            {
+              id: "show_draft_changes",
+              description:
+                "Show what the draft changes compared with the running version, before publishing.",
+              params: { type: "object" },
+              run: () => setDiff({ base: "running", target: "draft" }),
+            },
+          ]
+        : [],
+  });
 
   const load = useCallback(async () => {
     if (!enabled) {

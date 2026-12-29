@@ -35,8 +35,9 @@
 }
 
 .operationRow {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
 }
 
 .graphLayout {
@@ -217,5 +218,18 @@
 
   .graphContent {
     min-height: 540px;
+  }
+}
+
+/* Beside an open panel the view switch and the buttons share a line. */
+@container resource-list (max-width: 860px) {
+  .pageToolbar {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+
+  .operationRow {
+    display: contents;
   }
 }

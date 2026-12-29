@@ -37,6 +37,7 @@ import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/com
 import { canRequestResourcePermission } from "@/modules/knowledge-network/components/shared/resource-permission-request";
 import { KnowledgeNetworkAuthorizationActionLabel } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkAuthorizationActionLabel";
 import { KnowledgeNetworkObjectAuthorizeDrawer } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkObjectAuthorizeDrawer";
+import { useTypeColors } from "@/modules/knowledge-network/hooks/useTypeColors";
 import { ObjectTypeGraphSidebar } from "@/modules/knowledge-network/components/shared/ObjectTypeGraphSidebar";
 import {
   readPositiveInteger,
@@ -62,6 +63,8 @@ import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/
 import { DeprecatedName } from "@/modules/knowledge-network/components/definition-declarations/DeprecatedName";
 import styles from "@/modules/knowledge-network/components/shared/ResourceListPanel.module.css";
 import graphStyles from "@/modules/knowledge-network/components/shared/ResourceGraphExplorer.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 
 export { ObjectTypeRemoteFilter as RelationObjectTypeFilter } from "@/modules/knowledge-network/components/shared/ObjectTypeRemoteFilter";
 
@@ -128,7 +131,24 @@ export function RelationTypeListPanel({
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const objectTypeColors = useTypeColors(viewMode === "graph" ? networkId : "", refreshVersion);
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
+  useAssistantPage({
+    context: { selection: selectedRowKeys.map((id) => ({ type: "relation_type", id })) },
+    actions: [
+      filterByNameAction((name) => {
+        setKeyword(name);
+        setPage(1);
+      }),
+      openDetailAction(
+        (id) =>
+          void navigate(`/knowledge-network/workspace/${networkId}/relation-types/${id}/detail`),
+      ),
+    ],
+  });
+  useAssistantRefresh([{ type: "relation_type", knId: networkId }], () =>
+    setRefreshVersion((current) => current + 1),
+  );
   const graphObjects = useObjectTypeGraphExplorer({
     direction: sortDirection,
     enabled: viewMode === "graph",
@@ -815,6 +835,7 @@ export function RelationTypeListPanel({
               emptyContent={<Empty description={t("knowledgeNetwork.emptyObjectTypes")} />}
               items={graphObjects.items}
               loading={graphObjects.loading}
+              objectTypeColors={objectTypeColors}
               onPageChange={graphObjects.setPage}
               onSelect={selectGraphObject}
               page={graphObjects.page}
@@ -840,9 +861,7 @@ export function RelationTypeListPanel({
                     networkId={networkId}
                     networkName={networkName}
                     objectType={graphObjects.selected}
-                    objectTypeColors={Object.fromEntries(
-                      graphObjects.items.map((item) => [item.id, item.color]),
-                    )}
+                    objectTypeColors={objectTypeColors}
                     onAuthorizeObject={(objectType) => {
                       void navigate(
                         `/knowledge-network/workspace/${networkId}/object-types/${objectType.id}/authorization`,

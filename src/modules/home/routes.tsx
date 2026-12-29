@@ -24,6 +24,7 @@ export const homeRoutes: RouteObject[] = [
   {
     path: "home",
     handle: {
+      assistant: { pageId: "home" },
       console: {
         descriptionKey: "home.description",
         menuKey: "home",

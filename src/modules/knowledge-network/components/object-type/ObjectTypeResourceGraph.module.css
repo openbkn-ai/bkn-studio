@@ -6,6 +6,7 @@
  */
 
 .root {
+  container: object-graph / inline-size;
   display: flex;
   height: 100%;
   flex-direction: column;
@@ -345,6 +346,18 @@
   .canvas > :global(.ant-spin-nested-loading) > :global(.ant-spin-container),
   .svg {
     min-height: 420px;
+  }
+}
+
+@container object-graph (max-width: 640px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .legend {
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
 }
 

@@ -138,6 +138,21 @@ it.each([
   else expect(link).not.toBeInTheDocument();
 });
 
+it("opens the test sets for a link that names one, and lets the tab be left", () => {
+  render(
+    <MemoryRouter initialEntries={["/knowledge-network/workspace/supply/evals?suite_id=s1"]}>
+      <HistoryControls />
+      <Routes>
+        <Route path="/knowledge-network/workspace/:networkId/evals" element={<EvalRoutePage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(screen.getByTestId("active-eval-tab")).toHaveTextContent("cases");
+  expect(screen.getByTestId("query")).toHaveTextContent("suite_id=s1&case_view=suites&tab=cases");
+  fireEvent.click(screen.getByText("Overview tab"));
+  expect(screen.getByTestId("active-eval-tab")).toHaveTextContent("overview");
+});
+
 it("falls back to overview for an unsupported tab", () => {
   render(
     <MemoryRouter initialEntries={["/knowledge-network/workspace/supply/evals?tab=unknown"]}>

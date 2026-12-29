@@ -57,6 +57,8 @@ import { useCatalogDiscoverySupport } from "@/modules/data-connect";
 import { hasCatalogOperation, type CatalogRecord } from "@/shared/catalog";
 
 import styles from "./ResourceListPanel.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 
 const CATEGORY_FILTERS = ["table", "index", "logical_view", "dataset", "api"] as const;
 const RESOURCE_SORT_OPTIONS = {
@@ -191,6 +193,16 @@ export function ResourceListPanel({
   const [viewUpgradeOpen, setViewUpgradeOpen] = useState(false);
   const [apiResourceUpgradeOpen, setApiResourceUpgradeOpen] = useState(false);
   const [authorizeResource, setAuthorizeResource] = useState<CatalogResource | null>(null);
+  useAssistantPage({
+    actions: [
+      filterByNameAction((name) => {
+        setResourceKeyword(name);
+        setPage(1);
+      }),
+      openDetailAction((id) => onOpenResource(id)),
+    ],
+  });
+  useAssistantRefresh([{ type: "resource" }], () => setResourceRevision((value) => value + 1));
   const physical = isCatalogPhysical(catalog);
   const canManageResourceTasks = hasCatalogOperation(catalog, "task_manage");
   const canDiscover = useCatalogDiscoverySupport(catalog, physical && canManageResourceTasks);

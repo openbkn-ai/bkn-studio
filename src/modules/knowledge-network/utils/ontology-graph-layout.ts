@@ -254,34 +254,42 @@ function groupLayout(
 /** Link length and the room each type keeps for its dot and the name under it. */
 const FORCE_LINK_DISTANCE = 110;
 const FORCE_COLLIDE_RADIUS = NODE_RADIUS + 18;
+/** Up to so many types several starts are compared; more would take noticeable time. */
+const COMPARED_NODES = 30;
+const COMPARED_STARTS = 12;
 
-/**
- * The force arrangement: d3-force with collision, so dots and names never overlap, and a weak pull
- * to the middle that keeps types without relations near the rest. No canvas bounds: a large graph
- * takes more room. Deterministic, so a type keeps its place across visits.
- */
-function forceLayout(graph: KnowledgeNetworkPreviewGraph): PositionedNode[] {
-  type SimNode = { id: string; x: number; y: number };
+type SimNode = { id: string; x: number; y: number };
+type SimLink = { source: SimNode; target: SimNode };
+
+/** How many pairs of lines cross. */
+function crossingsOf(links: SimLink[]): number {
+  const side = (a: SimNode, b: SimNode, c: SimNode) =>
+    Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  return links.reduce(
+    (sum, { source: a, target: b }, index) =>
+      sum +
+      links.slice(index + 1).filter(({ source: c, target: d }) => {
+        if (new Set([a, b, c, d]).size < 4) return false;
+        return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+      }).length,
+    0,
+  );
+}
+
+function forceLayoutFrom(graph: KnowledgeNetworkPreviewGraph, start: number) {
   // A sunflower spiral to start from: spread out, and the same every time.
   const nodes: SimNode[] = graph.nodes.map((node, i) => {
     const r = FORCE_LINK_DISTANCE * 0.6 * Math.sqrt(i + 0.5);
-    const a = i * Math.PI * (3 - Math.sqrt(5));
+    const a = i * start * Math.PI * (3 - Math.sqrt(5));
     return { id: node.id, x: r * Math.cos(a) * Math.sqrt(TARGET_ASPECT), y: r * Math.sin(a) };
   });
-  const known = new Set(nodes.map((node) => node.id));
-  const links = graph.edges
-    .filter(
-      (edge) =>
-        edge.sourceId !== edge.targetId && known.has(edge.sourceId) && known.has(edge.targetId),
-    )
-    .map((edge) => ({ source: edge.sourceId, target: edge.targetId }));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const links: SimLink[] = graph.edges.flatMap(({ sourceId, targetId }) => {
+    const [source, target] = [byId.get(sourceId), byId.get(targetId)];
+    return source && target && source !== target ? [{ source, target }] : [];
+  });
   const simulation = forceSimulation(nodes)
-    .force(
-      "link",
-      forceLink<SimNode, { source: string; target: string }>(links)
-        .id((node) => node.id)
-        .distance(FORCE_LINK_DISTANCE),
-    )
+    .force("link", forceLink<SimNode, SimLink>(links).distance(FORCE_LINK_DISTANCE))
     .force("charge", forceManyBody().strength(-260).distanceMax(900))
     .force("collide", forceCollide(FORCE_COLLIDE_RADIUS))
     // A stronger pull up and down than sideways: wide rather than long.
@@ -289,7 +297,25 @@ function forceLayout(graph: KnowledgeNetworkPreviewGraph): PositionedNode[] {
     .force("y", forceY(0).strength(0.03 * TARGET_ASPECT))
     .stop();
   simulation.tick(Math.min(400, 120 + graph.nodes.length));
-  return nodes.map((node) => ({ id: node.id, x: node.x, y: node.y }));
+  return { nodes: nodes.map(({ id, x, y }) => ({ id, x, y })), links };
+}
+
+/**
+ * The force arrangement: d3-force with collision, so dots and names never overlap, and a weak pull
+ * to the middle that keeps types without relations near the rest. No canvas bounds: a large graph
+ * takes more room. Deterministic, so a type keeps its place across visits.
+ * A few types can settle with lines across each other: of several starts, the one with the fewest is drawn.
+ */
+function forceLayout(graph: KnowledgeNetworkPreviewGraph): PositionedNode[] {
+  let best = forceLayoutFrom(graph, 1);
+  if (graph.nodes.length > COMPARED_NODES) return best.nodes;
+  let fewest = crossingsOf(best.links);
+  for (let start = 2; fewest && start <= COMPARED_STARTS; start += 1) {
+    const next = forceLayoutFrom(graph, start);
+    const crossings = crossingsOf(next.links);
+    if (crossings < fewest) [best, fewest] = [next, crossings];
+  }
+  return best.nodes;
 }
 
 /** The arrangement actually drawn: a large graph falls back from force to a grid. */

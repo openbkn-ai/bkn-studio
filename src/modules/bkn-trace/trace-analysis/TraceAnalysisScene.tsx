@@ -45,6 +45,8 @@ import {
 import { RequestErrorAlert } from "@/framework/ui/common/RequestErrorAlert";
 import { useAppServices } from "@/framework/context/use-app-services";
 import type { PayloadEnvelope } from "@/modules/bkn-trace/shared/operation-fact.types";
+import { useAssistantPage } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 import styles from "@/modules/bkn-trace/trace-analysis/TraceAnalysisScene.module.css";
 import {
   getReferencedPayload,
@@ -142,6 +144,33 @@ export function TraceAnalysisScene() {
     setSelectedOperation(undefined);
     window.history.replaceState({}, "", window.location.pathname);
   }
+
+  function search(values: TechnicalTraceFilterValues) {
+    setListState({
+      page: 1,
+      query: {
+        ...values,
+        from: toIsoDateTime(values.from),
+        limit: defaultPageSize,
+        to: toIsoDateTime(values.to),
+      },
+    });
+  }
+
+  useAssistantPage({
+    actions: [
+      {
+        ...filterByNameAction((name) => {
+          closeDetail();
+          form.setFieldsValue({ tool: name });
+          // The form is not on screen while a trace is, so it cannot be submitted.
+          search({ ...(form.getFieldsValue(true) as TechnicalTraceFilterValues), tool: name });
+        }),
+        description: "Filter the traces by tool name. An empty name clears that filter.",
+      },
+      openDetailAction((id) => void openTrace(id)),
+    ],
+  });
 
   const columns = useMemo<ColumnsType<TechnicalTraceSummary>>(
     () => [
@@ -269,17 +298,7 @@ export function TraceAnalysisScene() {
             JSON.stringify(current) === JSON.stringify(next) ? current : next,
           );
         }}
-        onFinish={(values) => {
-          setListState({
-            page: 1,
-            query: {
-              ...values,
-              from: toIsoDateTime(values.from),
-              limit: defaultPageSize,
-              to: toIsoDateTime(values.to),
-            },
-          });
-        }}
+        onFinish={search}
       >
         <Form.Item name="traceId">
           <Input allowClear placeholder={t("bknTrace.traceWorkspace.filters.traceId")} />

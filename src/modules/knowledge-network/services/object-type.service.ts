@@ -109,7 +109,7 @@ function normalizeSampleCellValue(value: unknown): string | number {
   }
 }
 
-function normalizeSampleRows(rows: Array<Record<string, unknown>> | undefined) {
+export function normalizeSampleRows(rows: Array<Record<string, unknown>> | undefined) {
   return (rows ?? []).map((row) =>
     Object.fromEntries(
       Object.entries(row).map(([key, value]) => [key, normalizeSampleCellValue(value)]),
@@ -378,7 +378,7 @@ export async function getObjectTypeSampleData(
 /** One condition on a data property: `like` takes a SQL LIKE pattern. */
 export type ObjectTypeInstanceCondition = {
   field: string;
-  operation: "==" | "like";
+  operation: "==" | "!=" | ">" | ">=" | "<" | "<=" | "like";
   /** A precise number parsed from user input (a BigNumber) is sent with its exact digits. */
   value: unknown;
 };

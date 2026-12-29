@@ -34,6 +34,8 @@ export type RuntimeInput = {
   features?: {
     capabilityUxV2?: boolean;
     marketCatalog?: boolean;
+    /** The assistant's button, drawer and page. Off unless the deployment runs it. */
+    globalAssistant?: boolean;
   };
   /**
    * Navigation keys to leave out of the console side navigation and the knowledge-network
@@ -65,6 +67,8 @@ export type RuntimeConfig = {
   features?: {
     capabilityUxV2?: boolean;
     marketCatalog?: boolean;
+    /** The assistant's button, drawer and page. Off unless the deployment runs it. */
+    globalAssistant?: boolean;
   };
   /** See RuntimeInput.hiddenNavigation. Empty unless the deployment sets it. */
   hiddenNavigation: string[];

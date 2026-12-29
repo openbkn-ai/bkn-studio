@@ -60,6 +60,7 @@ import { listCatalogs } from "@/shared/catalog";
 import type { CatalogRecord } from "@/shared/catalog";
 
 import styles from "./TaskManagementTaskPanels.module.css";
+import { useAssistantRefresh } from "@/shared/assistant";
 
 type SemanticTaskStatus = SemanticUnderstandingTaskSummary["status"];
 type SemanticTask = SemanticUnderstandingTaskSummary;
@@ -209,6 +210,7 @@ export function DiscoverTaskListPanel() {
   }, [direction, page, pageSize, sort, statuses, strategy, triggerType]);
 
   const refreshTasks = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  useAssistantRefresh([{ type: "discover_task" }], refreshTasks);
 
   useEffect(() => {
     void load();

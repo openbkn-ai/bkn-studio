@@ -101,6 +101,7 @@ import {
 import { useAuthorizationRegistry } from "@/modules/system-admin/hooks/use-authorization-registry";
 
 import styles from "./ObjectTypeAuthorizationScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 type AuthorizationTab = "base" | "row-filter" | "property";
 type PropertyFilter = "all" | "explicit" | "inherit" | "invalid";
@@ -350,6 +351,7 @@ export function ObjectTypeAuthorizationScene() {
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, [draft.size]);
+  useAssistantPage({ context: { dirty: draft.size > 0 || rowFilterDirty } });
 
   const confirmDiscard = useCallback(
     (next: () => void) => {

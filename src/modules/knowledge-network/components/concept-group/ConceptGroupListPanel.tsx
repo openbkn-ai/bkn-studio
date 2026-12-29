@@ -59,6 +59,8 @@ import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/
 
 import styles from "@/modules/knowledge-network/components/shared/ResourceListPanel.module.css";
 import graphStyles from "@/modules/knowledge-network/components/shared/ResourceGraphExplorer.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction, selectAction } from "@/shared/assistant/actions";
 
 type ConceptGroupListPanelProps = {
   canDelete: boolean;
@@ -123,6 +125,26 @@ export function ConceptGroupListPanel({
   const [isLoading, setIsLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
+  useAssistantPage({
+    context: { selection: selectedRowKeys.map((id) => ({ type: "concept_group", id })) },
+    actions: [
+      filterByNameAction((name) => {
+        setKeyword(name);
+        setPage(1);
+      }),
+      selectAction((id) => {
+        setViewMode("graph");
+        setSelectedGraphGroupId(id);
+      }),
+      openDetailAction(
+        (id) =>
+          void navigate(`/knowledge-network/workspace/${networkId}/concept-groups/${id}/detail`),
+      ),
+    ],
+  });
+  useAssistantRefresh([{ type: "concept_group", knId: networkId }], () =>
+    setRefreshVersion((current) => current + 1),
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedKeyword(keyword), 250);

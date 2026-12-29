@@ -9,6 +9,22 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+// jsdom's Blob cannot be read as text.
+if (!("text" in Blob.prototype))
+  Object.defineProperty(Blob.prototype, "text", {
+    configurable: true,
+    writable: true,
+    value: readBlob,
+  });
+function readBlob(this: Blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("The blob cannot be read"));
+    reader.readAsText(this);
+  });
+}
+
 // rc-util probes this pseudo-element when measuring scrollbars. jsdom cannot
 // compute pseudo-element styles and otherwise emits a warning on every probe.
 const nativeGetComputedStyle = window.getComputedStyle.bind(window);

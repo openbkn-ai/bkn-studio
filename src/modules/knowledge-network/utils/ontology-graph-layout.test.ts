@@ -39,6 +39,46 @@ describe("renderModeOf", () => {
 });
 
 describe("layoutOntologyGraph", () => {
+  it("draws a few types without lines across each other, and the same way every time", () => {
+    // Settles with two crossings from the first start.
+    const edge = (sourceId: string, targetId: string) => ({
+      id: `${sourceId}-${targetId}`,
+      name: "",
+      sourceId,
+      targetId,
+    });
+    const graph = {
+      nodes: ["customer", "order", "line", "product", "work"].map((id) => ({
+        id,
+        name: id,
+        color: "",
+      })),
+      edges: [
+        edge("customer", "order"),
+        edge("order", "line"),
+        edge("line", "product"),
+        edge("line", "work"),
+        edge("work", "product"),
+      ],
+    };
+    const { positions } = layoutOntologyGraph(graph, "force", undefined);
+    const at = (id: string) => positions.get(id)!;
+    const side = (a: string, b: string, c: string) =>
+      Math.sign(
+        (at(b).x - at(a).x) * (at(c).y - at(a).y) - (at(b).y - at(a).y) * (at(c).x - at(a).x),
+      );
+    const crossed = graph.edges.flatMap(({ sourceId: a, targetId: b }) =>
+      graph.edges.filter(
+        ({ sourceId: c, targetId: d }) =>
+          new Set([a, b, c, d]).size === 4 &&
+          side(a, b, c) !== side(a, b, d) &&
+          side(c, d, a) !== side(c, d, b),
+      ),
+    );
+    expect(crossed).toEqual([]);
+    expect(layoutOntologyGraph(graph, "force", undefined).positions).toEqual(positions);
+  });
+
   it("lays 500 types out by force without two of them on top of each other", () => {
     const graph = {
       nodes: nodes(500),

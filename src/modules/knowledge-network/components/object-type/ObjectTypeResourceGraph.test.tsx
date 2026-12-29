@@ -163,6 +163,7 @@ function renderGraph(
       networkId="network-1"
       networkName="销售网络"
       objectType={options.objectType ?? objectType}
+      objectTypeColors={new Map([["order", "#d4380d"]])}
       permissionRequestsEnabled={options.permissionRequestsEnabled}
       refreshVersion={0}
       resourceScope={options.resourceScope}
@@ -528,7 +529,8 @@ describe("ObjectTypeResourceGraph", () => {
     renderGraph();
 
     expect(await screen.findByText("当前对象类暂无关联关系")).toHaveAttribute("role", "status");
-    expect(screen.getByRole("button", { name: "当前对象类 销售订单" })).toBeInTheDocument();
+    const current = screen.getByRole("button", { name: "当前对象类 销售订单" });
+    expect(current.querySelector("circle")).toHaveStyle({ fill: "#d4380d" });
   });
 
   it("shows a retryable error without presenting a failed request as empty data", async () => {

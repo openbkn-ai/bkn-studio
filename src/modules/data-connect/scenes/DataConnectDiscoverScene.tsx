@@ -77,6 +77,8 @@ import { supportsCatalogDiscovery } from "../lib/catalog-discovery";
 import { listDataConnectConnectorTypes } from "../services/data-connect.service";
 
 import styles from "./DataConnectDiscoverScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 type ScheduleModalState =
   { mode: "create"; scheduleId?: undefined } | { mode: "edit"; scheduleId: string } | null;
@@ -475,6 +477,16 @@ export function DataConnectDiscoverScene({
     setScheduleRefreshVersion((version) => version + 1);
     setTaskRefreshVersion((version) => version + 1);
   }, []);
+
+  useAssistantPage({
+    context: { selection: catalogId ? [{ type: "catalog", id: catalogId }] : [] },
+    actions: [
+      switchTabAction(["tasks", "schedules"], (tab) =>
+        changeActiveTab(tab as DataConnectDiscoverTab),
+      ),
+    ],
+  });
+  useAssistantRefresh([{ type: "discover_task" }, { type: "schedule" }], refreshLists);
 
   const runDiscover = useCallback(
     async (targetCatalogId: string, strategy?: DataConnectDiscoverSchedule["strategy"]) => {

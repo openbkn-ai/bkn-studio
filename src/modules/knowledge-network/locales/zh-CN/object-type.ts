@@ -62,6 +62,8 @@ export const objecttypePart = {
   objectTypeConceptGroupsPlaceholder: "选择关联的概念分组",
   objectTypeCreateDescription: "通过多步表单创建对象类及其属性。",
   objectTypeCreateTitle: "新建对象类",
+  objectTypeDataConditionContains: "包含",
+  objectTypeDataConditionShown: "显示前 {{shown}} 条，共 {{total}} 条",
   objectTypeDataProperty: "数据属性",
   objectTypeDataPropertyCount: "{{count}} 个数据属性",
   objectTypeDataPropertyCount_one: "{{count}} 个数据属性",

@@ -40,6 +40,7 @@ import type {
 import { fallbackPathsFor } from "@/modules/knowledge-network/utils/relation-declarations";
 
 import styles from "./RelationTypeDetailScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
 
 export function RelationTypeDetailScene({
   embedded,
@@ -132,6 +133,11 @@ export function RelationTypeDetailScene({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useAssistantPage({
+    context: { title: detail?.name, selection: [{ type: "relation_type", id: relationTypeId }] },
+  });
+  useAssistantRefresh([{ type: "relation_type", knId: networkId, id: relationTypeId }], loadData);
 
   if (loading) {
     return (

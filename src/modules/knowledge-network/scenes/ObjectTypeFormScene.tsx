@@ -87,6 +87,8 @@ import type {
 } from "@/modules/knowledge-network/types/knowledge-network";
 
 import styles from "./ObjectTypeFormScene.module.css";
+import { useFormDirty } from "@/modules/knowledge-network/hooks/use-form-dirty";
+import { useAssistantPage } from "@/shared/assistant";
 
 const LOGIC_PROPERTY_ERROR_PATTERNS = [
   /\u903b\u8f91\u5c5e\u6027\[([^\]]+)\]/i,
@@ -163,6 +165,11 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [t]);
+  const edits = useFormDirty(
+    () => [basicForm.getFieldsValue(true) as unknown, dataProperties, dataSource, logicProperties],
+    !loading,
+  );
+  useAssistantPage({ context: { dirty: edits.dirty } });
 
   const reloadValueTypes = useCallback(async () => {
     try {
@@ -614,6 +621,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           <Form
             colon={false}
             form={basicForm}
+            onValuesChange={edits.changed}
             initialValues={{
               color: DEFAULT_RESOURCE_COLOR,
               aliases: [],
@@ -803,19 +811,21 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           };
 
   return (
-    <ResourceFormStepsShell
-      actions={stepActions}
-      currentStep={currentStep}
-      doneStep={doneStep}
-      onBack={goBack}
-      onStepChange={handleStepChange}
-      steps={steps}
-      title={pageTitle}
-    >
-      {loadError ? (
-        <Alert className={styles.loadError} message={loadError} showIcon type="error" />
-      ) : null}
-      {loadError ? null : renderStepContent()}
-    </ResourceFormStepsShell>
+    <div style={{ display: "contents" }} {...edits.watch}>
+      <ResourceFormStepsShell
+        actions={stepActions}
+        currentStep={currentStep}
+        doneStep={doneStep}
+        onBack={goBack}
+        onStepChange={handleStepChange}
+        steps={steps}
+        title={pageTitle}
+      >
+        {loadError ? (
+          <Alert className={styles.loadError} message={loadError} showIcon type="error" />
+        ) : null}
+        {loadError ? null : renderStepContent()}
+      </ResourceFormStepsShell>
+    </div>
   );
 }
