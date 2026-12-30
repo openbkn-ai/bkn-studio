@@ -20,6 +20,8 @@ export const composerStore = createStore<{
   mentions: Mention[];
   /** The assistant of the page the message goes to directly. */
   agent: string;
+  /** The page whose own assistant the user turned away from, by its path. */
+  withoutAgent: string | null;
   /** The page the user does not want to send along, until they move on. */
   withoutPage: string;
   /** Grows when something else asks for the cursor. */
@@ -31,6 +33,7 @@ export const composerStore = createStore<{
   files: [],
   mentions: [],
   agent: "",
+  withoutAgent: null,
   withoutPage: "",
   asked: 0,
   tooMany: false,

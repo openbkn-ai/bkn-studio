@@ -35,6 +35,9 @@ export type AssistantPageAction = {
   run(args: Record<string, unknown>): void | Promise<void>;
 };
 
+/** Whether a model thinks before every step or never; left out, as it does by default. */
+export type AssistantThinking = "enabled" | "disabled";
+
 export type AssistantAgentRequest = {
   /** Names the turn: what the page draws in `<AssistantSlot id={turnId}>` shows under its answer. */
   turnId: string;
@@ -42,6 +45,11 @@ export type AssistantAgentRequest = {
   threadId: string;
   text: string;
   files: File[];
+  /** What was said in the conversation before, oldest first. */
+  history?: { role: "user" | "assistant"; content: string }[];
+  /** The model chosen in the panel, by its name, for an agent that `takesModel`. */
+  model?: string;
+  thinking?: AssistantThinking;
   signal: AbortSignal;
   /** Shows the agent's text and steps in the answer while it works. */
   emit: (event: ExecutionEvent) => void;
@@ -81,6 +89,13 @@ export type AssistantAgent = {
     read: (id: string) => Promise<AssistantPastTurn[]>;
     remove?: (id: string) => Promise<void>;
   };
+  /**
+   * While it is the only one on the page, what is written there goes to it, unless the user turns
+   * to the assistant itself.
+   */
+  byDefault?: boolean;
+  /** It answers with the model and the thinking chosen in the panel; others have a choice of their own. */
+  takesModel?: boolean;
   /** It waits for the user to decide something: what is queued is not sent before. */
   waits?: boolean;
   /** Hands words to the work going on; absent while it takes none. */

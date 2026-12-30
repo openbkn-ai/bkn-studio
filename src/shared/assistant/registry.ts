@@ -190,7 +190,7 @@ export async function continueOnPage(
 }
 
 /** What an agent of the page needs beside the request itself. */
-type AgentTurn = Pick<AssistantAgentRequest, "threadId" | "files" | "signal" | "emit" | "keep">;
+type AgentTurn = Omit<AssistantAgentRequest, "turnId" | "text">;
 
 async function askAgent(
   { client_action_id, agent_id, request }: AssistantClientAction,

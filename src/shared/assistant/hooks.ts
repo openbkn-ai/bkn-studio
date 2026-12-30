@@ -30,6 +30,8 @@ export function useAssistantPage(options: AssistantPageOptions) {
       agent.description,
       agent.suggestions,
       Boolean(agent.past),
+      agent.byDefault,
+      agent.takesModel,
       agent.waits,
       Boolean(agent.addToRun),
     ]),

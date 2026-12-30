@@ -18,6 +18,9 @@ import { closeOpenMarkdown, splitMarkdownBlocks } from "./markdown-blocks";
 import { MermaidDiagram } from "./MermaidDiagram";
 import styles from "./MarkdownText.module.css";
 
+/** One tilde is a range here, as in "3,900~7,400"; only two strike a text out. */
+const MARKS: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: false }]];
+
 type HastNode = { type: string; value?: string; children?: HastNode[] };
 
 function textOf(node: HastNode): string {
@@ -146,7 +149,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
       <Markdown
         components={components}
         rehypePlugins={open ? undefined : drawing?.rehypePlugins}
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={MARKS}
         urlTransform={drawing?.urlTransform}
       >
         {text}
@@ -198,7 +201,7 @@ export const MarkdownText = memo(function MarkdownText({
         <Markdown
           components={components}
           rehypePlugins={rehypePlugins ?? drawing?.rehypePlugins}
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={MARKS}
           urlTransform={drawing?.urlTransform}
         >
           {text}

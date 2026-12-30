@@ -31,8 +31,10 @@ function Live({ item }: { item: ChatItem }) {
   const { t } = useTranslation();
   const nameOf = useStepName();
   const running = item.toolCalls.filter((call) => call.status === "running");
-  // While an assistant of the page works, its own steps say more than that it was asked.
-  const step = running.filter((call) => call.name !== ASK_AGENT).at(-1) ?? running.at(-1);
+  // While an assistant of the page works, its own latest step says more than that it was asked,
+  // also when that step has just ended and the assistant reads what it brought.
+  const latest = running.at(-1);
+  const step = latest?.name === ASK_AGENT ? item.toolCalls.at(-1) : latest;
   return (
     <div className={styles.live} role="status">
       <Mark working />
