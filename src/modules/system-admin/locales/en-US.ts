@@ -1561,6 +1561,8 @@ export const systemAdminEnUS = {
       intro:
         "This configuration is shared by every knowledge network. Network settings and personal preferences can only add instructions or narrow tools and limits on top of it.",
       introPlain: "This Agent is configured here only; it has no network or personal settings.",
+      introAssistant:
+        "These settings apply to everyone. In the assistant's own settings users can add personal instructions and choose when long conversations are summarized.",
       readOnlyNotice:
         "You do not have built-in Agent management permission (admin-agent:manage); you can only view it.",
       notFound: "This Agent does not exist or is not a built-in Agent.",

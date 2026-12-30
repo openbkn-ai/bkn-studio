@@ -231,7 +231,15 @@ export type Settings = {
   /** Tools that change something without asking first, out of those that can. */
   unasked: string[];
   can_be_unasked: string[];
+  /** How the user wants every answer; empty when only the shared Prompt applies. */
+  instructions: string;
+  summarize: SummarizeChoice;
+  /** The context length each choice of `summarize` stands for. */
+  summarize_after_tokens: Record<SummarizeChoice, number>;
 };
+
+/** When the earlier part of a long conversation is summarized; default follows the administrators. */
+export type SummarizeChoice = "earlier" | "default" | "later";
 
 export type UndoCall = {
   tool_call_id: string;

@@ -339,6 +339,19 @@ export const assistantEnUS = {
       notify: "Notifications",
       notifyHint: "Messages in the platform are always on. Other channels are up to you.",
       ways: "Preferences",
+      instructions: "Personal instructions",
+      instructionsHint:
+        "Applied to every answer, on top of what administrators set. Leave empty to use only that.",
+      instructionsExample:
+        "For example: lead with the conclusion, then the figures; keep a formal tone.",
+      summarize: "Summarize long conversations",
+      summarizeHint:
+        "Past this length (tokens) the earlier part becomes a summary. Later keeps more details and uses more tokens.",
+      summarizeAfter: {
+        earlier: "Earlier ({{length}})",
+        default: "Same as everyone ({{length}})",
+        later: "Later ({{length}})",
+      },
       follow_navigation: "Take me to the page we talk about",
       show_usage: "Show usage under answers",
       unasked: "What may run without asking",
