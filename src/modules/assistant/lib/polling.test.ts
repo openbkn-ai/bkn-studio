@@ -29,6 +29,11 @@ describe("pollInterval", () => {
     expect(pollInterval(true, [task("running")])).toBe(15_000);
     expect(pollInterval(true, [task("running"), task("queued", "agent.run")])).toBe(5_000);
   });
+
+  it("repeats a failed read, also with nothing running", () => {
+    expect(pollInterval(true, [], true)).toBe(5_000);
+    expect(pollInterval(false, [], true)).toBeNull();
+  });
 });
 
 describe("newChanges", () => {

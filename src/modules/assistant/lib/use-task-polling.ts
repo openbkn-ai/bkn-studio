@@ -16,14 +16,14 @@ import { loadTasks, tasksStore } from "./tasks-store";
  * background task changed reaches the page underneath.
  */
 export function useTaskPolling(active: boolean) {
-  const { tasks } = tasksStore.use();
+  const { error, tasks } = tasksStore.use();
   const { view, focus } = panelStore.use();
 
   useEffect(() => {
     if (active) void loadTasks();
   }, [active, view, focus]);
 
-  const interval = pollInterval(active, tasks);
+  const interval = pollInterval(active, tasks, Boolean(error));
   useEffect(() => {
     if (!interval) return undefined;
     const timer = window.setInterval(() => void loadTasks(), interval);
