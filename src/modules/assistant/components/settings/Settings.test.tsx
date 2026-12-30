@@ -7,7 +7,7 @@
 
 import "@/app/locales/i18n";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { settingsStore } from "@/modules/assistant/lib/settings-store";
@@ -86,6 +86,10 @@ it("takes instructions of the user's own, saved once they are written", async ()
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "保存" })).toBeNull());
   expect(api.changeSettings).toHaveBeenLastCalledWith({ instructions: "先给出结论。" });
+  // Changed in a conversation meanwhile: shown as it is now, not offered to be put back.
+  act(() => settingsStore.set({ settings: { ...settings, instructions: "金额用万元。" } }));
+  expect(screen.getByRole("textbox", { name: "个性化要求" })).toHaveValue("金额用万元。");
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
 });
 
 it("summarizes long conversations as everyone's until the user chooses", async () => {

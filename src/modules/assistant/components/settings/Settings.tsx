@@ -160,7 +160,8 @@ export function Settings() {
         <>
           {settings ? (
             <>
-              <Instructions text={settings.instructions} />
+              {/* Changed in a conversation meanwhile: the draft starts again from what is saved. */}
+              <Instructions key={settings.instructions} text={settings.instructions} />
               <div className={styles.option}>
                 <span>
                   {t("globalAssistant.settings.summarize")}
