@@ -13,13 +13,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { sendMessage } from "@/modules/assistant/lib/chat-store";
 import { composerStore } from "@/modules/assistant/lib/composer-store";
 import { modelStore } from "@/modules/assistant/lib/model-store";
+import { listLlmModels } from "@/modules/model-resources/services/llm.service";
 import { useAssistantPage, type AssistantAgent } from "@/shared/assistant";
 
 import { Composer } from "./Composer";
 
 const models = vi.hoisted(() => ({ items: [] as object[] }));
 vi.mock("@/modules/model-resources/services/llm.service", () => ({
-  listLlmModels: () => Promise.resolve(models),
+  listLlmModels: vi.fn(() => Promise.resolve(models)),
 }));
 vi.mock("@/modules/assistant/lib/chat-store", async (original) => ({
   ...(await original<object>()),
@@ -75,6 +76,16 @@ it("offers the thinking, and the model once there are several to choose from", a
   render(<Page agents={[]} />);
   await waitFor(() => expect(modelStore.get().models).toHaveLength(2));
   expect(screen.getByRole("combobox", { name: "模型" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "思考方式" })).toBeInTheDocument();
+});
+
+it("says nothing when the user may not read the models", async () => {
+  vi.mocked(listLlmModels).mockRejectedValueOnce(new Error("403"));
+  render(<Page agents={[]} />);
+  await waitFor(() =>
+    expect(listLlmModels).toHaveBeenLastCalledWith(expect.anything(), { skipErrorToast: true }),
+  );
+  expect(screen.queryByRole("combobox", { name: "模型" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "思考方式" })).toBeInTheDocument();
 });
 

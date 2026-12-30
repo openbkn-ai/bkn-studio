@@ -28,7 +28,7 @@ export const modelStore = createStore<{
 
 export async function loadModels() {
   try {
-    const { items } = await listLlmModels({ page: 1, size: 100 });
+    const { items } = await listLlmModels({ page: 1, size: 100 }, { skipErrorToast: true });
     modelStore.set({
       models: items
         .filter(({ modelType }) => modelType === "llm" || modelType === "rlm")

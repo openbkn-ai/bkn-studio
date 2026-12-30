@@ -181,7 +181,10 @@ function filterMockLlmModels(query: LlmListQuery): LlmListResult {
   };
 }
 
-export async function listLlmModels(query: LlmListQuery): Promise<LlmListResult> {
+export async function listLlmModels(
+  query: LlmListQuery,
+  options: { skipErrorToast?: boolean } = {},
+): Promise<LlmListResult> {
   if (useMock) {
     return filterMockLlmModels(query);
   }
@@ -195,6 +198,7 @@ export async function listLlmModels(query: LlmListQuery): Promise<LlmListResult>
       name: query.name ?? "",
       ...(query.modelType && query.modelType !== "all" ? { model_type: query.modelType } : {}),
     },
+    ...options,
   });
 
   const payload = response.data;
