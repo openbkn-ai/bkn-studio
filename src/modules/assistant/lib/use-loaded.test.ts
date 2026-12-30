@@ -30,4 +30,20 @@ describe("useLoaded", () => {
     expect(failing).toHaveBeenCalledTimes(2);
     expect(fine).toHaveBeenCalledTimes(1);
   });
+
+  it("does not render again with every read of the task list", async () => {
+    const renders = vi.fn();
+    const loader = vi.fn().mockResolvedValue("list");
+    const { result } = renderHook(() => {
+      renders();
+      return useLoaded<string>(loader);
+    });
+    await waitFor(() => expect(result.current.data).toBe("list"));
+    renders.mockClear();
+
+    act(() => tasksStore.set({ loading: true }));
+    act(() => tasksStore.set({ tasks: [], error: undefined }));
+    act(() => tasksStore.set({ loading: false }));
+    expect(renders).not.toHaveBeenCalled();
+  });
 });

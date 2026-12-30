@@ -20,7 +20,7 @@ export function useLoaded<T>(loader: () => Promise<T>, key = "") {
   const latest = useRef(loader);
   const round = useRef(0);
   const failed = useRef(false);
-  const away = Boolean(tasksStore.use().error);
+  const away = tasksStore.usePart((state) => Boolean(state.error));
   latest.current = loader;
   failed.current = Boolean(error);
 
