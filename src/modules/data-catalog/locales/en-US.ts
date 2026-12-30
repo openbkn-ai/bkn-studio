@@ -389,7 +389,6 @@ export const dataCatalogEnUS = {
     viewEditor: {
       queryFormat: "Query format",
       queryFormatRequired: "Select a query format to continue.",
-      saveCatalog: "Save to",
       saveCatalogId: "Destination catalog ID",
       sqlMode: "SQL definition",
       sqlKeyboardHint:
@@ -515,7 +514,7 @@ export const dataCatalogEnUS = {
         characters: "Tags contain unsupported special characters.",
       },
       source: "Logical view source",
-      sourceSearch: "Search tables or indexes by resource name",
+      sourceSearch: "Search by resource name",
       sourceEmpty: "No matching source resources",
       sourceMore: "Load more",
       sourceBlocked: "No query access or resource unavailable",
@@ -779,6 +778,7 @@ export const dataCatalogEnUS = {
       historyEmpty: "No build tasks yet",
       namePlaceholder: "e.g. customers",
       catalog: "Catalog",
+      saveCatalog: "Save to",
       catalogPlaceholder: "Select a catalog",
       category: "Category",
       createTime: "Created at",

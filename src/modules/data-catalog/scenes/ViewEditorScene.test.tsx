@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { dataCatalogEnUS } from "@/modules/data-catalog/locales/en-US";
+import { dataCatalogZhCN } from "@/modules/data-catalog/locales/zh-CN";
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
 import type { CatalogRecord } from "@/shared/catalog";
 
@@ -29,6 +31,7 @@ const showMessageErrorMock = vi.hoisted(() => vi.fn());
 const showMessageWarningMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn(({ onOk }: { onOk: () => void }) => onOk()));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
+const sourceSearchTranslation = vi.hoisted(() => ({ value: "" }));
 
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
   useEntitlementContext: () => ({
@@ -46,10 +49,14 @@ vi.mock("@/framework/entitlement/use-entitlement", () => ({
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
-    t: (key: string, options?: { number?: number; source?: string }) =>
-      key.startsWith("dataCatalog.viewEditor.composite.")
+    t: (key: string, options?: { number?: number; source?: string }) => {
+      if (key === "dataCatalog.viewEditor.sourceSearch") {
+        return sourceSearchTranslation.value || key;
+      }
+      return key.startsWith("dataCatalog.viewEditor.composite.")
         ? [key, options?.source?.split(".").at(-1), options?.number].filter(Boolean).join(" ")
-        : key,
+        : key;
+    },
   }),
 }));
 
@@ -164,6 +171,7 @@ describe("ViewEditorScene", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     editionMock.value = "professional";
+    sourceSearchTranslation.value = "";
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       addEventListener: vi.fn(),
       addListener: vi.fn(),
@@ -190,6 +198,38 @@ describe("ViewEditorScene", () => {
     updateQueryViewMock.mockResolvedValue({ id: "view-1" });
     writeClipboardMock.mockResolvedValue(undefined);
   });
+
+  it.each(["derived", "composite", "query"])(
+    "labels the fixed destination and keeps the initial enabled state read-only for %s views",
+    async (type) => {
+      renderEditor({ catalogId: catalog.id });
+      fireEvent.click(await screen.findByText(`dataCatalog.viewEditor.${type}Type`));
+      if (type === "query") fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+
+      const destination = screen.getByText("dataCatalog.resource.saveCatalog");
+      expect(within(destination.parentElement!).getByText(catalog.name)).toBeVisible();
+      const enabled = screen.getByRole("switch", { name: "common.status" });
+      expect(enabled).toBeChecked();
+      expect(enabled).toBeDisabled();
+    },
+  );
+
+  it.each([
+    { locale: dataCatalogEnUS, hint: "Search by resource name" },
+    { locale: dataCatalogZhCN, hint: "按资源名称搜索" },
+  ])(
+    "shows $hint as the derived source placeholder and accessible label",
+    async ({ locale, hint }) => {
+      sourceSearchTranslation.value = locale.dataCatalog.viewEditor.sourceSearch;
+      renderEditor({ catalogId: catalog.id });
+      fireEvent.click(await screen.findByText("dataCatalog.viewEditor.derivedType"));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+
+      expect(screen.getByRole("combobox", { name: hint })).toBeVisible();
+      expect(screen.getByText(hint)).toBeVisible();
+    },
+  );
 
   it("blocks SQL creation in an index catalog and still allows derived views", async () => {
     getCatalogMock.mockResolvedValue({ ...catalog, category: "index" });
@@ -1128,7 +1168,7 @@ describe("ViewEditorScene", () => {
     fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
     fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
     fireEvent.click(screen.getByText("common.next"));
-    const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
+    const saveTarget = screen.getByText("dataCatalog.resource.saveCatalog");
     expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
     expect(screen.queryByText("dataCatalog.viewEditor.sqlSourceCatalog")).not.toBeInTheDocument();
 
@@ -1434,7 +1474,7 @@ describe("ViewEditorScene", () => {
     );
     renderEditor({ resourceId: "view" });
     const editor = await screen.findByDisplayValue<HTMLTextAreaElement>(sql);
-    const saveTarget = screen.getByText("dataCatalog.viewEditor.saveCatalog");
+    const saveTarget = screen.getByText("dataCatalog.resource.saveCatalog");
     expect(within(saveTarget.parentElement!).getByText(catalog.name)).toBeVisible();
     expect(screen.queryByText("dataCatalog.viewEditor.sqlSourceCatalog")).not.toBeInTheDocument();
     expect(
@@ -2509,7 +2549,9 @@ describe("ViewEditorScene", () => {
     ).toBeTruthy();
     expect(screen.getByText("dataCatalog.viewEditor.fixedFilter")).toBeTruthy();
     expect(screen.queryByText("dataCatalog.viewEditor.features")).toBeNull();
-    expect(screen.getByRole("switch", { name: "common.status" })).toBeDisabled();
+    const status = screen.getByRole("switch", { name: "common.status" });
+    expect(status).not.toBeChecked();
+    expect(status).toBeDisabled();
     const selectedSource = screen
       .getByRole("combobox", { name: "dataCatalog.viewEditor.sourceSearch" })
       .closest(".ant-select") as HTMLElement;

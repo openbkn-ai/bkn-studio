@@ -585,7 +585,9 @@ export function ApiResourceScene({
             {catalog ? (
               <div className={viewStyles.catalogSummary}>
                 <strong title={catalog.name}>{catalog.name}</strong>
-                <span>{t("dataCatalog.viewEditor.catalog")}</span>
+                <span>
+                  {t(saved ? "dataCatalog.viewEditor.catalog" : "dataCatalog.resource.saveCatalog")}
+                </span>
               </div>
             ) : null}
           </header>
