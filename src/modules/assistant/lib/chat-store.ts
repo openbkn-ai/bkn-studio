@@ -49,6 +49,7 @@ import {
 import { composerStore, putDraft } from "./composer-store";
 import { failureText } from "./failure-text";
 import { fileTexts } from "./file-texts";
+import { modelChoice } from "./model-store";
 import { openView, panelStore, showPanel } from "./panel-store";
 import { loadSettings } from "./settings-store";
 import { createStore } from "./store";
@@ -143,6 +144,16 @@ async function recover(runId: string, signal: AbortSignal): Promise<ClientAction
   return run.client_action ?? null;
 }
 
+/** What was said before the question being answered. */
+function saidBefore() {
+  const { items } = chatStore.get();
+  const question = items.map(({ role }) => role).lastIndexOf("user");
+  return items
+    .slice(0, question)
+    .filter(({ content }) => content)
+    .map(({ role, content }) => ({ role, content }));
+}
+
 /** Carries out what a run asks of the page; answers what to resume it with. */
 async function carryOut(action: ClientAction, signal: AbortSignal, files: File[]) {
   // The page is about to change, and the user is to see it.
@@ -150,9 +161,13 @@ async function carryOut(action: ClientAction, signal: AbortSignal, files: File[]
     panelStore.set({ wide: false });
     showPanel();
   }
+  const { model, thinking } = modelChoice();
   const outcome = await runClientAction(action, {
     threadId: chatStore.get().threadId ?? "",
     files,
+    history: saidBefore(),
+    model: model?.name,
+    thinking,
     signal,
     // Of the page's own run only what it says and does; the turn stays that of this one.
     emit: (event) => {
@@ -229,11 +244,14 @@ export async function sendMessage(text: string, sending: Sending = {}) {
     at: Date.now(),
   });
   const { threadId } = chatStore.get();
+  const { model, thinking } = modelChoice();
   const body = async () => ({
     message,
     client_request_id: randomUUID(),
     ...(threadId ? { thread_id: threadId } : {}),
     ...(agent ? { agent } : {}),
+    ...(model ? { model_id: model.id } : {}),
+    ...(thinking ? { thinking } : {}),
     ...(files.length ? { files: await fileTexts(files) } : {}),
     page,
   });
@@ -359,6 +377,7 @@ export function newThread() {
 /** The user wants another conversation, whatever the panel shows now. */
 export function startThread() {
   newThread();
+  composerStore.set({ withoutAgent: null });
   openView("chat");
 }
 

@@ -42,4 +42,5 @@ export type {
   AssistantResource,
   AssistantRouteMeta,
   AssistantSelected,
+  AssistantThinking,
 } from "./types";

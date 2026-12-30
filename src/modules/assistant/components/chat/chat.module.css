@@ -390,6 +390,7 @@
 
 .composer {
   position: relative;
+  container-type: inline-size;
   border: 1px solid var(--color-text-tertiary);
   border-radius: 16px;
   background: var(--color-bg-raised);
@@ -456,6 +457,9 @@
 }
 
 .context[data-agent] {
+  max-width: 45%;
+  flex: none;
+  gap: 2px;
   background: var(--color-live-bg);
   color: var(--color-text-primary);
 }
@@ -479,8 +483,41 @@
   color: var(--color-text-primary);
 }
 
+.answering {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.answering > span {
+  min-width: 0;
+  max-width: 128px;
+}
+
+/* As wide as what is chosen, not as the longest name in the list. */
+.answering select {
+  padding: 0 18px 0 5px;
+  field-sizing: content;
+}
+
+.answering svg {
+  right: 3px;
+}
+
+/* In the narrowest panel the names say it alone. */
+@container (max-width: 350px) {
+  .answering select {
+    padding: 0 4px;
+  }
+
+  .answering svg {
+    display: none;
+  }
+}
+
 .ends {
   display: flex;
+  align-items: center;
   margin-left: auto;
   gap: 6px;
 }

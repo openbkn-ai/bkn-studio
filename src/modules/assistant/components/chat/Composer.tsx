@@ -21,12 +21,19 @@ import {
   type Mention,
 } from "@/modules/assistant/lib/composer-store";
 import { failureText } from "@/modules/assistant/lib/failure-text";
+import {
+  chooseModel,
+  chooseThinking,
+  loadModels,
+  modelStore,
+  THINKING,
+} from "@/modules/assistant/lib/model-store";
 import { openView } from "@/modules/assistant/lib/panel-store";
 import { isRunning } from "@/modules/assistant/lib/polling";
 import { loadTasks, tasksStore } from "@/modules/assistant/lib/tasks-store";
 import { mentionQuery, useMentions } from "@/modules/assistant/lib/use-mentions";
 import { AssistantSlotOutlet, getAssistantPage, useAssistantAgents } from "@/shared/assistant";
-import { Icon, Note, StateIcon } from "@/shared/assistant/kit";
+import { Choice, Icon, Note, StateIcon } from "@/shared/assistant/kit";
 
 import panel from "../panel.module.css";
 import styles from "./chat.module.css";
@@ -76,10 +83,42 @@ function Strip() {
   );
 }
 
+/** What answers the next message: as administrators set it, until the user chooses otherwise. */
+function Answering() {
+  const { t } = useTranslation();
+  const { models, modelId, thinking } = modelStore.use();
+  useEffect(() => void loadModels(), []);
+  return (
+    <span className={styles.answering}>
+      {models.length > 1 ? (
+        <Choice
+          label={t("globalAssistant.composer.model")}
+          onChange={chooseModel}
+          options={[
+            { value: "", label: t("globalAssistant.composer.defaultModel") },
+            ...models.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          value={models.some(({ id }) => id === modelId) ? modelId : ""}
+        />
+      ) : null}
+      <Choice
+        label={t("globalAssistant.composer.thinking")}
+        onChange={chooseThinking}
+        options={(["", ...THINKING] as const).map((value) => ({
+          value,
+          label: t(`globalAssistant.composer.thinks.${value || "default"}`),
+        }))}
+        value={thinking}
+      />
+    </span>
+  );
+}
+
 export function Composer() {
   const { t } = useTranslation();
   const { running } = chatStore.use();
-  const { agent, asked, files, mentions, text, tooMany, withoutPage } = composerStore.use();
+  const { agent, asked, files, mentions, text, tooMany, withoutAgent, withoutPage } =
+    composerStore.use();
   const agents = useAssistantAgents();
   const page = getAssistantPage();
   const area = useRef<HTMLTextAreaElement>(null);
@@ -90,8 +129,10 @@ export function Composer() {
   const query = closed ? undefined : mentionQuery(text.slice(0, caret));
   const options = useMentions(page.kn_id, query);
 
-  // An assistant is only there while its page is.
-  const addressed = agents.find(({ id }) => id === agent);
+  const place = page.path.split("?")[0];
+  // An assistant is only there while its page is. Among several the general one decides who answers.
+  const own = agents.length === 1 && agents[0].byDefault && withoutAgent !== place;
+  const addressed = agents.find(({ id }) => id === agent) ?? (own ? agents[0] : undefined);
   const hidden = !addressed && withoutPage === page.path;
 
   useEffect(() => area.current?.focus(), [asked]);
@@ -266,12 +307,16 @@ export function Composer() {
             </button>
           ) : null}
           {addressed ? (
-            <span className={styles.context} data-agent>
-              <span>{t("globalAssistant.composer.to", { name: addressed.name })}</span>
+            <span
+              className={styles.context}
+              data-agent
+              title={t("globalAssistant.composer.to", { name: addressed.name })}
+            >
+              <span>{addressed.name}</span>
               <button
                 aria-label={t("globalAssistant.composer.toAnyone")}
                 className={styles.remove}
-                onClick={() => composerStore.set({ agent: "" })}
+                onClick={() => composerStore.set({ agent: "", withoutAgent: place })}
                 type="button"
               >
                 <Icon name="close" size={12} />
@@ -292,6 +337,7 @@ export function Composer() {
             </span>
           )}
           <span className={styles.ends}>
+            {addressed && !addressed.takesModel ? null : <Answering />}
             {running ? (
               <button
                 aria-label={t("globalAssistant.chat.stop")}

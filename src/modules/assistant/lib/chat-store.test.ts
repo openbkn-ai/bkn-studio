@@ -69,6 +69,7 @@ import {
   threadDeleted,
 } from "./chat-store";
 import { composerStore } from "./composer-store";
+import { chooseModel, chooseThinking, modelStore } from "./model-store";
 
 /** A stream that starts a run of the thread and ends at once. */
 const answers = (threadId: string) =>
@@ -107,6 +108,41 @@ describe("chat store", () => {
     expect(api.leaveThread).toHaveBeenCalledExactlyOnceWith("t2");
     newThread();
     expect(api.leaveThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the model and the thinking the user chose, also to the page's own agent", async () => {
+    answers("t11");
+    await sendMessage("one");
+    expect(stream.mock.calls[0]?.[1]).not.toHaveProperty("model_id");
+    expect(stream.mock.calls[0]?.[1]).not.toHaveProperty("thinking");
+
+    modelStore.set({ models: [{ id: "m1", name: "Model one" }] });
+    chooseModel("m1");
+    chooseThinking("enabled");
+    stream.mockImplementationOnce((_path, _body, _signal, onEvent) => {
+      onEvent({ type: "meta", runId: "r1", threadId: "t11" });
+      onEvent({
+        type: "client_action",
+        data: { kind: "ask_agent", client_action_id: "c1", agent_id: "app", request: "two" },
+      } as never);
+      return Promise.resolve(true);
+    });
+    page.runClientAction.mockResolvedValueOnce({ ok: true, answer: "2" });
+    await sendMessage("two", { agent: "app" });
+    expect(stream.mock.calls[1]?.[1]).toMatchObject({ model_id: "m1", thinking: "enabled" });
+    await vi.waitFor(() => expect(page.runClientAction).toHaveBeenCalled());
+    expect(page.runClientAction.mock.calls[0]?.[1]).toMatchObject({
+      history: [{ role: "user", content: "one" }],
+      model: "Model one",
+      thinking: "enabled",
+    });
+
+    // One that is gone is not asked for.
+    modelStore.set({ models: [] });
+    await sendMessage("three");
+    expect(stream.mock.calls.at(-1)?.[1]).not.toHaveProperty("model_id");
+    chooseModel("");
+    chooseThinking("");
   });
 
   it("closes a deleted conversation without leaving it", async () => {
