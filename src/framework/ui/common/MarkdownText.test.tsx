@@ -47,6 +47,14 @@ describe("MarkdownText", () => {
     expect(container.textContent).not.toContain("[d]");
   });
 
+  it("区间里的单个波浪号原样保留，两个才是删除线", () => {
+    const { container } = render(
+      <MarkdownText text={"需求 3,900~7,400，缺口 5~10 倍，~~作废~~"} />,
+    );
+    expect(container.textContent).toContain("3,900~7,400，缺口 5~10 倍");
+    expect(container.querySelector("del")?.textContent).toBe("作废");
+  });
+
   it("流式中未闭合的代码围栏渲染成 pre，而不是漏出 ```", () => {
     const { container } = render(<MarkdownText text={"查询：\n\n```sql\nSELECT 1"} streaming />);
     expect(container.querySelector("pre code")?.textContent?.trim()).toBe("SELECT 1");

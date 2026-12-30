@@ -12,6 +12,7 @@
  * makes an unnecessary request to a busy gateway, producing two identical customer-visible errors.
  */
 
+import type { ModelMessage } from "ai";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -41,7 +42,11 @@ function stubStream(parts: unknown[], responseRejection?: Error) {
   return { fullStream, response };
 }
 
-async function run(onChunk: (chunk: AgentChunk) => void, system = "sys"): Promise<void> {
+async function run(
+  onChunk: (chunk: AgentChunk) => void,
+  system = "sys",
+  thinking?: "enabled" | "disabled",
+): Promise<void> {
   await runAgentChat({
     env: { base: "https://example.test", token: "t", knId: "kn_1" },
     modelName: "test-model",
@@ -50,6 +55,7 @@ async function run(onChunk: (chunk: AgentChunk) => void, system = "sys"): Promis
     tools: {},
     config: DEFAULT_AGENT_CONFIG,
     tokenProvider: { getToken: () => "t", refresh: () => Promise.resolve("t") },
+    thinking,
     onChunk,
   });
 }
@@ -92,6 +98,43 @@ describe("runAgentChat 错误路径", () => {
     expect(chunks.at(-1)).toEqual({ type: "finish" });
   });
 
+  it("asks the model to think, or not to, only when told so", async () => {
+    streamText.mockReset();
+    streamText.mockImplementation(() => stubStream([{ type: "text-delta", text: "3 个" }]));
+    await run(() => undefined);
+    await run(() => undefined, "sys", "disabled");
+    const headers = streamText.mock.calls.map(([call]) => (call as { headers?: object }).headers);
+    expect(headers).toEqual([undefined, { "x-bkn-model-thinking-mode": "disabled" }]);
+  });
+
+  it("keeps what the tools brought until it is too much, then drops the oldest", async () => {
+    streamText.mockReset();
+    streamText.mockImplementation(() => stubStream([{ type: "text-delta", text: "3 个" }]));
+    await run(() => undefined);
+    const { prepareStep } = streamText.mock.calls[0][0] as {
+      prepareStep: (step: { messages: ModelMessage[] }) => { messages: ModelMessage[] };
+    };
+    const brought = (count: number, size: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        role: "tool" as const,
+        content: [
+          {
+            type: "tool-result" as const,
+            toolCallId: `c${i}`,
+            toolName: "list_objects",
+            output: { type: "text" as const, value: "x".repeat(size) },
+          },
+        ],
+      }));
+    const dropped = (messages: ModelMessage[]) =>
+      prepareStep({ messages }).messages.map((m) => JSON.stringify(m).includes("omitted"));
+
+    expect(dropped(brought(12, 2000))).not.toContain(true);
+    expect(dropped(brought(4, 30_000))).toEqual([true, true, false, false]);
+    // The newest is always there, however long it is.
+    expect(dropped(brought(2, 100_000))).toEqual([true, false]);
+  });
+
   it("没出错但也没出正文时，收尾兜底照常补一刀", async () => {
     streamText.mockReset();
     streamText.mockReturnValueOnce(
@@ -103,6 +146,7 @@ describe("runAgentChat 错误路径", () => {
     await run((chunk) => chunks.push(chunk));
 
     expect(streamText).toHaveBeenCalledTimes(2);
+    expect(streamText.mock.calls[1][0]).toMatchObject({ toolChoice: "none" });
     expect(chunks.filter((c) => c.type === "error")).toHaveLength(0);
     expect(
       chunks
@@ -146,6 +190,25 @@ describe("runAgentChat 错误路径", () => {
     // in answers, just as <think> does not.
     expect(textOf(without)).toBe("我现在写最终答案。共 3 个。");
     expect(reasoningOf(without)).toBe("");
+  });
+
+  it("answers with what is said after the last step when the model leaves the tag out", async () => {
+    streamText.mockReset();
+    streamText.mockReturnValueOnce(
+      stubStream([
+        { type: "text-delta", text: "我先看一下页面。" },
+        { type: "tool-call", toolCallId: "c1", toolName: "page_context", input: {} },
+        { type: "text-delta", text: "## 共 3 个" },
+      ]),
+    );
+    const chunks: AgentChunk[] = [];
+    await run((chunk) => chunks.push(chunk), "回答请包在 <answer> 与 </answer> 之间");
+
+    expect(chunks.filter((c) => c.type === "text")).toEqual([
+      { type: "text", delta: "## 共 3 个" },
+    ]);
+    expect(chunks).toContainEqual({ type: "reasoning", delta: "我先看一下页面。" });
+    expect(streamText).toHaveBeenCalledTimes(1);
   });
 
   it("模型工厂忙态的原始报文不会糊到用户脸上", async () => {
