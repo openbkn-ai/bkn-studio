@@ -52,6 +52,19 @@ describe("useTaskPolling", () => {
     expect(api.listTasks).toHaveBeenCalledTimes(2);
   });
 
+  it("finds the server again by itself after it was away", async () => {
+    api.listTasks.mockRejectedValueOnce(new Error("away"));
+    api.listTasks.mockResolvedValue({ entries: [] });
+    renderHook(() => useTaskPolling(true));
+    await tick(0);
+    expect(tasksStore.get().error).toBeDefined();
+
+    await tick(5_000);
+    expect(tasksStore.get().error).toBeUndefined();
+    await tick(60_000);
+    expect(api.listTasks).toHaveBeenCalledTimes(2);
+  });
+
   it("reads again on opening, in another view and on a new link, not while closed", async () => {
     api.listTasks.mockResolvedValue({ entries: [] });
     const { rerender } = renderHook(({ open }) => useTaskPolling(open), {

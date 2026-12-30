@@ -26,5 +26,11 @@ export function createStore<State extends object>(initial: State) {
       this.set(initial);
     },
     use: () => useSyncExternalStore(subscribe, get),
+    /**
+     * One value of the state: the component renders again only when this value changes. Pick a
+     * primitive or something the state holds; a new object each time would render forever.
+     */
+    usePart: <Part>(pick: (state: State) => Part) =>
+      useSyncExternalStore(subscribe, () => pick(state)),
   };
 }

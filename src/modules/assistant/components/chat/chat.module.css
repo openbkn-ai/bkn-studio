@@ -390,7 +390,7 @@
 
 .composer {
   position: relative;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-text-tertiary);
   border-radius: 16px;
   background: var(--color-bg-raised);
   box-shadow: var(--shadow-card);
@@ -407,7 +407,7 @@
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 38px;
+  min-height: 58px;
   max-height: 140px;
   border: 0;
   background: none;
@@ -421,7 +421,7 @@
 }
 
 .composer textarea::placeholder {
-  color: var(--color-text-placeholder);
+  color: var(--color-text-tertiary);
 }
 
 .along {

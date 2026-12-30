@@ -15,9 +15,10 @@ export function isRunning(task: Task) {
   return RUNNING.has(task.status);
 }
 
-/** How long until the task list is read again; null: not at all. */
-export function pollInterval(open: boolean, tasks: Task[]): number | null {
+/** How long until the task list is read again; null: not at all. A failed read is repeated. */
+export function pollInterval(open: boolean, tasks: Task[], failed = false): number | null {
   if (!open) return null;
+  if (failed) return 5_000;
   const running = tasks.filter(isRunning);
   if (!running.length) return null;
   return running.some((task) => AGENT_TASKS.has(task.type)) ? 5_000 : 15_000;
