@@ -464,6 +464,35 @@ describe("AgentConfigScene", { timeout: 40_000 }, () => {
     });
   });
 
+  it("offers the global assistant the length at which conversations are summarized", async () => {
+    getShared.mockResolvedValue(
+      shared({
+        agent_id: "global_assistant",
+        layered: false,
+        uses_context_loader: false,
+        limits: { max_turns: 5, keep_tool_results: 3, summarize_after_tokens: 60000 },
+      }),
+    );
+    getSharedPrompt.mockResolvedValue(PROMPT);
+    updateShared.mockResolvedValue(shared());
+    renderScene("global_assistant");
+
+    fireEvent.change(await screen.findByDisplayValue("60000"), { target: { value: "90000" } });
+    expect(screen.getByText(i18n.t("systemAdmin.agentConfig.introAssistant"))).toBeTruthy();
+    // It drops results by their total length, not by their number.
+    expect(
+      screen.queryByText(
+        i18n.t("knowledgeNetwork.agentChat.config.limitFields.keep_tool_results.label"),
+      ),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: SAVE }));
+    await confirmChange();
+    await waitFor(() => expect(updateShared).toHaveBeenCalled());
+    expect(updateShared.mock.calls[0][0].update).toMatchObject({
+      limits: { max_turns: 5, summarize_after_tokens: 90000 },
+    });
+  });
+
   it("shows the output cap in tokens and applies the 1,000,000 upper bound", async () => {
     getShared.mockResolvedValue(
       shared({

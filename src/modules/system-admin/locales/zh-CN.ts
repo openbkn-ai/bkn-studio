@@ -1447,6 +1447,8 @@ export const systemAdminZhCN = {
       intro:
         "这里是所有知识网络共用的配置。各网络的配置和用户个人偏好只能在此基础上追加提示词、收窄工具和限制。",
       introPlain: "这个 Agent 只在这里配置，没有网络和个人配置。",
+      introAssistant:
+        "这里的配置对所有用户生效。用户可以在助手的“记忆与设置”中补充个性化要求，并调整长对话压缩的时机。",
       readOnlyNotice: "你没有内置 Agent 的管理权限（admin-agent:manage），只能查看。",
       notFound: "这个 Agent 不存在，或不是平台内置的 Agent。",
       forbidden: "你没有查看这个 Agent 配置的权限。",

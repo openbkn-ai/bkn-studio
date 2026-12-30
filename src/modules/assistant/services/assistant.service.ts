@@ -121,7 +121,7 @@ export const deleteMemory = (memoryId: string) => send("delete", `/memories/${id
 export const clearInferredMemories = () => send("delete", "/memories?source=inferred");
 
 export const getSettings = () => read<Settings>("/settings");
-export type SettingsChange = Partial<Omit<Settings, "can_be_unasked">>;
+export type SettingsChange = Partial<Omit<Settings, "can_be_unasked" | "summarize_after_tokens">>;
 export const changeSettings = (changes: SettingsChange) =>
   send<Settings>("patch", "/settings", changes);
 

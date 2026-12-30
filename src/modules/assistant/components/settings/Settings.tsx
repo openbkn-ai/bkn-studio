@@ -5,12 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { Select, Switch } from "antd";
+import { Input, Select, Switch } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { askInPanel } from "@/modules/assistant/lib/chat-store";
 import { saveSettings, settingsStore } from "@/modules/assistant/lib/settings-store";
+import { tokens } from "@/modules/assistant/lib/usage-numbers";
 import { useLoaded } from "@/modules/assistant/lib/use-loaded";
 import { fullTime } from "@/modules/assistant/lib/when";
 import {
@@ -18,6 +19,7 @@ import {
   listSchedules,
   type SettingsChange,
 } from "@/modules/assistant/services/assistant.service";
+import type { SummarizeChoice } from "@/modules/assistant/types/assistant";
 import { NotificationChannels } from "@/modules/notification/components/NotificationChannels";
 import { Action } from "@/shared/assistant/kit";
 
@@ -26,6 +28,7 @@ import { Memories } from "./Memories";
 import { Usage } from "./Usage";
 
 const PARTS = ["memory", "ways", "notify", "usage"] as const;
+const SUMMARIZE = ["earlier", "default", "later"] as const;
 
 function Toggle({
   checked,
@@ -46,6 +49,40 @@ function Toggle({
       </span>
       <Switch checked={checked} onChange={onChange} />
     </label>
+  );
+}
+
+/** How the user wants every answer, on top of the Prompt the administrators wrote. */
+function Instructions({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(text);
+  return (
+    <>
+      <div className={styles.option}>
+        <span>
+          {t("globalAssistant.settings.instructions")}
+          <small>{t("globalAssistant.settings.instructionsHint")}</small>
+        </span>
+        {draft.trim() === text ? null : (
+          // What the server refuses is shown by the request layer, and the text stays to be put right.
+          <Action
+            onClick={() => void saveSettings({ instructions: draft.trim() }).catch(() => undefined)}
+            primary
+            small
+          >
+            {t("globalAssistant.memory.save")}
+          </Action>
+        )}
+      </div>
+      <Input.TextArea
+        aria-label={t("globalAssistant.settings.instructions")}
+        autoSize={{ minRows: 3, maxRows: 10 }}
+        maxLength={1000}
+        onChange={(event) => setDraft(event.target.value)}
+        placeholder={t("globalAssistant.settings.instructionsExample")}
+        value={draft}
+      />
+    </>
   );
 }
 
@@ -123,6 +160,26 @@ export function Settings() {
         <>
           {settings ? (
             <>
+              {/* Changed in a conversation meanwhile: the draft starts again from what is saved. */}
+              <Instructions key={settings.instructions} text={settings.instructions} />
+              <div className={styles.option}>
+                <span>
+                  {t("globalAssistant.settings.summarize")}
+                  <small>{t("globalAssistant.settings.summarizeHint")}</small>
+                </span>
+                <Select
+                  aria-label={t("globalAssistant.settings.summarize")}
+                  onChange={(summarize: SummarizeChoice) => change({ summarize })}
+                  options={SUMMARIZE.map((choice) => ({
+                    value: choice,
+                    label: t(`globalAssistant.settings.summarizeAfter.${choice}`, {
+                      length: tokens(settings.summarize_after_tokens[choice]),
+                    }),
+                  }))}
+                  popupMatchSelectWidth={false}
+                  value={settings.summarize}
+                />
+              </div>
               <Toggle
                 checked={settings.follow_navigation}
                 onChange={(follow_navigation) => change({ follow_navigation })}
