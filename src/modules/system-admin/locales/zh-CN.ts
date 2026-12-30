@@ -1387,6 +1387,7 @@ export const systemAdminZhCN = {
       legacyBuiltinNames: {
         ontology_optimizer: "OntologyOptimizer",
         workshop_app_builder: "WorkshopAppBuilder",
+        workshop_page_agent: "WorkshopPageAgent",
         business_provenance_claim_attribution: "业务溯源结论识别Agent",
         business_provenance_optimizer: "知识网络优化Agent",
         "bkn-project-requirements": "BKNProjectRequirements",
@@ -1402,6 +1403,7 @@ export const systemAdminZhCN = {
         assistant_worker: "助手子Agent",
         ontology_optimizer: "本体优化",
         workshop_app_builder: "Workshop应用构建",
+        workshop_page_agent: "Workshop页面Agent",
         "bkn-project-document-extraction": "项目管理 - 文档抽取",
         "bkn-project-concept-extraction": "项目管理 - 概念抽取",
         graph_explorer: "图探索",
@@ -1425,6 +1427,8 @@ export const systemAdminZhCN = {
         ontology_optimizer: "在后台分析知识网络的可改进之处，生成草稿供人工审阅，不直接修改网络。",
         workshop_app_builder:
           "Workshop 构建器的 Agent 模式：查阅知识网络和数据，分步新建或修改应用，每次修改都经过校验；修改保存在草稿中，由使用者发布。",
+        workshop_page_agent:
+          "回答 Workshop 应用页面上的提问，包括 Agent 对话组件和自定义组件的提问：以使用者本人的权限读取页面数据和知识网络，可按应用设置代为筛选、建议行动，不直接执行。",
         "resource-semantic-understanding":
           "读取数据表及其字段，推断业务名称和说明，供起草本体和抽取概念使用；表和字段的原始标识不变。",
         "bkn-project-draft-naming":

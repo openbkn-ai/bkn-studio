@@ -1499,6 +1499,7 @@ export const systemAdminEnUS = {
       legacyBuiltinNames: {
         ontology_optimizer: "OntologyOptimizer",
         workshop_app_builder: "WorkshopAppBuilder",
+        workshop_page_agent: "WorkshopPageAgent",
         business_provenance_claim_attribution: "Business Provenance Claim Attribution Agent",
         business_provenance_optimizer: "Knowledge Network Optimizer Agent",
         "bkn-project-requirements": "BKNProjectRequirements",
@@ -1514,6 +1515,7 @@ export const systemAdminEnUS = {
         assistant_worker: "Assistant Sub-Agent",
         ontology_optimizer: "Ontology Optimization",
         workshop_app_builder: "Workshop App Builder",
+        workshop_page_agent: "Workshop Page Agent",
         "bkn-project-document-extraction": "Project - Document Extraction",
         "bkn-project-concept-extraction": "Project - Concept Extraction",
         graph_explorer: "Graph Explorer",
@@ -1539,6 +1541,8 @@ export const systemAdminEnUS = {
           "Looks in the background for what could be better in a knowledge network and writes it up as a draft to review; never changes the network itself.",
         workshop_app_builder:
           "The Agent mode of the Workshop builder: looks up the knowledge network and its data, and creates or changes an app step by step, with every edit checked; changes stay in the draft until the user publishes.",
+        workshop_page_agent:
+          "Answers questions on the pages of Workshop apps, asked in the Agent chat or by a custom component: reads the page and the knowledge network with the user's own permissions, may set filters and suggest actions where the app allows it, and runs none itself.",
         "resource-semantic-understanding":
           "Reads data tables and their fields and infers business names and descriptions, used to draft the ontology and extract concepts; the original identifiers of tables and fields stay unchanged.",
         "bkn-project-draft-naming":

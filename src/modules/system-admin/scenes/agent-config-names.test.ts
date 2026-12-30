@@ -38,6 +38,7 @@ it.each([
   ["assistant_worker", "助手子Agent", "Assistant Sub-Agent"],
   ["ontology_optimizer", "OntologyOptimizer", "Ontology Optimization"],
   ["workshop_app_builder", "WorkshopAppBuilder", "Workshop App Builder"],
+  ["workshop_page_agent", "WorkshopPageAgent", "Workshop Page Agent"],
 ])("names and describes %s in both languages", (agent_id, name, english) => {
   expect(agentDisplayName({ agent_id, name }, i18n.getFixedT("en-US"))).toBe(english);
   expect(agentDescription({ agent_id }, i18n.getFixedT("zh-CN"))).not.toBe("");
