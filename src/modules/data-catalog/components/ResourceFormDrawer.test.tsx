@@ -73,10 +73,15 @@ describe("ResourceFormDrawer", () => {
     await submitDataset(
       `profile.display_name string\nprofile.city string\n${maxLengthName} integer`,
     );
+    expect(
+      screen.getByRole("combobox", { name: "dataCatalog.resource.saveCatalog" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
 
     await vi.waitFor(() =>
       expect(createCatalogResourceMock).toHaveBeenCalledWith(
         expect.objectContaining({
+          catalogId: "catalog-1",
           category: "dataset",
           schema: [
             { name: "profile.display_name", type: "string" },

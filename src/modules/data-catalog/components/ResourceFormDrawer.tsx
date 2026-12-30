@@ -148,7 +148,7 @@ export function ResourceFormDrawer({
           <Input maxLength={255} placeholder={t("dataCatalog.resource.namePlaceholder")} />
         </Form.Item>
         <Form.Item
-          label={t("dataCatalog.resource.catalog")}
+          label={t("dataCatalog.resource.saveCatalog")}
           name="catalogId"
           rules={[{ required: true, message: t("dataCatalog.form.required") }]}
         >
