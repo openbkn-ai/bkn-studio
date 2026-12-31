@@ -21,7 +21,6 @@ import {
 } from "react-router-dom";
 
 import type { ObjectTypeDetailStat } from "@/framework/extension/slots/object-type";
-import { useAppServices } from "@/framework/context/use-app-services";
 import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
@@ -30,7 +29,6 @@ import { useCapability, useEntitlement } from "@/framework/entitlement/use-entit
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
-import modalStyles from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal.module.css";
 import { formatKnowledgeNetworkObjectTypeIndexStateLabel } from "@/modules/knowledge-network/utils/resource-index-state";
 import {
   classifyObjectTypeProxyReadFailure,
@@ -40,7 +38,6 @@ import {
 import { KnowledgeNetworkResourceConfigShell } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkResourceConfigShell";
 import { DefinitionAliases } from "@/modules/knowledge-network/components/definition-declarations/DefinitionAliases";
 import { DeprecatedBanner } from "@/modules/knowledge-network/components/definition-declarations/DeprecatedBanner";
-import { useDefinitionDeleteRefusal } from "@/modules/knowledge-network/components/definition-declarations/definition-delete-refusal";
 import { KnowledgeNetworkResourceDetailActions } from "@/modules/knowledge-network/components/shared/KnowledgeNetworkResourceDetailActions";
 import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/components/shared/ResourcePermissionRequestAction";
 import { renderResourceIcon } from "@/modules/knowledge-network/components/shared/ResourceIconSelect";
@@ -58,6 +55,7 @@ import {
   ObjectTypePropertyDescriptionCell,
 } from "@/modules/knowledge-network/components/object-type/ObjectTypePropertyTable";
 import { useObjectTypePropertyTableState } from "@/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState";
+import { ObjectTypeDeleteModal } from "@/modules/knowledge-network/components/object-type/ObjectTypeDeleteModal";
 import { ObjectTypeDetailLogicPropertyTrialPanel } from "@/modules/knowledge-network/components/object-type/detail/ObjectTypeDetailLogicPropertyTrialPanel";
 import {
   isNumericPropertyType,
@@ -71,7 +69,6 @@ import {
   type EmbeddedDefinitionDetail,
 } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import {
-  deleteKnowledgeNetworkObjectType,
   getKnowledgeNetwork,
   getKnowledgeNetworkObjectTypeDetail,
   getObjectTypeSampleData,
@@ -219,7 +216,6 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const { message, modal } = useAppServices();
   const route = useParams<{
     networkId: string;
     objectTypeId: string;
@@ -265,7 +261,7 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
   const dataSection =
     activeTab === "data" ? parseObjectTypeDataSection(searchParams.get("section")) : "instance";
   const [detail, setDetail] = useState<ObjectTypeDetail | null>(null);
-  const showDeleteError = useDefinitionDeleteRefusal();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [knowledgeNetworkName, setKnowledgeNetworkName] = useState(networkId);
   const [permissionRequestOpen, setPermissionRequestOpen] = useState(false);
   const [policyScopeRequestable, setPolicyScopeRequestable] = useState(false);
@@ -525,26 +521,7 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
       return;
     }
 
-    void modal.confirm({
-      cancelText: t("common.cancel"),
-      centered: true,
-      className: `${modalStyles.businessModal} ${modalStyles.resourceDeleteConfirmModal}`,
-      content: t("knowledgeNetwork.objectTypeDeleteDescription", { name: detail.name }),
-      okButtonProps: { danger: true, type: "primary" },
-      okText: t("common.delete"),
-      onOk: async () => {
-        try {
-          await deleteKnowledgeNetworkObjectType(networkId, objectTypeId);
-        } catch (deleteError) {
-          showDeleteError(deleteError, [detail]);
-          return;
-        }
-        void message.success(t("common.success"));
-        onDeleted();
-      },
-      title: t("knowledgeNetwork.objectTypeDeleteTitle"),
-      width: 520,
-    });
+    setDeleteOpen(true);
   };
 
   const missingRequestableOperations = getMissingResourcePermissionOperations(
@@ -2053,6 +2030,14 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
         </div>
       </KnowledgeNetworkResourceConfigShell>
       {dynamicModel.drawer}
+      {deleteOpen ? (
+        <ObjectTypeDeleteModal
+          networkId={networkId}
+          objectType={detail}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={onDeleted}
+        />
+      ) : null}
     </>
   );
 }

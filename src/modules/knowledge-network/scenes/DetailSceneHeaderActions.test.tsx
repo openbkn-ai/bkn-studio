@@ -29,7 +29,6 @@ const mocks = vi.hoisted(() => ({
   locationState: {
     current: null as { knowledgeNetworkReturnTo: string } | null,
   },
-  modalConfirm: vi.fn(),
   navigate: vi.fn(),
   routeParams: {
     current: {},
@@ -118,7 +117,7 @@ vi.mock("@/framework/entitlement/use-entitlement", async (importOriginal) => ({
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
     message: { success: vi.fn() },
-    modal: { confirm: mocks.modalConfirm },
+    modal: { confirm: vi.fn() },
     runtimeConfig: { currentUser: { permissions: [] } },
   }),
 }));
@@ -157,6 +156,7 @@ vi.mock("@/modules/knowledge-network/services/knowledge-network.service", () => 
   getKnowledgeNetwork: mocks.getKnowledgeNetwork,
   getKnowledgeNetworkObjectTypeDetail: mocks.getKnowledgeNetworkObjectTypeDetail,
   getKnowledgeNetworkRelationTypeDetail: mocks.getKnowledgeNetworkRelationTypeDetail,
+  getObjectTypeDeletionImpact: () => Promise.resolve({ actionTypes: [], relationTypes: [] }),
   getObjectTypeSampleData: mocks.getObjectTypeSampleData,
   normalizeSampleRows: (rows: unknown) => rows,
   queryObjectTypeInstances: mocks.queryObjectTypeInstances,
@@ -290,7 +290,7 @@ describe("knowledge network detail scene headers", () => {
     );
 
     fireEvent.click(screen.getByText("common.delete"));
-    expect(mocks.modalConfirm).toHaveBeenCalledOnce();
+    expect(await screen.findByText("knowledgeNetwork.objectTypeDeletion.title")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(mocks.navigate).toHaveBeenCalledWith(graphReturnTo);

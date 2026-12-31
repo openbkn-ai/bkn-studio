@@ -817,6 +817,8 @@ export const dataCatalogEnUS = {
       deleteTitle: "Delete resource?",
       deleteImpact:
         "This removes the resource record and related information in OpenBKN, deletes all bound build schedules, and retains existing build task history. It may affect indexes and grants. It does not delete or modify source database tables or data.",
+      deleteDatasetImpact:
+        "The dataset is deleted with all its data. This cannot be undone. Its build schedules are deleted as well, and existing build task history is retained; indexes and authorization may be affected.",
       deleteUnknownReferences:
         "References from other business objects cannot be checked here. Confirm that you have reviewed them. Deletion may be irreversible.",
       deleteStateChanged: "The resource state or delete permission changed. Refresh and try again.",

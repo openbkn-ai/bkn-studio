@@ -23,6 +23,8 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { isCommunityBuild } from "@/framework/entitlement/types";
 import { useCapability, useEntitlement } from "@/framework/entitlement/use-entitlement";
+import { KeptDatasets } from "@/modules/knowledge-network/components/object-type/KeptDatasets";
+import { ObjectTypeDeleteModal } from "@/modules/knowledge-network/components/object-type/ObjectTypeDeleteModal";
 import { graphSelectionOfResource } from "@/modules/knowledge-network/components/object-type/graph-selection";
 import { extensionSlot } from "@/framework/extension/registry";
 import { getRuntimeConfig } from "@/framework/runtime/config";
@@ -137,6 +139,7 @@ export function ObjectTypeListPanel({
       : readStoredPageSize(PAGE_SIZE_STORAGE_SCOPE, 10),
   );
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [deletingRecord, setDeletingRecord] = useState<KnowledgeNetworkObjectTypeRecord>();
   const [valueTypesOpen, setValueTypesOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"graph" | "list">(() =>
     searchParams.get("view") === "list" ? "list" : "graph",
@@ -515,24 +518,29 @@ export function ObjectTypeListPanel({
     (getMissingResourcePermissionOperations("object_type", record.operations).length > 0 ||
       policyRequestableIDs.has(record.id));
 
+  const refreshAfterDelete = (records: KnowledgeNetworkObjectTypeRecord[]) => {
+    if (records.some((record) => record.id === selectedGraphObjectTypeId)) {
+      setSelectedGraphObjectTypeId("");
+      setSelectedGraphObjectType(null);
+    }
+    setSelectedRowKeys([]);
+    setRefreshVersion((current) => current + 1);
+  };
+
   const confirmDelete = (records: KnowledgeNetworkObjectTypeRecord[]) => {
-    if (records.length === 0) {
+    if (records.length <= 1) {
+      setDeletingRecord(records[0]);
       return;
     }
 
     void modal.confirm({
-      title:
-        records.length > 1
-          ? t("knowledgeNetwork.objectTypeBatchDeleteTitle")
-          : t("knowledgeNetwork.objectTypeDeleteTitle"),
-      content:
-        records.length > 1
-          ? t("knowledgeNetwork.objectTypeBatchDeleteDescription", {
-              count: records.length,
-            })
-          : t("knowledgeNetwork.objectTypeDeleteDescription", {
-              name: records[0]?.name ?? "",
-            }),
+      title: t("knowledgeNetwork.objectTypeBatchDeleteTitle"),
+      content: (
+        <>
+          <p>{t("knowledgeNetwork.objectTypeBatchDeleteDescription", { count: records.length })}</p>
+          <KeptDatasets networkId={networkId} objectTypes={records} />
+        </>
+      ),
       cancelText: t("common.cancel"),
       centered: true,
       className: `${modalStyles.businessModal} ${modalStyles.resourceDeleteConfirmModal}`,
@@ -540,12 +548,7 @@ export function ObjectTypeListPanel({
       okText: t("common.delete"),
       onOk: async () => {
         await onDelete(records);
-        if (records.some((record) => record.id === selectedGraphObjectTypeId)) {
-          setSelectedGraphObjectTypeId("");
-          setSelectedGraphObjectType(null);
-        }
-        setSelectedRowKeys([]);
-        setRefreshVersion((current) => current + 1);
+        refreshAfterDelete(records);
       },
       width: 520,
     });
@@ -1165,6 +1168,17 @@ export function ObjectTypeListPanel({
         onClose={() => setValueTypesOpen(false)}
         open={valueTypesOpen}
       />
+      {deletingRecord ? (
+        <ObjectTypeDeleteModal
+          networkId={networkId}
+          objectType={deletingRecord}
+          onClose={() => setDeletingRecord(undefined)}
+          onDeleted={() => {
+            setDeletingRecord(undefined);
+            refreshAfterDelete([deletingRecord]);
+          }}
+        />
+      ) : null}
     </>
   );
 }

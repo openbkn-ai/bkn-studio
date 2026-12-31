@@ -134,8 +134,6 @@ export const objecttypePart = {
   objectTypeRelatedRelationsEmpty: "当前对象类暂未关联关系类。",
   objectTypeRelatedRelationsTitle: "关联关系",
   objectTypeResourceIndexState: "资源索引状态",
-  objectTypeDeleteDescription: "确认删除“{{name}}”吗？该操作不可撤销。",
-  objectTypeDeleteTitle: "删除对象类",
   objectTypeDetailDescription: "查看对象类详情、数据属性与逻辑属性。",
   objectTypeDetailTitle: "对象类详情",
   objectTypeDetailTabOverview: "概览",

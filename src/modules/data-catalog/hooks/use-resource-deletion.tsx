@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { useAppServices } from "@/framework/context/use-app-services";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
+import { ResourceUsages } from "@/modules/data-catalog/components/ResourceUsages";
 import {
   deleteCatalogResource,
   getCatalogResource,
@@ -62,7 +63,14 @@ export function useResourceDeletion() {
                 : "-"}
             </div>
           ) : null}
-          <div>{t("dataCatalog.resource.deleteImpact")}</div>
+          <div>
+            {t(
+              record.category === "dataset"
+                ? "dataCatalog.resource.deleteDatasetImpact"
+                : "dataCatalog.resource.deleteImpact",
+            )}
+          </div>
+          <ResourceUsages resourceId={record.id} />
           <div>{t("dataCatalog.resource.deleteUnknownReferences")}</div>
         </Space>
       ),

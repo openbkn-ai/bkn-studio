@@ -145,8 +145,6 @@ export const objecttypePart = {
   objectTypeRelatedRelationsEmpty: "No related relation types yet.",
   objectTypeRelatedRelationsTitle: "Related relations",
   objectTypeResourceIndexState: "Resource index state",
-  objectTypeDeleteDescription: 'Delete "{{name}}"? This action cannot be undone.',
-  objectTypeDeleteTitle: "Delete object type",
   objectTypeDetailDescription: "Review object type details, data properties, and logic properties.",
   objectTypeDetailTitle: "Object type detail",
   objectTypeDetailTabOverview: "Overview",
