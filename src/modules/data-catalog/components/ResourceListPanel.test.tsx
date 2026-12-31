@@ -219,7 +219,7 @@ describe("ResourceListPanel", () => {
     ).toBeNull();
   });
 
-  it("opens API management from a compatible Catalog and suppresses View/task/index actions", async () => {
+  it("opens the API resource detail, preview, and data-index tabs from its Catalog", async () => {
     listCatalogResourcePageMock.mockResolvedValue({
       items: [
         missingResource({
@@ -227,6 +227,7 @@ describe("ResourceListPanel", () => {
           status: "active",
           enabled: true,
           lastDiscoverStatus: undefined,
+          localIndexStatus: "available",
           name: "Orders API",
           operations: ["view_detail", "query_data"],
         }),
@@ -243,12 +244,12 @@ describe("ResourceListPanel", () => {
       await screen.findByRole("button", { name: "dataCatalog.apiResource.create" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: /dataCatalog.viewEditor.create/ })).toBeNull();
+    expect(screen.getByText("dataCatalog.resource.localIndexStatuses.available")).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "Orders API" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/data-catalog/api-resource/resource-1",
     );
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.actions.more" }));
-    expect(screen.queryByRole("menuitem", { name: "dataCatalog.actions.dataIndex" })).toBeNull();
     expect(
       screen.queryByRole("menuitem", {
         name: "dataCatalog.resourceWorkspace.tabSemanticUnderstanding",
@@ -257,6 +258,11 @@ describe("ResourceListPanel", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "dataCatalog.actions.preview" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/data-catalog/api-resource/resource-1?tab=preview",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "dataCatalog.actions.more" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "dataCatalog.actions.dataIndex" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/data-catalog/api-resource/resource-1?tab=index",
     );
   });
 
@@ -979,7 +985,7 @@ describe("ResourceListPanel", () => {
     expect(onOpenResource).toHaveBeenCalledWith("resource-1", "preview");
   });
 
-  it("keeps the data-index entry for datasets that support index configuration", async () => {
+  it("keeps the local-index status and data-index entry for datasets", async () => {
     const onOpenResource = vi.fn();
     listCatalogResourcePageMock.mockResolvedValue({
       items: [
@@ -990,7 +996,7 @@ describe("ResourceListPanel", () => {
           description: "",
           expectedUpdateTime: 0,
           id: "dataset-1",
-          localIndexStatus: "unavailable",
+          localIndexStatus: "available",
           name: "orders_dataset",
           operations: ["view_detail"],
           rowCount: 0,
@@ -1003,6 +1009,9 @@ describe("ResourceListPanel", () => {
     });
     renderPanel(catalog, onOpenResource);
 
+    expect(
+      await screen.findByText("dataCatalog.resource.localIndexStatuses.available"),
+    ).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "dataCatalog.actions.more" }));
     fireEvent.click(
       await screen.findByRole("menuitem", {
@@ -1013,30 +1022,60 @@ describe("ResourceListPanel", () => {
     expect(onOpenResource).toHaveBeenCalledWith("dataset-1", "index");
   });
 
-  it("does not offer the data-index entry for a view", async () => {
+  it.each(["query", "composite"])(
+    "shows the local-index status and opens data index for a %s view",
+    async (logicalType) => {
+      listCatalogResourcePageMock.mockResolvedValue({
+        items: [
+          missingResource({
+            id: "view-1",
+            category: "logical_view",
+            logicalType,
+            localIndexStatus: "available",
+            operations: ["view_detail"],
+          }),
+        ],
+        total: 1,
+      });
+      const { onOpenResource } = renderPanel(catalog);
+
+      expect(
+        await screen.findByText("dataCatalog.resource.localIndexStatuses.available"),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "dataCatalog.actions.more" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "dataCatalog.actions.dataIndex" }),
+      );
+      expect(onOpenResource).toHaveBeenCalledWith("view-1", "index");
+    },
+  );
+
+  it.each([
+    ["a derived view", "derived"],
+    ["a legacy view with no subtype", undefined],
+  ])("omits index status and entry for %s", async (_, logicalType) => {
     listCatalogResourcePageMock.mockResolvedValue({
       items: [
-        {
-          catalogId: "catalog-1",
+        missingResource({
           category: "logical_view",
-          columnCount: 1,
-          description: "",
-          expectedUpdateTime: 0,
           id: "view-1",
-          localIndexStatus: "unavailable",
+          logicalType,
+          localIndexStatus: "available",
           name: "orders_view",
           operations: ["view_detail", "query_data"],
-          rowCount: 0,
-          schema: [],
-          sourceIdentifier: "view-1",
-          updateTime: "",
-        },
+        }),
       ],
       total: 1,
     });
     renderPanel(catalog);
 
-    fireEvent.click(await screen.findByRole("button", { name: "dataCatalog.actions.more" }));
+    const row = await screen.findByRole("row", { name: /orders_view/ });
+    const indexHeader = screen.getByRole("columnheader", {
+      name: "dataCatalog.resource.indexState",
+    });
+    const indexColumn = screen.getAllByRole("columnheader").indexOf(indexHeader);
+    expect(within(row).getAllByRole("cell")[indexColumn]).toHaveTextContent(/^—$/);
+    fireEvent.click(within(row).getByRole("button", { name: "dataCatalog.actions.more" }));
     expect(screen.queryByRole("menuitem", { name: "dataCatalog.actions.dataIndex" })).toBeNull();
   });
 

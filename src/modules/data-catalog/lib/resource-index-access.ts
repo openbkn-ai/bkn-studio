@@ -24,6 +24,11 @@ export function supportsIndexBuild(
   );
 }
 
+export function hasResourceIndexTab(resource: Pick<CatalogResource, "category" | "logicalType">) {
+  // Datasets also expose index configuration in this tab.
+  return resource.category !== "logical_view" || supportsIndexBuild(resource, "full");
+}
+
 export function isResourceIndexReadOnly(catalog: CatalogRecord | null, canModifyResource = true) {
   return Boolean(catalog?.builtin) || !canModifyResource;
 }

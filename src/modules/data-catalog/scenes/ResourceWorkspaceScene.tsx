@@ -34,7 +34,7 @@ import { authzPoints } from "@/modules/system-admin/permissions";
 import { resourceQueryBlockReason } from "@/modules/data-catalog/lib/resource-query-availability";
 import {
   canViewResourceIndexTasks,
-  supportsIndexBuild,
+  hasResourceIndexTab,
 } from "@/modules/data-catalog/lib/resource-index-access";
 import { ResourceIndexPanel } from "@/modules/data-catalog/components/ResourceIndexPanel";
 import { ResourcePreviewPanel } from "@/modules/data-catalog/components/ResourcePreviewPanel";
@@ -261,8 +261,9 @@ export function ResourceWorkspaceScene({
     return false;
   }, [message, resourceId]);
 
+  const hasIndexTab = !resource || hasResourceIndexTab(resource);
   const refreshIndexContext = useCallback(async () => {
-    if (resource?.category === "logical_view" && !supportsIndexBuild(resource, "full")) return;
+    if (!hasIndexTab) return;
     if (!(await refreshResource()) || !hasCatalogOperation(catalog, "task_manage")) return;
     const resourceVersion = resourceVersionRef.current;
     try {
@@ -283,7 +284,7 @@ export function ResourceWorkspaceScene({
         setTaskStatusUnavailable(true);
       }
     }
-  }, [catalog, refreshResource, resource, resourceId]);
+  }, [catalog, hasIndexTab, refreshResource, resourceId]);
 
   useEffect(() => {
     currentIndexViewRef.current = indexViewExplicit ? indexView : null;
@@ -343,7 +344,6 @@ export function ResourceWorkspaceScene({
     };
   }, [pendingDiscovery, resource?.lastDiscoverTime, resource?.localIndexStatus, resourceId]);
 
-  const hasIndexTab = resource?.category !== "logical_view" || supportsIndexBuild(resource, "full");
   useEffect(() => {
     if (!hasIndexTab && tab === "index") onTabChange("detail");
   }, [hasIndexTab, onTabChange, tab]);
