@@ -41,8 +41,9 @@ export function SSODirectorySyncModal({
 }) {
   const { t } = useTranslation();
   const { message, runtimeConfig } = useAppServices();
+  const dingtalk = provider?.adapter === "dingtalk";
   const unified = provider?.adapter === "casdoor_unified";
-  const supportsRoleSync = provider?.adapter !== "generic";
+  const supportsRoleSync = !dingtalk && provider?.adapter !== "generic";
   const canSyncRoles =
     supportsRoleSync &&
     hasPermissions({
@@ -164,7 +165,7 @@ export function SSODirectorySyncModal({
           type="info"
           showIcon
           message={label(
-            provider?.adapter === "casdoor_unified" ? "unifiedScopeHint" : "scopeHint",
+            dingtalk ? "dingtalkScopeHint" : unified ? "unifiedScopeHint" : "scopeHint",
           )}
         />
         {error && <Alert type="error" message={error} />}
@@ -177,7 +178,9 @@ export function SSODirectorySyncModal({
               initialValues={{
                 enabled: view.config.enabled,
                 role_sync_enabled: view.config.role_sync_enabled ?? false,
-                organization: view.config.organization,
+                organization: dingtalk
+                  ? (provider?.dingtalk?.corp_id ?? "")
+                  : view.config.organization,
                 interval_seconds: view.config.interval_seconds,
               }}
               layout="vertical"
@@ -187,7 +190,7 @@ export function SSODirectorySyncModal({
             >
               <Form.Item
                 name="organization"
-                label={label("organization")}
+                label={label(dingtalk ? "dingtalkCorpId" : "organization")}
                 dependencies={supportsRoleSync ? ["enabled", "role_sync_enabled"] : ["enabled"]}
                 rules={[
                   ({ getFieldValue }) => ({
@@ -198,7 +201,7 @@ export function SSODirectorySyncModal({
                   { pattern: /^[a-zA-Z0-9_.-]{1,100}$/, message: label("organizationFormat") },
                 ]}
               >
-                <Input disabled={!!view.config.organization} />
+                <Input disabled={dingtalk || !!view.config.organization} />
               </Form.Item>
               <Form.Item
                 name="interval_seconds"
@@ -207,34 +210,38 @@ export function SSODirectorySyncModal({
               >
                 <InputNumber min={60} max={86400} precision={0} />
               </Form.Item>
-              <Form.Item
-                name="webhook_secret"
-                label={label("secret")}
-                extra={label(view.has_webhook_secret ? "secretKept" : "secretHint")}
-                dependencies={supportsRoleSync ? ["enabled", "role_sync_enabled"] : ["enabled"]}
-                rules={[
-                  ({ getFieldValue }) => ({
-                    required:
-                      !view.has_webhook_secret &&
-                      (!!getFieldValue("enabled") ||
-                        (supportsRoleSync && !!getFieldValue("role_sync_enabled"))),
-                  }),
-                  { min: 32, max: 256 },
-                ]}
-              >
-                <Input.Password autoComplete="new-password" />
-              </Form.Item>
-              <AppButton
-                onClick={() => {
-                  const bytes = crypto.getRandomValues(new Uint8Array(32));
-                  formRef.current?.setFieldValue(
-                    "webhook_secret",
-                    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""),
-                  );
-                }}
-              >
-                {label("generate")}
-              </AppButton>
+              {!dingtalk && (
+                <>
+                  <Form.Item
+                    name="webhook_secret"
+                    label={label("secret")}
+                    extra={label(view.has_webhook_secret ? "secretKept" : "secretHint")}
+                    dependencies={supportsRoleSync ? ["enabled", "role_sync_enabled"] : ["enabled"]}
+                    rules={[
+                      ({ getFieldValue }) => ({
+                        required:
+                          !view.has_webhook_secret &&
+                          (!!getFieldValue("enabled") ||
+                            (supportsRoleSync && !!getFieldValue("role_sync_enabled"))),
+                      }),
+                      { min: 32, max: 256 },
+                    ]}
+                  >
+                    <Input.Password autoComplete="new-password" />
+                  </Form.Item>
+                  <AppButton
+                    onClick={() => {
+                      const bytes = crypto.getRandomValues(new Uint8Array(32));
+                      formRef.current?.setFieldValue(
+                        "webhook_secret",
+                        Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""),
+                      );
+                    }}
+                  >
+                    {label("generate")}
+                  </AppButton>
+                </>
+              )}
               <div style={{ display: "flex", flexWrap: "wrap", columnGap: 48, marginTop: 24 }}>
                 <Form.Item
                   name="enabled"
@@ -261,10 +268,14 @@ export function SSODirectorySyncModal({
                 </Typography.Paragraph>
               )}
             </Form>
-            <Typography.Paragraph copyable={{ text: origin + view.webhook_path }}>
-              {label("webhook")}: {origin + view.webhook_path}
-            </Typography.Paragraph>
-            <Typography.Paragraph>{label("webhookHint")}</Typography.Paragraph>
+            {!dingtalk && (
+              <>
+                <Typography.Paragraph copyable={{ text: origin + view.webhook_path }}>
+                  {label("webhook")}: {origin + view.webhook_path}
+                </Typography.Paragraph>
+                <Typography.Paragraph>{label("webhookHint")}</Typography.Paragraph>
+              </>
+            )}
             <Descriptions
               size="small"
               column={1}
@@ -289,6 +300,25 @@ export function SSODirectorySyncModal({
                     : "—",
                 },
                 { key: "users", label: label("users"), children: view.config.users },
+                ...(dingtalk
+                  ? [
+                      {
+                        key: "missing",
+                        label: t("systemAdmin.sso.dingtalk.missing"),
+                        children: view.config.missing_users,
+                      },
+                      {
+                        key: "requests",
+                        label: t("systemAdmin.sso.dingtalk.requests"),
+                        children: view.config.last_request_count,
+                      },
+                      {
+                        key: "retries",
+                        label: t("systemAdmin.sso.dingtalk.retries"),
+                        children: view.config.last_retry_count,
+                      },
+                    ].filter(({ children }) => children != null)
+                  : []),
                 {
                   key: "departments",
                   label: label("departments"),

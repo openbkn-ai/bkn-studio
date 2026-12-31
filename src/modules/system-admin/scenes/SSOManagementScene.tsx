@@ -63,6 +63,7 @@ export function SSOManagementScene() {
   const [advancedKeys, setAdvancedKeys] = useState<string[]>([]);
   const [form] = Form.useForm<SSOProviderInput>();
   const manualURLs = useRef({ discovery: false, callback: false });
+  const dingtalk = Form.useWatch("adapter", form) === "dingtalk";
   const providerEnabled = Form.useWatch("enabled", form);
   const loginEnabled = Form.useWatch("login_enabled", form);
   const exchangeEnabled = Form.useWatch("exchange_enabled", form);
@@ -244,6 +245,7 @@ export function SSOManagementScene() {
         setConnectionResult({ discovery: "failed", keys: "notChecked" });
       else if (code === "SSO_JWKS_FAILED")
         setConnectionResult({ discovery: "passed", keys: "failed" });
+      if (dingtalk) setConnectionResult({ discovery: "failed", keys: "failed" });
       showError(e);
     } finally {
       setBusy(false);
@@ -371,9 +373,11 @@ export function SSOManagementScene() {
               dataIndex: "adapter",
               width: "14%",
               render: (adapter: SSOProvider["adapter"]) =>
-                adapter === "casdoor"
-                  ? "Casdoor"
-                  : label(adapter === "casdoor_unified" ? "unified" : "generic"),
+                adapter === "dingtalk"
+                  ? t("systemAdmin.sso.dingtalk.name")
+                  : adapter === "casdoor"
+                    ? "Casdoor"
+                    : label(adapter === "casdoor_unified" ? "unified" : "generic"),
             },
             {
               title: label("status"),
@@ -412,7 +416,9 @@ export function SSOManagementScene() {
                     trigger={["click"]}
                     menu={{
                       items: [
-                        ...(row.adapter === "casdoor" || row.adapter === "casdoor_unified"
+                        ...(row.adapter === "dingtalk" ||
+                        row.adapter === "casdoor" ||
+                        row.adapter === "casdoor_unified"
                           ? [
                               {
                                 key: "sync",
@@ -495,6 +501,23 @@ export function SSOManagementScene() {
           onFinish={() => void submit(form.getFieldsValue(true) as SSOProviderInput)}
           onValuesChange={(changed: Partial<SSOProviderInput>, values: SSOProviderInput) => {
             setConnectionResult(undefined);
+            if (changed.adapter) {
+              if (changed.adapter === "dingtalk")
+                form.setFieldsValue({
+                  protocol: "oauth2",
+                  issuer: "",
+                  discovery_url: "",
+                  department_claim: "",
+                  scopes: "openid",
+                  exchange_enabled: false,
+                  allowed_client_ids: "",
+                  exchange_audience: "",
+                  external_required_scope: "",
+                  hydra_issue_scope: "",
+                  dingtalk: editing?.dingtalk ?? { corp_id: "", missing_user_policy: "retain" },
+                });
+              else form.setFieldsValue({ protocol: "oidc", dingtalk: undefined });
+            }
             if (changed.discovery_url !== undefined) manualURLs.current.discovery = true;
             if (changed.redirect_uri !== undefined) manualURLs.current.callback = true;
             if (changed.issuer !== undefined && !editing && !manualURLs.current.discovery)
@@ -545,14 +568,36 @@ export function SSOManagementScene() {
               <Form.Item className={ssoStyles.fullWidth} name="adapter" label={label("adapter")}>
                 <Select
                   options={[
+                    { value: "dingtalk", label: t("systemAdmin.sso.dingtalk.name") },
                     { value: "casdoor", label: "Casdoor" },
                     { value: "casdoor_unified", label: label("unified") },
                     { value: "generic", label: label("generic") },
                   ]}
                 />
               </Form.Item>
-              {text("issuer", true, true)}
-              {text("discovery_url", true, true, label("discoveryHint"))}
+              {dingtalk ? (
+                <>
+                  <Form.Item
+                    name={["dingtalk", "corp_id"]}
+                    label="CorpId"
+                    rules={[{ required: true }, { pattern: /^[a-zA-Z0-9_.-]{1,100}$/ }]}
+                  >
+                    <Input disabled={editing?.adapter === "dingtalk"} />
+                  </Form.Item>
+                  <Form.Item
+                    name={["dingtalk", "missing_user_policy"]}
+                    hidden
+                    initialValue="retain"
+                  >
+                    <Input />
+                  </Form.Item>
+                </>
+              ) : (
+                <>
+                  {text("issuer", true, true)}
+                  {text("discovery_url", true, true, label("discoveryHint"))}
+                </>
+              )}
               {text("client_id", true, true, label("clientIdHint"))}
               <Form.Item
                 className={ssoStyles.fullWidth}
@@ -629,7 +674,7 @@ export function SSOManagementScene() {
             )}
           </section>
           <section className={ssoStyles.formSection}>
-            {flag("exchange_enabled")}
+            {!dingtalk && flag("exchange_enabled")}
             {exchangeEnabled && (
               <div className={ssoStyles.dependentFields}>
                 {tokens("allowed_client_ids", true, label("externalClientHint"))}
@@ -652,14 +697,24 @@ export function SSOManagementScene() {
                 forceRender: true,
                 children: (
                   <>
-                    {text("department_claim", false, false, label("departmentHint"))}
+                    {!dingtalk && text("department_claim", false, false, label("departmentHint"))}
                     {flag("allow_insecure_http", false, label("httpHint"))}
                   </>
                 ),
               },
             ]}
           />
-          {connectionResult && (
+          {connectionResult && dingtalk && (
+            <Alert
+              type={connectionResult.keys === "passed" ? "info" : "error"}
+              message={t(
+                connectionResult.keys === "passed"
+                  ? "systemAdmin.sso.dingtalk.diagnosticPassed"
+                  : "systemAdmin.sso.dingtalk.diagnosticFailed",
+              )}
+            />
+          )}
+          {connectionResult && !dingtalk && (
             <Alert
               showIcon
               type={connectionResult.keys === "passed" ? "success" : "error"}

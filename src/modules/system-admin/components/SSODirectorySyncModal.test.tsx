@@ -254,3 +254,33 @@ describe("SSO directory synchronization", () => {
     expect(await screen.findByText("systemAdmin.sso.sync.unknownError")).toBeInTheDocument();
   });
 });
+
+it("DingTalk sync has no Casdoor webhook or role configuration", async () => {
+  api.get.mockResolvedValue({
+    ...view,
+    config: { ...view.config, missing_users: 0, last_request_count: 12 },
+  });
+  render(
+    <SSODirectorySyncModal
+      provider={{
+        ...provider,
+        adapter: "dingtalk",
+        dingtalk: { corp_id: "ding-customer", missing_user_policy: "retain" },
+      }}
+      onClose={() => undefined}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "systemAdmin.sso.sync.save" })).toBeEnabled(),
+  );
+  expect(screen.queryByLabelText("systemAdmin.sso.sync.secret")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("systemAdmin.sso.sync.roleSyncEnabled")).not.toBeInTheDocument();
+  expect(screen.getByText("systemAdmin.sso.sync.dingtalkScopeHint")).toBeInTheDocument();
+  expect(screen.queryByText("systemAdmin.sso.sync.scopeHint")).not.toBeInTheDocument();
+  const corpId = screen.getByLabelText("systemAdmin.sso.sync.dingtalkCorpId");
+  expect(corpId).toBeDisabled();
+  expect(corpId).toHaveValue("ding-customer");
+  expect(screen.getByText("systemAdmin.sso.dingtalk.requests")).toBeInTheDocument();
+  expect(screen.getByText("systemAdmin.sso.dingtalk.missing")).toBeInTheDocument();
+  expect(screen.queryByText("systemAdmin.sso.dingtalk.retries")).not.toBeInTheDocument();
+});

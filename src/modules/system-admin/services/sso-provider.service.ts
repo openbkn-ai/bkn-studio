@@ -9,8 +9,9 @@ import { http } from "@/framework/request/http";
 export type SSOProvider = {
   id: string;
   display_name: string;
-  protocol: "oidc";
-  adapter: "casdoor" | "casdoor_unified" | "generic";
+  protocol: "oidc" | "oauth2";
+  adapter: "casdoor" | "casdoor_unified" | "generic" | "dingtalk";
+  dingtalk?: { corp_id: string; missing_user_policy: "retain" };
   issuer: string;
   discovery_url: string;
   client_id: string;
@@ -65,6 +66,9 @@ export type DirectorySyncConfig = {
   roles?: number;
   disabled_users: number;
   retained_departments: number;
+  missing_users?: number;
+  last_request_count?: number;
+  last_retry_count?: number;
 };
 export type DirectorySyncView = {
   config: DirectorySyncConfig;
