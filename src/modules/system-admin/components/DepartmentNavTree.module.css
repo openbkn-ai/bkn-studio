@@ -39,13 +39,6 @@
   flex: 0 0 auto;
 }
 
-.treeHeaderActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
 .treeBody {
   min-height: 0;
 }
@@ -188,6 +181,35 @@
   min-width: 0;
 }
 
+.nodeWithActions {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+}
+
+.nodeWithActions .nodeRow {
+  flex: 1;
+}
+
+.nodeActions {
+  flex: 0 0 auto;
+  opacity: 0;
+}
+
+.navTree :global(.ant-tree-treenode:hover) .nodeActions,
+.navTree :global(.ant-tree-treenode-selected) .nodeActions,
+.nodeWithActions:focus-within .nodeActions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nodeActions {
+    opacity: 1;
+  }
+}
+
 .nodeRow {
   display: flex;
   align-items: center;
@@ -235,26 +257,6 @@
   font-size: 11px;
   line-height: 18px;
   background: var(--admin-color-link-bg);
-}
-
-.countBadge {
-  flex: 0 0 auto;
-  min-width: 22px;
-  padding: 0 6px;
-  border-radius: 0;
-  color: var(--admin-color-secondary, #4b5563);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 20px;
-  text-align: center;
-  white-space: nowrap;
-  background: var(--admin-color-surface-muted);
-}
-
-.scopeItemActive .countBadge,
-.navTree :global(.ant-tree-treenode-selected) .countBadge {
-  color: var(--admin-color-link, #1d4ed8);
-  background: rgba(29, 78, 216, 0.12);
 }
 
 .searchHit {

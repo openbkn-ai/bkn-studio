@@ -39,8 +39,19 @@ function cookieOptions(): string {
   return parts.join("; ");
 }
 
+// Cookies share a host across ports. A remote-gateway development session
+// must keep its token names scoped to the local Studio port so a second dev
+// server can use a different gateway without sharing or clearing credentials.
+function tokenCookieName(name: string): string {
+  const origin: unknown = import.meta.env.VITE_DEV_AUTH_ORIGIN;
+  if (import.meta.env.DEV && typeof origin === "string" && origin.trim() && window.location.port) {
+    return `${name}_${window.location.port}`;
+  }
+  return name;
+}
+
 function readCookie(name: string): string {
-  const prefix = `${encodeURIComponent(name)}=`;
+  const prefix = `${encodeURIComponent(tokenCookieName(name))}=`;
   const parts = document.cookie ? document.cookie.split("; ") : [];
   for (const part of parts) {
     if (part.startsWith(prefix)) {
@@ -51,7 +62,7 @@ function readCookie(name: string): string {
 }
 
 function writeCookie(name: string, value: string): boolean {
-  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; ${cookieOptions()}`;
+  document.cookie = `${encodeURIComponent(tokenCookieName(name))}=${encodeURIComponent(value)}; ${cookieOptions()}`;
   // Browsers silently drop oversized cookies (~4KB). Detect so callers can react.
   return readCookie(name) === value.trim();
 }
@@ -61,7 +72,7 @@ function removeCookie(name: string): void {
   if (window.location.protocol === "https:") {
     base.push("Secure");
   }
-  document.cookie = `${encodeURIComponent(name)}=; ${base.join("; ")}`;
+  document.cookie = `${encodeURIComponent(tokenCookieName(name))}=; ${base.join("; ")}`;
 }
 
 /**

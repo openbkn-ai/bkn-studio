@@ -15,6 +15,7 @@ export type PropertyGrantSubject = {
 };
 
 export type PropertyGrantEntry = {
+  grantId?: string;
   displayName?: string;
   createdAt?: string;
   createdBy?: string;
@@ -26,7 +27,14 @@ export type PropertyGrantEntry = {
   updatedAt?: string;
 };
 
+export type PropertyAccessOrigin = {
+  kind: string;
+  subject_id?: string;
+  binding_id?: string;
+};
+
 export type PropertyAccessDecision = {
+  origins?: PropertyAccessOrigin[];
   displayName?: string;
   level: PropertyAccessLevel;
   name: string;

@@ -56,15 +56,15 @@ export type ObjectGrantSubjectType = "user" | "role";
 export function objectGrantMatchesSubject(
   grant: ObjectGrant,
   accessorId: string | undefined,
-  subjectType: ObjectGrantSubjectType,
+  subjectType: ObjectGrantSubjectType | "department",
+  includeDescendants = false,
 ) {
   if (!accessorId || grant.accessorId !== accessorId) return false;
+  if (subjectType === "department") {
+    return grant.accessorType === "department" && !!grant.includeDescendants === includeDescendants;
+  }
   if (subjectType === "role") return isRoleGrantSubject(grant);
-  return (
-    !isRoleGrantSubject(grant) &&
-    grant.accessorType !== "public" &&
-    grant.accessorId !== PUBLIC_ACCESSOR_ID
-  );
+  return isUserDirectorySubject(grant) && grant.accessorId !== PUBLIC_ACCESSOR_ID;
 }
 
 /**
@@ -103,6 +103,7 @@ export function managedObjectGrantOperations(
 /** Only real users may be resolved through the user-directory API. */
 export function isUserDirectorySubject(grant: ObjectGrant) {
   return (
+    grant.accessorType !== "department" &&
     grant.accessorType !== "public" &&
     grant.accessorId !== PUBLIC_ACCESSOR_ID &&
     !isRoleGrantSubject(grant)
@@ -140,6 +141,7 @@ export function canManageGrantSource({
   isPlatformAuthzAdmin: boolean;
   source: GrantRecord;
 }) {
+  if (source.policySource === "automatic_template") return false;
   const delegatedRule =
     source.authoritySource === "owner_delegate" &&
     source.policySource === "professional_rule" &&
@@ -181,6 +183,7 @@ export function isSelfAuthorizeLockout({
   return (
     !isAdminGrantor &&
     currentUserId !== null &&
+    isUserDirectorySubject(grant) &&
     grant.accessorId === currentUserId &&
     grant.operations.includes("authorize")
   );

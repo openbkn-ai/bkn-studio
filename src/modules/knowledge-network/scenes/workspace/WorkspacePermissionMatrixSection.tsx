@@ -24,7 +24,11 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { PermissionDirectoryPicker } from "@/modules/system-admin";
+import { knowledgeNetworkReturnState } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
+import { loadMatrixPage, loadRuleDetails } from "./permissionMatrixConfiguration";
+import { MatrixRuleDetails } from "./MatrixRuleDetails";
 
 import { isRequestForbidden } from "@/framework/request/error-message";
 import { extensionSlot } from "@/framework/extension/registry";
@@ -41,23 +45,21 @@ import {
   type PermissionSourceDecision,
 } from "@/modules/system-admin/services/authz.service";
 import type {
+  PropertyAccessOrigin,
   PropertyGrantEntry,
   PropertyGrantSnapshot,
 } from "@/modules/knowledge-network/types/property-authorization";
-import type {
-  RowFilterSnapshot,
-  RowFilterPredicate,
-} from "@/modules/knowledge-network/types/row-filter-authorization";
+import type { RowFilterSnapshot } from "@/modules/knowledge-network/types/row-filter-authorization";
 import { getAuthorizationRegistry } from "@/modules/system-admin/services/authorization-registry.service";
 import {
   listGrantableRolesForObject,
   listGrantableUsersForObject,
-  projectNetworkPermissions,
 } from "@/modules/system-admin/services/authz.service";
 import type {
   EffectiveDecision,
   GrantEffect,
   ObjectGrant,
+  MatrixRule,
 } from "@/modules/system-admin/types/authz";
 
 import styles from "./WorkspacePermissionMatrixSection.module.css";
@@ -86,16 +88,29 @@ type ResourceRow = {
   canAuthorize: boolean;
 };
 type FineState = {
+  rowRules?: Awaited<ReturnType<typeof loadRuleDetails>>;
+  columnRules?: Awaited<ReturnType<typeof loadRuleDetails>>;
+  rowIncomplete?: boolean;
+  columnIncomplete?: boolean;
   explanation?: RowFilterExplain;
   row?: RowFilterSnapshot;
   property?: PropertyGrantSnapshot;
   rowStatus?: "loaded" | "error";
   propertyStatus?: "loaded" | "error";
 };
-type SubjectType = "user" | "role";
+type SubjectType = "user" | "role" | "department";
 type SubjectOption = { id: string; type: SubjectType; name: string; detail?: string };
+type MatrixReturn = {
+  networkId: string;
+  subject: SubjectOption;
+  subjectPage: number;
+  resourcePage: number;
+  resourcePageSize: number;
+  search: string;
+  subjectSearch: string;
+};
 type ConfiguredGrant = { key: string; resource: ResourceRow; grant: ObjectGrant };
-type GrantSource = { type: SubjectType; id?: string; inherited: boolean };
+type GrantSource = { type: "user" | "role"; id?: string; inherited: boolean };
 type SourceDetailRow = {
   key: string;
   operation: string;
@@ -196,6 +211,10 @@ export function WorkspacePermissionMatrixSection({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const saved = (location.state as { matrixReturn?: MatrixReturn } | null)?.matrixReturn;
+  const restored = saved?.networkId === networkId ? saved : undefined;
+  const previousNetwork = useRef(networkId);
   const extensionLoaders = extensionSlot("workspacePermissionResourceLoaders");
   const categories = useMemo<Category[]>(
     () => [
@@ -204,7 +223,7 @@ export function WorkspacePermissionMatrixSection({
     ],
     [extensionLoaders],
   );
-  const [tab, setTab] = useState<TabKey>("objects");
+  const [tab, setTab] = useState<TabKey>(restored ? "objects" : "network");
   const [resourceState, setResourceState] = useState<{
     networkId: string;
     groups: Partial<Record<Category, ResourceRow[]>>;
@@ -215,11 +234,13 @@ export function WorkspacePermissionMatrixSection({
   const [grantRevision, setGrantRevision] = useState(0);
   const [fineRevision, setFineRevision] = useState(0);
   const [fine, setFine] = useState<Record<string, FineState>>({});
-  const [subjectType, setSubjectType] = useState<SubjectType>("user");
-  const [selectedSubject, setSelectedSubject] = useState<SubjectOption | null>(null);
+  const [subjectType, setSubjectType] = useState<SubjectType>(restored?.subject.type ?? "user");
+  const [selectedSubject, setSelectedSubject] = useState<SubjectOption | null>(
+    restored?.subject ?? null,
+  );
   const [foundSubjects, setFoundSubjects] = useState<SubjectOption[]>([]);
-  const [subjectSearch, setSubjectSearch] = useState("");
-  const [subjectPage, setSubjectPage] = useState(1);
+  const [subjectSearch, setSubjectSearch] = useState(restored?.subjectSearch ?? "");
+  const [subjectPage, setSubjectPage] = useState(restored?.subjectPage ?? 1);
   const [subjectPaneCollapsed, setSubjectPaneCollapsed] = useState(false);
   const [fineDetail, setFineDetail] = useState<{
     object: ResourceRow;
@@ -237,9 +258,9 @@ export function WorkspacePermissionMatrixSection({
   const [sourcesError, setSourcesError] = useState(false);
   const [subjectError, setSubjectError] = useState(false);
   const [operationNames, setOperationNames] = useState<Record<string, Record<string, string>>>({});
-  const [search, setSearch] = useState("");
-  const [resourcePage, setResourcePage] = useState(1);
-  const [resourcePageSize, setResourcePageSize] = useState(10);
+  const [search, setSearch] = useState(restored?.search ?? "");
+  const [resourcePage, setResourcePage] = useState(restored?.resourcePage ?? 1);
+  const [resourcePageSize, setResourcePageSize] = useState(restored?.resourcePageSize ?? 10);
   const [drawerRow, setDrawerRow] = useState<ResourceRow | null>(null);
   const [drawerSubject, setDrawerSubject] = useState<SubjectOption | null>(null);
   const [drawerEffect, setDrawerEffect] = useState<GrantEffect>("allow");
@@ -275,8 +296,8 @@ export function WorkspacePermissionMatrixSection({
     [filteredResources, resourcePage, resourcePageSize],
   );
   useEffect(() => {
-    setResourcePage(1);
     setFineDetail(null);
+    setSourceResource(null);
   }, [selectedSubject?.id, selectedSubject?.type, networkId, search]);
 
   useEffect(() => {
@@ -304,13 +325,21 @@ export function WorkspacePermissionMatrixSection({
   }, []);
 
   useEffect(() => {
+    if (previousNetwork.current === networkId) return;
+    previousNetwork.current = networkId;
     setSelectedSubject(null);
     setFoundSubjects([]);
     setSubjectSearch("");
     setSubjectError(false);
+    setResourcePage(1);
+    setSubjectPage(1);
+    setSubjectType("user");
+    setSearch("");
+    setTab("network");
   }, [networkId]);
 
   useEffect(() => {
+    if (subjectType === "department") return;
     let active = true;
     const timer = window.setTimeout(
       () => {
@@ -400,6 +429,9 @@ export function WorkspacePermissionMatrixSection({
     extensionLoaders,
   ]);
 
+  const detailGrant = fineDetail
+    ? effectiveEntries.find((grant) => grant.objId === fineDetail.object.objId)
+    : undefined;
   useEffect(() => {
     let active = true;
     const cacheKey = `${networkId}\u0000${fineRevision}\u0000${fineGrainedAvailable}`;
@@ -422,22 +454,55 @@ export function WorkspacePermissionMatrixSection({
       let patch: FineState;
       try {
         const options = { skipErrorToast: true, signal: controller.signal };
-        if (kind === "row") {
-          const explanation = await explainRowFilter(
-            selectedSubject,
-            fineDetail.object.objId,
-            options,
-          );
-          patch = { row: explanation.snapshot, explanation, rowStatus: "loaded" };
+        const rules = await loadRuleDetails(
+          networkId,
+          selectedSubject,
+          { type: "object_type", id: fineDetail.object.objId },
+          detailGrant,
+          kind,
+          controller.signal,
+        );
+        if (!active) return;
+        const subjectType = selectedSubject.type;
+        if (subjectType === "department") {
+          patch =
+            kind === "row"
+              ? { rowRules: rules, rowStatus: "loaded" }
+              : { columnRules: rules, propertyStatus: "loaded" };
         } else {
-          patch = {
-            property: await getEffectivePropertySnapshot(
-              selectedSubject,
+          const subject = { ...selectedSubject, type: subjectType };
+          if (kind === "row") {
+            const explanation = await explainRowFilter(
+              subject,
               fineDetail.object.objId,
               options,
-            ),
-            propertyStatus: "loaded",
-          };
+            ).catch((error) => {
+              if (!rules) throw error;
+              return undefined;
+            });
+            patch = {
+              row: explanation?.snapshot,
+              explanation,
+              rowRules: rules,
+              rowIncomplete: !explanation,
+              rowStatus: "loaded",
+            };
+          } else {
+            const property = await getEffectivePropertySnapshot(
+              subject,
+              fineDetail.object.objId,
+              options,
+            ).catch((error) => {
+              if (!rules) throw error;
+              return undefined;
+            });
+            patch = {
+              property,
+              columnRules: rules,
+              columnIncomplete: !property,
+              propertyStatus: "loaded",
+            };
+          }
         }
       } catch {
         patch = kind === "row" ? { rowStatus: "error" } : { propertyStatus: "error" };
@@ -451,7 +516,7 @@ export function WorkspacePermissionMatrixSection({
       active = false;
       controller.abort();
     };
-  }, [fineDetail, selectedSubject, fineRevision, fineGrainedAvailable, networkId]);
+  }, [fineDetail, selectedSubject, fineRevision, fineGrainedAvailable, networkId, detailGrant]);
 
   const finePairs = selectedSubject
     ? objectRows.map((object) => fine[fineKey(object.objId, selectedSubject)])
@@ -463,11 +528,11 @@ export function WorkspacePermissionMatrixSection({
     const controller = new AbortController();
     setSourceDecisions([]);
     setSourcesError(false);
-    if (!sourceResource || !selectedSubject) return;
+    if (!sourceResource || !selectedSubject || selectedSubject.type === "department") return;
     setSourcesLoading(true);
     void getNetworkPermissionSources(
       networkId,
-      selectedSubject,
+      { id: selectedSubject.id, type: selectedSubject.type },
       { type: sourceResource.type, id: sourceResource.objId },
       controller.signal,
     )
@@ -498,11 +563,12 @@ export function WorkspacePermissionMatrixSection({
     setEffectiveError(undefined);
     void (async () => {
       try {
-        const entries = await projectNetworkPermissions(
+        const entries = await loadMatrixPage(
           networkId,
           selectedSubject,
           pageResources.map((row) => ({ type: row.type, id: row.objId })),
           controller.signal,
+          fineGrainedAvailable && canAuthorize,
         );
         if (active) setEffectiveEntries(entries);
       } catch (error) {
@@ -518,7 +584,14 @@ export function WorkspacePermissionMatrixSection({
       active = false;
       controller.abort();
     };
-  }, [selectedSubject, grantRevision, networkId, pageResources]);
+  }, [
+    selectedSubject,
+    grantRevision,
+    networkId,
+    pageResources,
+    fineGrainedAvailable,
+    canAuthorize,
+  ]);
   const subjectGrants = selectedSubject
     ? effectiveEntries.flatMap((grant, index) => {
         const resource = resources.find(
@@ -605,7 +678,38 @@ export function WorkspacePermissionMatrixSection({
           })),
         ]
     ).filter((decision) => decision.operation !== "create");
+  const openObjectConfiguration = (
+    resource: ResourceRow,
+    target: "base" | "row-filter" | "property",
+    subject = selectedSubject,
+    descendants = false,
+  ) => {
+    if (!selectedSubject || !subject) return;
+    const matrixReturn: MatrixReturn = {
+      networkId,
+      subject: selectedSubject,
+      subjectPage,
+      resourcePage,
+      resourcePageSize,
+      search,
+      subjectSearch,
+    };
+    void navigate(
+      `/knowledge-network/workspace/${networkId}/object-types/${resource.id}/authorization`,
+      {
+        state: {
+          ...knowledgeNetworkReturnState(location.pathname + location.search),
+          matrixReturn,
+          matrixTarget: { networkId, objectId: resource.id, tab: target, subject, descendants },
+        },
+      },
+    );
+  };
   const openGrantEditor = (resource: ResourceRow, source?: GrantSource) => {
+    if (selectedSubject?.type === "department") {
+      openObjectConfiguration(resource, "base");
+      return;
+    }
     if (source && !source.id) return;
     const sourceName = source?.id
       ? (configuredGrants.find(
@@ -748,13 +852,37 @@ export function WorkspacePermissionMatrixSection({
           };
         })
     : [];
-  const renderFineSummary = (
+  const sourceLabel = (rule: MatrixRule) => {
+    if (rule.subject_type === "department") {
+      const name =
+        rule.subject_name ||
+        (selectedSubject?.id === rule.subject_id ? selectedSubject.name : rule.subject_id);
+      return `${name} · ${t(
+        rule.include_descendants
+          ? "knowledgeNetwork.dataPermissionDescendants"
+          : "knowledgeNetwork.dataPermissionDirectMembers",
+      )}`;
+    }
+    if (rule.subject_type === selectedSubject?.type && rule.subject_id === selectedSubject.id)
+      return t("knowledgeNetwork.permissionMatrix.directRule");
+    if (rule.subject_type === "role")
+      return t("knowledgeNetwork.permissionMatrix.inheritedFromRole", {
+        role: rule.subject_name || rule.subject_id,
+      });
+    return `${t(`knowledgeNetwork.dataPermissionSubjects.${rule.subject_type}`)} · ${rule.subject_name || rule.subject_id}`;
+  };
+  const ruleSource = (
     object: ResourceRow,
-    kind: "row" | "fields",
-    status: "loaded" | "error" | undefined,
-    count: number,
-    summary?: ObjectGrant["configurationSummary"],
-  ) => {
+    rule: MatrixRule,
+    target: "base" | "row-filter" | "property",
+  ) =>
+    openObjectConfiguration(
+      object,
+      target,
+      { id: rule.subject_id, type: "department", name: rule.subject_name || rule.subject_id },
+      !!rule.include_descendants,
+    );
+  const renderFineSummary = ({ object, grant }: ObjectPermissionRow, kind: "row" | "fields") => {
     if (!fineGrainedAvailable)
       return (
         <Tooltip title={t("knowledgeNetwork.permissionMatrix.fineUnavailable")}>
@@ -765,72 +893,106 @@ export function WorkspacePermissionMatrixSection({
           </Typography.Text>
         </Tooltip>
       );
-    if (!status && summary)
-      return (
-        <Space direction="vertical" size={0}>
+    const summary = grant?.configurationSummary;
+    const rules = (summary?.automatic ?? grant?.directRules ?? []).filter((rule) =>
+      kind === "row" ? rule.has_rows : rule.field_count > 0,
+    );
+    const isDepartment = selectedSubject?.type === "department";
+    const count = kind === "row" ? summary?.row_conditions : summary?.field_rules;
+    const label = (rule: MatrixRule) => {
+      if (kind === "fields") {
+        return t("knowledgeNetwork.permissionMatrix.fieldSummary", {
+          count: rule.field_count,
+          masked: rule.masked_count,
+          hidden: rule.hidden_count,
+        });
+      }
+      if (rule.all_data) return t("knowledgeNetwork.dataPermissionAllRows");
+      if (rule.row_scope)
+        return t(`knowledgeNetwork.dataPermissionRowScopes.${rule.row_scope}`, {
+          context: selectedSubject?.type === "user" ? "single" : undefined,
+        });
+      return t("knowledgeNetwork.permissionMatrix.identityRule");
+    };
+    const details = (
+      <Button size="small" type="link" onClick={() => setFineDetail({ object, kind })}>
+        {t("knowledgeNetwork.permissionMatrix.viewDetails")}
+      </Button>
+    );
+    if (isDepartment) {
+      const available = grant?.directRules || summary?.automatic;
+      return [false, true].map((descendants) => {
+        const scoped = rules.filter((rule) => !!rule.include_descendants === descendants);
+        return (
+          <div key={String(descendants)} className={styles.departmentScope}>
+            <Typography.Text type="secondary">
+              {t(
+                descendants
+                  ? "knowledgeNetwork.dataPermissionDescendants"
+                  : "knowledgeNetwork.dataPermissionDirectMembers",
+              )}
+            </Typography.Text>
+            {scoped.length
+              ? scoped.map((rule, index) => <div key={index}>{label(rule)}</div>)
+              : t(
+                  available
+                    ? "knowledgeNetwork.permissionMatrix.notConfigured"
+                    : "knowledgeNetwork.permissionMatrix.capabilityUnavailable",
+                )}
+            <Space size={4}>
+              {scoped.length > 0 && details}
+              {object.canAuthorize && (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() =>
+                    openObjectConfiguration(
+                      object,
+                      kind === "row" ? "row-filter" : "property",
+                      selectedSubject,
+                      descendants,
+                    )
+                  }
+                >
+                  {t(
+                    kind === "row"
+                      ? "knowledgeNetwork.permissionMatrix.editRows"
+                      : "knowledgeNetwork.permissionMatrix.editFields",
+                  )}
+                </Button>
+              )}
+            </Space>
+          </div>
+        );
+      });
+    }
+    return (
+      <Space direction="vertical" size={2}>
+        {summary && count ? (
           <Tooltip title={t("knowledgeNetwork.permissionMatrix.configurationSummaryHelp")}>
             <Typography.Text type="secondary">
               {kind === "row"
-                ? t("knowledgeNetwork.permissionMatrix.rowRuleCount", {
-                    count: summary.row_conditions,
-                  })
+                ? t("knowledgeNetwork.permissionMatrix.rowRuleCount", { count })
                 : t("knowledgeNetwork.permissionMatrix.fieldSummary", {
-                    count: summary.field_rules,
+                    count,
                     masked: summary.masked_rules,
                     hidden: summary.hidden_rules,
                   })}
             </Typography.Text>
           </Tooltip>
-          <Button
-            size="small"
-            type="link"
-            onClick={() => {
-              setFineDetail({ object, kind });
-              setDetailSearch("");
-            }}
-          >
-            {t("knowledgeNetwork.permissionMatrix.viewDetails")}
-          </Button>
-        </Space>
-      );
-    if (!status)
-      return (
-        <Button
-          type="link"
-          size="small"
-          onClick={() => {
-            setFineDetail({ object, kind });
-            setDetailSearch("");
-          }}
-        >
-          {t("knowledgeNetwork.permissionMatrix.viewDetails")}
-        </Button>
-      );
-    if (status === "error")
-      return (
-        <Typography.Text type="danger">
-          {t("knowledgeNetwork.permissionMatrix.detailFailed")}
-        </Typography.Text>
-      );
-    if (count === 0) return <Typography.Text type="secondary">—</Typography.Text>;
-    return (
-      <Space direction="vertical" size={0}>
-        <Typography.Text type="secondary">
-          {t(
-            `knowledgeNetwork.permissionMatrix.${count ? (kind === "row" ? "rowRuleCount" : "fieldRuleCount") : kind === "row" ? "noRowRule" : "noFieldRule"}`,
-            { count },
-          )}
-        </Typography.Text>
-        <Button
-          type="link"
-          size="small"
-          onClick={() => {
-            setFineDetail({ object, kind });
-            setDetailSearch("");
-          }}
-        >
-          {t("knowledgeNetwork.permissionMatrix.viewDetails")}
-        </Button>
+        ) : null}
+        {summary && !count && !rules.length && (
+          <Typography.Text type="secondary">
+            {t("knowledgeNetwork.permissionMatrix.notConfigured")}
+          </Typography.Text>
+        )}
+        {rules.map((rule, index) => (
+          <div key={index}>
+            <span>{label(rule)}</span>
+            <div className={styles.ruleOrigin}>{sourceLabel(rule)}</div>
+          </div>
+        ))}
+        {details}
       </Space>
     );
   };
@@ -839,18 +1001,9 @@ export function WorkspacePermissionMatrixSection({
       ? fine[fineKey(fineDetail.object.objId, selectedSubject)]
       : undefined;
   const detailKeyword = detailSearch.trim().toLocaleLowerCase();
-  const formatPredicate = (predicate: RowFilterPredicate): string => {
-    if (predicate.predicates?.length)
-      return `(${predicate.predicates.map(formatPredicate).join(` ${predicate.kind.toUpperCase()} `)})`;
-    if (predicate.kind === "true" || predicate.kind === "false")
-      return t(
-        `knowledgeNetwork.permissionMatrix.${predicate.kind === "true" ? "allRows" : "noRows"}`,
-      );
-    const field = detailState?.row?.availableFields.find(
-      (item) => item.name === predicate.property,
-    );
-    return `${field?.displayName || predicate.property || ""} ${OPERATORS[predicate.kind] || predicate.kind} ${(predicate.values ?? []).join("、")}`;
-  };
+  const detailRules = fineDetail?.kind === "row" ? detailState?.rowRules : detailState?.columnRules;
+  const detailIncomplete =
+    fineDetail?.kind === "row" ? detailState?.rowIncomplete : detailState?.columnIncomplete;
   const rowDetailConditions = [
     ...(detailState?.row?.policy
       ? [
@@ -874,17 +1027,99 @@ export function WorkspacePermissionMatrixSection({
       ...condition,
       key: `${group}:${index}`,
       source: entry.source,
-      relation: entry.policy.relation.toUpperCase(),
+      relation: t(
+        entry.policy.relation === "or"
+          ? "knowledgeNetwork.rowFilterConditionGroupOr"
+          : "knowledgeNetwork.rowFilterConditionGroupAnd",
+      ),
     })),
   );
-  const detailFields = detailState?.property?.decisions?.length
+  const detailFields: (PropertyGrantEntry & { origins?: PropertyAccessOrigin[] })[] = detailState
+    ?.property?.decisions?.length
     ? detailState.property.decisions.map((entry) => ({
         propertyName: entry.name,
         displayName: entry.displayName,
         level: entry.level,
         source: entry.source,
+        origins: entry.origins,
       }))
     : (detailState?.property?.entries ?? []);
+  const fieldSource = ({ origins, source }: (typeof detailFields)[number]) => {
+    const sources = origins?.length
+      ? origins.map((origin) => origin.kind)
+      : [source === "property" ? "column" : source];
+    return [...new Set(sources)]
+      .map((source) =>
+        source
+          ? t(`knowledgeNetwork.propertyAuthorizationSource.${source}`, { defaultValue: source })
+          : "—",
+      )
+      .join("、");
+  };
+  const inheritedFields = detailFields.filter((field) => field.source === "object_type");
+  const configuredFields = detailFields.filter((field) => field.source !== "object_type");
+  const inheritedLevel = inheritedFields[0]?.level;
+  const uniformInheritance = inheritedFields.every((field) => field.level === inheritedLevel);
+  const visibleFields = uniformInheritance ? configuredFields : detailFields;
+  const detailStatus =
+    fineDetail?.kind === "row" ? detailState?.rowStatus : detailState?.propertyStatus;
+  const departmentBase = (object: ResourceRow, grant?: ObjectGrant) => {
+    const manual = grant?.departmentGrants ?? [];
+    const automatic = (grant?.configurationSummary?.automatic ?? grant?.directRules ?? []).filter(
+      (rule) => rule.base_operations?.length,
+    );
+    return [false, true].map((descendants) => {
+      const configured = manual.find((item) => item.include_descendants === descendants);
+      const templates = automatic.filter((item) => !!item.include_descendants === descendants);
+      const operations = [
+        ...(configured?.operations ?? []).map((operation) => ({ operation, deny: false })),
+        ...(configured?.denied_operations ?? []).map((operation) => ({ operation, deny: true })),
+        ...templates.flatMap((item) =>
+          (item.base_operations ?? []).map((operation) => ({
+            operation,
+            deny: item.base_effect === "deny",
+          })),
+        ),
+      ];
+      return (
+        <div key={String(descendants)} className={styles.departmentScope}>
+          <Typography.Text type="secondary">
+            {t(
+              descendants
+                ? "knowledgeNetwork.dataPermissionDescendants"
+                : "knowledgeNetwork.dataPermissionDirectMembers",
+            )}
+          </Typography.Text>
+          <div className={styles.grantCell}>
+            {operations.length
+              ? operations.map(({ operation, deny }, index) => (
+                  <Tag key={index} color={deny ? "red" : "blue"}>
+                    {deny
+                      ? t("knowledgeNetwork.permissionMatrix.denyOperation", {
+                          operation: operationLabel(object.type, operation),
+                        })
+                      : operationLabel(object.type, operation)}
+                  </Tag>
+                ))
+              : t(
+                  grant
+                    ? "knowledgeNetwork.permissionMatrix.notConfigured"
+                    : "knowledgeNetwork.permissionMatrix.capabilityUnavailable",
+                )}
+          </div>
+          {object.canAuthorize && (
+            <Button
+              type="link"
+              size="small"
+              onClick={() => openObjectConfiguration(object, "base", selectedSubject, descendants)}
+            >
+              {t("knowledgeNetwork.permissionMatrix.editObjectType")}
+            </Button>
+          )}
+        </div>
+      );
+    });
+  };
   const objectPermissionColumns: ColumnsType<ObjectPermissionRow> = [
     {
       title: t("knowledgeNetwork.permissionMatrix.resource"),
@@ -897,11 +1132,17 @@ export function WorkspacePermissionMatrixSection({
       ),
     },
     {
-      title: t("knowledgeNetwork.permissionMatrix.effectivePermissions"),
+      title: t(
+        subjectType === "department"
+          ? "knowledgeNetwork.propertyAuthorizationTabBase"
+          : "knowledgeNetwork.permissionMatrix.effectivePermissions",
+      ),
       key: "permissions",
       width: 300,
       render: (_value, row) =>
-        row.grant ? (
+        subjectType === "department" ? (
+          departmentBase(row.object, row.grant)
+        ) : row.grant ? (
           <div className={styles.grantCell}>
             {effectiveOperations(row.grant).map((decision) => (
               <Tag
@@ -927,39 +1168,13 @@ export function WorkspacePermissionMatrixSection({
       title: t("knowledgeNetwork.permissionMatrix.rowScope"),
       key: "row",
       width: 220,
-      render: (_value, row) => {
-        const state = selectedSubject
-          ? fine[fineKey(row.object.objId, selectedSubject)]
-          : undefined;
-        return renderFineSummary(
-          row.object,
-          "row",
-          state?.rowStatus,
-          (row.row?.policy?.conditions.length ?? 0) +
-            (state?.explanation?.rolePolicies ?? []).reduce(
-              (sum, entry) => sum + entry.policy.conditions.length,
-              0,
-            ),
-          row.grant?.configurationSummary,
-        );
-      },
+      render: (_value, row) => renderFineSummary(row, "row"),
     },
     {
       title: t("knowledgeNetwork.permissionMatrix.fieldScope"),
       key: "fields",
       width: 220,
-      render: (_value, row) => {
-        const state = selectedSubject
-          ? fine[fineKey(row.object.objId, selectedSubject)]
-          : undefined;
-        return renderFineSummary(
-          row.object,
-          "fields",
-          state?.propertyStatus,
-          state?.property?.decisions?.length || row.fields.length,
-          row.grant?.configurationSummary,
-        );
-      },
+      render: (_value, row) => renderFineSummary(row, "fields"),
     },
     {
       title: t("knowledgeNetwork.permissionMatrix.permissionSource"),
@@ -991,6 +1206,12 @@ export function WorkspacePermissionMatrixSection({
       ),
     },
   ];
+  const visibleObjectColumns =
+    subjectType === "department"
+      ? objectPermissionColumns.filter(
+          (column) => column.key !== "actions" && column.key !== "source",
+        )
+      : objectPermissionColumns;
 
   const tableProps = {
     bordered: true,
@@ -1009,7 +1230,18 @@ export function WorkspacePermissionMatrixSection({
       showTotal: (total: number) =>
         t("knowledgeNetwork.permissionMatrix.paginationTotal", { total }),
     },
-    scroll: { x: tab === "objects" && fineGrainedAvailable ? 1340 : 900 },
+    scroll: {
+      x: tab === "objects" && fineGrainedAvailable && subjectType !== "department" ? 1340 : 900,
+    },
+  };
+  const changeSubjectType = (value: SubjectType) => {
+    setSubjectType(value);
+    setSelectedSubject(null);
+    setResourcePage(1);
+    setFoundSubjects([]);
+    setSubjectSearch("");
+    setSubjectPage(1);
+    setSubjectError(false);
   };
   const tabs = [
     {
@@ -1045,11 +1277,11 @@ export function WorkspacePermissionMatrixSection({
             emptyText: t(
               selectedSubject
                 ? "knowledgeNetwork.permissionMatrix.noObjectPermissions"
-                : "knowledgeNetwork.permissionMatrix.chooseSubject",
+                : "knowledgeNetwork.permissionMatrix.chooseObjectSubject",
             ),
           }}
           rowKey="key"
-          columns={objectPermissionColumns}
+          columns={visibleObjectColumns}
           dataSource={objectPermissionRows.filter((row) => matches(row.object))}
           loading={effectiveLoading || objectLoading}
         />
@@ -1166,6 +1398,14 @@ export function WorkspacePermissionMatrixSection({
                 value={subjectType}
                 options={
                   [
+                    ...(tab === "objects"
+                      ? [
+                          {
+                            label: t("knowledgeNetwork.dataPermissionSubjects.department"),
+                            value: "department" as const,
+                          },
+                        ]
+                      : []),
                     {
                       label: t("knowledgeNetwork.permissionMatrix.subjectTypes.user"),
                       value: "user",
@@ -1176,67 +1416,80 @@ export function WorkspacePermissionMatrixSection({
                     },
                   ] as const
                 }
-                onChange={(value) => {
-                  setSubjectType(value);
-                  setSelectedSubject(null);
-                  setFoundSubjects([]);
-                  setSubjectSearch("");
-                  setSubjectPage(1);
-                  setSubjectError(false);
-                }}
+                onChange={changeSubjectType}
               />
-              <Input.Search
-                size="small"
-                allowClear
-                value={subjectSearch}
-                onChange={(event) => {
-                  setSubjectSearch(event.target.value);
-                  setSubjectPage(1);
-                }}
-                placeholder={t(
-                  subjectType === "user"
-                    ? "knowledgeNetwork.permissionMatrix.searchUser"
-                    : "knowledgeNetwork.permissionMatrix.searchRole",
-                )}
-                status={subjectError ? "error" : undefined}
-              />
-              <div className={styles.subjectList}>
-                {pagedSubjects.map((subject) => (
-                  <button
-                    className={
-                      selectedSubject?.id === subject.id
-                        ? styles.subjectItemActive
-                        : styles.subjectItem
-                    }
-                    key={subject.id}
-                    onClick={() => setSelectedSubject(subject)}
-                    type="button"
-                  >
-                    <strong>{subject.name}</strong>
-                  </button>
-                ))}
-                {!subjectOptions.length ? (
-                  <Typography.Text type="secondary" className={styles.emptySubjects}>
-                    {t("knowledgeNetwork.permissionMatrix.noSubjects")}
-                  </Typography.Text>
-                ) : null}
-              </div>
-              {subjectOptions.length > subjectPageSize ? (
-                <Pagination
-                  className={styles.subjectPagination}
-                  current={subjectPage}
-                  pageSize={subjectPageSize}
-                  showSizeChanger={false}
-                  size="small"
-                  total={subjectOptions.length}
-                  onChange={setSubjectPage}
+              {subjectType === "department" ? (
+                <PermissionDirectoryPicker
+                  inline
+                  platformTree
+                  departmentOnly
+                  kind="department"
+                  namespace={{ source: "local" }}
+                  value={selectedSubject?.id ?? ""}
+                  onChange={(id, name) => {
+                    setResourcePage(1);
+                    setSelectedSubject(id ? { id, type: "department", name: name ?? id } : null);
+                  }}
                 />
-              ) : null}
-              {subjectError ? (
-                <Typography.Text type="danger" className={styles.subjectError}>
-                  {t("knowledgeNetwork.permissionMatrix.subjectsLoadError")}
-                </Typography.Text>
-              ) : null}
+              ) : (
+                <>
+                  <Input.Search
+                    size="small"
+                    allowClear
+                    value={subjectSearch}
+                    onChange={(event) => {
+                      setSubjectSearch(event.target.value);
+                      setSubjectPage(1);
+                    }}
+                    placeholder={t(
+                      subjectType === "user"
+                        ? "knowledgeNetwork.permissionMatrix.searchUser"
+                        : "knowledgeNetwork.permissionMatrix.searchRole",
+                    )}
+                    status={subjectError ? "error" : undefined}
+                  />
+                  <div className={styles.subjectList}>
+                    {pagedSubjects.map((subject) => (
+                      <button
+                        className={
+                          selectedSubject?.id === subject.id
+                            ? styles.subjectItemActive
+                            : styles.subjectItem
+                        }
+                        key={subject.id}
+                        onClick={() => {
+                          setResourcePage(1);
+                          setSelectedSubject(subject);
+                        }}
+                        type="button"
+                      >
+                        <strong>{subject.name}</strong>
+                      </button>
+                    ))}
+                    {!subjectOptions.length ? (
+                      <Typography.Text type="secondary" className={styles.emptySubjects}>
+                        {t("knowledgeNetwork.permissionMatrix.noSubjects")}
+                      </Typography.Text>
+                    ) : null}
+                  </div>
+                  {subjectOptions.length > subjectPageSize ? (
+                    <Pagination
+                      className={styles.subjectPagination}
+                      current={subjectPage}
+                      pageSize={subjectPageSize}
+                      showSizeChanger={false}
+                      size="small"
+                      total={subjectOptions.length}
+                      onChange={setSubjectPage}
+                    />
+                  ) : null}
+                  {subjectError ? (
+                    <Typography.Text type="danger" className={styles.subjectError}>
+                      {t("knowledgeNetwork.permissionMatrix.subjectsLoadError")}
+                    </Typography.Text>
+                  ) : null}
+                </>
+              )}
             </>
           ) : null}
           <div className={styles.subjectPaneFooter}>
@@ -1310,6 +1563,21 @@ export function WorkspacePermissionMatrixSection({
               }
             />
           ) : null}
+          {tab === "objects" &&
+            fineGrainedAvailable &&
+            selectedSubject?.type !== "department" &&
+            effectiveEntries.some(
+              (grant) => grant.configurationSummary && !grant.configurationSummary.automatic,
+            ) && (
+              <Alert
+                type="info"
+                message={t(
+                  effectiveEntries.some((grant) => grant.directRules)
+                    ? "knowledgeNetwork.permissionMatrix.directRulesOnly"
+                    : "knowledgeNetwork.permissionMatrix.fixedRulesOnly",
+                )}
+              />
+            )}
           {fineError && tab === "objects" ? (
             <Alert
               type="warning"
@@ -1324,7 +1592,9 @@ export function WorkspacePermissionMatrixSection({
           <Tabs
             activeKey={tab}
             onChange={(value) => {
-              if (Object.hasOwn(TAB_CATEGORIES, value)) setTab(value as TabKey);
+              if (!Object.hasOwn(TAB_CATEGORIES, value)) return;
+              if (value !== "objects" && subjectType === "department") changeSubjectType("user");
+              setTab(value as TabKey);
               setResourcePage(1);
             }}
             items={tabs
@@ -1398,7 +1668,9 @@ export function WorkspacePermissionMatrixSection({
               title: t("knowledgeNetwork.permissionMatrix.permissionSource"),
               render: (_value, row) =>
                 row.grant
-                  ? `${t(`knowledgeNetwork.permissionMatrix.subjectTypes.${row.grant.subject_kind === "role" ? "role" : "user"}`)}：${row.grant.subject_name || t("knowledgeNetwork.permissionMatrix.sourceByServer")}`
+                  ? row.grant.subject_kind === "department"
+                    ? `${t("knowledgeNetwork.dataPermissionSubjects.department")}：${row.grant.subject_name || row.grant.subject_id} · ${t(row.grant.include_descendants ? "knowledgeNetwork.dataPermissionDescendants" : "knowledgeNetwork.dataPermissionDirectMembers")}`
+                    : `${t(`knowledgeNetwork.permissionMatrix.subjectTypes.${row.grant.subject_kind === "role" ? "role" : "user"}`)}：${row.grant.subject_name || t("knowledgeNetwork.permissionMatrix.sourceByServer")}`
                   : t(`knowledgeNetwork.permissionMatrix.basis.${row.basis}`),
             },
             {
@@ -1411,6 +1683,32 @@ export function WorkspacePermissionMatrixSection({
                     resource.type === management?.resource_type &&
                     resource.objId === management?.resource_id,
                 );
+                if (
+                  grant?.subject_kind === "department" &&
+                  sourceResource?.type === "object_type" &&
+                  canAuthorize
+                ) {
+                  return (
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() =>
+                        openObjectConfiguration(
+                          sourceResource,
+                          "base",
+                          {
+                            type: "department",
+                            id: grant.subject_id,
+                            name: grant.subject_name || grant.subject_id,
+                          },
+                          !!grant.include_descendants,
+                        )
+                      }
+                    >
+                      {t("knowledgeNetwork.permissionMatrix.openDepartment")}
+                    </Button>
+                  );
+                }
                 if (
                   !grant ||
                   !management?.can_manage ||
@@ -1484,24 +1782,31 @@ export function WorkspacePermissionMatrixSection({
             : undefined
         }
         extra={
-          <Button
-            size="small"
-            disabled={!fineDetail}
-            onClick={() => {
-              if (fineDetail)
-                void navigate(
-                  `/knowledge-network/workspace/${networkId}/object-types/${fineDetail.object.id}/authorization`,
-                );
-            }}
-          >
-            {t("knowledgeNetwork.permissionMatrix.editObjectType")}
-          </Button>
+          selectedSubject?.type !== "department" &&
+          canAuthorize && (
+            <Button
+              size="small"
+              disabled={!fineDetail}
+              onClick={() => {
+                if (fineDetail)
+                  openObjectConfiguration(
+                    fineDetail.object,
+                    fineDetail.kind === "row" ? "row-filter" : "property",
+                  );
+              }}
+            >
+              {t(
+                fineDetail?.kind === "row"
+                  ? "knowledgeNetwork.permissionMatrix.editRows"
+                  : "knowledgeNetwork.permissionMatrix.editFields",
+              )}
+            </Button>
+          )
         }
       >
         <Space direction="vertical" size={16} style={{ width: "100%" }}>
           <Typography.Text strong>{selectedSubject?.name}</Typography.Text>
-          {(fineDetail?.kind === "row" ? detailState?.rowStatus : detailState?.propertyStatus) ===
-          "error" ? (
+          {detailStatus === "error" ? (
             <Alert
               type="warning"
               message={t("knowledgeNetwork.permissionMatrix.detailFailed")}
@@ -1512,149 +1817,180 @@ export function WorkspacePermissionMatrixSection({
               }
             />
           ) : null}
-          {fineDetail?.kind === "row" ? (
-            <>
-              {detailState?.explanation?.effectivePredicate ? (
-                <Typography.Paragraph>
-                  <Typography.Text strong>
-                    {t("knowledgeNetwork.permissionMatrix.effectiveRowScope")}：
-                  </Typography.Text>
-                  {formatPredicate(detailState.explanation.effectivePredicate)}
-                </Typography.Paragraph>
-              ) : null}
-              {detailState?.rowStatus !== "error" ? (
-                <Typography.Text>
-                  {detailState?.row?.policy
-                    ? t("knowledgeNetwork.permissionMatrix.ruleRelation", {
-                        relation: detailState.row.policy.relation.toUpperCase(),
-                      })
-                    : detailState?.explanation?.rolePolicies.length
-                      ? t("knowledgeNetwork.permissionMatrix.inheritedRules")
-                      : detailState?.rowStatus === "loaded"
-                        ? t("knowledgeNetwork.permissionMatrix.noRowRule")
-                        : t("knowledgeNetwork.permissionMatrix.detailLoading")}
-                </Typography.Text>
-              ) : null}
-              <Table
-                size="small"
-                loading={!detailState?.rowStatus}
-                rowKey="key"
-                pagination={{
-                  defaultPageSize: 10,
-                  showSizeChanger: true,
-                  pageSizeOptions: [10, 25, 50],
-                }}
-                locale={{
-                  emptyText: t(
-                    detailState?.rowStatus === "error"
-                      ? "knowledgeNetwork.permissionMatrix.detailFailed"
-                      : detailState?.rowStatus === "loaded"
-                        ? "knowledgeNetwork.permissionMatrix.noRowRule"
-                        : "knowledgeNetwork.permissionMatrix.detailLoading",
-                  ),
-                }}
-                columns={[
-                  { title: t("knowledgeNetwork.permissionMatrix.source"), dataIndex: "source" },
-                  { title: t("knowledgeNetwork.permissionMatrix.relation"), dataIndex: "relation" },
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.field"),
-                    render: (_value, condition) =>
-                      detailState?.row?.availableFields.find(
-                        (field) => field.name === condition.propertyName,
-                      )?.displayName || condition.propertyName,
-                  },
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.operator"),
-                    render: (_value, condition) =>
-                      OPERATORS[condition.operator] || condition.operator,
-                  },
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.values"),
-                    render: (_value, condition) => (
-                      <span style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
-                        {condition.values.join("、")}
-                      </span>
-                    ),
-                  },
-                ]}
-                dataSource={rowDetailConditions}
-              />
-            </>
-          ) : (
-            <>
-              <div className={styles.detailToolbar}>
-                <Input.Search
-                  className={styles.detailSearch}
-                  allowClear
-                  value={detailSearch}
-                  onChange={(event) => setDetailSearch(event.target.value)}
-                  placeholder={t("knowledgeNetwork.permissionMatrix.searchField")}
-                />
-                <Select
-                  className={styles.detailLevel}
-                  value={detailLevel}
-                  onChange={setDetailLevel}
-                  options={[
-                    { value: "all", label: t("knowledgeNetwork.permissionMatrix.allLevels") },
-                    ...["none", "schema", "masked", "full"].map((value) => ({
-                      value,
-                      label: t(`knowledgeNetwork.permissionMatrix.levels.${value}`),
-                    })),
-                  ]}
-                />
-              </div>
-              <Table<PropertyGrantEntry>
-                size="small"
-                loading={!detailState?.propertyStatus}
-                rowKey="propertyName"
-                locale={{
-                  emptyText: t(
-                    detailState?.propertyStatus === "error"
-                      ? "knowledgeNetwork.permissionMatrix.detailFailed"
-                      : !detailState?.propertyStatus
-                        ? "knowledgeNetwork.permissionMatrix.detailLoading"
-                        : detailKeyword || detailLevel !== "all"
-                          ? "knowledgeNetwork.permissionMatrix.noMatchingFields"
-                          : "knowledgeNetwork.permissionMatrix.noFieldConfiguration",
-                  ),
-                }}
-                pagination={{
-                  defaultPageSize: 10,
-                  showSizeChanger: true,
-                  pageSizeOptions: [10, 25, 50],
-                }}
-                columns={[
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.field"),
-                    render: (_value, field) => field.displayName || field.propertyName,
-                  },
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.level"),
-                    width: 130,
-                    render: (_value, field) => (
-                      <Tag>{t(`knowledgeNetwork.permissionMatrix.levels.${field.level}`)}</Tag>
-                    ),
-                  },
-                  {
-                    title: t("knowledgeNetwork.permissionMatrix.source"),
-                    width: 220,
-                    render: (_value, field) =>
-                      field.source === "object_type" || field.source === "property"
-                        ? t(`knowledgeNetwork.permissionMatrix.fieldSources.${field.source}`)
-                        : field.source || "—",
-                  },
-                ]}
-                dataSource={detailFields.filter(
-                  (field) =>
-                    (detailLevel === "all" || field.level === detailLevel) &&
-                    (!detailKeyword ||
-                      `${field.propertyName} ${field.displayName || ""}`
-                        .toLocaleLowerCase()
-                        .includes(detailKeyword)),
-                )}
-              />
-            </>
+          {detailRules && fineDetail && selectedSubject && (
+            <MatrixRuleDetails
+              detail={detailRules}
+              effectiveFields={
+                fineDetail.kind === "fields" &&
+                selectedSubject.type !== "department" &&
+                !detailIncomplete
+                  ? new Set(detailFields.map((field) => field.propertyName))
+                  : undefined
+              }
+              networkId={networkId}
+              objectId={fineDetail.object.id}
+              objectName={fineDetail.object.name}
+              recipient={
+                selectedSubject.type === "user"
+                  ? selectedSubject.name
+                  : t("knowledgeNetwork.dataPermissionEachMember")
+              }
+              sourceLabel={sourceLabel}
+              onOpenSource={(rule) =>
+                ruleSource(
+                  fineDetail.object,
+                  rule,
+                  fineDetail.kind === "row" ? "row-filter" : "property",
+                )
+              }
+            />
           )}
+          {detailIncomplete && (
+            <Typography.Text type="secondary">
+              {t("knowledgeNetwork.permissionMatrix.partialDetails")}
+            </Typography.Text>
+          )}
+          {!detailStatus && (
+            <Typography.Text type="secondary">
+              {t("knowledgeNetwork.permissionMatrix.detailLoading")}
+            </Typography.Text>
+          )}
+          {selectedSubject?.type !== "department" &&
+            detailStatus === "loaded" &&
+            !detailIncomplete &&
+            (fineDetail?.kind === "row" ? (
+              rowDetailConditions.length ? (
+                <>
+                  <Typography.Text type="secondary">
+                    {t("knowledgeNetwork.permissionMatrix.fixedConditions")}
+                  </Typography.Text>
+                  <Table
+                    size="small"
+                    rowKey="key"
+                    pagination={
+                      rowDetailConditions.length > 10
+                        ? { showSizeChanger: true, pageSizeOptions: [10, 25, 50] }
+                        : false
+                    }
+                    columns={[
+                      { title: t("knowledgeNetwork.permissionMatrix.source"), dataIndex: "source" },
+                      {
+                        title: t("knowledgeNetwork.permissionMatrix.relation"),
+                        dataIndex: "relation",
+                      },
+                      {
+                        title: t("knowledgeNetwork.permissionMatrix.field"),
+                        render: (_value, condition) =>
+                          detailState?.row?.availableFields.find(
+                            (field) => field.name === condition.propertyName,
+                          )?.displayName || condition.propertyName,
+                      },
+                      {
+                        title: t("knowledgeNetwork.permissionMatrix.operator"),
+                        render: (_value, condition) =>
+                          OPERATORS[condition.operator] || condition.operator,
+                      },
+                      {
+                        title: t("knowledgeNetwork.permissionMatrix.values"),
+                        render: (_value, condition) => (
+                          <span style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                            {condition.values.join("、")}
+                          </span>
+                        ),
+                      },
+                    ]}
+                    dataSource={rowDetailConditions}
+                  />
+                </>
+              ) : (
+                !detailRules?.rules.length && (
+                  <Typography.Text type="secondary">
+                    {t("knowledgeNetwork.permissionMatrix.noRowRule")}
+                  </Typography.Text>
+                )
+              )
+            ) : (
+              <>
+                {uniformInheritance && inheritedLevel && (
+                  <Typography.Text>
+                    {t("knowledgeNetwork.permissionMatrix.inheritedFieldSummary", {
+                      count: inheritedFields.length,
+                      level: t(`knowledgeNetwork.propertyAuthorizationLevel.${inheritedLevel}`),
+                    })}
+                  </Typography.Text>
+                )}
+                {!detailFields.length && !detailRules?.rules.length && (
+                  <Typography.Text type="secondary">
+                    {t("knowledgeNetwork.permissionMatrix.noFieldConfiguration")}
+                  </Typography.Text>
+                )}
+                {visibleFields.length > 0 && (
+                  <>
+                    <div className={styles.detailToolbar}>
+                      <Input.Search
+                        className={styles.detailSearch}
+                        allowClear
+                        value={detailSearch}
+                        onChange={(event) => setDetailSearch(event.target.value)}
+                        placeholder={t("knowledgeNetwork.permissionMatrix.searchField")}
+                      />
+                      <Select
+                        className={styles.detailLevel}
+                        value={detailLevel}
+                        onChange={setDetailLevel}
+                        options={[
+                          { value: "all", label: t("knowledgeNetwork.permissionMatrix.allLevels") },
+                          ...["none", "schema", "masked", "full"].map((value) => ({
+                            value,
+                            label: t(`knowledgeNetwork.propertyAuthorizationLevel.${value}`),
+                          })),
+                        ]}
+                      />
+                    </div>
+                    <Table<(typeof detailFields)[number]>
+                      size="small"
+                      rowKey="propertyName"
+                      locale={{
+                        emptyText: t("knowledgeNetwork.permissionMatrix.noMatchingFields"),
+                      }}
+                      pagination={
+                        visibleFields.length > 10
+                          ? { showSizeChanger: true, pageSizeOptions: [10, 25, 50] }
+                          : false
+                      }
+                      columns={[
+                        {
+                          title: t("knowledgeNetwork.permissionMatrix.field"),
+                          render: (_value, field) => field.displayName || field.propertyName,
+                        },
+                        {
+                          title: t("knowledgeNetwork.propertyAuthorizationColumnEffective"),
+                          width: 175,
+                          render: (_value, field) => (
+                            <Tag>
+                              {t(`knowledgeNetwork.propertyAuthorizationLevel.${field.level}`)}
+                            </Tag>
+                          ),
+                        },
+                        {
+                          title: t("knowledgeNetwork.propertyAuthorizationColumnSource"),
+                          width: 220,
+                          render: (_value, field) => fieldSource(field),
+                        },
+                      ]}
+                      dataSource={visibleFields.filter(
+                        (field) =>
+                          (detailLevel === "all" || field.level === detailLevel) &&
+                          (!detailKeyword ||
+                            `${field.propertyName} ${field.displayName || ""}`
+                              .toLocaleLowerCase()
+                              .includes(detailKeyword)),
+                      )}
+                    />
+                  </>
+                )}
+              </>
+            ))}
         </Space>
       </Drawer>
       {drawerRow ? (
@@ -1668,7 +2004,9 @@ export function WorkspacePermissionMatrixSection({
             objectAuthorized={drawerRow.canAuthorize}
             prefillEffect={drawerEffect}
             prefillGranteeId={drawerSubject?.id}
-            prefillGranteeType={drawerSubject?.type}
+            prefillGranteeType={
+              drawerSubject?.type === "department" ? undefined : drawerSubject?.type
+            }
             onClose={() => {
               setDrawerRow(null);
               setDrawerSubject(null);

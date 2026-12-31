@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { ApartmentOutlined, BankOutlined, TeamOutlined } from "@ant-design/icons";
+import { ApartmentOutlined, BankOutlined, EllipsisOutlined, TeamOutlined } from "@ant-design/icons";
 import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import type { DataNode } from "antd/es/tree";
@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { hasPermissions } from "@/framework/permission/has-permissions";
+import { AppButton } from "@/framework/ui/common/AppButton";
 import { BusinessTree, BusinessTreePanel } from "@/framework/ui/common/BusinessTreePanel";
 import type { AdminDepartment } from "@/modules/system-admin/types/admin";
 import { buildDeptTree, departmentSubtreeIds } from "@/modules/system-admin/utils/admin-helpers";
@@ -29,7 +30,6 @@ const EXPANDED_STORAGE_KEY = "bkn-studio.system-admin.dept-tree.expanded";
 type DepartmentNavTreeProps = {
   departments: AdminDepartment[];
   headerPrimaryAction?: ReactNode;
-  headerSecondaryActions?: ReactNode;
   onAddChild?: (parentId: string) => void;
   onDelete?: (dept: AdminDepartment) => void;
   onEdit?: (dept: AdminDepartment) => void;
@@ -39,7 +39,6 @@ type DepartmentNavTreeProps = {
   /** Use the organization structure as a read-only navigation scope. */
   readOnly?: boolean;
   selectedDeptId: string | null;
-  totalUserCount: number;
 };
 
 function readExpandedKeys(): string[] | null {
@@ -53,10 +52,6 @@ function readExpandedKeys(): string[] | null {
   } catch {
     return null;
   }
-}
-
-function memberCountValue(dept: AdminDepartment) {
-  return dept.subtreeMemberCount ?? dept.memberCount;
 }
 
 function highlightName(name: string, query: string) {
@@ -88,7 +83,6 @@ function DeptTypeIcon({ type }: { type: string }) {
 export function DepartmentNavTree({
   departments,
   headerPrimaryAction,
-  headerSecondaryActions,
   onAddChild,
   onDelete,
   onEdit,
@@ -97,7 +91,6 @@ export function DepartmentNavTree({
   onSelect,
   readOnly = false,
   selectedDeptId,
-  totalUserCount,
 }: DepartmentNavTreeProps) {
   const { t } = useTranslation();
   const { message, runtimeConfig } = useAppServices();
@@ -182,27 +175,10 @@ export function DepartmentNavTree({
     });
   }, [debouncedDeptSearch, visibleDeptIds]);
 
-  const countBadge = useCallback((count: number | undefined, hint: string) => {
-    if (count === undefined) {
-      return null;
-    }
-    return (
-      <Tooltip title={hint}>
-        <span className={navStyles.countBadge}>{count}</span>
-      </Tooltip>
-    );
-  }, []);
-
   const buildContextMenu = useCallback(
     (dept: AdminDepartment): MenuProps["items"] => {
+      if (dept.source === "sso") return undefined;
       const items: NonNullable<MenuProps["items"]> = [];
-      if (canManageMembers && onMembers) {
-        items.push({
-          key: "members",
-          label: t("systemAdmin.users.actions.members"),
-          onClick: () => onMembers(dept),
-        });
-      }
       if (canCreateDept && onAddChild) {
         items.push({
           key: "add-child",
@@ -215,6 +191,13 @@ export function DepartmentNavTree({
           key: "edit",
           label: t("systemAdmin.users.actions.edit"),
           onClick: () => onEdit(dept),
+        });
+      }
+      if (canManageMembers && onMembers) {
+        items.push({
+          key: "members",
+          label: t("systemAdmin.users.actions.members"),
+          onClick: () => onMembers(dept),
         });
       }
       if (canDeleteDept && onDelete) {
@@ -242,7 +225,6 @@ export function DepartmentNavTree({
 
   const renderDeptTitle = useCallback(
     (dept: AdminDepartment) => {
-      const count = memberCountValue(dept);
       const row = (
         <span
           className={navStyles.nodeRow}
@@ -274,20 +256,36 @@ export function DepartmentNavTree({
               </span>
             ) : null}
           </span>
-          {countBadge(count, t("systemAdmin.users.deptNode.memberCountSubtreeHint"))}
         </span>
       );
       const menuItems = buildContextMenu(dept);
       if (!menuItems) {
         return row;
       }
+      const menu: MenuProps = {
+        items: menuItems,
+        onClick: ({ domEvent }) => domEvent.stopPropagation(),
+      };
       return (
-        <Dropdown menu={{ items: menuItems }} trigger={["contextMenu"]}>
-          {row}
-        </Dropdown>
+        <span className={navStyles.nodeWithActions}>
+          <Dropdown menu={menu} trigger={["contextMenu"]}>
+            {row}
+          </Dropdown>
+          <Dropdown menu={menu} trigger={["click"]}>
+            <AppButton
+              aria-label={t("systemAdmin.users.deptNode.actions", { name: dept.name })}
+              className={navStyles.nodeActions}
+              icon={<EllipsisOutlined />}
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+              size="small"
+              type="text"
+            />
+          </Dropdown>
+        </span>
       );
     },
-    [buildContextMenu, countBadge, debouncedDeptSearch, onSelect, t],
+    [buildContextMenu, debouncedDeptSearch, onSelect, t],
   );
 
   const treeData = useMemo(() => {
@@ -327,6 +325,12 @@ export function DepartmentNavTree({
     const dropKey = String(info.node.key);
     const newParentId = info.dropToGap ? (byId.get(dropKey)?.parentId ?? null) : dropKey;
 
+    if (
+      byId.get(dragKey)?.source === "sso" ||
+      (newParentId && byId.get(newParentId)?.source === "sso")
+    ) {
+      return;
+    }
     if (dragKey === newParentId) {
       return;
     }
@@ -346,11 +350,9 @@ export function DepartmentNavTree({
 
   return (
     <BusinessTreePanel
-      actionsClassName={navStyles.treeHeaderActions}
       bodyClassName={navStyles.treeBody}
       className={navStyles.treePanel}
       headerClassName={navStyles.treeHeader}
-      headerActions={headerSecondaryActions}
       onSearchChange={setDeptSearch}
       scrollBody={false}
       searchPlaceholder={t("systemAdmin.users.deptNode.deptSearchPlaceholder")}
@@ -378,19 +380,23 @@ export function DepartmentNavTree({
             <TeamOutlined className={navStyles.scopeIcon} />
             <span className={navStyles.scopeLabel}>{t("systemAdmin.users.allUsersNode")}</span>
           </span>
-          {countBadge(totalUserCount, t("systemAdmin.users.allUsersScopeLabel"))}
         </button>
 
         {treeData.length ? (
           <div className={navStyles.treeScroll}>
             <BusinessTree
+              allowDrop={({ dropNode, dropPosition }) => {
+                const target = byId.get(String(dropNode.key));
+                const parent = dropPosition === 0 ? target : byId.get(target?.parentId ?? "");
+                return parent?.source !== "sso";
+              }}
               blockNode
               className={[styles.deptTree, navStyles.navTree].join(" ")}
               draggable={
                 canEditDept
                   ? {
                       icon: false,
-                      nodeDraggable: () => true,
+                      nodeDraggable: (node) => byId.get(String(node.key))?.source !== "sso",
                     }
                   : false
               }

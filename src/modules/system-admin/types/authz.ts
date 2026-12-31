@@ -5,6 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type {
+  DataPermissionLevel,
+  DataPermissionRelationPath,
+  DimensionIdentity,
+  PermissionScope,
+  Selector,
+} from "../services/data-permission.service";
+
 // Object-level authorization integrates with bkn-safe's `/api/safe/v1/admin/object-grants`.
 // It supplements RBAC (roles -> permissions) by directly granting selected operations on a
 // concrete object, such as a catalog, model, or toolbox, to one user.
@@ -17,7 +25,12 @@
 export type GrantEffect = "allow" | "deny";
 
 export type GrantPolicySource =
-  "community_bundle" | "professional_rule" | "legacy" | "system_derived" | "role_permission";
+  | "community_bundle"
+  | "professional_rule"
+  | "legacy"
+  | "system_derived"
+  | "role_permission"
+  | "automatic_template";
 
 export type GrantAuthoritySource =
   "admin_authz" | "owner_delegate" | "permission_request" | "system" | "migration";
@@ -31,6 +44,7 @@ export type GrantRecord = {
   authoritySource: GrantAuthoritySource;
   /** Authenticated user that created this independently managed source. */
   createdBy?: string;
+  createdAt?: string;
   /** Display identity supplied by the authorized object-scoped read. */
   createdByName?: string;
   createdByAccount?: string;
@@ -51,19 +65,53 @@ export type EffectiveDecision = {
   requires: string[];
 };
 
+export type MatrixRule = {
+  subject_type: Selector["type"];
+  subject_id: string;
+  subject_name?: string;
+  include_descendants?: boolean;
+  base_operations?: string[];
+  base_effect?: GrantEffect;
+  has_rows: boolean;
+  row_scope?: string;
+  all_data?: boolean;
+  field_count: number;
+  masked_count: number;
+  hidden_count: number;
+  groups?: Array<
+    Array<{
+      scope: PermissionScope;
+      property: string;
+      identity: DimensionIdentity;
+      system_key?: string;
+      relation_path?: DataPermissionRelationPath;
+    }>
+  >;
+  columns?: Record<string, DataPermissionLevel>;
+};
+
 /** One object-level grant that gives a user selected operations on an object. */
 export type ObjectGrant = {
   configurationSummary?: {
+    automatic?: MatrixRule[];
     row_policies: number;
     row_conditions: number;
     field_rules: number;
     masked_rules: number;
     hidden_rules: number;
   };
+  /** Direct rules read on older servers, without inherited configuration. */
+  directRules?: MatrixRule[];
+  departmentGrants?: Array<{
+    include_descendants: boolean;
+    operations: string[] | null;
+    denied_operations: string[] | null;
+  }>;
   /** Grantee subject ID (backend accessor_id). */
   accessorId: string;
   /** Roles are valid direct permission subjects and must not be queried as users. */
-  accessorType?: "user" | "role" | "public";
+  accessorType?: "user" | "role" | "department" | "public";
+  includeDescendants?: boolean;
   /** Display data returned by the object-scoped grants API when the subject is a user. */
   accessorAccount?: string;
   accessorName?: string;
@@ -91,7 +139,8 @@ export type AuthorizableObject = {
 
 type ObjectGrantTargetInput = {
   accessorId: string;
-  accessorType?: "user" | "role";
+  accessorType?: "user" | "role" | "department";
+  includeDescendants?: boolean;
   objId: string;
   objName: string;
   objSub?: string;
@@ -122,6 +171,8 @@ export type AuthzSummary = {
 /** GET /object-grants query parameters for the real backend. */
 export type ObjectGrantQuery = {
   accessorId?: string;
+  accessorType?: "department";
+  includeDescendants?: boolean;
   resourceType?: string;
   resourceId?: string;
   search?: string;

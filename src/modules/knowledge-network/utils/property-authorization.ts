@@ -66,7 +66,7 @@ export function applyPropertySelectionBatch(
 }
 
 export function propertyMaskState(
-  property: ObjectTypeDataProperty,
+  property: Pick<ObjectTypeDataProperty, "type" | "maskRule">,
 ): "configured" | "missing" | "invalid" | "unsupported" {
   const kinds = maskRuleKindsForPropertyType(property.type);
   if (!kinds.length) {
@@ -78,18 +78,20 @@ export function propertyMaskState(
   return isMaskRuleValid(property.type, property.maskRule) ? "configured" : "invalid";
 }
 
-export function propertyAccessRowState(
-  property: ObjectTypeDataProperty,
+export function propertyAccessRowState<
+  T extends Pick<ObjectTypeDataProperty, "name" | "type" | "maskRule">,
+>(
+  property: T,
   baseLevel: PropertyAccessLevel,
   entries: ReadonlyMap<string, PropertyGrantEntry>,
   decisions: ReadonlyMap<string, PropertyAccessDecision>,
   draft: ReadonlyMap<string, PropertyAccessSelection>,
+  maskState = propertyMaskState(property),
 ) {
   const entry = entries.get(property.name);
   const draftLevel = draft.get(property.name);
   const explicit = draftLevel ?? entry?.level ?? "inherit";
   const decision = draftLevel === undefined ? decisions.get(property.name) : undefined;
-  const maskState = propertyMaskState(property);
   let effective = decision?.level ?? clampPropertyAccessLevel(baseLevel, explicit);
   if (explicit === "masked" && maskState !== "configured") {
     effective = LEVEL_ORDER[effective] > LEVEL_ORDER.schema ? "schema" : effective;

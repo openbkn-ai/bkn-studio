@@ -62,6 +62,20 @@ function result(userId = "alice"): BusinessOrganizations {
 
 describe("UserBusinessOrganizations", () => {
   beforeEach(() => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((media: string) => ({
+        media,
+        matches: false,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
     vi.clearAllMocks();
     mocks.capability = "available";
     mocks.get.mockResolvedValue(result());
@@ -74,6 +88,31 @@ describe("UserBusinessOrganizations", () => {
     expect(screen.getAllByText("systemAdmin.businessOrganizations.primaryDepartment")).toHaveLength(
       3,
     );
+  });
+  it("keeps multiple accounts at system level and aligns each department with its position", async () => {
+    const data = result();
+    const system = data.providers[0].systems[0];
+    data.providers[0].systems = [system];
+    system.accounts.push({
+      ...system.accounts[0],
+      external_user_id: "second",
+      account_name: "Second account",
+      is_default: false,
+    });
+    system.departments.push({
+      ...system.departments[0],
+      id: "second",
+      name: "Operations",
+      path: "/Feishu/Operations",
+      is_primary_dept: false,
+      title: "Manager",
+    });
+    mocks.get.mockResolvedValueOnce(data);
+    render(<UserBusinessOrganizations userId="alice" />);
+    const account = await screen.findByText("Second account");
+    expect(account.closest("td")).toHaveAttribute("rowspan", "2");
+    expect(screen.getByTitle("/Feishu/Operations").closest("tr")).toHaveTextContent("Manager");
+    expect(screen.getByTitle("/Feishu/Engineering").closest("tr")).toHaveTextContent("Engineer");
   });
   it("does not request paid data when the capability is unavailable", () => {
     mocks.capability = "not-licensed";
@@ -129,7 +168,7 @@ describe("UserBusinessOrganizations", () => {
     mocks.get.mockResolvedValueOnce(data);
     render(<UserBusinessOrganizations userId="alice" />);
     expect(await screen.findByText("systemAdmin.businessOrganizations.failed")).toBeVisible();
-    expect(screen.getByText("/Feishu/Engineering")).toBeVisible();
+    expect(screen.getByTitle("/Feishu/Engineering")).toBeVisible();
   });
   it("discards a previous user's late response", async () => {
     let resolve: (data: BusinessOrganizations) => void = () => undefined;

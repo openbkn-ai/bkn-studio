@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const mocks = vi.hoisted(() => ({
   listGrantableUsersForObject: vi.fn(),
+  getCachedUser: vi.fn(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -19,6 +20,10 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("@/modules/system-admin/services/authz.service", () => ({
   listGrantableUsersForObject: mocks.listGrantableUsersForObject,
+}));
+
+vi.mock("@/modules/system-admin/utils/audit-lookup-cache", () => ({
+  getCachedUser: mocks.getCachedUser,
 }));
 
 import { GrantableUserPicker } from "./GrantableUserPicker";
@@ -106,6 +111,21 @@ describe("GrantableUserPicker", () => {
       ),
     );
     expect(await screen.findByRole("option", { name: /Bob/ })).not.toBeNull();
+  });
+
+  it("resolves an externally selected preview user without opening the picker", async () => {
+    mocks.getCachedUser.mockResolvedValue({ id: "preview-user", name: "Alice", account: "alice" });
+    render(
+      <GrantableUserPicker
+        resourceId="network-1/object-1"
+        resourceType="object_type"
+        value="preview-user"
+        resolveSelectedUser
+      />,
+    );
+    expect(await screen.findByText("Alice (alice)")).not.toBeNull();
+    expect(mocks.getCachedUser).toHaveBeenCalledWith("preview-user");
+    expect(mocks.listGrantableUsersForObject).not.toHaveBeenCalled();
   });
 
   it("contains a failed search inside the picker", async () => {

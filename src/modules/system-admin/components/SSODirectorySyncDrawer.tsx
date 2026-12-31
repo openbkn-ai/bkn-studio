@@ -7,10 +7,10 @@
 import {
   Alert,
   Descriptions,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
   Space,
   Switch,
   Typography,
@@ -32,7 +32,7 @@ import {
   type SSOProvider,
 } from "../services/sso-provider.service";
 
-export function SSODirectorySyncModal({
+export function SSODirectorySyncDrawer({
   provider,
   onClose,
 }: {
@@ -125,20 +125,22 @@ export function SSODirectorySyncModal({
     /* Keep the browser origin if a stored URI is malformed. */
   }
   return (
-    <Modal
+    <Drawer
       rootClassName={styles.adminOverlay}
       open={!!provider}
-      title={label("title")}
-      width={760}
-      onCancel={() => {
+      title={
+        provider ? `${label("title")} · ${provider.display_name || provider.id}` : label("title")
+      }
+      width={680}
+      keyboard={!busy}
+      maskClosable={!busy}
+      closable={!busy}
+      onClose={() => {
         if (!busy) onClose();
       }}
       destroyOnHidden
       footer={
-        <Space>
-          <AppButton disabled={busy} onClick={onClose}>
-            {label("close")}
-          </AppButton>
+        <div className={styles.drawerFooter}>
           <AppButton
             disabled={
               (!view?.config.enabled && !(supportsRoleSync && view?.config.role_sync_enabled)) ||
@@ -153,10 +155,14 @@ export function SSODirectorySyncModal({
           >
             {label("run")}
           </AppButton>
+          <span style={{ flex: 1 }} />
+          <AppButton disabled={busy} onClick={onClose}>
+            {label("close")}
+          </AppButton>
           <AppButton type="primary" disabled={!view} loading={busy} form={formId} htmlType="submit">
             {label("save")}
           </AppButton>
-        </Space>
+        </div>
       }
     >
       <Space direction="vertical" style={{ width: "100%" }}>
@@ -180,6 +186,7 @@ export function SSODirectorySyncModal({
                 organization: view.config.organization,
                 interval_seconds: view.config.interval_seconds,
               }}
+              disabled={busy}
               layout="vertical"
               onFinish={(values: DirectorySyncInput) => {
                 void save(values);
@@ -225,6 +232,7 @@ export function SSODirectorySyncModal({
                 <Input.Password autoComplete="new-password" />
               </Form.Item>
               <AppButton
+                disabled={busy}
                 onClick={() => {
                   const bytes = crypto.getRandomValues(new Uint8Array(32));
                   formRef.current?.setFieldValue(
@@ -312,6 +320,6 @@ export function SSODirectorySyncModal({
           </>
         )}
       </Space>
-    </Modal>
+    </Drawer>
   );
 }

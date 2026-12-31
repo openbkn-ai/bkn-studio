@@ -27,6 +27,9 @@ type BackendCondition = {
 };
 type BackendPolicy = { conditions: BackendCondition[]; relation: "and" | "or" };
 type BackendSnapshot = {
+  grant_id?: string;
+  granted_by?: string;
+  granted_at?: string;
   available_fields?: Array<{ display_name?: string; name: string; type: RowFilterValueType }>;
   object_type_ref: string;
   policy?: BackendPolicy | null;
@@ -82,6 +85,9 @@ function mapSnapshot(snapshot: BackendSnapshot): RowFilterSnapshot {
     })),
     objectTypeRef: snapshot.object_type_ref,
     policy: mapPolicy(snapshot.policy),
+    grantId: snapshot.grant_id,
+    grantedBy: snapshot.granted_by,
+    grantedAt: snapshot.granted_at,
     revision: snapshot.revision ?? null,
     subject: snapshot.subject,
   };
@@ -192,4 +198,48 @@ export async function explainRowFilter(
     rolePolicyOnly: response.data.role_policy_only ?? false,
     snapshot: mapSnapshot(response.data.snapshot),
   };
+}
+
+export async function listObjectRowPolicies(
+  objectTypeRef: string,
+  options: {
+    offset: number;
+    limit: number;
+    subjectId?: string;
+    subjectType?: string;
+    signal?: AbortSignal;
+  },
+): Promise<{ entries: RowFilterSnapshot[]; total: number }> {
+  if (useMock) {
+    const entries = [...mockPolicies.keys()].flatMap((key) => {
+      const [type, id, ref] = key.split(":");
+      if (
+        ref !== objectTypeRef ||
+        (options.subjectType && options.subjectType !== type) ||
+        (options.subjectId && options.subjectId !== id)
+      )
+        return [];
+      return [mockSnapshot({ type: type as RowFilterSubject["type"], id }, ref)];
+    });
+    return {
+      entries: entries.slice(options.offset, options.offset + options.limit),
+      total: entries.length,
+    };
+  }
+  const { data } = await http.get<{ entries: BackendSnapshot[]; total: number }>(
+    ROW_FILTER_POLICIES,
+    {
+      params: {
+        list: true,
+        object_type_ref: objectTypeRef,
+        offset: options.offset,
+        limit: options.limit,
+        subject_id: options.subjectId,
+        subject_type: options.subjectType,
+      },
+      signal: options.signal,
+      skipErrorToast: true,
+    },
+  );
+  return { entries: data.entries.map(mapSnapshot), total: data.total };
 }

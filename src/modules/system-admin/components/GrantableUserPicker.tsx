@@ -6,13 +6,14 @@
  */
 
 import { CheckOutlined, SearchOutlined, UserOutlined } from "@ant-design/icons";
-import { Avatar, Empty, Input, Select, Spin } from "antd";
+import { Avatar, Empty, Input, Select, Spin, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
 import { listGrantableUsersForObject } from "@/modules/system-admin/services/authz.service";
 import type { AdminUser } from "@/modules/system-admin/types/admin";
+import { getCachedUser } from "@/modules/system-admin/utils/audit-lookup-cache";
 
 import styles from "./DirectoryUserPicker.module.css";
 
@@ -23,7 +24,9 @@ export type GrantableUserPickerProps = {
   allowClear?: boolean;
   ariaLabel?: string;
   className?: string;
+  compact?: boolean;
   disabled?: boolean;
+  departmentMemberIds?: ReadonlySet<string>;
   disabledUserIds?: string[];
   id?: string;
   initialUsers?: AdminUser[];
@@ -34,6 +37,7 @@ export type GrantableUserPickerProps = {
   presentation?: "inline" | "select";
   resourceId: string;
   resourceType: string;
+  resolveSelectedUser?: boolean;
   value?: string;
 };
 
@@ -53,6 +57,8 @@ export function GrantableUserPicker({
   allowClear = true,
   ariaLabel,
   className,
+  compact = false,
+  departmentMemberIds,
   disabled = false,
   disabledUserIds = EMPTY_USER_IDS,
   id,
@@ -64,10 +70,12 @@ export function GrantableUserPicker({
   presentation = "select",
   resourceId,
   resourceType,
+  resolveSelectedUser = false,
   value,
 }: GrantableUserPickerProps) {
   const { t } = useTranslation();
   const inline = presentation === "inline";
+  const compactList = inline && compact;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 250);
@@ -88,6 +96,20 @@ export function GrantableUserPicker({
   useEffect(() => {
     setKnownUsers((current) => mergeUsers(current, initialUsers));
   }, [initialUsers]);
+
+  const selectedUserKnown = Boolean(value && knownUsers[value]);
+  useEffect(() => {
+    if (!resolveSelectedUser || !value || selectedUserKnown) return;
+    let active = true;
+    void getCachedUser(value)
+      .then((user) => {
+        if (active && user) setKnownUsers((current) => mergeUsers(current, [user]));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [resolveSelectedUser, value, selectedUserKnown]);
 
   useEffect(() => {
     const sequence = ++requestSequence.current;
@@ -130,8 +152,11 @@ export function GrantableUserPicker({
       (debouncedSearch
         ? visibleUsers
         : Object.values(mergeUsers(mergeUsers({}, initialUsers), visibleUsers))
-      ).filter((user) => !disabledIdSet.has(user.id)),
-    [debouncedSearch, disabledIdSet, initialUsers, visibleUsers],
+      ).filter(
+        (user) =>
+          !disabledIdSet.has(user.id) && (!departmentMemberIds || departmentMemberIds.has(user.id)),
+      ),
+    [debouncedSearch, departmentMemberIds, disabledIdSet, initialUsers, visibleUsers],
   );
 
   const selectUser = (userId: string | undefined) => {
@@ -154,6 +179,7 @@ export function GrantableUserPicker({
       className={[
         styles.pickerPanel,
         inline ? styles.pickerPanelInline : "",
+        compactList ? styles.compactPicker : "",
         inline ? className : "",
       ]
         .filter(Boolean)
@@ -177,26 +203,28 @@ export function GrantableUserPicker({
           disabled={disabled}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={searchHint}
-          prefix={<SearchOutlined aria-hidden />}
+          prefix={!compactList && <SearchOutlined aria-hidden />}
           value={search}
         />
       </div>
       <div className={inline ? styles.panelBodyInline : styles.panelBodyFlat}>
         <section className={styles.memberPane}>
-          <div className={styles.memberPaneHead}>
-            <div>
-              <strong>
-                {debouncedSearch
-                  ? t("systemAdmin.userPicker.searchResults")
-                  : t("systemAdmin.userPicker.users")}
-              </strong>
-              <span>
-                {debouncedSearch
-                  ? t("systemAdmin.userPicker.resultCount", { count: visibleUsers.length })
-                  : t("systemAdmin.userPicker.resultCount", { count: panelUsers.length })}
-              </span>
+          {!compactList && (
+            <div className={styles.memberPaneHead}>
+              <div>
+                <strong>
+                  {debouncedSearch
+                    ? t("systemAdmin.userPicker.searchResults")
+                    : t("systemAdmin.userPicker.users")}
+                </strong>
+                <span>
+                  {debouncedSearch
+                    ? t("systemAdmin.userPicker.resultCount", { count: visibleUsers.length })
+                    : t("systemAdmin.userPicker.resultCount", { count: panelUsers.length })}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
           <div aria-busy={panelBusy} className={styles.memberList} role="listbox">
             {panelBusy ? (
               <div className={styles.loadingState}>
@@ -221,12 +249,26 @@ export function GrantableUserPicker({
                     role="option"
                     type="button"
                   >
-                    <Avatar className={styles.avatar} icon={<UserOutlined />} size={30} />
+                    {compactList ? (
+                      <UserOutlined aria-hidden />
+                    ) : (
+                      <Avatar className={styles.avatar} icon={<UserOutlined />} size={30} />
+                    )}
                     <span className={styles.memberIdentity}>
-                      <strong>{displayName(user)}</strong>
-                      <small>{user.account || user.id}</small>
+                      <strong
+                        title={
+                          compactList
+                            ? displayName(user) + " (" + (user.account || user.id) + ")"
+                            : undefined
+                        }
+                      >
+                        {displayName(user)}
+                      </strong>
+                      {!compactList && <small>{user.account || user.id}</small>}
                     </span>
-                    {selected ? <CheckOutlined className={styles.checkIcon} /> : null}
+                    {selected && !compactList ? (
+                      <CheckOutlined className={styles.checkIcon} />
+                    ) : null}
                   </button>
                 );
               })
@@ -236,7 +278,9 @@ export function GrantableUserPicker({
                 description={
                   debouncedSearch
                     ? t("systemAdmin.userPicker.empty")
-                    : t("systemAdmin.userPicker.searchHint")
+                    : departmentMemberIds
+                      ? t("systemAdmin.userPicker.empty")
+                      : t("systemAdmin.userPicker.searchHint")
                 }
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
               />
@@ -267,6 +311,17 @@ export function GrantableUserPicker({
       onSearch={setSearch}
       open={open}
       options={selectOptions}
+      labelRender={({ label, value: selectedValue }) => {
+        const user = knownUsers[String(selectedValue)];
+        if (user) return `${displayName(user)} (${user.account || user.id})`;
+        return resolveSelectedUser ? (
+          <Tooltip title={String(selectedValue)}>
+            {t("systemAdmin.userPicker.selectedUserUnavailable")}
+          </Tooltip>
+        ) : (
+          (label ?? String(selectedValue))
+        );
+      }}
       placeholder={placeholder}
       popupMatchSelectWidth={false}
       popupRender={() => pickerPanel}

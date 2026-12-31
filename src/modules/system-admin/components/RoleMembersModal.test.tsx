@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdminDepartment, AdminRole, AdminUser } from "@/modules/system-admin/types/admin";
 
 const mocks = vi.hoisted(() => ({
+  tableColumns: vi.fn<(columns: Array<{ key: string }>) => void>(),
   getCachedUserSync: vi.fn(),
   hydrateUserLookupDetails: vi.fn(),
 }));
@@ -31,23 +32,40 @@ vi.mock("@/framework/ui/common/AppButton", () => ({
   AppButton: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
 }));
 vi.mock("@/framework/ui/common/AppTable", () => ({
-  AppTable: ({ dataSource }: { dataSource: Array<{ id: string; label: string }> }) => (
-    <div>
-      {dataSource.map((member) => (
-        <span key={member.id}>{member.label}</span>
-      ))}
-    </div>
-  ),
+  AppTable: ({
+    dataSource,
+    columns,
+  }: {
+    dataSource: Array<{ id: string; label: string }>;
+    columns: Array<{ key: string }>;
+  }) => {
+    mocks.tableColumns(columns);
+    return (
+      <div>
+        {dataSource.map((member) => (
+          <span key={member.id}>{member.label}</span>
+        ))}
+      </div>
+    );
+  },
 }));
 vi.mock("@/framework/ui/common/EmptyStatePanel", () => ({ EmptyStatePanel: () => <div /> }));
-vi.mock("@/framework/ui/common/TablePaginationBar", () => ({ TablePaginationBar: () => <div /> }));
+vi.mock("@/framework/ui/common/TablePaginationBar", () => ({
+  TablePaginationBar: ({ total }: { total: number }) => <nav>{total}</nav>,
+}));
 vi.mock("antd", () => ({
   Input: () => <input />,
-  Modal: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Modal: ({ children, footer }: { children: ReactNode; footer: ReactNode }) => (
+    <div>
+      {children}
+      {footer}
+    </div>
+  ),
   Tag: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
+import i18n from "@/app/locales/i18n";
 import { RoleMembersModal } from "./RoleMembersModal";
 
 const role = (accessorIds: string[]): AdminRole => ({
@@ -60,6 +78,21 @@ const role = (accessorIds: string[]): AdminRole => ({
 });
 
 const noDepartments: AdminDepartment[] = [];
+
+it("shows the member total only with pagination and omits a duplicate close button", async () => {
+  mocks.hydrateUserLookupDetails.mockResolvedValue(undefined);
+  const ids = Array.from({ length: 10 }, (_, index) => `user-${index}`);
+  const props = { departments: noDepartments, open: true, onClose: vi.fn(), onChanged: vi.fn() };
+  const view = render(<RoleMembersModal {...props} role={role(ids)} />);
+  await act(async () => {});
+  expect(screen.queryByText(i18n.t("common.total", { total: 10 }))).toBeNull();
+  expect(screen.queryByText(i18n.t("common.close"))).toBeNull();
+  expect(screen.queryByRole("navigation")).toBeNull();
+
+  view.rerender(<RoleMembersModal {...props} role={role([...ids, "user-10"])} />);
+  expect(await screen.findByRole("navigation")).toHaveTextContent("11");
+  mocks.hydrateUserLookupDetails.mockClear();
+});
 
 describe("RoleMembersModal user lookup lifecycle", () => {
   it("retries a member label after a member-list update cancels its first lookup", async () => {
@@ -117,4 +150,23 @@ describe("RoleMembersModal user lookup lifecycle", () => {
     await act(async () => {});
     expect(screen.getByText("Second User（second）")).not.toBeNull();
   });
+});
+
+it("renders super administrator members as read-only", async () => {
+  mocks.hydrateUserLookupDetails.mockResolvedValue(undefined);
+  render(
+    <RoleMembersModal
+      departments={[]}
+      role={{ ...role(["u-second"]), name: "super_admin", builtin: true }}
+      open
+      onClose={vi.fn()}
+      onChanged={vi.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(screen.getByText(i18n.t("systemAdmin.roles.membersModal.managedMembers"))).toBeVisible();
+  expect(screen.queryByText(i18n.t("systemAdmin.roles.membersModal.addMembers"))).toBeNull();
+  expect(
+    mocks.tableColumns.mock.lastCall?.[0].map((column: { key: string }) => column.key),
+  ).toEqual(["member", "account"]);
 });

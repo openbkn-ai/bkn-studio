@@ -88,6 +88,32 @@ describe("UserFormDrawer external profiles", () => {
       ),
     );
   });
+  it("preserves synced memberships when local selections are cleared", async () => {
+    const current = { ...user, departmentIds: ["sso", "local"] };
+    mocks.getUser.mockResolvedValue(current);
+    render(
+      <UserFormDrawer
+        user={current}
+        departments={[
+          { id: "sso", name: "Synced", parentId: null, type: "dept", source: "sso" },
+          { id: "local", name: "Local", parentId: null, type: "dept", source: "local" },
+        ]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        open
+      />,
+    );
+    expect(await screen.findByText("Synced")).toBeVisible();
+    fireEvent.mouseDown(document.querySelector(".ant-select-clear")!);
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() =>
+      expect(mocks.updateUser).toHaveBeenCalledWith(
+        user.id,
+        { departmentIds: ["sso"] },
+        { skipErrorToast: true },
+      ),
+    );
+  });
   it("keeps local profile fields editable", () => {
     const local = { ...user, source: "local" };
     mocks.getUser.mockResolvedValue(local);
@@ -97,6 +123,31 @@ describe("UserFormDrawer external profiles", () => {
     expect(screen.getByLabelText("systemAdmin.users.drawer.displayName")).toBeEnabled();
     expect(screen.getByDisplayValue(local.email)).toBeEnabled();
     expect(screen.queryByText("systemAdmin.users.externalProfileHint")).not.toBeInTheDocument();
+  });
+  it("shows the login once and saves editable fields from the compact form", async () => {
+    const local = { ...user, source: "local" };
+    mocks.getUser.mockResolvedValue(local);
+    render(
+      <UserFormDrawer user={local} departments={[]} onClose={vi.fn()} onSaved={vi.fn()} open />,
+    );
+    await waitFor(() => expect(mocks.getUser).toHaveBeenCalled());
+    expect(screen.getByLabelText("systemAdmin.users.drawer.account")).not.toBeVisible();
+    fireEvent.change(screen.getByLabelText("systemAdmin.users.drawer.displayName"), {
+      target: { value: "New name" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() =>
+      expect(mocks.updateUser).toHaveBeenCalledWith(
+        local.id,
+        {
+          name: "New name",
+          email: local.email,
+          telephone: local.telephone,
+          departmentIds: [],
+        },
+        { skipErrorToast: true },
+      ),
+    );
   });
   it("does not allow profile edits when the identity source is missing", () => {
     const unknown = { ...user, source: undefined };

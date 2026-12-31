@@ -40,6 +40,8 @@ type ManageTarget = Pick<AuthorizableObject, "id" | "name" | "sub" | "type">;
 type TopResourceAuthorizationPanelProps = {
   fineGrained: boolean;
   onManage: (target: ManageTarget) => void;
+  toolbarLeading?: ReactNode;
+  toolbarActions?: ReactNode;
 };
 
 const ICONS: Record<string, ReactNode> = {
@@ -55,6 +57,8 @@ type ChildPageState = { page: number; pageSize: number };
 export function TopResourceAuthorizationPanel({
   fineGrained,
   onManage,
+  toolbarLeading,
+  toolbarActions,
 }: TopResourceAuthorizationPanelProps) {
   const { t } = useTranslation();
   const resourceTypeAvailable = useResourceTypeAvailability();
@@ -152,31 +156,35 @@ export function TopResourceAuthorizationPanel({
   return (
     <section className={styles.topResourceWorkbench}>
       <div className={styles.topResourceToolbar}>
-        <Select<TopResourceType>
-          allowClear
-          aria-label={t("systemAdmin.objectGrants.topResourceType")}
-          onChange={(value) => {
-            setResourceType(value);
-            setPage(1);
-          }}
-          options={topLevelAuthzResourceTypes()
-            .filter(resourceTypeAvailable)
-            .map((type) => ({
-              label: resourceTypeLabel(type),
-              value: type,
-            }))}
-          placeholder={t("systemAdmin.objectGrants.topResourceTypeAll")}
-          value={resourceType}
-        />
-        <Input.Search
-          allowClear
-          onChange={(event) => {
-            setKeyword(event.target.value);
-            setPage(1);
-          }}
-          placeholder={t("systemAdmin.objectGrants.topResourceSearchPlaceholder")}
-          value={keyword}
-        />
+        {toolbarLeading}
+        <div className={styles.topResourceFilters}>
+          <Select<TopResourceType>
+            allowClear
+            aria-label={t("systemAdmin.objectGrants.topResourceType")}
+            onChange={(value) => {
+              setResourceType(value);
+              setPage(1);
+            }}
+            options={topLevelAuthzResourceTypes()
+              .filter(resourceTypeAvailable)
+              .map((type) => ({
+                label: resourceTypeLabel(type),
+                value: type,
+              }))}
+            placeholder={t("systemAdmin.objectGrants.topResourceTypeAll")}
+            value={resourceType}
+          />
+          <Input.Search
+            allowClear
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              setPage(1);
+            }}
+            placeholder={t("systemAdmin.objectGrants.topResourceSearchPlaceholder")}
+            value={keyword}
+          />
+        </div>
+        {toolbarActions && <div className={styles.topResourceActions}>{toolbarActions}</div>}
       </div>
       {loadError ? (
         <Alert message={t("systemAdmin.objectGrants.topResourceLoadError")} showIcon type="error" />

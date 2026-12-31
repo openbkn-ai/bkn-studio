@@ -42,34 +42,11 @@ type UserFormDrawerProps = {
   user: AdminUser | null;
 };
 
-function formatDrawerTime(value: number | undefined, locale: string) {
-  if (!value) {
-    return "";
-  }
-  return new Intl.DateTimeFormat(locale, {
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
-    .format(value)
-    .replace(/\//g, "-");
-}
-
-function userInitials(name: string, account: string) {
-  const source = (name.trim() || account.trim()).replace(/\s+/g, "");
-  if (!source) {
-    return "?";
-  }
-  return source.slice(0, 1).toUpperCase();
-}
-
 type DeptTreeNode = {
   title: string;
   value: string;
   key: string;
+  disabled: boolean;
   children?: DeptTreeNode[];
 };
 
@@ -80,12 +57,12 @@ function buildDeptTreeData(
   return departments
     .filter((dept) => dept.parentId === parentId)
     .map((dept) => ({
+      disabled: dept.source === "sso",
       key: dept.id,
       title: dept.name,
       value: dept.id,
       children: buildDeptTreeData(departments, dept.id),
-    }))
-    .filter((node) => node.children?.length || true);
+    }));
 }
 
 function FormSection({
@@ -94,14 +71,14 @@ function FormSection({
   title,
 }: {
   children: ReactNode;
-  description: string;
+  description?: string;
   title: string;
 }) {
   return (
     <section className={drawerStyles.formSectionCard}>
       <div className={drawerStyles.formSectionHead}>
         <h3 className={drawerStyles.formSectionTitle}>{title}</h3>
-        <p className={drawerStyles.formSectionDesc}>{description}</p>
+        {description && <p className={drawerStyles.formSectionDesc}>{description}</p>}
       </div>
       <div className={drawerStyles.formSectionBody}>{children}</div>
     </section>
@@ -109,7 +86,7 @@ function FormSection({
 }
 
 export function UserFormDrawer({ departments, onClose, onSaved, open, user }: UserFormDrawerProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { message } = useAppServices();
   const [form] = Form.useForm<UserFormValues>();
   const [deptIds, setDeptIds] = useState<string[]>([]);
@@ -123,6 +100,10 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
 
   // TreeSelect uses a real tree (not flat indents).
   const deptTreeData = useMemo(() => buildDeptTreeData(departments, null), [departments]);
+  const syncedDepartments = departments.filter(
+    (dept) => dept.source === "sso" && deptIds.includes(dept.id),
+  );
+  const syncedIds = syncedDepartments.map((dept) => dept.id);
 
   useEffect(() => {
     if (!open) {
@@ -215,13 +196,11 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
   );
 
   const watchedName = Form.useWatch("name", form);
-  const watchedAccount = Form.useWatch("account", form);
   const displayName = watchedName || user?.name || "";
-  const displayAccount = user?.account ?? watchedAccount ?? "";
 
   return (
     <Drawer
-      className={drawerStyles.drawer}
+      className={`${drawerStyles.drawer} ${drawerStyles.compactDrawer}`}
       destroyOnHidden
       footer={
         <div className={drawerStyles.drawerFooter}>
@@ -257,9 +236,6 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
         <div className={drawerStyles.drawerBody}>
           {isEdit && user ? (
             <div className={drawerStyles.summaryCard}>
-              <div aria-hidden className={drawerStyles.summaryAvatar}>
-                {userInitials(displayName, displayAccount)}
-              </div>
               <div className={drawerStyles.summaryMain}>
                 <div className={drawerStyles.summaryTopRow}>
                   <h3 className={drawerStyles.summaryTitle}>{displayName}</h3>
@@ -287,13 +263,6 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
                   <span className={drawerStyles.summaryAccountInline}>
                     {t("systemAdmin.users.drawer.account")}：{user.account}
                   </span>
-                  {user.updatedAt ? (
-                    <span className={drawerStyles.summaryUpdated}>
-                      {t("systemAdmin.users.drawer.lastUpdated", {
-                        time: formatDrawerTime(user.updatedAt, i18n.language),
-                      })}
-                    </span>
-                  ) : null}
                 </div>
               </div>
             </div>
@@ -308,34 +277,10 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
             layout="vertical"
             requiredMark={false}
           >
-            {AccountValidityField && !external && !user?.builtin && user?.accountType !== "app" && (
-              <Form.Item
-                name="validity"
-                rules={[
-                  {
-                    validator: (_, value?: AccountValidityInput) => {
-                      if (value?.expiresAt === "") {
-                        return Promise.reject(new Error(t("common.required")));
-                      }
-                      if (value?.expiresAt && !(Date.parse(value.expiresAt) > Date.now())) {
-                        return Promise.reject(
-                          new Error(t("systemAdmin.users.drawer.expiryMustBeFuture")),
-                        );
-                      }
-                      return Promise.resolve();
-                    },
-                  },
-                ]}
-              >
-                <AccountValidityField deadline={deadline} />
-              </Form.Item>
-            )}
-            <FormSection
-              description={t("systemAdmin.users.drawer.sectionBasicDesc")}
-              title={t("systemAdmin.users.drawer.sectionBasic")}
-            >
+            <FormSection title={t("systemAdmin.users.drawer.sectionBasic")}>
               <div className={drawerStyles.fieldGrid}>
                 <Form.Item
+                  hidden={isEdit}
                   label={t("systemAdmin.users.drawer.account")}
                   name="account"
                   rules={isEdit ? undefined : [{ required: true, message: t("common.required") }]}
@@ -372,10 +317,7 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
                 </Form.Item>
               ) : null}
               <div className={drawerStyles.fieldGroup}>
-                <p className={drawerStyles.fieldGroupLabel}>
-                  {t("systemAdmin.users.drawer.fieldGroupContact")}
-                </p>
-                <div className={drawerStyles.fieldGrid}>
+                <div className={drawerStyles.contactGrid}>
                   <Form.Item
                     label={
                       <>
@@ -415,23 +357,49 @@ export function UserFormDrawer({ departments, onClose, onSaved, open, user }: Us
               description={t("systemAdmin.users.drawer.sectionOrganizationDesc")}
               title={t("systemAdmin.users.drawer.sectionOrganization")}
             >
-              {user?.source === "sso" && (
-                <p className={styles.mutedText}>{t("systemAdmin.users.syncedMembershipHint")}</p>
+              {syncedDepartments.length > 0 && (
+                <Form.Item label={t("systemAdmin.users.drawer.syncedDepartments")}>
+                  {syncedDepartments.map((dept) => (
+                    <Tag key={dept.id}>{dept.name}</Tag>
+                  ))}
+                </Form.Item>
               )}
               <Form.Item label={t("systemAdmin.users.drawer.department")}>
                 <TreeSelect
                   allowClear
                   multiple
-                  onChange={setDeptIds}
+                  onChange={(ids) => setDeptIds([...syncedIds, ...ids])}
                   placeholder={t("systemAdmin.users.drawer.departmentPlaceholder")}
                   showSearch
                   treeData={deptTreeData}
                   treeDefaultExpandAll
                   treeNodeFilterProp="title"
-                  value={deptIds}
+                  value={deptIds.filter((id) => !syncedIds.includes(id))}
                 />
               </Form.Item>
             </FormSection>
+            {AccountValidityField && !external && !user?.builtin && user?.accountType !== "app" && (
+              <Form.Item
+                name="validity"
+                rules={[
+                  {
+                    validator: (_, value?: AccountValidityInput) => {
+                      if (value?.expiresAt === "") {
+                        return Promise.reject(new Error(t("common.required")));
+                      }
+                      if (value?.expiresAt && !(Date.parse(value.expiresAt) > Date.now())) {
+                        return Promise.reject(
+                          new Error(t("systemAdmin.users.drawer.expiryMustBeFuture")),
+                        );
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <AccountValidityField deadline={deadline} />
+              </Form.Item>
+            )}
           </Form>
           {user?.source === "sso" && <UserBusinessOrganizations key={user.id} userId={user.id} />}
         </div>

@@ -8,7 +8,11 @@
 export const systemAdminEnUS = {
   systemAdmin: {
     businessOrganizations: {
-      title: "Business system departments and roles",
+      membershipTitle: "Business system memberships",
+      system: "Business system",
+      department: "Organization",
+      position: "Position",
+      title: "Organization memberships",
       disabled: "The account or identity provider is disabled. Showing the last synced records.",
       failed: "The latest sync failed. Showing the last successful data.",
       lastSuccess: "Last successful sync",
@@ -160,6 +164,7 @@ export const systemAdminEnUS = {
       defaultBadge: "Default",
       add: "Add identity provider",
       edit: "Edit",
+      editTitle: "Edit identity provider · {{name}}",
       save: "Save",
       cancel: "Cancel",
       refresh: "Refresh",
@@ -219,6 +224,7 @@ export const systemAdminEnUS = {
       allow_insecure_http: "Allow HTTP",
     },
     userPicker: {
+      selectedUserUnavailable: "User name unavailable",
       allOrganizations: "All organizations",
       allUsers: "All users",
       disabledUser: "Disabled",
@@ -638,6 +644,7 @@ export const systemAdminEnUS = {
       remove: "Remove",
       add: "Add",
       empty: "No matching permission rules",
+      tabConfiguration: "Permission configuration",
       tabResource: "By resource",
       tabUser: "By user",
       memberUser: "User",
@@ -755,6 +762,7 @@ export const systemAdminEnUS = {
       selectedOperationCount: "{{selected}} / {{total}} operations selected",
       selectAllOperations: "Select all",
       clearOperations: "Clear",
+      grantNeedsSubject: "Select a grantee first",
       grantNeedsUser: "Select a user or role first",
       grantNeedsOperation: "Select at least 1 allowed operation",
       grantNeedsDeniedOperation: "Select at least 1 operation to deny",
@@ -849,6 +857,7 @@ export const systemAdminEnUS = {
         professional_rule: "Professional rule",
         legacy: "Legacy rule",
         system_derived: "System-derived",
+        automatic_template: "Automatic grant",
         role_permission: "Role permission",
       },
       mode: {
@@ -931,29 +940,21 @@ export const systemAdminEnUS = {
       identitySources: { local: "Local", ldap: "LDAP", sso: "External", external: "External" },
       externalProfileHint:
         "This user's name, email, phone and password are managed by the identity provider. Update them there.",
-      externalDepartmentHint:
-        "This department is synchronized from an identity provider. Its name and parent are managed there; other details can be edited here.",
-      syncedMembershipHint:
-        "Provider-managed department memberships are updated on subsequent sign-in or synchronization and may overwrite manual changes. Local department memberships can be managed separately.",
       deleteExternalUserConfirm:
         "Delete {{name}} ({{account}})? This removes the OpenBKN user and permission bindings, but keeps the identity provider account. Sign-in or directory synchronization may recreate the user. Disable the user to block access.",
-      deleteExternalDeptConfirm:
-        "Delete {{name}}? The identity provider department will remain and may be recreated on subsequent sign-in or directory synchronization.",
 
       title: "Users",
       description: "Pick a department on the left; manage users and accounts on the right.",
       tabUsers: "Users",
       tabDepts: "Departments / Org",
       allUsersNode: "All users",
-      allUsersScopeLabel: "All users",
-      allUsersScopeWithCount: "Scope: All users ({{count}} members)",
-      allUsersScopeWithCount_one: "Scope: All users ({{count}} member)",
-      allUsersScopeWithCount_other: "Scope: All users ({{count}} members)",
+      scopeCount: "{{count}} users",
+      scopeCount_one: "{{count}} user",
+      scopeCount_other: "{{count}} users",
+      scopeIncludesChildren: "Includes unique users in sub-departments",
+      collapseDeptTree: "Collapse organization tree",
+      expandDeptTree: "Expand organization tree",
       deptTreeTitle: "Organization",
-      deptScopeLabel: "Scope: {{name}}",
-      deptScopeWithCount: "Scope: {{name}} ({{count}} members incl. sub-departments)",
-      deptScopeWithCount_one: "Scope: {{name}} ({{count}} member incl. sub-departments)",
-      deptScopeWithCount_other: "Scope: {{name}} ({{count}} members incl. sub-departments)",
       builtinLocked: "Built-in accounts cannot be disabled or deleted",
       createUser: "New User",
       createDept: "New Department",
@@ -993,8 +994,6 @@ export const systemAdminEnUS = {
         more: "More",
         addChild: "New Sub-department",
         members: "Members",
-        viewAuditLogs: "Actions performed by this user",
-        viewManagementAudit: "Account management history",
       },
       deleteUserTitle: "Delete user",
       deleteUserConfirm:
@@ -1032,7 +1031,7 @@ export const systemAdminEnUS = {
         fieldGroupContact: "Contact",
         sectionOrganization: "Organization",
         sectionOrganizationDesc:
-          "A user may belong to multiple departments for scoping and filters.",
+          "The identity provider manages synced departments. You can edit local memberships separately.",
         sectionRoles: "Roles & permissions",
         sectionRolesDesc: "Roles define which features and data the user can access.",
         account: "Login name",
@@ -1048,10 +1047,19 @@ export const systemAdminEnUS = {
         telephonePlaceholder: "Optional",
         optional: "Optional",
         department: "Departments",
-        departmentPlaceholder: "Multi-select; leave empty for no department",
+        syncedDepartments: "Synced departments (read-only)",
+        departmentPlaceholder: "Select local departments",
         grantRoles: "Grant roles",
+        onlySelectedRoles: "Selected only",
+        systemBuiltin: "Built-in",
+        superAdminManagedDescription:
+          "Has the highest level of platform administration access. This role is maintained by the system.",
+        systemRoleHelp: "About system management roles",
+        platformBusinessRoles: "Platform business roles",
+        externalBusinessRoles: "External system roles",
+        noSystemRole: "No system management role",
         businessRoles: "Business roles",
-        systemRoles: "Three-admin roles",
+        systemRoles: "System management roles",
         roleExclusiveHint:
           "Three-admin roles separate system operations, security authorization, and audit oversight. Use business roles for business-building permissions.",
         superAdminControlledHint:
@@ -1094,8 +1102,7 @@ export const systemAdminEnUS = {
         remarkPlaceholder: "Optional notes",
       },
       deptNode: {
-        memberUnit: "members",
-        memberCountSubtreeHint: "Includes sub-departments (matches the user list scope)",
+        actions: "Actions for {{name}}",
         deptSearchPlaceholder: "Search departments",
         searchEmpty: "No matching departments",
         dragHint:
@@ -1104,10 +1111,17 @@ export const systemAdminEnUS = {
       },
       deptMembers: {
         title: "Members · {{name}}",
-        memberCount: "{{count}} members",
-        memberCount_one: "{{count}} member",
-        memberCount_other: "{{count}} members",
-        addPlaceholder: "Select users to add (multiple allowed)…",
+        memberCount: "{{count}} direct members",
+        memberCount_one: "{{count}} direct member",
+        memberCount_other: "{{count}} direct members",
+        matchCount: "{{count}} matches",
+        matchCount_one: "{{count}} match",
+        matchCount_other: "{{count}} matches",
+        addMembers: "Add members",
+        alreadyMember: "Already a member",
+        removeConfirm: "Remove {{name}} from {{department}}?",
+        removeHint: "The user account and other department memberships will be kept.",
+        addTitle: "Add members · {{name}}",
         memberSearchPlaceholder: "Search by name, account, email, phone, or role",
         add: "Add",
         empty: "No direct members yet",
@@ -1117,7 +1131,7 @@ export const systemAdminEnUS = {
         batchAdded: "Added {{count}} members",
         batchAdded_one: "Added {{count}} member",
         batchAdded_other: "Added {{count}} members",
-        note: "Direct members only; users in child departments are not listed here.",
+        note: "Excludes members of sub-departments",
       },
       reset: {
         title: "Reset Password · {{name}}",
@@ -1186,6 +1200,8 @@ export const systemAdminEnUS = {
           "Built-in roles are read-only — name, description and permissions cannot be changed.",
       },
       membersModal: {
+        addMembers: "Add members",
+        managedMembers: "Membership of this role is maintained by the system.",
         title: "Members · {{name}}",
         addPlaceholder: "Pick a user…",
         searchPlaceholder: "Search by member name",

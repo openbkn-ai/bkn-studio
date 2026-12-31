@@ -13,6 +13,8 @@ import type { PermissionSourceDecision } from "@/modules/system-admin/services/a
 import { WorkspacePermissionMatrixSection } from "./WorkspacePermissionMatrixSection";
 
 const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  locationState: vi.fn<() => unknown>(),
   effective: vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>[]>>(),
   roles: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
   users: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
@@ -25,7 +27,39 @@ const mocks = vi.hoisted(() => ({
   riskTypes: vi.fn(),
   metrics: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
 }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => ({
+    pathname: "/knowledge-network/workspace/network-1/permissions",
+    search: "",
+    state: mocks.locationState(),
+  }),
+}));
+vi.mock("@/modules/system-admin", () => ({
+  PermissionDirectoryPicker: ({
+    onChange,
+  }: {
+    onChange: (value: string, name: string) => void;
+  }) => (
+    <button type="button" onClick={() => onChange("dept", "Sales department")}>
+      Sales department
+    </button>
+  ),
+}));
+vi.mock("@/modules/knowledge-network/services/data-permission.service", () => ({
+  getDataPermissionModel: (ref: string) =>
+    Promise.resolve({
+      object_type_ref: ref,
+      properties: { owner_id: { display_name: "Owner ID" } },
+    }),
+  getPublishedDataPermissions: () =>
+    Promise.resolve({
+      configuration: { bindings: [], objects: [], templates: [] },
+    }),
+}));
+vi.mock("@/modules/knowledge-network/services/network-schema.service", () => ({
+  loadNetworkSchema: () => Promise.resolve({ objectTypes: [], relationTypes: [] }),
+}));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
@@ -166,12 +200,157 @@ function renderMatrix(
     />,
   );
 }
+function openObjects() {
+  fireEvent.click(screen.getByRole("tab", { name: /objectsTabBase/ }));
+}
 async function selectRole() {
   fireEvent.click(screen.getByText("knowledgeNetwork.permissionMatrix.subjectTypes.role"));
   fireEvent.click(await screen.findByText("Sales"));
 }
 
 describe("WorkspacePermissionMatrixSection", () => {
+  it("limits department selection and the department prompt to object types", async () => {
+    renderMatrix();
+    expect(screen.getByRole("tab", { name: /networkTabBase/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    openObjects();
+    const department = "knowledgeNetwork.dataPermissionSubjects.department";
+    const prompt = "knowledgeNetwork.permissionMatrix.chooseSubject";
+    expect(
+      screen.getByText("knowledgeNetwork.permissionMatrix.chooseObjectSubject"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText(department));
+    fireEvent.click(await screen.findByText("Sales department"));
+    fireEvent.click(screen.getByRole("tab", { name: /networkTabBase/ }));
+    expect(screen.queryByText(department)).not.toBeInTheDocument();
+    expect(screen.queryByText("Sales department")).not.toBeInTheDocument();
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    expect(await screen.findByText("Awei Zhu")).toBeInTheDocument();
+    openObjects();
+    expect(screen.getByText(department)).toBeInTheDocument();
+  });
+  it("restores the object tab when returning from object authorization", () => {
+    mocks.locationState.mockReturnValue({
+      matrixReturn: {
+        networkId: "network-1",
+        subject: { type: "department", id: "dept", name: "Sales department" },
+        resourcePage: 1,
+        resourcePageSize: 10,
+        subjectPage: 1,
+        search: "",
+        subjectSearch: "",
+      },
+    });
+    renderMatrix();
+    expect(screen.getByRole("tab", { name: /objectsTabBase/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("Sales department")).toBeInTheDocument();
+  });
+  it("keeps department scopes separate when opening object permissions", async () => {
+    const [grant] = await mocks.effective();
+    mocks.effective.mockResolvedValue([
+      {
+        ...grant,
+        accessorId: "dept",
+        accessorType: "department",
+        departmentGrants: [
+          { include_descendants: true, operations: ["view_detail"], denied_operations: [] },
+        ],
+      },
+    ]);
+    renderMatrix();
+    openObjects();
+    fireEvent.click(screen.getByText("knowledgeNetwork.dataPermissionSubjects.department"));
+    fireEvent.click(await screen.findByText("Sales department"));
+    const row = within((await screen.findByText("Orders")).closest("tr")!);
+    const buttons = await row.findAllByText("knowledgeNetwork.permissionMatrix.editRows");
+    fireEvent.click(buttons[1]);
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      expect.stringContaining("orders/authorization"),
+      expect.objectContaining<Record<string, unknown>>({
+        state: expect.objectContaining<Record<string, unknown>>({
+          matrixTarget: expect.objectContaining<Record<string, unknown>>({
+            descendants: true,
+            tab: "row-filter",
+            subject: expect.objectContaining<Record<string, unknown>>({
+              id: "dept",
+              type: "department",
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(mocks.row).not.toHaveBeenCalled();
+  });
+
+  it("reads inherited identity rules on demand and opens their department source", async () => {
+    const [grant] = await mocks.effective();
+    const rule = {
+      subject_type: "department",
+      subject_id: "dept",
+      subject_name: "Sales department",
+      include_descendants: true,
+      has_rows: true,
+      row_scope: "current_user",
+      field_count: 1,
+      masked_count: 1,
+      hidden_count: 0,
+    };
+    const summary = { row_conditions: 0, field_rules: 0, masked_rules: 0, hidden_rules: 0 };
+    mocks.effective
+      .mockResolvedValueOnce([
+        { ...grant, configurationSummary: { ...summary, automatic: [rule] } },
+      ])
+      .mockResolvedValueOnce([
+        {
+          ...grant,
+          configurationSummary: {
+            ...summary,
+            automatic: [
+              {
+                ...rule,
+                groups: [[{ property: "owner_id", identity: "user_id", scope: "current_user" }]],
+              },
+            ],
+          },
+        },
+      ]);
+    mocks.row.mockResolvedValue({ availableFields: [] });
+    renderMatrix();
+    openObjects();
+    fireEvent.click(await screen.findByText("Awei Zhu"));
+    const row = within((await screen.findByText("Orders")).closest("tr")!);
+    expect(await row.findAllByText(/Sales department/)).toHaveLength(2);
+    expect(mocks.row).not.toHaveBeenCalled();
+    fireEvent.click(row.getAllByText("knowledgeNetwork.permissionMatrix.viewDetails")[0]);
+    expect(await screen.findByText("Owner ID")).toBeInTheDocument();
+    expect(
+      screen.queryByText("knowledgeNetwork.permissionMatrix.fixedConditions"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("knowledgeNetwork.permissionMatrix.noRowRule"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("knowledgeNetwork.permissionMatrix.allRows")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("knowledgeNetwork.permissionMatrix.openDepartment"));
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining<Record<string, unknown>>({
+        state: expect.objectContaining<Record<string, unknown>>({
+          matrixTarget: expect.objectContaining<Record<string, unknown>>({
+            descendants: true,
+            tab: "row-filter",
+          }),
+          matrixReturn: expect.objectContaining<Record<string, unknown>>({
+            subject: expect.objectContaining<Record<string, unknown>>({ id: "user-1" }),
+          }),
+        }),
+      }),
+    );
+  });
   it.each(["user", "role"] as const)(
     "keeps the selected %s in its original position",
     async (type) => {
@@ -221,7 +400,7 @@ describe("WorkspacePermissionMatrixSection", () => {
     await waitFor(() =>
       expect(mocks.effective).toHaveBeenCalledWith(
         "network-1",
-        expect.objectContaining({ id: "sales", type: "role" }),
+        expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
         [{ type, id: "network-1/resource" }],
         expect.any(AbortSignal),
       ),
@@ -302,6 +481,7 @@ describe("WorkspacePermissionMatrixSection", () => {
         },
       ]);
       renderMatrix();
+      openObjects();
       await selectRole();
       fireEvent.click(
         (await screen.findAllByText("knowledgeNetwork.permissionMatrix.viewSources"))[0],
@@ -323,6 +503,7 @@ describe("WorkspacePermissionMatrixSection", () => {
     "labels unavailable fine-grained permissions as Enterprise features (%s)",
     async (status) => {
       renderMatrix(false, status);
+      openObjects();
       await selectRole();
       expect(
         (await screen.findAllByText("knowledgeNetwork.permissionMatrix.enterpriseCapability"))
@@ -335,9 +516,60 @@ describe("WorkspacePermissionMatrixSection", () => {
       expect(mocks.property).not.toHaveBeenCalled();
     },
   );
+  it("shows a single empty message without the fixed conditions table", async () => {
+    mocks.row.mockResolvedValue({ availableFields: [] });
+    renderMatrix();
+    openObjects();
+    await selectRole();
+    fireEvent.click(
+      (await screen.findAllByText("knowledgeNetwork.permissionMatrix.viewDetails"))[0],
+    );
+    expect(
+      await screen.findByText("knowledgeNetwork.permissionMatrix.noRowRule"),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("table")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("knowledgeNetwork.permissionMatrix.fixedConditions"),
+    ).not.toBeInTheDocument();
+  });
+  it.each([false, true])(
+    "summarizes inherited fields and only lists overrides when present (%s)",
+    async (override) => {
+      mocks.property.mockResolvedValue({
+        entries: [],
+        decisions: [
+          { name: "number", level: "full", source: "object_type" },
+          { name: "title", level: "full", source: "object_type" },
+          ...(override ? [{ name: "phone", level: "masked", source: "property" }] : []),
+        ],
+      });
+      renderMatrix();
+      openObjects();
+      await selectRole();
+      fireEvent.click(
+        (await screen.findAllByText("knowledgeNetwork.permissionMatrix.viewDetails"))[1],
+      );
+      expect(
+        await screen.findByText(
+          /inheritedFieldSummary.*"count":2.*propertyAuthorizationLevel.full/,
+        ),
+      ).toBeInTheDocument();
+      const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.queryByText("title")).not.toBeInTheDocument();
+      if (override) {
+        expect(dialog.getByText("phone")).toBeInTheDocument();
+      } else {
+        expect(dialog.queryByRole("table")).not.toBeInTheDocument();
+        expect(
+          dialog.queryByPlaceholderText("knowledgeNetwork.permissionMatrix.searchField"),
+        ).not.toBeInTheDocument();
+      }
+    },
+  );
   it("stops showing loading text after row detail fails and allows retry", async () => {
     mocks.row.mockRejectedValueOnce(new Error("bad request"));
     renderMatrix();
+    openObjects();
     await selectRole();
     fireEvent.click(
       (await screen.findAllByText("knowledgeNetwork.permissionMatrix.viewDetails"))[0],
@@ -353,6 +585,70 @@ describe("WorkspacePermissionMatrixSection", () => {
     );
     expect(await screen.findByText("Order status")).toBeInTheDocument();
   });
+  it.each([true, false])(
+    "shows each configured field once and keeps the department source (effective result: %s)",
+    async (available) => {
+      const [grant] = await mocks.effective();
+      const rule = {
+        subject_type: "department",
+        subject_id: "dept",
+        subject_name: "Sales department",
+        has_rows: false,
+        field_count: 1,
+        masked_count: 1,
+        hidden_count: 0,
+        columns: { owner_id: "masked" },
+      };
+      mocks.effective.mockResolvedValue([
+        {
+          ...grant,
+          configurationSummary: {
+            row_conditions: 0,
+            field_rules: 0,
+            masked_rules: 0,
+            hidden_rules: 0,
+            automatic: [rule],
+          },
+        },
+      ]);
+      if (available) {
+        mocks.property.mockResolvedValue({
+          entries: [],
+          decisions: [
+            {
+              name: "owner_id",
+              displayName: "Owner ID",
+              level: "none",
+              source: "property",
+              origins: [{ kind: "department", subject_id: "dept" }],
+            },
+          ],
+        });
+      } else {
+        mocks.property.mockRejectedValue(new Error("Unavailable"));
+      }
+      renderMatrix();
+      openObjects();
+      fireEvent.click(await screen.findByText("Awei Zhu"));
+      const row = within((await screen.findByText("Orders")).closest("tr")!);
+      fireEvent.click(
+        (await row.findAllByText("knowledgeNetwork.permissionMatrix.viewDetails"))[1],
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      expect(await dialog.findByText("Owner ID")).toBeInTheDocument();
+      expect(
+        dialog.getByText("knowledgeNetwork.permissionMatrix.openDepartment"),
+      ).toBeInTheDocument();
+      expect(
+        dialog.getByText(
+          available
+            ? "knowledgeNetwork.propertyAuthorizationLevel.none"
+            : "knowledgeNetwork.propertyAuthorizationLevel.masked",
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
   it("loads effective fields independently of row rules and displays business names", async () => {
     mocks.row.mockImplementation(() => new Promise(() => {}));
     mocks.property.mockResolvedValue({
@@ -363,20 +659,33 @@ describe("WorkspacePermissionMatrixSection", () => {
           displayName: "Contact phone",
           level: "masked",
           source: "property",
+          origins: [{ kind: "department", subject_id: "dept" }],
         },
       ],
     });
     renderMatrix();
+    openObjects();
     await selectRole();
     fireEvent.click(
       (await screen.findAllByText("knowledgeNetwork.permissionMatrix.viewDetails"))[1],
     );
     expect(await screen.findByText("Contact phone")).toBeInTheDocument();
+    const field = within(screen.getByText("Contact phone").closest("tr")!);
+    expect(
+      field.getByText("knowledgeNetwork.propertyAuthorizationLevel.masked"),
+    ).toBeInTheDocument();
+    expect(
+      field.getByText(/knowledgeNetwork\.propertyAuthorizationSource\.department/),
+    ).toBeInTheDocument();
+    fireEvent.mouseDown(within(screen.getByRole("dialog")).getByRole("combobox"));
+    expect(
+      await screen.findByText("knowledgeNetwork.propertyAuthorizationLevel.schema"),
+    ).toBeInTheDocument();
     expect(mocks.row).not.toHaveBeenCalled();
     expect(mocks.property).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "sales", type: "role" }),
+      expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
       "network-1/orders",
-      expect.objectContaining({ skipErrorToast: true }),
+      expect.objectContaining<Record<string, unknown>>({ skipErrorToast: true }),
     );
   });
   it("shows page configuration counts without fetching full row or field details", async () => {
@@ -394,6 +703,7 @@ describe("WorkspacePermissionMatrixSection", () => {
       },
     ]);
     renderMatrix();
+    openObjects();
     await selectRole();
     expect(await screen.findByText(/permissionMatrix.rowRuleCount.*"count":2/)).toBeInTheDocument();
     expect(
@@ -404,6 +714,7 @@ describe("WorkspacePermissionMatrixSection", () => {
   });
   it("keeps row and field columns visible when the capability is unavailable", async () => {
     renderMatrix(false);
+    openObjects();
     await selectRole();
     expect(
       screen.getByRole("columnheader", { name: "knowledgeNetwork.permissionMatrix.rowScope" }),
@@ -426,6 +737,7 @@ describe("WorkspacePermissionMatrixSection", () => {
       })),
     );
     renderMatrix();
+    openObjects();
     await selectRole();
     await waitFor(() => expect(mocks.effective).toHaveBeenCalled());
     const call = mocks.effective.mock.calls.at(-1)!;
@@ -436,6 +748,7 @@ describe("WorkspacePermissionMatrixSection", () => {
   });
   it("shows object operations, row scope and field scope in one object-permission table", async () => {
     renderMatrix();
+    openObjects();
     await selectRole();
     expect(await screen.findByText("Orders")).toBeInTheDocument();
     expect(screen.getByText("Stock")).toBeInTheDocument();
@@ -446,11 +759,12 @@ describe("WorkspacePermissionMatrixSection", () => {
   });
   it("uses the selected subject to request server-computed effective permissions", async () => {
     renderMatrix();
+    openObjects();
     await selectRole();
     await waitFor(() =>
       expect(mocks.effective).toHaveBeenCalledWith(
         "network-1",
-        expect.objectContaining({ id: "sales", type: "role" }),
+        expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
         [
           { type: "object_type", id: "network-1/orders" },
           { type: "object_type", id: "network-1/stock" },

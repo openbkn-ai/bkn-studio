@@ -235,24 +235,21 @@
   display: grid;
   gap: 10px;
 }
-.conditionsHead {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
+.addCondition {
+  justify-self: end;
 }
 .conditionsGroup {
   background: var(--color-interface-panel-bg);
   border-left: 2px solid var(--color-primary-border);
   display: grid;
-  gap: 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px 12px;
 }
 .emptyConditions {
   align-items: center;
   border: 1px dashed var(--color-border-secondary);
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   min-height: 56px;
   padding: 10px 12px;
 }
@@ -263,14 +260,18 @@
   border-radius: 2px;
   display: inline-flex;
   gap: 8px;
+  height: 32px;
   padding: 0 8px;
+  width: max-content;
 }
-.conditionRelation span {
+.conditionRelationLabel {
   color: var(--color-text-secondary);
   font-size: 14px;
+  line-height: 1;
   white-space: nowrap;
 }
 .conditionRelation :global(.ant-select) {
+  flex: 0 0 88px;
   width: 88px;
 }
 .conditionRow {
@@ -337,5 +338,125 @@
   }
   .conditionOperatorSelect {
     width: 140px;
+  }
+}
+
+.embeddedWorkspace {
+  display: block;
+  min-height: 0;
+}
+
+.embeddedWorkspace .content {
+  gap: 12px;
+  padding: 0;
+}
+
+.configuredRule {
+  display: grid;
+  grid-template-columns: minmax(100px, max-content) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--color-bg-layout);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .configuredRule {
+    grid-template-columns: 1fr;
+  }
+}
+
+.embeddedWorkspace .policyCard {
+  gap: 12px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.embeddedWorkspace .conditionsGroup {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.embeddedWorkspace .conditionsGroup:has(.conditionRelation) {
+  background: var(--color-interface-panel-bg);
+  border-left: 2px solid var(--color-primary-border);
+  padding: 10px 12px;
+}
+
+.embeddedWorkspace .emptyConditions {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+}
+
+.embeddedWorkspace .addCondition {
+  color: var(--color-primary);
+  padding-inline: 0;
+}
+
+.embeddedWorkspace .conditionsList {
+  min-width: 0;
+}
+
+.embeddedWorkspace .conditionsBlock {
+  container-type: inline-size;
+}
+
+.embeddedWorkspace .conditionRow {
+  grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1.2fr) auto;
+  align-items: start;
+}
+
+.embeddedWorkspace .conditionRow :global(.ant-select) {
+  min-width: 0;
+}
+
+.draftSummary {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  padding: 12px 16px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  background: var(--color-interface-panel-bg);
+  border-radius: 6px;
+}
+
+.draftSummary[data-ready="true"] {
+  color: var(--color-text-primary);
+  background: var(--ant-color-primary-bg, #f1f6ff);
+}
+
+.draftSummary small,
+.draftSummary details {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.embeddedWorkspace .loading,
+.embeddedWorkspace .emptyState {
+  min-height: 120px;
+}
+
+.embeddedWorkspace .loadFailure {
+  margin: 0;
+}
+
+@container (max-width: 600px) {
+  .embeddedWorkspace .conditionRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .embeddedWorkspace .conditionRow > :nth-child(2),
+  .embeddedWorkspace .conditionRow > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .embeddedWorkspace .conditionRow > :last-child {
+    grid-column: 2;
+    grid-row: 1;
   }
 }

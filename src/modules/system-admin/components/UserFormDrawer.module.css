@@ -9,6 +9,143 @@
   background: var(--color-bg-page);
 }
 
+.compactDrawer :global(.ant-drawer-body) {
+  background: var(--color-bg-surface);
+}
+
+.compactDrawer .summaryCard {
+  padding: 0 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.compactDrawer .formSectionCard {
+  padding: 0;
+  border: 0;
+}
+
+.compactDrawer .formStack {
+  gap: 20px;
+}
+
+.compactDrawer .formSectionBody :global(.ant-form-item) {
+  margin-bottom: 12px;
+}
+
+.compactDrawer .formSectionBody :global(.ant-form-item:last-child) {
+  margin-bottom: 0;
+}
+
+.contactGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .contactGrid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.rolesDrawer :global(.ant-drawer-body) {
+  background: var(--color-bg-surface);
+}
+
+.rolesDrawer .formSectionCard {
+  padding: 0;
+  border: 0;
+}
+
+.rolesDrawer .roleGrid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.rolesDrawer .roleOption {
+  min-height: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  align-items: center;
+}
+
+.rolesDrawer .roleOptionSelected {
+  box-shadow: none;
+}
+
+.rolesDrawer .roleOptionCheck {
+  margin-top: 0;
+}
+
+.rolesDrawer .roleOptionName {
+  font-family: inherit;
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rolesDrawer .roleOptionDesc {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.roleIdentity {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.roleCode {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.readonlyRole {
+  padding: 8px 0;
+}
+
+.readonlyRoleDescription {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.rolesDrawer .rolePanel {
+  padding-top: 12px;
+}
+
+.rolesDrawer .roleToolbar {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.rolesDrawer .roleSearch {
+  flex: 1;
+  max-width: none;
+  min-width: 0;
+}
+
+.rolesDrawer .roleToolbar > :global(.ant-checkbox-wrapper) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.rolesDrawer .roleToolbar + .rolePanel {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.rolesDrawer .roleOption:last-child {
+  border-bottom: 0;
+}
+
 .drawerBody {
   display: grid;
   gap: 16px;
@@ -26,21 +163,6 @@
   border: 1px solid var(--color-border);
   border-radius: 0;
   background: var(--color-bg-surface);
-}
-
-.summaryAvatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  border: 1px solid var(--color-border);
-  background: var(--admin-color-surface);
-  color: var(--admin-color-primary, #1e3a8a);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
 }
 
 .summaryMain {
@@ -85,11 +207,6 @@
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-}
-
-.summaryUpdated {
-  color: var(--admin-color-muted, #6b7280);
-  font-size: 12px;
 }
 
 .formSectionCard {

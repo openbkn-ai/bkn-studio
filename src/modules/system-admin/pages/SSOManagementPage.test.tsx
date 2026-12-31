@@ -177,7 +177,12 @@ describe("SSO management edition and credentials", () => {
     expect(screen.getByText("Casdoor")).toBeInTheDocument();
     expect(screen.getByText("systemAdmin.sso.generic")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.add" }));
-    expect(screen.getByRole("dialog").closest(`.${adminStyles.adminOverlay}`)).not.toBeNull();
+    const drawer = screen.getByRole("dialog");
+    expect(drawer.closest(`.${adminStyles.adminOverlay}`)).not.toBeNull();
+    expect(drawer.closest(".ant-drawer")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.save).not.toHaveBeenCalled();
   });
   it("loads all cursor pages without showing pagination controls", async () => {
     state.snapshot = {
@@ -250,7 +255,10 @@ describe("SSO management edition and credentials", () => {
     };
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
+    expect(screen.getByRole("dialog").closest(".ant-drawer")).not.toBeNull();
+    expect(screen.getByText("systemAdmin.sso.editTitle")).toBeVisible();
     expect(screen.getByLabelText("systemAdmin.sso.client_secret")).toHaveValue("");
     expect(screen.getByLabelText("systemAdmin.sso.client_secret")).toHaveAttribute(
       "placeholder",
@@ -284,7 +292,7 @@ describe("SSO management edition and credentials", () => {
     await screen.findByText("Company sign-in");
     expect(screen.getByText("casdoor")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "systemAdmin.sso.next" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.more" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
     fireEvent.click(await screen.findByText("systemAdmin.sso.delete"));
     expect(api.remove).not.toHaveBeenCalled();
     const confirmation = api.confirm.mock.calls[0][0];
@@ -313,7 +321,7 @@ describe("SSO management edition and credentials", () => {
     });
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.more" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
     const item = await screen.findByRole("menuitem", { name: "systemAdmin.sso.delete" });
     expect(item).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(item);
@@ -340,7 +348,7 @@ describe("SSO management edition and credentials", () => {
     api.remove.mockRejectedValue(conflict);
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.more" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
     fireEvent.click(await screen.findByText("systemAdmin.sso.delete"));
     await act(async () => {
       await expect(api.confirm.mock.calls[0][0].onOk()).rejects.toBe(conflict);
@@ -398,7 +406,8 @@ describe("SSO management edition and credentials", () => {
     };
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.test" }));
     await waitFor(() => expect(api.test).toHaveBeenCalled());
     expect(api.save).not.toHaveBeenCalled();
@@ -413,7 +422,8 @@ describe("SSO management edition and credentials", () => {
     };
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
     expect(
       screen.getByRole("region", { name: "systemAdmin.sso.sections.provider" }),
     ).toBeInTheDocument();
@@ -445,7 +455,8 @@ describe("SSO management edition and credentials", () => {
     );
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
     const advanced = screen.getByRole("button", { name: /systemAdmin.sso.sections.advanced/ });
     expect(advanced).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.test" }));
@@ -467,7 +478,8 @@ describe("SSO management edition and credentials", () => {
     });
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
     const defaultSwitch = screen.getByLabelText("systemAdmin.sso.default_for_login");
     expect(defaultSwitch).toBeChecked();
     expect(
@@ -536,7 +548,8 @@ describe("SSO management edition and credentials", () => {
     });
     renderPage();
     await screen.findByText("Company sign-in");
-    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "systemAdmin.sso.edit" }));
     const input = screen.getByRole("combobox", { name: /systemAdmin.sso.allowed_client_ids/ });
     fireEvent.change(input, { target: { value: "another-client" } });
     fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });

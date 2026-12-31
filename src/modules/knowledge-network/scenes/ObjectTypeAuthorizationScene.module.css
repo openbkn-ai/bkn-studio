@@ -16,6 +16,178 @@
   min-width: 0;
 }
 
+.page:has(.sharedWorkspace) {
+  max-width: 1800px;
+}
+
+.workspaceTabs :global(.ant-tabs-content-holder) {
+  display: none;
+}
+
+.sharedWorkspace {
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 28px;
+}
+
+.sharedWorkspace.railCollapsed {
+  grid-template-columns: 54px minmax(0, 1fr);
+}
+
+.sharedWorkspace .subjectRail {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-secondary);
+  padding: 12px;
+  gap: 8px;
+}
+
+.railCollapsed .subjectRail {
+  padding-inline: 10px;
+}
+
+.railHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.railHeading h2 {
+  margin: 0;
+  font-size: 14px;
+  margin-right: auto;
+}
+
+.railHeading :global(.ant-checkbox-wrapper) {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.sharedWorkspace .subjectRail :global(.ant-tree) {
+  max-height: min(540px, 60dvh);
+  overflow: auto;
+}
+
+.sharedWorkspace .subjectRail :global(.ant-tree-treenode-selected) {
+  background: var(--color-primary-100);
+}
+
+.sharedWorkspace .subjectRail :global(.ant-tree-node-content-wrapper) {
+  overflow-wrap: anywhere;
+}
+
+.sharedWorkspace .subjectRail :global(.ant-tree-title .anticon) {
+  color: var(--color-text-tertiary);
+}
+
+.sharedWorkspace .subjectRail :global(.ant-tree-node-selected .anticon) {
+  color: inherit;
+}
+
+.sharedWorkspace .subjectUserPicker {
+  height: auto;
+  min-height: 0;
+  max-height: min(580px, 65dvh);
+}
+
+.workspaceContent {
+  min-width: 0;
+  padding: 12px 16px 20px 0;
+}
+
+.workspaceContent .subjectSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.workspaceContent .subjectSummaryIdentity {
+  flex: 1 1 230px;
+  gap: 10px;
+}
+
+.workspaceContent .summaryStat {
+  min-width: 116px;
+  border-left: 1px solid var(--color-border-secondary);
+  padding-inline: 16px;
+}
+
+.workspaceContent .summaryStat > span:first-child {
+  white-space: normal;
+}
+
+.baseResults {
+  min-width: 0;
+}
+
+.baseResults :global(.ant-table-thead > tr > th) {
+  background: var(--color-bg-layout);
+  color: var(--color-text-primary);
+  font-size: 14px;
+  border-radius: 0;
+}
+
+.baseResults :global(.ant-table-tbody > tr > td) {
+  padding-block: 12px;
+}
+
+.baseResults :global(.ant-table-cell) {
+  overflow-wrap: anywhere;
+}
+
+.baseResults summary {
+  cursor: pointer;
+  color: var(--color-text-link);
+}
+
+.operationSource {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.operationSource > :last-child {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.baseResults details .operationSource {
+  padding-top: 8px;
+}
+
+.savedSelection {
+  color: var(--color-text-secondary);
+}
+
+.workspaceContent .subjectSummaryMeta {
+  flex-wrap: wrap;
+}
+
+.workspaceContent .subjectSummaryIdentity strong {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 1100px) {
+  .sharedWorkspace {
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 16px;
+  }
+  .workspaceContent {
+    padding: 12px 0 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sharedWorkspace .subjectUserPicker {
+    max-height: 300px;
+  }
+  .workspaceContent .summaryStat {
+    padding-inline: 8px;
+  }
+}
+
 .page :global(.ant-tabs-nav) {
   margin-bottom: 0;
   padding: 0 4px;
@@ -425,83 +597,45 @@
   width: 1px;
 }
 
-.baseSourceDrawer {
-  --authz-accent: #2463eb;
-  --authz-ink: var(--color-text-primary);
-  --authz-muted: var(--color-text-secondary);
+.sourceTable :global(.ant-table-cell) {
+  overflow-wrap: anywhere;
 }
 
-.baseSourceDrawer :global(.ant-drawer-header) {
-  min-height: 64px;
-  padding-inline: 24px;
-}
-
-.baseSourceDrawer :global(.ant-drawer-title) {
-  color: var(--authz-ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.baseSourceDrawer :global(.ant-drawer-body) {
-  background: var(--color-bg-layout);
-  padding: 20px 24px 24px;
-}
-
-.sourceDrawerIntro {
-  align-items: flex-start;
-  background: color-mix(in srgb, var(--authz-accent) 5%, var(--color-bg-raised));
-  border: 1px solid color-mix(in srgb, var(--authz-accent) 15%, var(--color-border-secondary));
-  border-radius: 9px;
-  color: var(--authz-muted);
-  display: flex;
-  gap: 9px;
-  line-height: 22px;
-  margin-bottom: 16px;
-  padding: 12px 14px;
-}
-
-.sourceDrawerIntro > :first-child {
-  color: var(--authz-accent);
-  margin-top: 3px;
-}
-
-.sourceTable {
-  border: 1px solid var(--color-border-secondary);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.sourceTable :global(.ant-table-thead > tr > th) {
-  background: var(--color-bg-raised);
+.sourceTable :global(.ant-btn-link) {
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
 }
 
 .sourceOperationCell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sourceOperationCell code {
-  color: var(--authz-muted);
+  color: var(--color-text-secondary);
   font-size: 11px;
 }
 
 .sourceGrantIds {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
 
 .sourceGrantIds code {
   font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-.sourceGrantIds :global(.ant-tag) {
-  flex: none;
+.sourceTable :global(.ant-tag) {
+  max-width: 100%;
+  white-space: normal;
   margin: 0;
 }
 
@@ -548,13 +682,8 @@
 }
 .subjectUserPickerSection {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
-.subjectUserPickerSection > span {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
 .subjectList {
   display: grid;
   gap: 6px;
@@ -659,11 +788,6 @@
   color: var(--authz-muted);
   font-size: 11px;
   white-space: nowrap;
-}
-
-.summaryStat strong {
-  color: var(--authz-ink);
-  font-size: 18px;
 }
 
 .columnTitleWithHelp {
@@ -935,4 +1059,113 @@
   .subjectSummary {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.embeddedPropertyWorkspace {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  --authz-accent: #2463eb;
+  --authz-ink: var(--color-text-primary);
+  --authz-muted: var(--color-text-secondary);
+}
+
+.embeddedPropertyWorkspace .matrixArea {
+  padding: 0;
+}
+
+.embeddedPropertyWorkspace .matrixToolbar {
+  margin: 0 0 12px;
+  flex-wrap: wrap;
+}
+
+.embeddedPropertyWorkspace .matrixFilters,
+.embeddedPropertyWorkspace .batchBar {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.embeddedPropertyWorkspace .matrixFilters > :first-child {
+  width: 300px;
+  max-width: 100%;
+}
+
+.embeddedPropertyWorkspace .matrixFilters > :last-child {
+  width: 175px;
+}
+
+.embeddedPropertyWorkspace .matrixArea :global(.ant-table-cell) {
+  padding: 14px 8px;
+  overflow-wrap: anywhere;
+}
+
+.embeddedPropertyWorkspace .matrixArea :global(.ant-table-thead > tr > th) {
+  font-size: 13px;
+}
+
+.embeddedPropertyWorkspace .propertyIdentity {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.embeddedPropertyWorkspace .propertyIdentity strong,
+.embeddedPropertyWorkspace .propertyIdentity > span,
+.embeddedPropertyWorkspace .levelTag,
+.embeddedPropertyWorkspace .maskState {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.embeddedPropertyWorkspace .levelSelect {
+  width: 100%;
+  max-width: 140px;
+  min-width: 0;
+}
+
+.embeddedPropertyWorkspace .levelTag {
+  padding-inline: 7px;
+  font-size: 12px;
+  max-width: 100%;
+}
+
+.embeddedPropertyWorkspace .maskStateCell {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+@media (max-width: 767px) {
+  .embeddedPropertyWorkspace .matrixArea :global(.ant-table-cell) {
+    padding-inline: 5px;
+  }
+
+  .embeddedPropertyWorkspace .levelTag {
+    padding-inline: 4px;
+  }
+
+  .embeddedPropertyWorkspace .matrixToolbarActions,
+  .embeddedPropertyWorkspace .batchBar {
+    width: 100%;
+  }
+}
+
+.propertyChanges {
+  max-height: 240px;
+  overflow: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.propertyChanges li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 6px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.propertyChanges strong {
+  flex-shrink: 0;
+  font-weight: 500;
 }

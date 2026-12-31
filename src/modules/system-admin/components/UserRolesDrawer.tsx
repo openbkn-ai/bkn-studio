@@ -6,7 +6,7 @@
  */
 
 import { InfoCircleOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, Checkbox, Drawer, Input, Spin } from "antd";
+import { Alert, Checkbox, Drawer, Input, Radio, Spin, Tooltip } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -17,6 +17,8 @@ import { getUser, syncUserRoleBindings } from "@/modules/system-admin/services/a
 import type { AdminRole, AdminUser } from "@/modules/system-admin/types/admin";
 import { rolesOfUser } from "@/modules/system-admin/utils/admin-helpers";
 import {
+  builtinRoleLabel,
+  resolveBuiltinRoleKey,
   hasThreeAdminConflict,
   isAssignableRole,
   isSuperAdminRole,
@@ -36,11 +38,16 @@ type UserRolesDrawerProps = {
   user: AdminUser;
 };
 
+function displayRoleName(role: AdminRole) {
+  const key = resolveBuiltinRoleKey(role);
+  return key ? builtinRoleLabel(key) : role.name;
+}
+
 function matchesRoleKeyword(role: AdminRole, keyword: string) {
   if (!keyword) {
     return true;
   }
-  const haystack = `${role.name} ${roleDescription(role)}`.toLowerCase();
+  const haystack = `${role.name} ${displayRoleName(role)} ${roleDescription(role)}`.toLowerCase();
   return haystack.includes(keyword);
 }
 
@@ -49,6 +56,7 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
   const { message } = useAppServices();
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [roleKeyword, setRoleKeyword] = useState("");
+  const [onlySelected, setOnlySelected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -58,7 +66,7 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
   );
   const assignableRoles = useMemo(() => roles.filter(isAssignableRole), [roles]);
   const systemRoles = useMemo(
-    () => assignableRoles.filter((role) => isThreeAdminRole(role) || role.source === "system"),
+    () => assignableRoles.filter((role) => isThreeAdminRole(role)),
     [assignableRoles],
   );
   const businessRoles = useMemo(
@@ -88,12 +96,36 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
   const dutyConflictText = dutyConflictRoles.join(" + ");
 
   const filteredBusinessRoles = useMemo(
-    () => businessRoles.filter((role) => matchesRoleKeyword(role, roleSearch)),
-    [businessRoles, roleSearch],
+    () =>
+      businessRoles.filter(
+        (role) =>
+          matchesRoleKeyword(role, roleSearch) && (!onlySelected || roleIds.includes(role.id)),
+      ),
+    [businessRoles, roleSearch, onlySelected, roleIds],
   );
+  const hasCompleteBusinessOrigins = businessRoles.every(
+    (role) =>
+      role.identitySource || role.builtin || role.source === "business" || role.source === "system",
+  );
+  const businessGroups: Array<[string, AdminRole[]]> = hasCompleteBusinessOrigins
+    ? [
+        [
+          "platformBusinessRoles",
+          filteredBusinessRoles.filter((role) => role.identitySource !== "sso"),
+        ],
+        [
+          "externalBusinessRoles",
+          filteredBusinessRoles.filter((role) => role.identitySource === "sso"),
+        ],
+      ]
+    : [["businessRoles", filteredBusinessRoles]];
   const filteredSystemRoles = useMemo(
-    () => systemRoles.filter((role) => matchesRoleKeyword(role, roleSearch)),
-    [roleSearch, systemRoles],
+    () =>
+      systemRoles.filter(
+        (role) =>
+          matchesRoleKeyword(role, roleSearch) && (!onlySelected || roleIds.includes(role.id)),
+      ),
+    [roleSearch, systemRoles, onlySelected, roleIds],
   );
 
   useEffect(() => {
@@ -101,6 +133,7 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
       return;
     }
     setRoleKeyword("");
+    setOnlySelected(false);
     setRoleIds(directRoleIds);
     setLoading(true);
     void getUser(user.id)
@@ -137,6 +170,12 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
       .finally(() => setSubmitting(false));
   };
 
+  const selectSystemRole = (id?: string) => {
+    setRoleIds((current) => [
+      ...current.filter((value) => !systemRoles.some((role) => role.id === value)),
+      ...(id ? [id] : []),
+    ]);
+  };
   const roleChip = (role: AdminRole) => (
     <label
       className={[
@@ -145,15 +184,38 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
       ].join(" ")}
       key={role.id}
     >
-      <Checkbox
-        checked={roleIds.includes(role.id)}
-        className={drawerStyles.roleOptionCheck}
-        onChange={() => toggleRole(role.id)}
-      />
+      {isThreeAdminRole(role) ? (
+        <Radio
+          name="system-management-role"
+          aria-label={
+            resolveBuiltinRoleKey(role) ? `${displayRoleName(role)} (${role.name})` : role.name
+          }
+          checked={roleIds.includes(role.id)}
+          onChange={() => selectSystemRole(role.id)}
+        />
+      ) : (
+        <Checkbox
+          aria-label={
+            resolveBuiltinRoleKey(role) ? `${displayRoleName(role)} (${role.name})` : role.name
+          }
+          checked={roleIds.includes(role.id)}
+          className={drawerStyles.roleOptionCheck}
+          onChange={() => toggleRole(role.id)}
+        />
+      )}
       <span className={drawerStyles.roleOptionContent}>
-        <span className={drawerStyles.roleOptionName}>{role.name}</span>
+        <span className={drawerStyles.roleIdentity}>
+          <span className={drawerStyles.roleOptionName} title={displayRoleName(role)}>
+            {displayRoleName(role)}
+          </span>
+          {resolveBuiltinRoleKey(role) && (
+            <span className={drawerStyles.roleCode}>{role.name}</span>
+          )}
+        </span>
         {roleDescription(role) ? (
-          <span className={drawerStyles.roleOptionDesc}>{roleDescription(role)}</span>
+          <span className={drawerStyles.roleOptionDesc} title={roleDescription(role)}>
+            {roleDescription(role)}
+          </span>
         ) : null}
       </span>
     </label>
@@ -161,12 +223,22 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
 
   return (
     <Drawer
-      className={drawerStyles.drawer}
+      className={`${drawerStyles.drawer} ${drawerStyles.rolesDrawer}`}
       destroyOnHidden
       footer={
         <div className={drawerStyles.drawerFooter}>
+          {canConfigureAssignableRoles && (
+            <span className={drawerStyles.footerHint} aria-live="polite">
+              {t("systemAdmin.users.drawer.rolesSelected", { count: selectedAssignableRoleCount })}
+              {controlledRoles.length
+                ? ` · ${t("systemAdmin.users.drawer.controlledRolesSelected", { count: controlledRoles.length })}`
+                : ""}
+            </span>
+          )}
           <div className={drawerStyles.footerActions}>
-            <AppButton onClick={onClose}>{t("common.cancel")}</AppButton>
+            <AppButton onClick={onClose}>
+              {t(canConfigureAssignableRoles ? "common.cancel" : "common.close")}
+            </AppButton>
             {canConfigureAssignableRoles ? (
               <AppButton
                 disabled={hasDutyConflict}
@@ -194,23 +266,7 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
       <Spin spinning={loading}>
         <div className={drawerStyles.drawerBody}>
           <section className={drawerStyles.formSectionCard}>
-            <div className={drawerStyles.formSectionHead}>
-              <h3 className={drawerStyles.formSectionTitle}>
-                {t("systemAdmin.users.drawer.sectionRoles")}
-              </h3>
-              <p className={drawerStyles.formSectionDesc}>
-                {t("systemAdmin.users.rolesDrawer.description", { account: user.account })}
-              </p>
-            </div>
             <div className={drawerStyles.formSectionBody}>
-              <div className={[styles.calloutBox, styles.sectionCalloutBottom].join(" ")}>
-                <InfoCircleOutlined />
-                <span>
-                  {hasControlledSuperAdmin
-                    ? t("systemAdmin.users.drawer.superAdminControlledHint")
-                    : t("systemAdmin.users.drawer.roleExclusiveHint")}
-                </span>
-              </div>
               {hasDutyConflict && canConfigureAssignableRoles ? (
                 <Alert
                   message={t("systemAdmin.users.drawer.threeAdminConflictTitle")}
@@ -221,7 +277,7 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
                   })}
                 />
               ) : null}
-              {roles.length > 6 ? (
+              {canConfigureAssignableRoles && (
                 <div className={drawerStyles.roleToolbar}>
                   <Input
                     allowClear
@@ -231,85 +287,83 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
                     prefix={<SearchOutlined />}
                     value={roleKeyword}
                   />
-                  <span className={drawerStyles.roleSelectedCount}>
-                    {t("systemAdmin.users.drawer.rolesSelected", {
-                      count: selectedAssignableRoleCount,
-                    })}
-                    {controlledRoles.length
-                      ? ` · ${t("systemAdmin.users.drawer.controlledRolesSelected", { count: controlledRoles.length })}`
-                      : ""}
-                  </span>
-                </div>
-              ) : (
-                <div className={drawerStyles.roleToolbar}>
-                  <span />
-                  <span className={drawerStyles.roleSelectedCount}>
-                    {t("systemAdmin.users.drawer.rolesSelected", {
-                      count: selectedAssignableRoleCount,
-                    })}
-                    {controlledRoles.length
-                      ? ` · ${t("systemAdmin.users.drawer.controlledRolesSelected", { count: controlledRoles.length })}`
-                      : ""}
-                  </span>
+                  <Checkbox
+                    checked={onlySelected}
+                    onChange={(event) => setOnlySelected(event.target.checked)}
+                  >
+                    {t("systemAdmin.users.drawer.onlySelectedRoles")}
+                  </Checkbox>
                 </div>
               )}
-              {controlledRoles.length ? (
-                <div className={drawerStyles.controlledRolePanel}>
-                  <div className={drawerStyles.rolePanelHead}>
-                    <p className={drawerStyles.rolePanelTitle}>
-                      {t("systemAdmin.users.drawer.controlledRoles")}
-                    </p>
-                    <span className={drawerStyles.rolePanelCount}>
-                      {t("systemAdmin.users.drawer.controlledRolesReadOnly")}
-                    </span>
-                  </div>
-                  <div className={drawerStyles.controlledRoleList}>
-                    {controlledRoles.map((role) => (
-                      <span className={drawerStyles.controlledRoleItem} key={role.id}>
-                        <span className={drawerStyles.roleOptionName}>{role.name}</span>
-                        {roleDescription(role) ? (
-                          <span className={drawerStyles.roleOptionDesc}>
-                            {roleDescription(role)}
-                          </span>
-                        ) : null}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {canConfigureAssignableRoles ? (
-                <>
-                  {businessRoles.length ? (
-                    <div className={drawerStyles.rolePanel}>
+              {controlledRoles.length > 0 && (
+                <section>
+                  {controlledRoles.map((role) => (
+                    <div className={drawerStyles.readonlyRole} key={role.id}>
                       <div className={drawerStyles.rolePanelHead}>
-                        <p className={drawerStyles.rolePanelTitle}>
-                          {t("systemAdmin.users.drawer.businessRoles")}
-                        </p>
-                        <span className={drawerStyles.rolePanelCount}>
-                          {filteredBusinessRoles.length}/{businessRoles.length}
+                        <h3 className={drawerStyles.rolePanelTitle}>{displayRoleName(role)}</h3>
+                        <span className={drawerStyles.roleCode}>
+                          {t("systemAdmin.users.drawer.systemBuiltin")}
                         </span>
                       </div>
-                      {filteredBusinessRoles.length ? (
-                        <div className={drawerStyles.roleGrid}>
-                          {filteredBusinessRoles.map(roleChip)}
-                        </div>
-                      ) : (
-                        <p className={drawerStyles.roleEmpty}>
-                          {t("systemAdmin.users.drawer.rolesSearchEmpty")}
-                        </p>
-                      )}
+                      <div className={drawerStyles.roleCode}>{role.name}</div>
+                      <p className={drawerStyles.readonlyRoleDescription}>
+                        {isSuperAdminRole(role)
+                          ? t("systemAdmin.users.drawer.superAdminManagedDescription")
+                          : roleDescription(role)}
+                      </p>
                     </div>
-                  ) : null}
+                  ))}
+                </section>
+              )}
+              {canConfigureAssignableRoles ? (
+                <>
+                  {businessGroups.map(
+                    ([group, items]) =>
+                      items.length > 0 && (
+                        <div className={drawerStyles.rolePanel} key={group}>
+                          <div className={drawerStyles.rolePanelHead}>
+                            <p className={drawerStyles.rolePanelTitle}>
+                              {t(`systemAdmin.users.drawer.${group}`)}
+                            </p>
+                            <span className={drawerStyles.rolePanelCount}>
+                              {t("common.total", { total: items.length })}
+                            </span>
+                          </div>
+                          <div className={drawerStyles.roleGrid}>{items.map(roleChip)}</div>
+                        </div>
+                      ),
+                  )}
                   {systemRoles.length ? (
                     <div className={drawerStyles.rolePanel}>
                       <div className={drawerStyles.rolePanelHead}>
                         <p className={drawerStyles.rolePanelTitle}>
-                          {t("systemAdmin.users.drawer.systemRoles")}
+                          {t("systemAdmin.users.drawer.systemRoles")}{" "}
+                          <Tooltip
+                            title={t("systemAdmin.users.drawer.roleExclusiveHint")}
+                            trigger={["hover", "focus", "click"]}
+                          >
+                            <span
+                              tabIndex={0}
+                              aria-label={t("systemAdmin.users.drawer.systemRoleHelp")}
+                            >
+                              <InfoCircleOutlined />
+                            </span>
+                          </Tooltip>
                         </p>
                         <span className={drawerStyles.rolePanelCount}>
-                          {filteredSystemRoles.length}/{systemRoles.length}
+                          {t("common.total", { total: filteredSystemRoles.length })}
                         </span>
                       </div>
+                      {!onlySelected && !roleSearch && (
+                        <label className={drawerStyles.roleOption}>
+                          <Radio
+                            name="system-management-role"
+                            checked={!systemRoles.some((role) => roleIds.includes(role.id))}
+                            onChange={() => selectSystemRole()}
+                          />
+                          <span>{t("systemAdmin.users.drawer.noSystemRole")}</span>
+                        </label>
+                      )}
                       {filteredSystemRoles.length ? (
                         <div className={drawerStyles.roleGrid}>
                           {filteredSystemRoles.map(roleChip)}
@@ -326,9 +380,6 @@ export function UserRolesDrawer({ onClose, onSaved, open, roles, user }: UserRol
                       {t("systemAdmin.users.drawer.rolesEmpty")}
                     </p>
                   ) : null}
-                  <p className={[styles.subText, styles.sectionNote].join(" ")}>
-                    {t("systemAdmin.users.drawer.rolesHint")}
-                  </p>
                 </>
               ) : null}
             </div>

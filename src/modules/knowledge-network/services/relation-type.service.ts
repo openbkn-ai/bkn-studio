@@ -14,6 +14,7 @@ import type {
   KnowledgeNetworkRelationTypeMutationPayload,
   KnowledgeNetworkRelationTypeRecord,
   RelationTypeDetail,
+  RelationTypePropertyMapping,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import type {
   BackendListResponse,
@@ -128,13 +129,22 @@ function persistMockRelationTypeMappingBundle(
 
 export async function listKnowledgeNetworkRelationTypes(
   networkId: string,
-  options: { skipErrorToast?: boolean } = {},
-) {
+  options: { skipErrorToast?: boolean; includePropertyMappings?: boolean } = {},
+): Promise<
+  Array<KnowledgeNetworkRelationTypeRecord & { propertyMappings?: RelationTypePropertyMapping[] }>
+> {
   if (useMock) {
     return wait(
       (mockRelationTypes[networkId] ?? []).map((item) => ({
         ...item,
         operations: filterMockOperations(mockKnowledgeNetworkChildOperations),
+        ...(options.includePropertyMappings && item.mappingMode === "direct"
+          ? {
+              propertyMappings: cloneRelationTypePropertyMappings(
+                mockRelationTypeMappings[networkId]?.[item.id] ?? [],
+              ),
+            }
+          : {}),
       })),
     );
   }
@@ -154,7 +164,11 @@ export async function listKnowledgeNetworkRelationTypes(
     },
   );
 
-  return response.data.entries.map(mapRelationType);
+  return response.data.entries.map((entry) => {
+    const item = mapRelationType(entry);
+    if (!options.includePropertyMappings || item.mappingMode !== "direct") return item;
+    return { ...item, propertyMappings: mapRelationTypeDetail(entry).propertyMappings };
+  });
 }
 
 export type KnowledgeNetworkRelationTypePageQuery = {

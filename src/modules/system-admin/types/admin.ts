@@ -69,6 +69,7 @@ export type RoleMember = {
 };
 
 export type AdminRole = {
+  identitySource?: "local" | "sso";
   /** Direct member accessor ID from role-bindings; resolve its type through users/departments. */
   accessorIds: string[];
   builtin: boolean;

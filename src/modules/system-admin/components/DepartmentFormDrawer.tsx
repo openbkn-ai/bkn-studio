@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { Alert, Drawer, Form, Input, Select } from "antd";
+import { Drawer, Form, Input, Select } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -51,7 +51,6 @@ export function DepartmentFormDrawer({
   const [form] = Form.useForm<DeptFormValues>();
   const [submitting, setSubmitting] = useState(false);
   const isEdit = Boolean(department);
-  const synced = department?.source === "sso";
   const isRoot = isEdit && !department?.parentId;
 
   const parentOptions = useMemo(() => {
@@ -61,7 +60,7 @@ export function DepartmentFormDrawer({
     return [
       { label: t("systemAdmin.users.deptDrawer.rootNode"), value: "" },
       ...buildDeptTree(departments)
-        .filter(({ dept }) => !excluded.has(dept.id))
+        .filter(({ dept }) => dept.source !== "sso" && !excluded.has(dept.id))
         .map(({ dept, depth }) => ({ label: `${"　".repeat(depth)}${dept.name}`, value: dept.id })),
     ];
   }, [department, departments, t]);
@@ -81,34 +80,34 @@ export function DepartmentFormDrawer({
     });
   }, [department, form, open, presetParentId]);
 
-  const handleSubmit = () => {
-    void form.validateFields().then(async (values) => {
-      setSubmitting(true);
-      try {
-        const payload = {
-          name: values.name.trim(),
-          parentId: isRoot ? null : values.parentId || null,
-          type: values.type,
-          managerId: values.managerId.trim(),
-          code: values.code.trim(),
-          email: values.email.trim(),
-          remark: values.remark.trim(),
-        };
-        if (isEdit && department) {
-          await updateDepartment(department.id, payload);
-          message.success(t("systemAdmin.users.toast.deptSaved"));
-        } else {
-          await createDepartment(payload);
-          message.success(t("systemAdmin.users.toast.deptCreated"));
-        }
-        onSaved();
-        onClose();
-      } catch (error) {
-        void message.error(extractRequestErrorMessage(error));
-      } finally {
-        setSubmitting(false);
+  if (department?.source === "sso") return null;
+
+  const handleSubmit = async (values: DeptFormValues) => {
+    setSubmitting(true);
+    try {
+      const payload = {
+        name: values.name.trim(),
+        parentId: isRoot ? null : values.parentId || null,
+        type: values.type,
+        managerId: values.managerId.trim(),
+        code: values.code.trim(),
+        email: values.email.trim(),
+        remark: values.remark.trim(),
+      };
+      if (isEdit && department) {
+        await updateDepartment(department.id, payload);
+        message.success(t("systemAdmin.users.toast.deptSaved"));
+      } else {
+        await createDepartment(payload);
+        message.success(t("systemAdmin.users.toast.deptCreated"));
       }
-    });
+      onSaved();
+      onClose();
+    } catch (error) {
+      void message.error(extractRequestErrorMessage(error));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -118,7 +117,7 @@ export function DepartmentFormDrawer({
         <div className={styles.drawerFooter}>
           <span style={{ flex: 1 }} />
           <AppButton onClick={onClose}>{t("common.cancel")}</AppButton>
-          <AppButton loading={submitting} onClick={handleSubmit} type="primary">
+          <AppButton loading={submitting} onClick={() => form.submit()} type="primary">
             {isEdit ? t("common.save") : t("common.create")}
           </AppButton>
         </div>
@@ -129,42 +128,46 @@ export function DepartmentFormDrawer({
       title={
         isEdit
           ? t("systemAdmin.users.deptDrawer.editTitle", { name: department?.name })
-          : t("systemAdmin.users.deptDrawer.createTitle")
+          : presetParentId
+            ? t("systemAdmin.users.actions.addChild")
+            : t("systemAdmin.users.deptDrawer.createTitle")
       }
       width={520}
     >
-      {synced && (
-        <Alert type="info" showIcon message={t("systemAdmin.users.externalDepartmentHint")} />
-      )}
-      <Form form={form} layout="vertical" requiredMark>
+      <Form
+        className={styles.departmentForm}
+        form={form}
+        layout="vertical"
+        onFinish={(values) => void handleSubmit(values)}
+        requiredMark
+      >
         <Form.Item
           label={t("systemAdmin.users.deptDrawer.name")}
           name="name"
           rules={[{ required: true, message: t("common.required") }]}
         >
-          <Input
-            disabled={synced}
-            placeholder={t("systemAdmin.users.deptDrawer.namePlaceholder")}
-          />
+          <Input placeholder={t("systemAdmin.users.deptDrawer.namePlaceholder")} />
         </Form.Item>
-        <Form.Item label={t("systemAdmin.users.deptDrawer.parent")} name="parentId">
-          <Select
-            disabled={isRoot || synced}
-            options={
-              isRoot
-                ? [{ label: t("systemAdmin.users.deptDrawer.rootNode"), value: "" }]
-                : parentOptions
-            }
-          />
-        </Form.Item>
-        <Form.Item label={t("systemAdmin.users.deptDrawer.type")} name="type">
-          <Select
-            options={[
-              { label: t("systemAdmin.users.deptDrawer.typeOrg"), value: "org" },
-              { label: t("systemAdmin.users.deptDrawer.typeDept"), value: "dept" },
-            ]}
-          />
-        </Form.Item>
+        <div className={styles.departmentFormRow}>
+          <Form.Item label={t("systemAdmin.users.deptDrawer.parent")} name="parentId">
+            <Select
+              disabled={isRoot}
+              options={
+                isRoot
+                  ? [{ label: t("systemAdmin.users.deptDrawer.rootNode"), value: "" }]
+                  : parentOptions
+              }
+            />
+          </Form.Item>
+          <Form.Item label={t("systemAdmin.users.deptDrawer.type")} name="type">
+            <Select
+              options={[
+                { label: t("systemAdmin.users.deptDrawer.typeOrg"), value: "org" },
+                { label: t("systemAdmin.users.deptDrawer.typeDept"), value: "dept" },
+              ]}
+            />
+          </Form.Item>
+        </div>
         <Form.Item label={t("systemAdmin.users.deptDrawer.manager")} name="managerId">
           <DirectoryUserPicker
             departments={departments}

@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
 const listActionTypesMock = vi.hoisted(() => vi.fn());
-
 vi.mock("@/framework/request/http", () => ({
   http: { get: getMock, post: postMock },
 }));

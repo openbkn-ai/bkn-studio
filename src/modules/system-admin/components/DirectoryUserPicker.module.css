@@ -22,6 +22,36 @@
   background: transparent;
 }
 
+.pickerPanel[data-presentation="panel"] {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: min(480px, max(220px, calc(100dvh - 210px)));
+  border: 1px solid var(--admin-color-border, var(--color-border));
+}
+
+.pickerPanel[data-presentation="panel"] .panelBody,
+.pickerPanel[data-presentation="panel"] .panelBodyFlat {
+  flex: 1;
+  height: auto;
+}
+
+.selectionBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  height: 16px;
+  border: 1px solid var(--admin-color-border, var(--color-border));
+  font-size: 11px;
+}
+
+.memberSelected .selectionBox {
+  border-color: var(--color-primary-600);
+  color: var(--color-text-inverse);
+  background: var(--color-primary-600);
+}
+
 .inlineControls {
   display: grid;
   flex: 0 0 auto;
@@ -102,6 +132,47 @@
 .pickerPanelInline .memberSelected {
   min-height: 44px;
   padding: 6px 7px;
+}
+
+.compactPicker .inlineControls {
+  padding-bottom: 8px;
+}
+
+.compactPicker .searchInput {
+  min-height: 0;
+  border-radius: 0;
+}
+
+.compactPicker .panelBodyInline {
+  border: 0;
+  border-radius: 0;
+}
+
+.compactPicker .memberList {
+  padding: 0;
+}
+
+.compactPicker .member,
+.compactPicker .memberSelected {
+  min-height: 34px;
+  padding: 7px 10px;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+}
+
+.compactPicker .member > :global(.anticon) {
+  color: var(--color-text-tertiary);
+}
+
+.compactPicker .memberSelected {
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
+}
+
+.compactPicker .memberIdentity strong {
+  font-size: inherit;
+  font-weight: 400;
 }
 
 .pickerPanelInline .fallbackHint {
@@ -376,6 +447,21 @@
 
   .panelBody {
     grid-template-columns: 166px minmax(220px, 1fr);
+  }
+
+  .pickerPanel[data-presentation="panel"] .panelBody {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 32%) minmax(0, 1fr);
+  }
+
+  .pickerPanel[data-presentation="panel"] .organizationPane {
+    padding: 4px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .pickerPanel[data-presentation="panel"] .paneTitle {
+    display: none;
   }
 
   .departmentTitle small {

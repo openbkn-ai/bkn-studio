@@ -6,7 +6,7 @@
  */
 
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Tabs } from "antd";
+import { Alert, Segmented } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -25,7 +25,7 @@ import { getCachedDepartments } from "@/modules/system-admin/utils/audit-lookup-
 
 import styles from "./admin.module.css";
 
-type ViewMode = "resource" | "user";
+type WorkspaceView = "resource" | "user";
 
 type DrawerTarget = {
   id: string;
@@ -42,7 +42,8 @@ export function ObjectAuthorizationScene() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
-  const [view, setView] = useState<ViewMode>("resource");
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("resource");
+  const [visitedUserWorkspace, setVisitedUserWorkspace] = useState(false);
   const [drawer, setDrawer] = useState<{ open: boolean; target: DrawerTarget | null }>({
     open: false,
     target: null,
@@ -72,7 +73,39 @@ export function ObjectAuthorizationScene() {
     setDrawer({ open: true, target });
   }, []);
 
-  const renderWorkspace = (workspace: ViewMode) => {
+  const workspaceSwitcher = (
+    <Segmented<WorkspaceView>
+      aria-label={t("systemAdmin.objectGrants.tabConfiguration")}
+      value={workspaceView}
+      options={[
+        { value: "resource", label: t("systemAdmin.objectGrants.tabResource") },
+        { value: "user", label: t("systemAdmin.objectGrants.tabUser") },
+      ]}
+      onChange={(next) => {
+        setWorkspaceView(next);
+        if (next === "user") setVisitedUserWorkspace(true);
+      }}
+    />
+  );
+
+  const globalActions = (
+    <div className={styles.authzGlobalActions}>
+      <PermissionGate permissions={authzPoints.grant}>
+        <AppButton
+          icon={<PlusOutlined />}
+          onClick={() => void navigate("/system/authorizations/new")}
+          type="primary"
+        >
+          {t("systemAdmin.objectGrants.create")}
+        </AppButton>
+      </PermissionGate>
+      <AppButton icon={<ReloadOutlined />} loading={loading} onClick={() => void loadData()}>
+        {t("common.refresh")}
+      </AppButton>
+    </div>
+  );
+
+  const renderWorkspace = (workspace: WorkspaceView) => {
     if (workspace === "user" && loadError) {
       return (
         <Alert
@@ -92,6 +125,8 @@ export function ObjectAuthorizationScene() {
         <TopResourceAuthorizationPanel
           fineGrained={fineGrained}
           key={`resource-${workspaceRevision}`}
+          toolbarLeading={workspaceSwitcher}
+          toolbarActions={globalActions}
           onManage={(target) =>
             openDrawer({
               id: target.id,
@@ -109,46 +144,20 @@ export function ObjectAuthorizationScene() {
   return (
     <>
       <section className={[styles.contentSurface, styles.contentSurfacePlain].join(" ")}>
-        <div className={styles.authzGlobalActions}>
-          <PermissionGate permissions={authzPoints.grant}>
-            <AppButton
-              icon={<PlusOutlined />}
-              onClick={() => void navigate("/system/authorizations/new")}
-              type="primary"
-            >
-              {t("systemAdmin.objectGrants.create")}
-            </AppButton>
-          </PermissionGate>
-          <AppButton icon={<ReloadOutlined />} loading={loading} onClick={() => void loadData()}>
-            {t("common.refresh")}
-          </AppButton>
+        <div hidden={workspaceView !== "resource"}>
+          <div className={styles.objectWorkbenchSurface}>{renderWorkspace("resource")}</div>
         </div>
-
-        <Tabs
-          activeKey={view}
-          className={styles.authzWorkspaceTabs}
-          items={[
-            {
-              children: (
-                <div className={styles.authzWorkspacePane}>
-                  <div className={styles.objectWorkbenchSurface}>{renderWorkspace("resource")}</div>
-                </div>
-              ),
-              key: "resource",
-              label: t("systemAdmin.objectGrants.tabResource"),
-            },
-            {
-              children: (
-                <div className={styles.authzWorkspacePane}>
-                  <div className={styles.tableSurface}>{renderWorkspace("user")}</div>
-                </div>
-              ),
-              key: "user",
-              label: t("systemAdmin.objectGrants.tabUser"),
-            },
-          ]}
-          onChange={(key) => setView(key as ViewMode)}
-        />
+        {visitedUserWorkspace && (
+          <div hidden={workspaceView !== "user"}>
+            <div className={styles.authzWorkspaceToolbar}>
+              {workspaceSwitcher}
+              {globalActions}
+            </div>
+            <div className={`${styles.tableSurface} ${styles.authzMemberSurface}`}>
+              {renderWorkspace("user")}
+            </div>
+          </div>
+        )}
       </section>
 
       {drawer.target ? (
