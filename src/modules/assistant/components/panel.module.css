@@ -802,28 +802,9 @@ button.row:hover,
 
 /* The one filled button of the top bar, so that it is found at a glance. */
 .launch {
-  --launch-fill: #2563eb;
-  --color-mark-rim: #ffffff;
-  --color-accent-primary: #ffffff;
-  --color-mark-node: #5eead4;
-  --color-bg-surface: var(--launch-fill);
+  --color-mark-rim: currentcolor;
 
   position: relative;
-  display: grid;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border: 0;
-  border-radius: 14px;
-  background: var(--launch-fill);
-  box-shadow: 0 4px 12px rgb(37 99 235 / 28%);
-  color: var(--color-mark-rim);
-  cursor: pointer;
-  padding: 0;
-  place-items: center;
-  transition:
-    background-color 0.2s ease,
-    transform 0.2s ease;
 }
 
 /* Takes clicks up to halfway to its neighbours. */
@@ -833,21 +814,15 @@ button.row:hover,
   inset: -8px -6px;
 }
 
-.launch:hover {
-  --launch-fill: #1d4ed8;
+.launch[aria-expanded="true"],
+.launch[aria-expanded="true"]:hover {
+  --color-accent-primary: #ffffff;
+  --color-bg-surface: #1e40af;
+  --color-mark-node: #5eead4;
 
-  transform: translateY(-1px);
-}
-
-.launch:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.launch[aria-expanded="true"] {
-  --launch-fill: #1e40af;
-
-  box-shadow: none;
+  border-color: transparent;
+  background: var(--color-bg-surface);
+  color: var(--color-accent-primary);
 }
 
 @media (max-width: 1099px) {

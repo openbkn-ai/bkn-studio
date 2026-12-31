@@ -52,7 +52,7 @@ export function AssistantButton() {
     <button
       aria-expanded={shown}
       aria-label={label}
-      className={styles.launch}
+      className={`console-topbar-icon-button ${styles.launch}`}
       onClick={togglePanel}
       ref={button}
       title={waiting ? label : t("globalAssistant.shortcut")}
