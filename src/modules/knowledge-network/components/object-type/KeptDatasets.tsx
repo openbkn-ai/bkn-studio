@@ -55,7 +55,7 @@ export function KeptDatasets({
                 {t(`${PREFIX}.dataset`, { name })} ·{" "}
                 {rowCount === null
                   ? t(`${PREFIX}.rowsUnknown`)
-                  : t(`${PREFIX}.rows`, { rows: BigInt(rowCount).toLocaleString() })}
+                  : t(`${PREFIX}.rows`, { rows: Number(rowCount).toLocaleString() })}
               </li>
             ))}
           </ul>

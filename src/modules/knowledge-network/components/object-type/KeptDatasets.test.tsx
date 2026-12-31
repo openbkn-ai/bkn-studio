@@ -39,6 +39,7 @@ describe("KeptDatasets", () => {
       datasets: [
         { id: "orders", name: "Orders", rowCount: 1284 },
         { id: "lines", name: "Lines", rowCount: null },
+        { id: "stock", name: "Stock", rowCount: "1.2E+5" },
       ],
     });
     render(<KeptDatasets networkId="network-1" />);
@@ -46,6 +47,7 @@ describe("KeptDatasets", () => {
     const items = await screen.findAllByRole("listitem");
     expect(items[0]).toHaveTextContent(`${PREFIX}.dataset Orders · ${PREFIX}.rows 1,284`);
     expect(items[1]).toHaveTextContent(`${PREFIX}.dataset Lines · ${PREFIX}.rowsUnknown`);
+    expect(items[2]).toHaveTextContent(`${PREFIX}.dataset Stock · ${PREFIX}.rows 120,000`);
     expect(screen.queryByText(`${PREFIX}.keptDatasetsIncomplete`)).toBeNull();
   });
 
