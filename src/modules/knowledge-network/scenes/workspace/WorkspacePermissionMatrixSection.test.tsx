@@ -14,7 +14,7 @@ import { WorkspacePermissionMatrixSection } from "./WorkspacePermissionMatrixSec
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  locationState: vi.fn(),
+  locationState: vi.fn<() => unknown>(),
   effective: vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>[]>>(),
   roles: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
   users: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
@@ -47,16 +47,18 @@ vi.mock("@/modules/system-admin", () => ({
   ),
 }));
 vi.mock("@/modules/knowledge-network/services/data-permission.service", () => ({
-  getDataPermissionModel: async (ref: string) => ({
-    object_type_ref: ref,
-    properties: { owner_id: { display_name: "Owner ID" } },
-  }),
-  getPublishedDataPermissions: async () => ({
-    configuration: { bindings: [], objects: [], templates: [] },
-  }),
+  getDataPermissionModel: (ref: string) =>
+    Promise.resolve({
+      object_type_ref: ref,
+      properties: { owner_id: { display_name: "Owner ID" } },
+    }),
+  getPublishedDataPermissions: () =>
+    Promise.resolve({
+      configuration: { bindings: [], objects: [], templates: [] },
+    }),
 }));
 vi.mock("@/modules/knowledge-network/services/network-schema.service", () => ({
-  loadNetworkSchema: async () => ({ objectTypes: [], relationTypes: [] }),
+  loadNetworkSchema: () => Promise.resolve({ objectTypes: [], relationTypes: [] }),
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -269,12 +271,15 @@ describe("WorkspacePermissionMatrixSection", () => {
     fireEvent.click(buttons[1]);
     expect(mocks.navigate).toHaveBeenCalledWith(
       expect.stringContaining("orders/authorization"),
-      expect.objectContaining({
-        state: expect.objectContaining({
-          matrixTarget: expect.objectContaining({
+      expect.objectContaining<Record<string, unknown>>({
+        state: expect.objectContaining<Record<string, unknown>>({
+          matrixTarget: expect.objectContaining<Record<string, unknown>>({
             descendants: true,
             tab: "row-filter",
-            subject: expect.objectContaining({ id: "dept", type: "department" }),
+            subject: expect.objectContaining<Record<string, unknown>>({
+              id: "dept",
+              type: "department",
+            }),
           }),
         }),
       }),
@@ -333,11 +338,14 @@ describe("WorkspacePermissionMatrixSection", () => {
     fireEvent.click(screen.getByText("knowledgeNetwork.permissionMatrix.openDepartment"));
     expect(mocks.navigate).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({
-        state: expect.objectContaining({
-          matrixTarget: expect.objectContaining({ descendants: true, tab: "row-filter" }),
-          matrixReturn: expect.objectContaining({
-            subject: expect.objectContaining({ id: "user-1" }),
+      expect.objectContaining<Record<string, unknown>>({
+        state: expect.objectContaining<Record<string, unknown>>({
+          matrixTarget: expect.objectContaining<Record<string, unknown>>({
+            descendants: true,
+            tab: "row-filter",
+          }),
+          matrixReturn: expect.objectContaining<Record<string, unknown>>({
+            subject: expect.objectContaining<Record<string, unknown>>({ id: "user-1" }),
           }),
         }),
       }),
@@ -392,7 +400,7 @@ describe("WorkspacePermissionMatrixSection", () => {
     await waitFor(() =>
       expect(mocks.effective).toHaveBeenCalledWith(
         "network-1",
-        expect.objectContaining({ id: "sales", type: "role" }),
+        expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
         [{ type, id: "network-1/resource" }],
         expect.any(AbortSignal),
       ),
@@ -675,9 +683,9 @@ describe("WorkspacePermissionMatrixSection", () => {
     ).toBeInTheDocument();
     expect(mocks.row).not.toHaveBeenCalled();
     expect(mocks.property).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "sales", type: "role" }),
+      expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
       "network-1/orders",
-      expect.objectContaining({ skipErrorToast: true }),
+      expect.objectContaining<Record<string, unknown>>({ skipErrorToast: true }),
     );
   });
   it("shows page configuration counts without fetching full row or field details", async () => {
@@ -756,7 +764,7 @@ describe("WorkspacePermissionMatrixSection", () => {
     await waitFor(() =>
       expect(mocks.effective).toHaveBeenCalledWith(
         "network-1",
-        expect.objectContaining({ id: "sales", type: "role" }),
+        expect.objectContaining<Record<string, unknown>>({ id: "sales", type: "role" }),
         [
           { type: "object_type", id: "network-1/orders" },
           { type: "object_type", id: "network-1/stock" },

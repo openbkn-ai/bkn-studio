@@ -138,7 +138,7 @@ export function DepartmentFormDrawer({
         className={styles.departmentForm}
         form={form}
         layout="vertical"
-        onFinish={handleSubmit}
+        onFinish={(values) => void handleSubmit(values)}
         requiredMark
       >
         <Form.Item

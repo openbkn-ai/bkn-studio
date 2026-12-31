@@ -28,7 +28,7 @@ test.describe("system-admin role system", () => {
     await expect(main).not.toContainText("viewer");
   });
 
-  test("warns when a user is assigned multiple three-admin roles", async ({ page }) => {
+  test("selecting a system role replaces the previous system role", async ({ page }) => {
     await page.goto("/studio/system/users", { waitUntil: "domcontentloaded" });
     await expectConsoleShell(page);
 
@@ -42,11 +42,15 @@ test.describe("system-admin role system", () => {
     await expect(drawer.getByText("super_admin")).toHaveCount(0);
     await expect(drawer.getByText("normal_user")).toBeVisible();
 
-    await drawer.getByText("admin", { exact: true }).click();
-    await drawer.getByText("security", { exact: true }).click();
+    const admin = drawer.getByRole("radio", { name: /\(admin\)$/ });
+    const security = drawer.getByRole("radio", { name: /\(security\)$/ });
+    await admin.check();
+    await expect(admin).toBeChecked();
+    await security.check();
 
-    await expect(drawer.getByText("存在三员职责冲突")).toBeVisible();
-    await expect(drawer.getByText("同一账号不允许同时拥有多个三员角色")).toBeVisible();
-    await expect(drawer.getByRole("button").last()).toBeDisabled();
+    await expect(admin).not.toBeChecked();
+    await expect(security).toBeChecked();
+    await expect(drawer.getByText("存在三员职责冲突")).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: /保存/ })).toBeEnabled();
   });
 });

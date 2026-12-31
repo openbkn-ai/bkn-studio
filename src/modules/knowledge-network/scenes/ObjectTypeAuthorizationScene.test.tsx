@@ -96,9 +96,10 @@ vi.mock("@/modules/knowledge-network/services/property-authorization.service", (
 }));
 
 vi.mock("@/modules/system-admin/services/authz.service", () => ({
-  listGrantableDepartmentsForObject: async () => ({
-    departments: [{ id: "dept-1", name: "Sales", type: "department", parentId: null }],
-  }),
+  listGrantableDepartmentsForObject: () =>
+    Promise.resolve({
+      departments: [{ id: "dept-1", name: "Sales", type: "department", parentId: null }],
+    }),
   listGrantableRolesForObject: mocks.listGrantableRolesForObject,
   listGrantableUsersForObject: mocks.listGrantableUsersForObject,
   listObjectGrantsForObject: mocks.listObjectGrantsForObject,

@@ -182,7 +182,7 @@ export function DeptMembersDrawer({
             okText={t("systemAdmin.users.deptMembers.remove")}
             cancelText={t("common.cancel")}
             okButtonProps={{ danger: true }}
-            onConfirm={() => removeMember(user.id)}
+            onConfirm={() => void removeMember(user.id)}
           >
             <AppButton className={styles.actionLink} disabled={saving || loading} type="link">
               {t("systemAdmin.users.deptMembers.remove")}

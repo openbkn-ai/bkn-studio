@@ -704,7 +704,7 @@ export function DataPermissionPanel({
   useEffect(() => {
     if (section !== "row") return;
     const controller = new AbortController();
-    const ids: string[] = JSON.parse(sourceKey);
+    const ids = JSON.parse(sourceKey) as string[];
     for (const id of ids) {
       const ref = `${networkId}/${id}`;
       void getDataPermissionModel(ref, controller.signal, { skipErrorToast: true }).then(
@@ -1774,7 +1774,7 @@ export function DataPermissionPanel({
   const confirmDirectIdentifiers = (
     property: string,
     identity: DimensionIdentity,
-    apply: () => void,
+    apply: () => void | Promise<void>,
     isPath = false,
   ) => {
     void modal.confirm({
@@ -3033,7 +3033,7 @@ export function DataPermissionPanel({
               <Radio.Group
                 value={descendants}
                 disabled={!editable}
-                onChange={(event) => setDescendants(event.target.value)}
+                onChange={(event) => setDescendants(event.target.value === true)}
                 options={[
                   {
                     value: false,
@@ -3193,7 +3193,7 @@ export function DataPermissionPanel({
                         aria-label={t("knowledgeNetwork.dataPermissionConditionScope")}
                         value={simpleScope}
                         disabled={!editable}
-                        onChange={(event) => selectScope(event.target.value)}
+                        onChange={(event) => selectScope(event.target.value as PermissionScope)}
                         className={styles.scopeOptions}
                       >
                         {simpleScope === "all" && (
@@ -3730,7 +3730,7 @@ export function DataPermissionPanel({
     (row) =>
       !["department", "user", "role"].includes(row.subjectType) ||
       row.departmentDirectory?.source === "sso" ||
-      row.subjectLimit,
+      Boolean(row.subjectLimit),
   );
   const granted = workspace.onlyGranted && (
     <>

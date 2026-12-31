@@ -99,7 +99,7 @@ describe("ObjectAuthorizationScene", () => {
     render(<ObjectAuthorizationScene />);
     await act(async () => {});
     fireEvent.click(screen.getByRole("radio", { name: "systemAdmin.objectGrants.tabUser" }));
-    await act(async () => {
+    act(() => {
       fireEvent.click(screen.getByRole("button", { name: /common.refresh/ }));
     });
     expect(screen.getByText("member-authorization-workbench")).toBeVisible();

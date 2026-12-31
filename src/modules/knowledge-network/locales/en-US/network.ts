@@ -139,7 +139,7 @@ export const networkPart = {
     noObjectPermission: "No object operation grant",
     noRowRule: "No row rules to display",
     inheritedFieldSummary_one: "{{count}} field inherits the base permission level of {{level}}.",
-    inheritedFieldSummary: "{{count}} fields inherit the base permission level of {{level}}.",
+    inheritedFieldSummary_other: "{{count}} fields inherit the base permission level of {{level}}.",
     noFieldRule: "No field restriction configured",
     noMatchingFields: "No fields match the filters",
     noFieldConfiguration: "No column rules to display",

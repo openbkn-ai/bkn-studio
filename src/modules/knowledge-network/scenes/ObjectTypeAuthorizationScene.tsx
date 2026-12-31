@@ -266,7 +266,7 @@ export function ObjectTypeAuthorizationScene() {
       );
     void navigate(
       { pathname: location.pathname, search: params.toString() },
-      { replace: !request, state: location.state },
+      { replace: !request, state: matrixState },
     );
   };
   const currentPermissions = runtimeConfig.currentUser.permissions;

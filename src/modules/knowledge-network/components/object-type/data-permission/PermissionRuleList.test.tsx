@@ -10,6 +10,7 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BaseAuthorizationChange } from "../../../services/data-permission.service";
 import { DataPermissionPanel } from "./DataPermissionPanel";
 import { PermissionRuleList, type PermissionListRow } from "./PermissionRuleList";
 import { RowRelationPathPreview } from "./RowRelationRecommendationList";
@@ -17,10 +18,10 @@ import { RowRelationPathPreview } from "./RowRelationRecommendationList";
 const mocks = vi.hoisted(() => ({
   listRows: vi.fn(),
   patchRows: vi.fn(),
-  confirm: vi.fn(),
-  applyAuthorization: vi.fn(),
+  confirm: vi.fn<(options: { title: string; onOk: () => void }) => void>(),
+  applyAuthorization: vi.fn<(change: BaseAuthorizationChange) => Promise<unknown>>(),
   rowScope: vi.fn(),
-  published: vi.fn(),
+  published: vi.fn<() => unknown>(),
   maskable: false,
   failModel: false,
   existingColumns: undefined as { properties: { code: string } } | undefined,
@@ -94,18 +95,19 @@ vi.mock("../../../services/data-permission.service", () => {
             : [],
         };
   return {
-    getDataPermissionDraft: async () => ({
-      draft_revision: 1,
-      published_revision: 1,
-      configuration: configuration(),
-    }),
+    getDataPermissionDraft: () =>
+      Promise.resolve({
+        draft_revision: 1,
+        published_revision: 1,
+        configuration: configuration(),
+      }),
     applyBaseAuthorization: mocks.applyAuthorization,
     getEffectiveRowScope: mocks.rowScope,
     getPublishedDataPermissions: () =>
       mocks.published() ?? { published_revision: 1, configuration: configuration() },
-    getDataPermissionModel: async (ref: string) => {
-      if (mocks.failModel) throw new Error("Model unavailable");
-      return {
+    getDataPermissionModel: (ref: string) => {
+      if (mocks.failModel) return Promise.reject(new Error("Model unavailable"));
+      return Promise.resolve({
         object_type_ref: ref,
         published: true,
         model_version: "v1",
@@ -123,7 +125,7 @@ vi.mock("../../../services/data-permission.service", () => {
           code: { display_name: "Code", type: "string", maskable: mocks.maskable },
           name: { display_name: "Name", type: "string", maskable: false },
         },
-      };
+      });
     },
   };
 });
@@ -133,7 +135,7 @@ vi.mock("./row-permission-recommendations", async (importOriginal) => ({
   findRowRelationRecommendations: mocks.recommendations,
 }));
 vi.mock("../../../services/network-schema.service", () => ({
-  loadNetworkSchema: async () => ({ objectTypes: [], relationTypes: [] }),
+  loadNetworkSchema: () => Promise.resolve({ objectTypes: [], relationTypes: [] }),
 }));
 vi.mock("../../../services/row-filter-authorization.service", () => ({
   listObjectRowPolicies: mocks.listRows,
@@ -400,17 +402,19 @@ describe("PermissionRuleList", () => {
 
   it("waits for the lookup before displaying the matching form and ignores a late result after a scope change", async () => {
     let resolveSearch!: (value: { recommendations: unknown[] }) => void;
-    mocks.recommendations.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveSearch = resolve;
-      }),
-    );
+    const search = new Promise<{ recommendations: unknown[] }>((resolve) => {
+      resolveSearch = resolve;
+    });
+    mocks.recommendations.mockReturnValueOnce(search);
     const { drawer, key, path } = await openRowMatch();
     expect(await drawer.findByText(key + "PathSearchLoading")).toBeVisible();
     expect(drawer.queryByText(key + "PermissionMatch")).toBeNull();
     expect(drawer.queryByText(key + "RecordFieldPlaceholder")).toBeNull();
     fireEvent.click(drawer.getByRole("radio", { name: key + "RowScopes.direct_departments" }));
-    await act(async () => resolveSearch({ recommendations: [path] }));
+    await act(() => {
+      resolveSearch({ recommendations: [path] });
+      return search;
+    });
     expect(drawer.getByText(key + "NoDepartmentEffect")).toBeVisible();
     expect(drawer.queryByText(key + "Viewer")).toBeNull();
   });
@@ -506,7 +510,7 @@ describe("PermissionRuleList", () => {
     mocks.applyAuthorization.mockReturnValueOnce(new Promise(() => {}));
     fireEvent.click(save);
     const change = mocks.applyAuthorization.mock.calls[0][0];
-    const groups = change.template.rows.groups;
+    const groups = change.template!.rows!.groups!;
     expect(groups).toHaveLength(1);
     expect(groups[0].map((item: { scope: string }) => item.scope)).toEqual([
       "current_user",
@@ -515,7 +519,7 @@ describe("PermissionRuleList", () => {
     expect(
       groups[0].map(
         (item: { dimension: string }) =>
-          change.mapping.dimensions[item.dimension].relation_path.start_property,
+          change.mapping!.dimensions[item.dimension].relation_path!.start_property,
       ),
     ).toEqual(["user_id", "dept_id"]);
   });
@@ -799,7 +803,7 @@ describe("PermissionRuleList", () => {
         expect(mocks.applyAuthorization.mock.calls[0][0].binding).toBeUndefined();
         return;
       }
-      expect(mocks.applyAuthorization.mock.calls[0][0].template.columns).toEqual({
+      expect(mocks.applyAuthorization.mock.calls[0][0].template!.columns).toEqual({
         properties: { code: scenario === "existing" ? "schema" : "full" },
       });
     },

@@ -48,7 +48,7 @@
 
 .memberSelected .selectionBox {
   border-color: var(--color-primary-600);
-  color: white;
+  color: var(--color-text-inverse);
   background: var(--color-primary-600);
 }
 

@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdminDepartment, AdminRole, AdminUser } from "@/modules/system-admin/types/admin";
 
 const mocks = vi.hoisted(() => ({
-  tableColumns: vi.fn(),
+  tableColumns: vi.fn<(columns: Array<{ key: string }>) => void>(),
   getCachedUserSync: vi.fn(),
   hydrateUserLookupDetails: vi.fn(),
 }));

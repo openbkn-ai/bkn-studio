@@ -10,6 +10,7 @@ import type { NetworkSchema } from "@/modules/knowledge-network/services/network
 import type {
   ObjectMapping,
   PublishedPermissionModel,
+  ValidateDataPermissionRelationInput,
 } from "@/modules/knowledge-network/services/data-permission.service";
 import {
   discoverRowRelationPaths,
@@ -18,7 +19,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   model: vi.fn(),
-  validate: vi.fn(),
+  validate: vi.fn<(input: ValidateDataPermissionRelationInput) => Promise<{ version: string }>>(),
 }));
 vi.mock("@/modules/knowledge-network/services/data-permission.service", () => ({
   getDataPermissionModel: mocks.model,
@@ -67,8 +68,8 @@ const mapping: ObjectMapping = {
 describe("row relation recommendations", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.model.mockImplementation(async (ref: string) =>
-      model(ref.split("/")[1], "external_department_id"),
+    mocks.model.mockImplementation((ref: string) =>
+      Promise.resolve(model(ref.split("/")[1], "external_department_id")),
     );
     mocks.validate.mockResolvedValue({ version: "validated" });
   });
@@ -113,14 +114,21 @@ describe("row relation recommendations", () => {
       relation("order-workshop", "order", "workshop"),
       relation("record-order", "record", "order", "order_key", "id"),
     ]);
-    mocks.model.mockImplementation(async (ref: string) =>
-      ref.endsWith("/workshop") ? model("workshop", "external_department_id") : model("order"),
+    mocks.model.mockImplementation((ref: string) =>
+      Promise.resolve(
+        ref.endsWith("/workshop") ? model("workshop", "external_department_id") : model("order"),
+      ),
     );
-    mocks.validate.mockImplementation(async (input: { property: string }) => {
+    mocks.validate.mockImplementation((input) => {
       if (input.property === "short_key") {
-        throw { isAxiosError: true, response: { status: 400 } };
+        return Promise.reject(
+          Object.assign(new Error("Invalid relation"), {
+            isAxiosError: true,
+            response: { status: 400 },
+          }),
+        );
       }
-      return { version: "checked-long" };
+      return Promise.resolve({ version: "checked-long" });
     });
 
     const { recommendations, budgetReached, checkFailed } = await findRowRelationRecommendations({
