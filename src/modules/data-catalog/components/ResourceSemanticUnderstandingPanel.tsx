@@ -49,6 +49,10 @@ import {
   parseSemanticUnderstandingSampleRowsInput,
 } from "./semantic-understanding-task-validation";
 
+type SummaryState =
+  | { status: "loading" | "success"; task: SemanticUnderstandingTaskSummary | null }
+  | { status: "error"; message: string };
+
 function formatTime(value: number) {
   if (!value) return "-";
   return formatDateTimeYmdHms(value < 100_000_000_000 ? value * 1000 : value);
@@ -70,8 +74,7 @@ export function ResourceSemanticUnderstandingPanel({
   const [form] = Form.useForm<CreateSemanticUnderstandingTaskPayload>();
   const includeSampleRows = Form.useWatch("includeSampleRows", form) ?? false;
   const [tasks, setTasks] = useState<SemanticUnderstandingTaskSummary[]>([]);
-  const [summaryTask, setSummaryTask] = useState<SemanticUnderstandingTaskSummary | null>(null);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading", task: null });
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +97,7 @@ export function ResourceSemanticUnderstandingPanel({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const pageRequestIdRef = useRef(0);
-  const summaryRequestIdRef = useRef(0);
+  const summaryRequestRef = useRef({ resourceId: resource.id });
   const resourceChanged = filtersResourceId !== resource.id;
   const canManageTasks = hasCatalogOperation(catalog, "task_manage");
   const canQueryData = hasCatalogResourceOperation(resource, "query_data");
@@ -136,9 +139,13 @@ export function ResourceSemanticUnderstandingPanel({
   );
 
   const loadSummary = useCallback(async () => {
-    if (!canManageTasks) return;
-    const requestId = ++summaryRequestIdRef.current;
-    setSummaryError(null);
+    if (!canManageTasks || summaryRequestRef.current.resourceId !== resource.id) return;
+    const request = { resourceId: resource.id };
+    summaryRequestRef.current = request;
+    setSummaryState((current) => ({
+      status: "loading",
+      task: current.status === "error" ? null : current.task,
+    }));
     const baseFilters = {
       direction: "desc" as const,
       resourceId: resource.id,
@@ -154,17 +161,17 @@ export function ResourceSemanticUnderstandingPanel({
         },
         { limit: 1, offset: 0 },
       );
+      if (summaryRequestRef.current !== request) return;
       const result =
         appliedResult.items.length > 0
           ? appliedResult
           : await listSemanticUnderstandingTasks(baseFilters, { limit: 1, offset: 0 });
-      if (requestId === summaryRequestIdRef.current) {
-        setSummaryTask(result.items[0] ?? null);
+      if (summaryRequestRef.current === request) {
+        setSummaryState({ status: "success", task: result.items[0] ?? null });
       }
     } catch (e) {
-      if (requestId === summaryRequestIdRef.current) {
-        setSummaryTask(null);
-        setSummaryError(extractRequestErrorMessage(e));
+      if (summaryRequestRef.current === request) {
+        setSummaryState({ status: "error", message: extractRequestErrorMessage(e) });
       }
     }
   }, [canManageTasks, resource.id]);
@@ -172,10 +179,9 @@ export function ResourceSemanticUnderstandingPanel({
   useEffect(() => {
     if (!resourceChanged) return;
     pageRequestIdRef.current += 1;
-    summaryRequestIdRef.current += 1;
+    summaryRequestRef.current = { resourceId: resource.id };
     setTasks([]);
-    setSummaryTask(null);
-    setSummaryError(null);
+    setSummaryState({ status: "loading", task: null });
     setTotal(0);
     setSelectedKeys([]);
     setApplyModeFilter(undefined);
@@ -201,40 +207,53 @@ export function ResourceSemanticUnderstandingPanel({
     if (page > lastPage) setPage(lastPage);
   }, [page, pageSize, total]);
 
-  const summary = summaryTask;
-  const summaryPresentation = summaryError
-    ? { className: styles.summaryValueError, label: summaryError }
-    : !summary
-      ? { className: styles.summaryValueMuted, label: t("dataCatalog.semanticWorkspace.noResult") }
-      : summary.status === "completed" && summary.applied
-        ? {
-            className: styles.summaryValueSuccess,
-            label: t("dataCatalog.semanticWorkspace.applied"),
-          }
-        : summary.status === "completed"
-          ? {
-              className: styles.summaryValueMuted,
-              label: t("dataCatalog.semanticWorkspace.generatedNotApplied"),
-            }
-          : summary.status === "pending"
-            ? {
-                className: styles.summaryValueMuted,
-                label: t("dataCatalog.semanticWorkspace.pending"),
-              }
-            : summary.status === "running"
-              ? {
-                  className: styles.summaryValueProcessing,
-                  label: t("dataCatalog.semanticWorkspace.running"),
-                }
-              : summary.status === "failed"
-                ? {
-                    className: styles.summaryValueError,
-                    label: t("dataCatalog.semanticWorkspace.failed"),
-                  }
-                : {
-                    className: styles.summaryValueMuted,
-                    label: t("dataCatalog.semanticWorkspace.cancelled"),
-                  };
+  const summary = summaryState.status === "error" ? null : summaryState.task;
+  const summaryRefreshing =
+    !resourceChanged && summaryState.status === "loading" && summary !== null;
+  let summaryPresentation: { className: string; label: string };
+  if (resourceChanged || (summaryState.status === "loading" && !summary)) {
+    summaryPresentation = {
+      className: styles.summaryValueMuted,
+      label: t("dataCatalog.semanticWorkspace.loading"),
+    };
+  } else if (summaryState.status === "error") {
+    summaryPresentation = { className: styles.summaryValueError, label: summaryState.message };
+  } else if (!summary) {
+    summaryPresentation = {
+      className: styles.summaryValueMuted,
+      label: t("dataCatalog.semanticWorkspace.noResult"),
+    };
+  } else if (summary.status === "completed" && summary.applied) {
+    summaryPresentation = {
+      className: styles.summaryValueSuccess,
+      label: t("dataCatalog.semanticWorkspace.applied"),
+    };
+  } else if (summary.status === "completed") {
+    summaryPresentation = {
+      className: styles.summaryValueMuted,
+      label: t("dataCatalog.semanticWorkspace.generatedNotApplied"),
+    };
+  } else if (summary.status === "pending") {
+    summaryPresentation = {
+      className: styles.summaryValueMuted,
+      label: t("dataCatalog.semanticWorkspace.pending"),
+    };
+  } else if (summary.status === "running") {
+    summaryPresentation = {
+      className: styles.summaryValueProcessing,
+      label: t("dataCatalog.semanticWorkspace.running"),
+    };
+  } else if (summary.status === "failed") {
+    summaryPresentation = {
+      className: styles.summaryValueError,
+      label: t("dataCatalog.semanticWorkspace.failed"),
+    };
+  } else {
+    summaryPresentation = {
+      className: styles.summaryValueMuted,
+      label: t("dataCatalog.semanticWorkspace.cancelled"),
+    };
+  }
 
   useSemanticUnderstandingTaskFormDefaults(form, open);
 
@@ -482,9 +501,16 @@ export function ResourceSemanticUnderstandingPanel({
       <section className={styles.summaryCard}>
         <div className={styles.summaryContent}>
           <span className={styles.summaryLabel}>{t("dataCatalog.semanticWorkspace.summary")}</span>
-          <strong className={`${styles.summaryValue} ${summaryPresentation.className}`}>
-            {summaryPresentation.label}
-          </strong>
+          <div aria-atomic="true" aria-live="polite" className={styles.summaryResult}>
+            <strong className={`${styles.summaryValue} ${summaryPresentation.className}`}>
+              {summaryPresentation.label}
+            </strong>
+            {summaryRefreshing && (
+              <span className={styles.summaryRefreshing}>
+                {t("dataCatalog.semanticWorkspace.refreshing")}
+              </span>
+            )}
+          </div>
         </div>
         <AppButton
           icon={<PlusOutlined />}

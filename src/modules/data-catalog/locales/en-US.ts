@@ -296,6 +296,8 @@ export const dataCatalogEnUS = {
     semanticWorkspace: {
       outputLanguage: "Output language",
       summary: "Semantic understanding result",
+      loading: "Loading…",
+      refreshing: "Refreshing…",
       noResult: "No result",
       applied: "Applied",
       generatedNotApplied: "Generated, not applied",

@@ -43,6 +43,18 @@
   font-weight: 600;
 }
 
+.summaryResult {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.summaryRefreshing {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
 .summaryValue {
   font-size: 16px;
   font-weight: 700;
