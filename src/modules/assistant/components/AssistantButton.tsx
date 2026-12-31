@@ -15,7 +15,7 @@ import { Mark } from "@/shared/assistant/kit";
 
 import styles from "./panel.module.css";
 
-/** The way in, in the top bar. That something waits shows in the mark: the number is the bell's. */
+/** The way in, in the top bar. What waits is counted by the bell; here only the label says so. */
 export function AssistantButton() {
   const { t } = useTranslation();
   const { open, view } = panelStore.use();
@@ -52,14 +52,14 @@ export function AssistantButton() {
     <button
       aria-expanded={shown}
       aria-label={label}
-      className={waiting ? `${styles.launch} ${styles.waiting}` : styles.launch}
+      className={styles.launch}
       onClick={togglePanel}
       ref={button}
       title={waiting ? label : t("globalAssistant.shortcut")}
       type="button"
     >
       {/* While the conversation is in sight, the answer there tells that it works. */}
-      <Mark calls={waiting > 0} size={22} working={running && !(shown && view === "chat")} />
+      <Mark size={22} working={running && !(shown && view === "chat")} />
     </button>
   );
 }

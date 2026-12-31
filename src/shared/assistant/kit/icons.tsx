@@ -110,19 +110,9 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 const RIM = "M19.8 7.5L19.8 16.5L12 21L4.2 16.5L4.2 7.5L12 3Z";
 
 /**
- * The assistant's sign: the rim of the logo with one node, which walks round while it works
- * and turns red when it calls for the user.
+ * The assistant's sign: the rim of the logo with one node, which walks round while it works.
  */
-export function Mark({
-  calls,
-  size = 22,
-  working,
-}: {
-  calls?: boolean;
-  size?: number;
-  working?: boolean;
-}) {
-  const node = calls ? `${styles.node} ${styles.calls}` : styles.node;
+export function Mark({ size = 22, working }: { size?: number; working?: boolean }) {
   return (
     <svg
       aria-hidden="true"
@@ -134,11 +124,11 @@ export function Mark({
       <path className={styles.rim} d={RIM} />
       {working ? <path className={styles.trail} d={RIM} pathLength="6" /> : null}
       {working ? (
-        <circle className={node} r={calls ? 4 : 3}>
+        <circle className={styles.node} r="3">
           <animateMotion calcMode="linear" dur="1.8s" path={RIM} repeatCount="indefinite" />
         </circle>
       ) : (
-        <circle className={node} cx="19.8" cy="7.5" r={calls ? 4 : 3} />
+        <circle className={styles.node} cx="19.8" cy="7.5" r="3" />
       )}
       <circle className={styles.hub} cx="12" cy="12" r="3.3" />
     </svg>

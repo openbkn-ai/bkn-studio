@@ -37,10 +37,6 @@
   stroke-width: 1.6;
 }
 
-.calls {
-  fill: var(--color-error-text);
-}
-
 .trail {
   fill: none;
   stroke: var(--color-mark-node);

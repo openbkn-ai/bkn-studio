@@ -850,12 +850,6 @@ button.row:hover,
   box-shadow: none;
 }
 
-/* What waits is red on blue: a white ring parts the two. */
-.launch.waiting {
-  --color-bg-surface: #ffffff;
-  --color-error-text: #ef4444;
-}
-
 @media (max-width: 1099px) {
   .panel:not(.wide) {
     box-shadow: var(--shadow-dropdown);
