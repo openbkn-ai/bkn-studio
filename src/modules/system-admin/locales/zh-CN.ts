@@ -22,6 +22,14 @@ export const systemAdminZhCN = {
       includesSubdepartments: "含下级部门",
     },
     sso: {
+      dingtalk: {
+        missing: "本轮未发现用户",
+        requests: "上次请求次数",
+        retries: "上次重试次数",
+        name: "钉钉企业内部应用",
+        diagnosticPassed: "应用凭据及根部门接口检查通过；浏览器登录仍需员工实际验证。",
+        diagnosticFailed: "钉钉接口检查失败，请检查凭据、权限及可见范围。",
+      },
       unified: "Casdoor（多系统组织）",
       sync: {
         unifiedEnabled: "同步用户、业务系统组织及角色",
@@ -30,6 +38,9 @@ export const systemAdminZhCN = {
         unifiedRoleSyncHint:
           "需同时开启用户同步。同步成员获得角色在 OpenBKN 配置的权限，权限范围以 OpenBKN 的配置为准。关闭后保留已同步的角色和成员。",
         title: "目录同步",
+        dingtalkScopeHint:
+          "从钉钉企业通讯录同步用户和部门。同步范围由身份源中配置的企业 ID 和应用在钉钉中的可见范围决定。",
+        dingtalkCorpId: "钉钉企业 ID（CorpId）",
         scopeHint:
           "选择同步指定 Casdoor 组织的用户和部门、角色，或同时同步两者。用户同步不包含已有 Token 的即时撤销。",
         close: "关闭",

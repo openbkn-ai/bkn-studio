@@ -22,6 +22,15 @@ export const systemAdminEnUS = {
       includesSubdepartments: "Includes subdepartments",
     },
     sso: {
+      dingtalk: {
+        missing: "Users missing from this sync",
+        requests: "Last attempt requests",
+        retries: "Last attempt retries",
+        name: "DingTalk internal application",
+        diagnosticPassed:
+          "Application credentials and root department checked. Verify browser login with an employee.",
+        diagnosticFailed: "DingTalk check failed. Review credentials, permissions and visibility.",
+      },
       unified: "Casdoor (business organizations)",
       sync: {
         unifiedEnabled: "Sync users, business organizations, and roles",
@@ -31,6 +40,9 @@ export const systemAdminEnUS = {
         unifiedRoleSyncHint:
           "Requires user sync. Synced members receive the role permissions configured in OpenBKN. Turning off sync keeps imported roles and members.",
         title: "Directory sync",
+        dingtalkScopeHint:
+          "Sync users and departments from the DingTalk company directory. The CorpId in the identity provider settings and the app's visibility in DingTalk determine what can be synced.",
+        dingtalkCorpId: "DingTalk company ID (CorpId)",
         scopeHint:
           "Choose to sync users and departments, roles, or both from one Casdoor organization. User sync does not immediately revoke existing tokens.",
         close: "Close",
