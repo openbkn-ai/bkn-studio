@@ -462,14 +462,6 @@ export function TopBar({
 
       <div className="console-topbar-actions">
         {actions ?? extensionActions.map(({ component: Action, key }) => <Action key={key} />)}
-        {assistant ? <AssistantButton /> : null}
-        <NotificationBell
-          onOpenLink={assistant ? openAssistantLink : undefined}
-          onOpenTodo={onOpenTodo}
-          todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
-          todoPath="/account/permission-requests?tab=todo"
-          userId={runtimeConfig.currentUser.id}
-        />
         <button
           aria-label={t(
             resolvedTheme === "dark" ? "shell.theme.switchToLight" : "shell.theme.switchToDark",
@@ -484,6 +476,14 @@ export function TopBar({
         >
           {resolvedTheme === "dark" ? <SunOutlined /> : <MoonOutlined />}
         </button>
+        <NotificationBell
+          onOpenLink={assistant ? openAssistantLink : undefined}
+          onOpenTodo={onOpenTodo}
+          todoCount={permissionRequestsAvailable ? pendingPermissionRequestCount : null}
+          todoPath="/account/permission-requests?tab=todo"
+          userId={runtimeConfig.currentUser.id}
+        />
+        {assistant ? <AssistantButton /> : null}
         <UserPill
           menuItems={userMenuItems}
           name={runtimeConfig.currentUser.name}
