@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
+import { useBellMode } from "@/modules/notification/lib/bell-mode";
 import { startPoller } from "@/modules/notification/lib/poller";
 import {
   NotificationsUnavailableError,
@@ -20,7 +21,6 @@ import {
 import type { NotificationSummary } from "@/modules/notification/types/notification";
 
 import { NotificationPanel } from "./NotificationPanel";
-import { NotificationSettingsModal } from "./NotificationSettingsModal";
 
 export type NotificationBellProps = {
   /** Takes a link over from the router; true when it did. */
@@ -36,9 +36,10 @@ export type NotificationBellProps = {
 };
 
 /**
- * The top bar's bell: its number is the pending todos plus the notifications not yet seen, and
- * it opens the panel with the todo entry and the notification list. It shows while either
- * source answers; bkn-notify answering 404 or not JSON stops its polling for the page session.
+ * The top bar's bell: it shows the pending todos plus the unread notifications as a number,
+ * or as the user chose in the settings (BellMode), and it opens the panel with the todo
+ * entry and the notification list. It shows while either source answers; bkn-notify answering
+ * 404 or not JSON stops its polling for the page session.
  */
 export function NotificationBell({
   onOpenLink,
@@ -49,9 +50,9 @@ export function NotificationBell({
 }: NotificationBellProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [available, setAvailable] = useState(() => !notificationsUnavailable());
   const [summary, setSummary] = useState<NotificationSummary | null>(null);
+  const bellMode = useBellMode();
   const [pollTick, setPollTick] = useState(0);
   const openRef = useRef(open);
   const [params, setParams] = useSearchParams();
@@ -105,53 +106,50 @@ export function NotificationBell({
 
   if (todoCount === null && !available) return null;
 
-  const unseen = available ? (summary?.unseen_count ?? 0) : 0;
-  const count = (todoCount ?? 0) + unseen;
+  const unread = summary?.unread_non_todo_count;
+  const byUnread = bellMode !== "once" && unread !== undefined;
+  const count = (todoCount ?? 0) + (byUnread ? unread : (summary?.unseen_count ?? 0));
   const label =
-    count > 0 ? t("notificationCenter.bellWithCount", { count }) : t("notificationCenter.bell");
+    count > 0
+      ? t(byUnread ? "notificationCenter.bellWithUnread" : "notificationCenter.bellWithCount", {
+          count,
+        })
+      : t("notificationCenter.bell");
 
-  // The settings sit beside the popover: closing it destroys what is inside.
   return (
-    <>
-      <Popover
-        arrow={false}
-        content={
-          <NotificationPanel
-            notificationsAvailable={available}
-            onChanged={readCounts}
-            onNavigate={() => setOpen(false)}
-            onOpenLink={onOpenLink}
-            onOpenSettings={() => {
-              setOpen(false);
-              setSettingsOpen(true);
-            }}
-            onOpenTodo={onOpenTodo}
-            pollTick={pollTick}
-            todoCount={todoCount}
-            todoPath={todoPath}
-            unreadCount={summary?.unread_count ?? null}
-          />
-        }
-        destroyOnHidden
-        onOpenChange={setOpen}
-        open={open}
-        placement="bottomRight"
-        trigger="click"
-      >
-        <Badge count={count} overflowCount={99} size="small">
-          <button
-            aria-expanded={open}
-            aria-haspopup="dialog"
-            aria-label={label}
-            className="console-topbar-icon-button"
-            title={label}
-            type="button"
-          >
-            <BellOutlined />
-          </button>
-        </Badge>
-      </Popover>
-      <NotificationSettingsModal onClose={() => setSettingsOpen(false)} open={settingsOpen} />
-    </>
+    <Popover
+      arrow={false}
+      content={
+        <NotificationPanel
+          notificationsAvailable={available}
+          onChanged={readCounts}
+          onNavigate={() => setOpen(false)}
+          onOpenLink={onOpenLink}
+          onOpenTodo={onOpenTodo}
+          pollTick={pollTick}
+          todoCount={todoCount}
+          todoPath={todoPath}
+          unreadCount={summary?.unread_count ?? null}
+        />
+      }
+      destroyOnHidden
+      onOpenChange={setOpen}
+      open={open}
+      placement="bottomRight"
+      trigger="click"
+    >
+      <Badge count={count} dot={bellMode === "dot"} overflowCount={99} size="small">
+        <button
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={label}
+          className="console-topbar-icon-button"
+          title={label}
+          type="button"
+        >
+          <BellOutlined />
+        </button>
+      </Badge>
+    </Popover>
   );
 }

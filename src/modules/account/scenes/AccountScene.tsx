@@ -17,10 +17,12 @@ import { PermissionRequestsPanel } from "@/modules/account/components/Permission
 import { getRuntimeConfig } from "@/framework/runtime/config";
 import { getMyProfile, type MyProfile } from "@/modules/account/services/profile.service";
 import { ApiKeyListScene } from "@/modules/api-keys/scenes/ApiKeyListScene";
+import { NotificationSettings } from "@/modules/notification";
 
 import styles from "./AccountScene.module.css";
 
-export type AccountSection = "profile" | "security" | "api-keys" | "permission-requests";
+export type AccountSection =
+  "profile" | "security" | "notifications" | "api-keys" | "permission-requests";
 
 function sectionKey(section: AccountSection) {
   if (section === "api-keys") return "apiKeys";
@@ -68,6 +70,9 @@ export function AccountScene({ section }: { section: AccountSection }) {
   const renderSection = () => {
     if (section === "api-keys") {
       return <ApiKeyListScene embedded />;
+    }
+    if (section === "notifications") {
+      return <NotificationSettings />;
     }
     if (section === "permission-requests") {
       const WorkOrders = extensionAccountWorkOrders();

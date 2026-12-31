@@ -51,6 +51,7 @@ vi.mock("@/framework/context/use-app-services", () => ({
 }));
 
 import { NotificationBell } from "./NotificationBell";
+import { NotificationSettings } from "./NotificationSettings";
 
 const originalMatchMedia = window.matchMedia;
 beforeAll(() => {
@@ -168,6 +169,7 @@ const unknownKind = note({
 describe("NotificationBell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     api.unavailable = false;
     api.getNotificationSummary.mockResolvedValue({ unread_count: 2, unseen_count: 3 });
     api.listNotifications.mockResolvedValue(page([failedBuild, closedRequest, unknownKind]));
@@ -178,6 +180,77 @@ describe("NotificationBell", () => {
   it("counts the todos and the notifications not yet seen", async () => {
     renderBell(2);
     expect(await screen.findByRole("button", { name: "通知，5 条新消息" })).toBeTruthy();
+  });
+
+  it("counts what is unread, which stays after opening the panel until it is read", async () => {
+    // Nothing is unseen any more; two notifications besides a todo reminder are unread.
+    const opened = { unread_count: 3, unread_non_todo_count: 2, unseen_count: 0 };
+    api.getNotificationSummary.mockResolvedValue(opened);
+    renderBell(1);
+    const bell = await screen.findByRole("button", { name: "通知，3 条待办或未读" });
+    fireEvent.click(bell);
+    const action = await screen.findByRole("button", { name: "查看失败原因" });
+    await waitFor(() => expect(api.getNotificationSummary).toHaveBeenCalledTimes(2));
+    expect(bell).toHaveAccessibleName("通知，3 条待办或未读");
+    api.getNotificationSummary.mockResolvedValue({ ...opened, unread_non_todo_count: 1 });
+    fireEvent.click(action);
+    expect(await screen.findByRole("button", { name: "通知，2 条待办或未读" })).toBeTruthy();
+  });
+
+  it("shows a dot, or only what is unseen, as chosen in the panel, also on the next visit", async () => {
+    api.getNotificationSummary.mockResolvedValue({
+      unread_count: 3,
+      unread_non_todo_count: 2,
+      unseen_count: 0,
+    });
+    api.getNotificationChannels.mockResolvedValue([]);
+    const { container, unmount } = renderBell(1);
+    fireEvent.click(await screen.findByRole("button", { name: "通知，3 条待办或未读" }));
+    fireEvent.click(await screen.findByRole("button", { name: "通知设置" }));
+    expect(await screen.findByRole("radio", { name: "显示数字" })).toBeChecked();
+    expect(container.querySelector(".ant-badge-count")).toHaveTextContent("3");
+
+    fireEvent.click(screen.getByRole("radio", { name: "显示红点" }));
+    await waitFor(() => expect(container.querySelector(".ant-badge-dot")).toBeTruthy());
+    expect(container.querySelector(".ant-badge-count")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "仅首次显示" }));
+    expect(await screen.findByRole("button", { name: "通知，1 条新消息" })).toBeTruthy();
+    // The settings take the place of the list, which is a step back.
+    expect(screen.queryByText("Something new happened")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "返回通知" }));
+    expect(await screen.findByText("Something new happened")).toBeTruthy();
+    unmount();
+
+    renderBell(1);
+    expect(await screen.findByRole("button", { name: "通知，1 条新消息" })).toBeTruthy();
+  });
+
+  it("follows the choice made in the personal centre at once", async () => {
+    api.getNotificationSummary.mockResolvedValue({
+      unread_count: 2,
+      unread_non_todo_count: 2,
+      unseen_count: 0,
+    });
+    api.getNotificationChannels.mockResolvedValue([]);
+    const { container } = renderBell(0);
+    render(<NotificationSettings />);
+    await screen.findByRole("button", { name: "通知，2 条待办或未读" });
+    fireEvent.click(await screen.findByRole("radio", { name: "显示红点" }));
+    await waitFor(() => expect(container.querySelector(".ant-badge-dot")).toBeTruthy());
+  });
+
+  it("shows no dot when nothing is left", async () => {
+    window.localStorage.setItem("openbkn-notification-bell", "dot");
+    api.getNotificationSummary.mockResolvedValue({
+      unread_count: 0,
+      unread_non_todo_count: 0,
+      unseen_count: 0,
+    });
+    const { container } = renderBell(0);
+    await waitFor(() => expect(api.getNotificationSummary).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "通知" })).toBeTruthy();
+    expect(container.querySelector(".ant-badge-dot")).toBeNull();
   });
 
   it("is hidden when neither todos nor bkn-notify answer", async () => {

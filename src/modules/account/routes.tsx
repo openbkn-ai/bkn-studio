@@ -68,6 +68,18 @@ export const accountRoutes: RouteObject[] = [
     element: withRouteLoading(<AccountPage section="security" />),
   },
   {
+    path: "account/notifications",
+    handle: {
+      assistant: { pageId: "account.notifications" },
+      console: {
+        descriptionKey: "account.description",
+        menuKey: "account",
+        titleKey: "account.title",
+      },
+    },
+    element: withRouteLoading(<AccountPage section="notifications" />),
+  },
+  {
     path: "account/api-keys",
     handle: {
       assistant: { pageId: "account.api-keys" },

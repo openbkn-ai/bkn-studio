@@ -39,6 +39,7 @@ const DESTINATIONS: Record<string, string[]> = {
   "account.profile": [],
   "account.api-keys": [],
   "account.security": [],
+  "account.notifications": [],
   subscription: [],
   "system.users": [],
   "system.roles": [],

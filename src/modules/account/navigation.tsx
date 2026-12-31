@@ -5,7 +5,13 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { AuditOutlined, KeyOutlined, LockOutlined, UserOutlined } from "@ant-design/icons";
+import {
+  AuditOutlined,
+  BellOutlined,
+  KeyOutlined,
+  LockOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
 
 import type { ConsoleNavItem } from "@/app/shell/navigation/types";
 
@@ -21,6 +27,12 @@ export const accountSideNavigation: ConsoleNavItem[] = [
     labelKey: "account.sections.security.title",
     icon: <LockOutlined />,
     path: "/account/security",
+  },
+  {
+    key: "account-notifications",
+    labelKey: "account.sections.notifications.title",
+    icon: <BellOutlined />,
+    path: "/account/notifications",
   },
   {
     key: "account-api-keys",

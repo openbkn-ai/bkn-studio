@@ -228,6 +228,9 @@ export const mockNotificationApi = {
     return Promise.resolve({
       unseen_count: cap(live.filter((item) => !item.seen_at && !item.todo_reminder).length),
       unread_count: cap(live.filter((item) => !item.read_at).length),
+      unread_non_todo_count: cap(
+        live.filter((item) => !item.read_at && !item.todo_reminder).length,
+      ),
     });
   },
   list(

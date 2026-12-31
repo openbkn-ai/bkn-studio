@@ -6,6 +6,7 @@
  */
 
 import {
+  ArrowLeftOutlined,
   DownOutlined,
   MoreOutlined,
   RightOutlined,
@@ -46,6 +47,7 @@ import type {
 } from "@/modules/notification/types/notification";
 
 import styles from "./NotificationPanel.module.css";
+import { NotificationSettings } from "./NotificationSettings";
 
 export type NotificationPanelProps = {
   /** Pending todos; null leaves out the todo entry (community builds, or the count failed). */
@@ -62,7 +64,6 @@ export type NotificationPanelProps = {
   onChanged: () => void;
   /** The panel navigates away; the bell closes it. */
   onNavigate: () => void;
-  onOpenSettings: () => void;
   /** See NotificationBell. */
   onOpenLink?: (link: string) => boolean;
 };
@@ -88,12 +89,12 @@ export function NotificationPanel({
   pollTick,
   onChanged,
   onNavigate,
-  onOpenSettings,
   onOpenLink,
 }: NotificationPanelProps) {
   const { i18n, t } = useTranslation();
   const { message } = useAppServices();
   const navigate = useNavigate();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [entries, setEntries] = useState<AppNotification[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -502,6 +503,25 @@ export function NotificationPanel({
   /** The batch buttons act up to the newest listed id: only on a whole view, loaded. */
   const batchActions = notificationsAvailable && !loading && !searching && !listedFromSearch;
 
+  if (settingsOpen) {
+    return (
+      <div className={styles.panel}>
+        <div className={styles.header}>
+          <Button
+            aria-label={t("notificationCenter.settings.back")}
+            icon={<ArrowLeftOutlined />}
+            onClick={() => setSettingsOpen(false)}
+            size="small"
+            title={t("notificationCenter.settings.back")}
+            type="text"
+          />
+          <strong>{t("notificationCenter.settings.title")}</strong>
+        </div>
+        <NotificationSettings />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.panel}>
       <div className={styles.header}>
@@ -529,7 +549,7 @@ export function NotificationPanel({
           <Button
             aria-label={t("notificationCenter.settings.title")}
             icon={<SettingOutlined />}
-            onClick={onOpenSettings}
+            onClick={() => setSettingsOpen(true)}
             size="small"
             title={t("notificationCenter.settings.title")}
             type="text"

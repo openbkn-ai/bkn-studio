@@ -28,6 +28,7 @@ vi.mock("@/modules/account/services/profile.service", () => ({
   getMyProfile: () => new Promise(() => undefined),
 }));
 vi.mock("@/modules/api-keys/scenes/ApiKeyListScene", () => ({ ApiKeyListScene: () => null }));
+vi.mock("@/modules/notification", () => ({ NotificationSettings: () => <p>settings</p> }));
 vi.mock("@/framework/runtime/config", () => ({
   getRuntimeConfig: () => ({ currentUser: { isSuperAdmin: false } }),
 }));
@@ -77,5 +78,19 @@ describe("AccountScene permission request links", () => {
   it("ignores a request id for another order type", () => {
     renderAt("?tab=todo&order_type=action&request_id=r-1");
     expect(screen.getByTestId("panel").textContent).toBe("none");
+  });
+});
+
+describe("AccountScene notifications", () => {
+  it("shows the notification settings without waiting for the profile", () => {
+    render(
+      <MemoryRouter>
+        <AccountScene section="notifications" />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "account.sections.notifications.title" }),
+    ).toBeTruthy();
+    expect(screen.getByText("settings")).toBeTruthy();
   });
 });

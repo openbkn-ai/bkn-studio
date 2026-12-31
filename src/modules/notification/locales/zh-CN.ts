@@ -144,6 +144,14 @@ export const notificationZhCN = {
   notificationCenter: {
     settings: {
       title: "通知设置",
+      back: "返回通知",
+      bell: "铃铛提示",
+      bellModes: { number: "显示数字", dot: "显示红点", once: "仅首次显示" },
+      bellHints: {
+        number: "显示待办和未读通知的数量，标为已读后才减少。",
+        dot: "有待办或未读通知时显示红点，不显示数量。",
+        once: "显示待办和新通知的数量，打开通知面板后只计待办。",
+      },
       external: "站外提醒",
       sent: "只发送标题和链接，不发送通知内容。",
       channels: { email: "邮件", feishu: "飞书" },
@@ -160,6 +168,8 @@ export const notificationZhCN = {
     bell: "通知",
     bellWithCount_one: "通知，{{count}} 条新消息",
     bellWithCount_other: "通知，{{count}} 条新消息",
+    bellWithUnread_one: "通知，{{count}} 条待办或未读",
+    bellWithUnread_other: "通知，{{count}} 条待办或未读",
     todo_one: "待处理 {{count}} 项",
     todo_other: "待处理 {{count}} 项",
     filters: {

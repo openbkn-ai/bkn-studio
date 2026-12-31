@@ -14,6 +14,7 @@ describe("accountSideNavigation", () => {
     expect(accountSideNavigation.map((item) => item.path)).toEqual([
       "/account/profile",
       "/account/security",
+      "/account/notifications",
       "/account/api-keys",
       "/account/permission-requests",
     ]);
