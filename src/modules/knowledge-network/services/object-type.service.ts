@@ -19,6 +19,7 @@ import type {
   KnowledgeNetworkImportMode,
   KnowledgeNetworkObjectTypeMutationPayload,
   KnowledgeNetworkObjectTypeRecord,
+  ObjectTypeDataSource,
   ObjectTypeResourcePreview,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import type {
@@ -476,6 +477,14 @@ export async function getObjectTypeInstanceData(
   return response.data.datas?.[0] ?? null;
 }
 
+/** The resource a mock object type is bound to once it is saved. */
+function mockBoundResource({
+  dataSource,
+  newDataset,
+}: KnowledgeNetworkObjectTypeMutationPayload): ObjectTypeDataSource | undefined {
+  return newDataset ? { id: randomUUID(), name: newDataset.name, type: "resource" } : dataSource;
+}
+
 export async function createKnowledgeNetworkObjectType(
   networkId: string,
   input: KnowledgeNetworkObjectTypeMutationPayload,
@@ -498,6 +507,7 @@ export async function createKnowledgeNetworkObjectType(
       conceptGroupNames: relatedGroups.map((group) => group.name),
       ...withMockDefinitionDeclarations(undefined, input.definitionDeclarationEdit),
       hasIndex: false,
+      ...(input.newDataset ? { writable: true } : {}),
       updateTime: formatTimestamp(Date.now()),
       updaterName: "Local Admin",
     };
@@ -508,7 +518,7 @@ export async function createKnowledgeNetworkObjectType(
       objectTypeId,
       dataProperties,
       logicProperties,
-      input.dataSource,
+      mockBoundResource(input),
     );
     mockRecentObjects[networkId] = [
       {
@@ -573,6 +583,7 @@ export async function updateKnowledgeNetworkObjectType(
             conceptGroupIds: input.conceptGroupIds,
             conceptGroupNames: relatedGroups.map((group) => group.name),
             ...withMockDefinitionDeclarations(item.declarations, input.definitionDeclarationEdit),
+            ...(input.newDataset ? { writable: true } : {}),
             updateTime: formatTimestamp(Date.now()),
             updaterName: "Local Admin",
           }
@@ -583,7 +594,7 @@ export async function updateKnowledgeNetworkObjectType(
       objectTypeId,
       dataProperties,
       logicProperties,
-      input.dataSource,
+      mockBoundResource(input),
     );
     mockRecentObjects[networkId] = (mockRecentObjects[networkId] ?? []).map((item) =>
       item.id === objectTypeId

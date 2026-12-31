@@ -9,6 +9,7 @@ import { networkPart } from "./network";
 import { versionsPart } from "./versions";
 import { conceptgroupPart } from "./concept-group";
 import { objecttypePart } from "./object-type";
+import { objectTypeDatasetPart } from "./object-type-dataset";
 import { relationtypePart } from "./relation-type";
 import { integrationPart } from "./integration";
 import { packageImportPart } from "./package-import";
@@ -33,6 +34,7 @@ export const knowledgeNetworkZhCN = {
     ...versionsPart,
     ...conceptgroupPart,
     ...objecttypePart,
+    ...objectTypeDatasetPart,
     ...relationtypePart,
     ...integrationPart,
     ...packageImportPart,

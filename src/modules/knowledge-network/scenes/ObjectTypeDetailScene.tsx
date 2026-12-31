@@ -57,6 +57,7 @@ import {
   ObjectTypePropertyTableColumnSettings,
   ObjectTypePropertyDescriptionCell,
 } from "@/modules/knowledge-network/components/object-type/ObjectTypePropertyTable";
+import { ObjectTypeWritableTag } from "@/modules/knowledge-network/components/object-type/ObjectTypeWritableTag";
 import { useObjectTypePropertyTableState } from "@/modules/knowledge-network/components/object-type/useObjectTypePropertyTableState";
 import { ObjectTypeDetailLogicPropertyTrialPanel } from "@/modules/knowledge-network/components/object-type/detail/ObjectTypeDetailLogicPropertyTrialPanel";
 import {
@@ -1312,7 +1313,8 @@ export function ObjectTypeDetailScene({ embedded }: { embedded?: EmbeddedDefinit
         <section className={styles.summaryDataSource}>
           <div className={styles.overviewCardHeader}>
             <h3 className={styles.overviewSectionTitle}>
-              {t("knowledgeNetwork.objectTypeDataSource")}
+              {t("knowledgeNetwork.objectTypeDataSource")}{" "}
+              <ObjectTypeWritableTag objectType={detail} />
             </h3>
             {boundDataView ? (
               <button

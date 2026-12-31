@@ -90,6 +90,13 @@ export type BackendDataSource = {
   type: "resource";
 };
 
+/** A save's data source that asks for a new Dataset in a catalog. */
+export type BackendNewDataset = {
+  catalog_id: string;
+  name: string;
+  type: "resource";
+};
+
 export type BackendLogicParameter = {
   description?: string;
   id?: string;
@@ -130,7 +137,7 @@ export type BackendObjectTypeMutation =
       name?: string;
     }>;
     data_properties?: BackendDataProperty[];
-    data_source?: BackendDataSource;
+    data_source?: BackendDataSource | BackendNewDataset;
     display_key?: string;
     icon?: string;
     id?: string;
@@ -162,9 +169,11 @@ export type BackendObjectType = import("./declarations").BackendDefinitionDeclar
   name: string;
   operations?: string[];
   primary_keys?: string[];
+  read_only_reason?: import("@/modules/knowledge-network/types/object-type").ObjectTypeReadOnlyReason;
   tags?: string[];
   update_time?: number;
   updater?: BackendAccountInfo;
+  writable?: boolean;
 };
 
 export type BackendSmallModel = {

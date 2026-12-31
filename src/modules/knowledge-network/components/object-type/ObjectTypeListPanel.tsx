@@ -34,6 +34,7 @@ import {
   ObjectTypeResourceGraph,
   type ObjectTypeGraphSelectedResource,
 } from "@/modules/knowledge-network/components/object-type/ObjectTypeResourceGraph";
+import { ObjectTypeWritableTag } from "@/modules/knowledge-network/components/object-type/ObjectTypeWritableTag";
 import { formatKnowledgeNetworkObjectTypeIndexStateLabel } from "@/modules/knowledge-network/utils/resource-index-state";
 import { useKnowledgeNetworkCanOperate } from "@/modules/knowledge-network/hooks/useKnowledgeNetworkCanModify";
 import {
@@ -701,6 +702,12 @@ export function ObjectTypeListPanel({
       },
     },
     {
+      key: "writable",
+      title: t("knowledgeNetwork.objectTypeDataset.writeColumn"),
+      width: 90,
+      render: (_value, record) => <ObjectTypeWritableTag objectType={record} />,
+    },
+    {
       key: "resourceIndexState",
       title: t("knowledgeNetwork.objectTypeResourceIndexState"),
       width: 180,
@@ -985,7 +992,7 @@ export function ObjectTypeListPanel({
                     }
                   : undefined
               }
-              scroll={{ x: 1180 }}
+              scroll={{ x: 1270 }}
               size="middle"
             />
           </div>
