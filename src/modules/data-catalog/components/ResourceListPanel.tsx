@@ -40,6 +40,7 @@ import {
   useResourceDeletion,
 } from "@/modules/data-catalog/hooks/use-resource-deletion";
 import { dataCatalogCreationAvailable } from "@/modules/data-catalog/lib/creation-availability";
+import { hasResourceIndexTab } from "@/modules/data-catalog/lib/resource-index-access";
 import { canManageDerivedViews } from "@/modules/data-catalog/lib/view-access";
 import { ObjectAuthorizeDrawer } from "@/modules/system-admin/components/ObjectAuthorizeDrawer";
 import { ResourcePermissionRequestAction } from "@/modules/knowledge-network/components/shared/ResourcePermissionRequestAction";
@@ -440,9 +441,7 @@ export function ResourceListPanel({
       onHeaderCell: () => ({ className: styles.wrappingHeader }),
       width: 160,
       render: (value: CatalogResource["localIndexStatus"], record) =>
-        record.category === "logical_view" ? (
-          "—"
-        ) : (
+        hasResourceIndexTab(record) ? (
           <Tag
             className={
               value === "available"
@@ -454,6 +453,8 @@ export function ResourceListPanel({
           >
             {t(`dataCatalog.resource.localIndexStatuses.${value}`)}
           </Tag>
+        ) : (
+          "—"
         ),
     },
     {
@@ -517,7 +518,7 @@ export function ResourceListPanel({
             ),
           });
         }
-        if (record.category !== "logical_view" && record.category !== "api") {
+        if (hasResourceIndexTab(record)) {
           moreItems.push({
             key: "index",
             label: indexLabel,
@@ -576,7 +577,7 @@ export function ResourceListPanel({
                     return;
                   }
                   if (key === "index") {
-                    onOpenResource(record.id, "index");
+                    openResource(record, "index");
                     return;
                   }
                   if (key === "authorize") {
@@ -622,9 +623,9 @@ export function ResourceListPanel({
     setDiscoverStatusFilter("");
   };
 
-  const openResource = (record: CatalogResource, tab: "detail" | "preview") => {
+  const openResource = (record: CatalogResource, tab: "detail" | "preview" | "index") => {
     if (record.category === "api") {
-      const search = tab === "preview" ? "?tab=preview" : "";
+      const search = tab === "detail" ? "" : `?tab=${tab}`;
       void navigate(`/data-catalog/api-resource/${encodeURIComponent(record.id)}${search}`);
     } else onOpenResource(record.id, tab);
   };
