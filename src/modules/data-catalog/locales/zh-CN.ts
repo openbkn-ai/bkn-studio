@@ -280,6 +280,7 @@ export const dataCatalogZhCN = {
       outputLanguage: "输出语言",
       summary: "语义理解结果",
       loading: "加载中…",
+      refreshing: "更新中…",
       noResult: "暂无结果",
       applied: "已应用",
       generatedNotApplied: "已生成，未应用",

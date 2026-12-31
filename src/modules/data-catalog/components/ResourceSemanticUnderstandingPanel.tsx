@@ -50,8 +50,7 @@ import {
 } from "./semantic-understanding-task-validation";
 
 type SummaryState =
-  | { status: "loading" }
-  | { status: "success"; task: SemanticUnderstandingTaskSummary | null }
+  | { status: "loading" | "success"; task: SemanticUnderstandingTaskSummary | null }
   | { status: "error"; message: string };
 
 function formatTime(value: number) {
@@ -75,7 +74,7 @@ export function ResourceSemanticUnderstandingPanel({
   const [form] = Form.useForm<CreateSemanticUnderstandingTaskPayload>();
   const includeSampleRows = Form.useWatch("includeSampleRows", form) ?? false;
   const [tasks, setTasks] = useState<SemanticUnderstandingTaskSummary[]>([]);
-  const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading" });
+  const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading", task: null });
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +142,10 @@ export function ResourceSemanticUnderstandingPanel({
     if (!canManageTasks || summaryRequestRef.current.resourceId !== resource.id) return;
     const request = { resourceId: resource.id };
     summaryRequestRef.current = request;
-    setSummaryState({ status: "loading" });
+    setSummaryState((current) => ({
+      status: "loading",
+      task: current.status === "error" ? null : current.task,
+    }));
     const baseFilters = {
       direction: "desc" as const,
       resourceId: resource.id,
@@ -179,7 +181,7 @@ export function ResourceSemanticUnderstandingPanel({
     pageRequestIdRef.current += 1;
     summaryRequestRef.current = { resourceId: resource.id };
     setTasks([]);
-    setSummaryState({ status: "loading" });
+    setSummaryState({ status: "loading", task: null });
     setTotal(0);
     setSelectedKeys([]);
     setApplyModeFilter(undefined);
@@ -205,9 +207,11 @@ export function ResourceSemanticUnderstandingPanel({
     if (page > lastPage) setPage(lastPage);
   }, [page, pageSize, total]);
 
-  const summary = summaryState.status === "success" ? summaryState.task : null;
+  const summary = summaryState.status === "error" ? null : summaryState.task;
+  const summaryRefreshing =
+    !resourceChanged && summaryState.status === "loading" && summary !== null;
   let summaryPresentation: { className: string; label: string };
-  if (resourceChanged || summaryState.status === "loading") {
+  if (resourceChanged || (summaryState.status === "loading" && !summary)) {
     summaryPresentation = {
       className: styles.summaryValueMuted,
       label: t("dataCatalog.semanticWorkspace.loading"),
@@ -497,12 +501,16 @@ export function ResourceSemanticUnderstandingPanel({
       <section className={styles.summaryCard}>
         <div className={styles.summaryContent}>
           <span className={styles.summaryLabel}>{t("dataCatalog.semanticWorkspace.summary")}</span>
-          <strong
-            aria-live="polite"
-            className={`${styles.summaryValue} ${summaryPresentation.className}`}
-          >
-            {summaryPresentation.label}
-          </strong>
+          <div aria-atomic="true" aria-live="polite" className={styles.summaryResult}>
+            <strong className={`${styles.summaryValue} ${summaryPresentation.className}`}>
+              {summaryPresentation.label}
+            </strong>
+            {summaryRefreshing && (
+              <span className={styles.summaryRefreshing}>
+                {t("dataCatalog.semanticWorkspace.refreshing")}
+              </span>
+            )}
+          </div>
         </div>
         <AppButton
           icon={<PlusOutlined />}

@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteSemanticUnderstandingTask } from "@/modules/data-catalog/services/semantic-understanding-task.service";
 import type {
   SemanticUnderstandingTask,
+  SemanticUnderstandingTaskSummary,
   listSemanticUnderstandingTasks,
 } from "@/modules/data-catalog/services/semantic-understanding-task.service";
 
@@ -105,6 +106,21 @@ const manageableCatalog = {
   builtin: false,
   operations: ["task_manage", "view_detail"],
 } as CatalogRecord;
+
+const appliedTask: SemanticUnderstandingTaskSummary = {
+  agentId: "resource-semantic-understanding",
+  applied: true,
+  applyMode: "fill_empty",
+  catalogId: resource.catalogId,
+  confidence: 0.8,
+  confidenceThreshold: 0.75,
+  createTime: 1,
+  creator: { id: "user-1", name: "User", type: "user" },
+  id: "applied-task",
+  resourceId: resource.id,
+  scope: "resource",
+  status: "completed",
+};
 
 function deferTaskList() {
   type TaskList = Awaited<ReturnType<typeof listSemanticUnderstandingTasks>>;
@@ -716,30 +732,88 @@ describe("ResourceSemanticUnderstandingPanel", () => {
     expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
 
     await act(async () => {
-      applied.resolve({
-        items: [
-          {
-            agentId: "resource-semantic-understanding",
-            applied: true,
-            applyMode: "fill_empty",
-            catalogId: resource.catalogId,
-            confidence: 0.8,
-            confidenceThreshold: 0.75,
-            createTime: 1,
-            creator: { id: "user-1", name: "User", type: "user" },
-            id: "applied-task",
-            resourceId: resource.id,
-            scope: "resource",
-            status: "completed",
-          },
-        ],
-        total: 1,
-      });
+      applied.resolve({ items: [appliedTask], total: 1 });
       await applied.promise;
     });
     expect(screen.getByText("dataCatalog.semanticWorkspace.applied")).toBeVisible();
     expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
   });
+
+  it.each([
+    { trigger: "refresh", keepsSummary: true },
+    { trigger: "tab re-entry", keepsSummary: true },
+    { trigger: "resource change", keepsSummary: false },
+  ])(
+    "shows the correct summary while reloading after $trigger",
+    async ({ trigger, keepsSummary }) => {
+      const latest = deferTaskList();
+      const loadApplied = vi
+        .fn<() => typeof latest.promise>()
+        .mockResolvedValueOnce({ items: [appliedTask], total: 1 })
+        .mockReturnValueOnce(latest.promise);
+      listSemanticUnderstandingTasksMock.mockImplementation((filters: { applied?: boolean }) => {
+        if (filters.applied) return loadApplied();
+        return Promise.resolve({ items: [], total: 0 });
+      });
+      const { rerender } = render(
+        <ResourceSemanticUnderstandingPanel
+          active
+          catalog={manageableCatalog}
+          resource={resource}
+        />,
+      );
+      expect(await screen.findByText("dataCatalog.semanticWorkspace.applied")).toBeVisible();
+
+      if (trigger === "refresh") {
+        fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+      } else if (trigger === "tab re-entry") {
+        rerender(
+          <ResourceSemanticUnderstandingPanel
+            active={false}
+            catalog={manageableCatalog}
+            resource={resource}
+          />,
+        );
+        rerender(
+          <ResourceSemanticUnderstandingPanel
+            active
+            catalog={manageableCatalog}
+            resource={resource}
+          />,
+        );
+      } else {
+        rerender(
+          <ResourceSemanticUnderstandingPanel
+            active
+            catalog={manageableCatalog}
+            resource={{ ...resource, id: "resource-2" }}
+          />,
+        );
+      }
+      expect(loadApplied).toHaveBeenCalledTimes(2);
+      if (keepsSummary) {
+        expect(screen.getByText("dataCatalog.semanticWorkspace.applied")).toBeVisible();
+        expect(screen.getByText("dataCatalog.semanticWorkspace.refreshing")).toBeVisible();
+        expect(screen.queryByText("dataCatalog.semanticWorkspace.loading")).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+        expect(screen.queryByText("dataCatalog.semanticWorkspace.applied")).not.toBeInTheDocument();
+        expect(
+          screen.queryByText("dataCatalog.semanticWorkspace.refreshing"),
+        ).not.toBeInTheDocument();
+      }
+
+      await act(async () => {
+        latest.resolve({ items: [], total: 0 });
+        await latest.promise;
+      });
+      expect(screen.getByText("dataCatalog.semanticWorkspace.noResult")).toBeVisible();
+      expect(screen.queryByText("dataCatalog.semanticWorkspace.applied")).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("dataCatalog.semanticWorkspace.refreshing"),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("shows no result only after the fallback summary query returns no tasks", async () => {
     const applied = deferTaskList();
