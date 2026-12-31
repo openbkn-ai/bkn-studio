@@ -94,6 +94,7 @@ export function executionFactoryLicenseRoutes(): RouteObject[] {
         {
           path: "execution-factory/*",
           handle: {
+            assistant: { pageId: "execution-factory" },
             console: {
               menuKey: "execution-unit-management",
               titleKey: "shell.items.executionUnitManagement",
@@ -111,7 +112,10 @@ export function workshopLicenseRoutes(): RouteObject[] {
     : [
         {
           path: "workshop/*",
-          handle: { console: { menuKey: "workshop-apps", titleKey: "shell.items.workshop" } },
+          handle: {
+            assistant: { pageId: "workshop" },
+            console: { menuKey: "workshop-apps", titleKey: "shell.items.workshop" },
+          },
           element: upgradePage(CAPABILITIES.WORKSHOP, undefined, "enterprise"),
         },
       ];
@@ -121,10 +125,15 @@ export function workshopLicenseRoutes(): RouteObject[] {
 export function dynamicModelLicenseRoutes(): RouteObject[] {
   return PAID_WORKSPACE_PAGES.filter((page) => !isExtensionInstalled(page.capability)).flatMap(
     (page) =>
-      page.paths.map((path) =>
+      page.paths.map((path, index) =>
         createKnowledgeNetworkRoute(
           `${WORKSPACE}/${path}`,
-          { descriptionKey: page.descriptionKey, titleKey: page.titleKey },
+          {
+            // The page's own path names it; the ones below it do not repeat the name.
+            assistant: index ? undefined : { pageId: `kn.${path}`, params: ["kn_id"] },
+            descriptionKey: page.descriptionKey,
+            titleKey: page.titleKey,
+          },
           upgradePage(page.capability, page.upgradeCopy),
         ),
       ),

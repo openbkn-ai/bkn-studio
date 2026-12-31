@@ -722,7 +722,7 @@ export function EvalTemplatePanel({ networkId, config, canManage, onChanged, onA
                 ? caseUiText("adjustBuiltInRule")
                 : caseUiText("editCustomRule")
         }
-        width="min(760px, 100vw)"
+        width="min(760px, calc(100vw - var(--assistant-dock)))"
         open={!!editing}
         onClose={() => {
           if (!busy) setEditing(null);

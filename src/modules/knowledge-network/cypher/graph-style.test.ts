@@ -81,6 +81,16 @@ describe("graph style", () => {
     expect(typeColors(reversed)).toEqual(typeColors(forward));
   });
 
+  it("draws a type in the network's color for it, unless another was chosen here", () => {
+    const ofNetwork = new Map([
+      ["hub", "#d4380d"],
+      ["leaf", "#08979c"],
+    ]);
+    const style = setNodeStyle(EMPTY_GRAPH_STYLE, "leaf", { color: "#ee6666" });
+    const nodes = buildGraphOption(graph(2), style, {}, ofNetwork).data.nodes ?? [];
+    expect(nodes.map((node) => node.style?.fill)).toEqual(["#d4380d", "#ee6666"]);
+  });
+
   it("shrinks nodes and drops arrows for large graphs, and follows the label setting", () => {
     expect(densityFor(500).size).toBeLessThan(densityFor(20).size);
     const edgesOf = (settings: FrameGraphSettings = {}) =>

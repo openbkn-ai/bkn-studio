@@ -67,6 +67,8 @@ vi.mock("@/modules/system-admin/services/authz-objects.service", () => ({
 
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
 
+import { getAssistantPage } from "@/shared/assistant";
+
 import { ObjectAuthorizationCreateScene } from "./ObjectAuthorizationCreateScene";
 
 describe("ObjectAuthorizationCreateScene object picker", () => {
@@ -158,6 +160,17 @@ describe("ObjectAuthorizationCreateScene object picker", () => {
     ).toBe(true);
     expect(screen.getByText("systemAdmin.objectGrants.summaryNextPickObject")).not.toBeNull();
     expect(upsertObjectGrantMock).not.toHaveBeenCalled();
+  });
+
+  it("has no unsaved edits just because the edition became known after a deep link opened", async () => {
+    capabilities.knowledge_base = "not-installed";
+    searchParams.set("object", "knowledge_base::kb1");
+    const { rerender } = render(<ObjectAuthorizationCreateScene />);
+    await act(async () => {});
+    delete capabilities.knowledge_base;
+    rerender(<ObjectAuthorizationCreateScene />);
+    await act(async () => {});
+    expect(getAssistantPage().dirty).toBeFalsy();
   });
 
   it("omits model resources while keeping execution-factory resources", async () => {

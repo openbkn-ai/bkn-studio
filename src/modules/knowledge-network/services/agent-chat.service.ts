@@ -34,8 +34,8 @@ export const MODEL_API_PATH = "/api/mf-model-api/v1";
 export type AgentConfig = {
   /** Tool-step cap; normal runs stop when the model returns the final answer. */
   maxSteps: number;
-  /** Between-step eviction: keep this many recent full tool results; 0 disables eviction. */
-  keepToolResults: number;
+  /** Between-step eviction: the newest tool results are kept up to this many characters; 0 keeps all. */
+  toolResultsCap: number;
   /** Result character cap for data tools such as query_* and run_cypher; 0 disables truncation. */
   dataToolCap: number;
   /** Result character cap for schema/discovery tools; 0 disables truncation. */
@@ -50,7 +50,7 @@ export type AgentConfig = {
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   maxSteps: 40,
-  keepToolResults: 3,
+  toolResultsCap: 72000,
   dataToolCap: 8000,
   schemaToolCap: 24000,
   maxHistoryMessages: 16,
@@ -59,18 +59,19 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
 };
 
 /**
- * Evicts old tool-result payloads between steps while preserving toolCallId/toolName pairs.
+ * Evicts old tool-result payloads between steps while preserving toolCallId/toolName pairs. It goes
+ * by size, not by count: a model that loses what it just read asks for it again, and never ends.
  */
-function evictOldToolResults(messages: ModelMessage[], keep: number): ModelMessage[] {
-  if (keep <= 0) return messages;
-  const toolPositions = messages.reduce<number[]>((acc, m, i) => {
-    if (m.role === "tool") acc.push(i);
-    return acc;
-  }, []);
-  if (toolPositions.length <= keep) return messages;
-  const evict = new Set(toolPositions.slice(0, toolPositions.length - keep));
-  return messages.map((m, i) => {
-    if (!evict.has(i) || m.role !== "tool" || !Array.isArray(m.content)) return m;
+function evictOldToolResults(messages: ModelMessage[], cap: number): ModelMessage[] {
+  if (cap <= 0) return messages;
+  const kept = [...messages];
+  let size = 0;
+  for (let i = kept.length - 1; i >= 0; i -= 1) {
+    const m = kept[i];
+    if (m.role !== "tool" || !Array.isArray(m.content)) continue;
+    const newest = size === 0;
+    size += JSON.stringify(m.content).length;
+    if (newest || size <= cap) continue;
     const content = m.content.map((part) =>
       part.type === "tool-result"
         ? {
@@ -81,8 +82,9 @@ function evictOldToolResults(messages: ModelMessage[], keep: number): ModelMessa
           }
         : part,
     );
-    return { ...m, content };
-  });
+    kept[i] = { ...m, content };
+  }
+  return kept;
 }
 
 export type AgentChatRole = "user" | "assistant";
@@ -427,6 +429,10 @@ export function createLeakFilter(
       buf += delta;
       process();
     },
+    /** What was said before a step was only on the way to the answer; it stays in the reasoning. */
+    nextStep() {
+      provisional = "";
+    },
     flush() {
       if (mode === "fn" && (fnRaw || buf)) reportLeakedCall(fnRaw + buf);
       else if (mode === "think") emitReasoning(buf);
@@ -454,10 +460,13 @@ export async function runAgentChat(params: {
   tools: ToolSet;
   config: AgentConfig;
   tokenProvider: AgentTokenProvider;
+  /** Whether the model thinks before every step or never; as it does by default when left out. */
+  thinking?: "enabled" | "disabled";
   signal?: AbortSignal;
   onChunk: (chunk: AgentChunk) => void;
 }): Promise<void> {
   const { env, modelName, system, history, tools, config, tokenProvider, signal, onChunk } = params;
+  const headers = params.thinking ? { "x-bkn-model-thinking-mode": params.thinking } : undefined;
   const messages: ModelMessage[] = history.map((turn) => ({
     role: turn.role,
     content: turn.content,
@@ -475,9 +484,10 @@ export async function runAgentChat(params: {
       ...(config.maxOutputTokens > 0 ? { maxOutputTokens: config.maxOutputTokens } : {}),
       // Evict older tool results before each step to avoid context growth.
       prepareStep: ({ messages: stepMessages }) => ({
-        messages: evictOldToolResults(stepMessages, config.keepToolResults),
+        messages: evictOldToolResults(stepMessages, config.toolResultsCap),
       }),
       abortSignal: signal,
+      headers,
     });
 
     let gotText = false;
@@ -502,6 +512,7 @@ export async function runAgentChat(params: {
           if (part.text) onChunk({ type: "reasoning", delta: part.text });
           break;
         case "tool-call":
+          leakFilter.nextStep();
           onChunk({
             type: "tool-call",
             id: part.toolCallId,
@@ -561,10 +572,17 @@ export async function runAgentChat(params: {
             ? `Wrap the final answer entirely between ${ANSWER_OPEN} and ${"</answer>"}.`
             : "") +
           "）",
-        messages: [...messages, ...(resp.messages as ModelMessage[])],
+        messages: evictOldToolResults(
+          [...messages, ...(resp.messages as ModelMessage[])],
+          config.toolResultsCap,
+        ),
+        // With the definitions at hand the model does not write a call as text instead.
+        tools,
+        toolChoice: "none",
         ...(config.maxOutputTokens > 0 ? { maxOutputTokens: config.maxOutputTokens } : {}),
         maxRetries: 0,
         abortSignal: signal,
+        headers,
       });
       const finalFilter = createLeakFilter(onChunk, { expectAnswerTag });
       for await (const part of finalResult.fullStream) {

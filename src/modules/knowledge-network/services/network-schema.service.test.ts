@@ -48,7 +48,7 @@ describe("loadNetworkSchema", () => {
     ]);
 
     await expect(loadNetworkSchema("kn-1")).resolves.toEqual({
-      objectTypes: [{ id: "goals", name: "进球" }],
+      objectTypes: [{ id: "goals", name: "进球", color: "#fff" }],
       relationTypes: [{ id: "rel", name: "所属", sourceId: "goals", targetId: "teams" }],
     });
     expect(mocks.listObjectTypes).toHaveBeenCalledWith("kn-1", { skipErrorToast: true });

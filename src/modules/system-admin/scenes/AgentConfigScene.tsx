@@ -73,6 +73,7 @@ import {
   unsetLimitMeansNoCap,
 } from "@/modules/knowledge-network/services/bkn-agent-settings.service";
 import { listLlmModels } from "@/modules/model-resources/services/llm.service";
+import { AssistantQuotaCard } from "@/modules/system-admin/components/AssistantQuotaCard";
 import { useAgentAdminParams } from "@/modules/system-admin/scenes/agent-config-admin";
 
 import styles from "./AgentConfigScene.module.css";
@@ -327,11 +328,15 @@ export function AgentConfigScene({ agentId }: { agentId: string }) {
     [message, t],
   );
 
-  // Context budgets only apply to public execution. Compare editable fields using
-  // the same defaults as the save summary.
-  const limitKeys = shared?.layered
-    ? AGENT_LIMIT_KEYS
-    : AGENT_LIMIT_KEYS.filter((key) => !CONTEXT_LIMIT_KEYS.includes(key));
+  // Context budgets only apply to public execution and to the global assistant, which
+  // drops results by their total length, not by their number. Compare editable fields
+  // using the same defaults as the save summary.
+  const limitKeys = AGENT_LIMIT_KEYS.filter(
+    (key) =>
+      shared?.layered ||
+      !CONTEXT_LIMIT_KEYS.includes(key) ||
+      (agentId === "global_assistant" && key !== "keep_tool_results"),
+  );
   const dirty = Boolean(
     shared?.can_edit &&
     (Boolean(draftSourceLanguage && draftSourceLanguage !== prompt?.source_language) ||
@@ -609,7 +614,9 @@ export function AgentConfigScene({ agentId }: { agentId: string }) {
         <Typography.Paragraph>{agentDescription(shared, t)}</Typography.Paragraph>
       ) : null}
       <Typography.Paragraph type="secondary">
-        {t(shared.layered ? `${P}.intro` : `${P}.introPlain`)}
+        {agentId === "global_assistant"
+          ? t(`${P}.introAssistant`)
+          : t(shared.layered ? `${P}.intro` : `${P}.introPlain`)}
       </Typography.Paragraph>
       {editable ? null : (
         <Alert
@@ -644,6 +651,7 @@ export function AgentConfigScene({ agentId }: { agentId: string }) {
           style={{ marginBottom: 16 }}
         />
       )}
+      {editable && agentId === "global_assistant" ? <AssistantQuotaCard /> : null}
       {/* Read-only, so outside the danger zone. */}
       {shared.tools ? <AgentTools sources={shared.tools} /> : null}
       <section className={styles.dangerZone} aria-label={t(`${P}.dangerZone`)}>

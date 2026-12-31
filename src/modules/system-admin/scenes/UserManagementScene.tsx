@@ -68,6 +68,8 @@ import {
 } from "@/modules/system-admin/utils/user-management-url";
 import { authzPoints } from "@/modules/system-admin/permissions";
 
+import { useAssistantPage } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 import styles from "./admin.module.css";
 import layoutStyles from "./UserManagementScene.module.css";
 
@@ -330,6 +332,21 @@ export function UserManagementScene() {
     },
     [updateUrlFilters],
   );
+
+  useAssistantPage({
+    actions: [
+      filterByNameAction(setKeywordDraft),
+      ...(canEditUser
+        ? [
+            openDetailAction((id) => {
+              const user = users.find((item) => item.id === id);
+              if (!user) throw new Error("No such user in the list.");
+              setUserDrawer({ open: true, user });
+            }),
+          ]
+        : []),
+    ],
+  });
 
   const handleDeleteUser = useCallback(
     (user: AdminUser) => {

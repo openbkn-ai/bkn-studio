@@ -166,6 +166,7 @@ const resource: ApiResource = {
 };
 const catalog = {
   id: "catalog",
+  name: "Orders API Catalog",
   category: "api",
   connectorType: "http",
   enabled: true,
@@ -332,6 +333,8 @@ describe("API Resource management", () => {
     const onSaved = vi.fn();
     render(<ApiResourceScene catalogId="catalog" onSaved={onSaved} />);
     await screen.findByText("edit definition");
+    const destination = screen.getByText("dataCatalog.resource.saveCatalog");
+    expect(within(destination.parentElement!).getByText(catalog.name)).toBeVisible();
     expect(get).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(key("identifier"))).not.toBeInTheDocument();
     const status = screen.getByRole("switch", { name: "dataCatalog.resource.enabledStatus" });
@@ -344,6 +347,7 @@ describe("API Resource management", () => {
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
           catalog_id: "catalog",
+          enabled: true,
           name: "New Resource",
         }),
         undefined,

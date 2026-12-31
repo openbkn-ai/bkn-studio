@@ -50,6 +50,7 @@ describe("ObjectTypeGraphSidebar", () => {
         emptyContent={null}
         items={[item]}
         loading={false}
+        objectTypeColors={new Map([["order", "#d4380d"]])}
         onPageChange={vi.fn()}
         onSelect={vi.fn()}
         page={1}
@@ -61,7 +62,9 @@ describe("ObjectTypeGraphSidebar", () => {
       />,
     );
 
-    expect(screen.getByTitle(longName)).toBeInTheDocument();
+    expect(screen.getByTitle(longName).firstElementChild).toHaveStyle({
+      backgroundColor: "#d4380d",
+    });
   });
 
   it("keeps pagination compact when there are many pages", () => {
@@ -70,6 +73,7 @@ describe("ObjectTypeGraphSidebar", () => {
         emptyContent={null}
         items={[]}
         loading={false}
+        objectTypeColors={new Map([["order", "#d4380d"]])}
         onPageChange={vi.fn()}
         onSelect={vi.fn()}
         page={10}

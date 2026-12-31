@@ -24,6 +24,7 @@ export const apiKeysRoutes: RouteObject[] = [
   {
     path: "api-keys",
     handle: {
+      assistant: { pageId: "api-keys" },
       console: {
         descriptionKey: "apiKeys.description",
         menuKey: "api-keys",

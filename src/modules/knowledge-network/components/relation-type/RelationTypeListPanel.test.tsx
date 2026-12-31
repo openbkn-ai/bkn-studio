@@ -35,6 +35,7 @@ vi.mock("@/modules/knowledge-network/hooks/useKnowledgeNetworkCanModify", () => 
 }));
 
 vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
+  listKnowledgeNetworkObjectTypes: () => Promise.resolve([]),
   getKnowledgeNetworkObjectType: mocks.getObjectType,
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectType,
   listKnowledgeNetworkObjectTypePage: mocks.listObjectTypePage,

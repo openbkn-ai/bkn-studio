@@ -16,7 +16,7 @@
 /* The graph over the whole window; Esc or the toolbar button brings it back. */
 .maximized {
   position: fixed;
-  inset: 0;
+  inset: 0 var(--assistant-dock) 0 0;
   z-index: 1000;
 }
 

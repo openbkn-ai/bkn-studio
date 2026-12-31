@@ -9,6 +9,7 @@ import type { RouteObject } from "react-router-dom";
 
 import type { AppRouteContribution } from "@/app/router/types";
 import { accountRouteContribution } from "@/modules/account/routes";
+import { assistantRouteContribution } from "@/modules/assistant/routes";
 import { apiKeysRouteContribution } from "@/modules/api-keys/routes";
 import { bknTraceRouteContribution } from "@/modules/bkn-trace/routes";
 import { dataCatalogRouteContribution } from "@/modules/data-catalog/routes";
@@ -30,6 +31,7 @@ const routeContributions: AppRouteContribution[] = [
   subscriptionRouteContribution,
   apiKeysRouteContribution,
   accountRouteContribution,
+  assistantRouteContribution,
 ];
 
 export const defaultModuleRoutePath =

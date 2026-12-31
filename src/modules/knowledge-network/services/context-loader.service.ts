@@ -1400,6 +1400,7 @@ export type KnObjectType = {
   id: string;
   name?: string;
   comment?: string;
+  color?: string;
   /** Effective record operations, enriched by Studio when bkn-backend access data is available. */
   operations?: string[];
   data_source?: KnDataSource | null;

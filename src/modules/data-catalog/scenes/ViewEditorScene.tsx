@@ -101,6 +101,7 @@ import {
 } from "@/shared/catalog/vega-tags";
 
 import styles from "./ViewEditorScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
 
 const SOURCE_PAGE_SIZE = 30;
 const MAX_OUTPUT_NAME_LENGTH = 255;
@@ -373,6 +374,7 @@ export function ViewEditorScene({
       queryFormat: sqlMode ? queryFormat : undefined,
       sql,
     });
+  useAssistantPage({ context: { dirty: dirty } });
 
   useLayoutEffect(() => {
     activeDerivedPreviewKey.current = derivedPreviewKey;
@@ -1035,13 +1037,16 @@ export function ViewEditorScene({
   }
 
   const catalogNameOrId = catalog.name || catalog.id;
-  const catalogLabel = !derivedMode
-    ? "dataCatalog.viewEditor.saveCatalog"
-    : "dataCatalog.viewEditor.catalog";
+  const catalogLabel =
+    resourceId && derivedMode
+      ? "dataCatalog.viewEditor.catalog"
+      : "dataCatalog.resource.saveCatalog";
   const catalogSummary = (
     <div className={styles.catalogSummary}>
       <strong title={catalogNameOrId}>{catalogNameOrId}</strong>
-      <span>{t(catalog.name ? catalogLabel : "dataCatalog.viewEditor.saveCatalogId")}</span>
+      <span>
+        {t(resourceId && !catalog.name ? "dataCatalog.viewEditor.saveCatalogId" : catalogLabel)}
+      </span>
     </div>
   );
 

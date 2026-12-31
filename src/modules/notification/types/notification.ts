@@ -56,3 +56,13 @@ export type NotificationSummary = {
   unseen_count: number;
   unread_count: number;
 };
+
+export type NotificationChannelMode = "off" | "todo" | "all";
+
+/** An external channel that repeats notifications outside the platform. */
+export type NotificationChannel = {
+  channel: "email" | "feishu";
+  mode: NotificationChannelMode;
+  available: boolean;
+  reason: "not_configured" | "no_address" | "no_mapping" | "lookup_failed" | null;
+};

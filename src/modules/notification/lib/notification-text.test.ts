@@ -10,6 +10,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import type { AppNotification } from "@/modules/notification/types/notification";
 
+import { notificationEnUS } from "../locales/en-US";
+import { notificationZhCN } from "../locales/zh-CN";
 import { foldNotifications } from "./fold";
 import {
   notificationActionLabel,
@@ -141,6 +143,34 @@ describe("notification text", () => {
     expect(notificationTitle(i18n, note({ params: { count: "{{who}}", who: "<b>x</b>" } }))).toBe(
       "<b>x</b> 完成了 {{who}} 项",
     );
+  });
+});
+
+describe("assistant notification templates", () => {
+  const params = {
+    "subagent_group.finished": { finished: "2", failed: "0" },
+    "approval.pending": { title: "x" },
+    "ontology_optimization.finished": { network: "x", changes: "3" },
+    "schedule.finished": { title: "x", outcome: "x" },
+    "schedule.reminder": { text: "x" },
+    "schedule.paused": { title: "x", reason: "x" },
+    "message.received": { sender: "x" },
+  };
+
+  it.each(["zh-CN", "en-US"])("fills all seven kinds in %s", async (lng) => {
+    const studio = i18next.createInstance();
+    await studio.init({
+      lng,
+      resources: {
+        "en-US": { translation: notificationEnUS },
+        "zh-CN": { translation: notificationZhCN },
+      },
+    });
+    for (const [kind, values] of Object.entries(params)) {
+      const item = note({ kind: `bkn-agent.${kind}`, params: values });
+      expect(notificationTitle(studio, item)).not.toBe("fallback title");
+      expect(notificationKindName(studio, item.kind)).toBeTruthy();
+    }
   });
 });
 

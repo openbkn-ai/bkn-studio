@@ -33,5 +33,20 @@
     "path": "src/modules/knowledge-network/eval/EvalTemplateGenerationDrawer.tsx",
     "source": "if (!action.length && quoted.length === 1 && /行动|\\baction\\b/i.test(prompt)) {",
     "reason": "Bilingual action-case prompt recognition. Accept both languages independently of the interface locale."
+  },
+  {
+    "path": "src/modules/assistant/components/chat/Chart.tsx",
+    "source": "const PERIOD = /^\\d[\\d\\s./:年月日季度QWH-]*$/;",
+    "reason": "Recognizes months and days in the data of a chart; both languages must be accepted regardless of the UI locale."
+  },
+  {
+    "path": "src/modules/assistant/lib/answer-blocks.ts",
+    "source": "const MEASURES = /^(指标|度量|metric|measure)/i;",
+    "reason": "Recognizes the header of a measure column in an answer, whose language does not follow the UI locale."
+  },
+  {
+    "path": "src/modules/assistant/lib/answer-blocks.ts",
+    "source": "const TOTAL = /^(合计|总计|共计|总和|小计|(grand |sub)?total|sum)/i;",
+    "reason": "Recognizes a total row in an answer, whose language does not follow the UI locale."
   }
 ]

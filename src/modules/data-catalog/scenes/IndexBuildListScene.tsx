@@ -56,6 +56,7 @@ import {
 } from "@/modules/data-catalog/utils/build-task-guards";
 
 import sceneStyles from "./IndexBuildListScene.module.css";
+import { useAssistantRefresh } from "@/shared/assistant";
 
 const STATUS_OPTIONS: BuildTaskStatus[] = [
   "pending",
@@ -170,6 +171,7 @@ export function IndexBuildListScene() {
   }, [taskQuery]);
 
   const refreshTasks = useCallback(() => setRefreshVersion((version) => version + 1), []);
+  useAssistantRefresh([{ type: "build_task" }], refreshTasks);
 
   useEffect(() => {
     void loadTasks();

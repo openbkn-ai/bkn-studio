@@ -1,0 +1,23 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.assistant-changed {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: -2px;
+  animation: assistant-changed 3s ease-out forwards;
+}
+
+@keyframes assistant-changed {
+  0%,
+  60% {
+    outline-color: var(--ant-color-primary, #1677ff);
+  }
+
+  100% {
+    outline-color: transparent;
+  }
+}

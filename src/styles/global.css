@@ -98,6 +98,19 @@
   --color-interface-warning-dot: #d97706;
   --color-interface-warning-ring: rgba(217, 119, 6, 0.14);
 
+  /* Assistant panel */
+  --color-border-strong: #d5dce7;
+  --color-fill-tertiary: #e8edf4;
+  --color-focus-halo: rgba(37, 99, 235, 0.14);
+  --color-live: #0d9488;
+  --color-live-bg: #e8f7f5;
+  --color-mark-rim: #1e293b;
+  --color-mark-node: #14b8a6;
+  /* What the docked panel takes off the right side of the page. */
+  --assistant-width: 448px;
+  --assistant-dock: 0px;
+  --assistant-top: 0px;
+
   /* Shadow */
   --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
   --shadow-dropdown: 0 12px 32px rgba(15, 23, 42, 0.14);
@@ -201,6 +214,14 @@
   --color-interface-warning-dot: #fbbf24;
   --color-interface-warning-ring: rgba(251, 191, 36, 0.18);
 
+  --color-border-strong: #3a404b;
+  --color-fill-tertiary: #30353f;
+  --color-focus-halo: rgba(96, 165, 250, 0.18);
+  --color-live: #2dd4bf;
+  --color-live-bg: #173331;
+  --color-mark-rim: #e2e8f0;
+  --color-mark-node: #2dd4bf;
+
   --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.24);
   --shadow-dropdown: 0 12px 32px rgba(0, 0, 0, 0.36);
 
@@ -260,6 +281,34 @@ blockquote {
   background: var(--color-bg-surface);
   box-shadow: var(--shadow-card);
   backdrop-filter: blur(18px);
+}
+
+/* The assistant docks beside the page, its dialogs included, and below the top bar, which keeps
+   the whole width. On narrow screens it lies over all of them. */
+@media (min-width: 1100px) {
+  :root.assistant-open {
+    --assistant-dock: var(--assistant-width);
+    --assistant-top: var(--console-topbar-height, 0px);
+  }
+}
+
+#root {
+  padding-right: var(--assistant-dock);
+}
+
+.console-topbar {
+  margin-right: calc(-1 * var(--assistant-dock));
+}
+
+.ant-drawer:not(.ant-drawer-inline),
+.ant-modal-wrap,
+.ant-modal-mask,
+.ant-notification-topRight {
+  right: var(--assistant-dock) !important;
+}
+
+.ant-drawer-content-wrapper {
+  max-width: calc(100vw - var(--assistant-dock));
 }
 
 .console-brand {
@@ -1268,7 +1317,8 @@ blockquote {
   min-height: 0;
   overflow: hidden;
   background: var(--color-bg-page);
-  width: 100%;
+  width: calc(100% + var(--assistant-dock));
+  padding-right: var(--assistant-dock);
 }
 
 .knowledge-workspace-shell-immersive {

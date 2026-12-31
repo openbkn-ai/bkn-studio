@@ -21,9 +21,9 @@ import { OntologyGraphView } from "@/modules/knowledge-network/components/previe
 import { OntologyInspectorPanel } from "@/modules/knowledge-network/components/preview/OntologyInspectorPanel";
 import {
   spreadParallelEdges,
-  typeColors,
   withPreviewEdges,
 } from "@/modules/knowledge-network/components/preview/ontology-graph-data";
+import { typeColors } from "@/modules/knowledge-network/lib/graph-style";
 import {
   getKnowledgeNetworkConceptGroup,
   listKnowledgeNetworkConceptGroups,

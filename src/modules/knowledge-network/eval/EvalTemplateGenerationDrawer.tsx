@@ -34,6 +34,14 @@ import {
   type EvalAssistantWorkspaceContext,
   type EvalCaseDesignProposal,
 } from "./eval-case-designer.service";
+import {
+  askAssistant,
+  AssistantSlot,
+  useAssistantPage,
+  useAssistantPanel,
+  type AssistantAgentRequest,
+} from "@/shared/assistant";
+import { Action, Card, Note, Receipt, ReviewList } from "@/shared/assistant/kit";
 import styles from "./EvalAiGenerationDrawer.module.css";
 import { EvalPaginatedTable as Table } from "./EvalPaginatedTable";
 import {
@@ -105,6 +113,37 @@ type Props = {
   onRepairUpdated?: () => void;
   onRepairRun?: (run: import("./m0-run.service").M0Run) => void;
 };
+
+const EVAL_AGENT_ID = "eval";
+
+/** What the assistant keeps between the requests of one conversation. */
+type AssistantSession = {
+  threadId?: string;
+  actionThreads: Map<string, string>;
+  /** The user's own words: only values named in them are kept as arguments. */
+  said: string[];
+};
+const newSession = (): AssistantSession => ({ actionThreads: new Map(), said: [] });
+/** By network and conversation of the panel. */
+const panelSessions = new Map<string, AssistantSession>();
+
+type AssistantCatalog = { resources: EvalCaseResource[]; rules: EvalTemplateRule[] };
+type AssistantAnswer = {
+  text: string;
+  failed?: boolean;
+  actions?: EvalAssistantAction[];
+  proposal?: EvalCaseDesignProposal;
+  preview?: RecommendationPreview;
+};
+/** What a turn of the panel shows under its answer. */
+type PanelTurn = {
+  id: string;
+  actions?: EvalAssistantAction[];
+  preview?: RecommendationPreview;
+  chosen: string[];
+  outcome?: "opened" | "dropped";
+};
+type RepairTurn = { requestId: string; threadId: string; turnId: string };
 
 const tabLabels: Record<EvalTab, string> = {
   get overview() {
@@ -281,6 +320,9 @@ const planItemKey = (item: RecommendationItem) =>
   item.scenario?.key ??
   `${item.resource_kind}:${item.resource_id}:${item.target_id ?? ""}:${item.rule_id}`;
 
+const selectableKeys = (preview: RecommendationPreview) =>
+  preview.items.filter((item) => item.status !== "unverified").map(planItemKey);
+
 function recommendationSeed(items: RecommendationItem[]): RuleApplicationSeed {
   const resources = new Map<string, { kind: string; id: string }>();
   const targets = new Map<string, NonNullable<RuleApplicationSeed["targets"]>[number]>();
@@ -404,8 +446,14 @@ export function EvalAssistantDrawer({
   const [preview, setPreview] = useState<RecommendationPreview>();
   const [selectedPreviewKeys, setSelectedPreviewKeys] = useState<string[]>([]);
   const aiAbortRef = useRef<AbortController | null>(null);
-  const threadIdRef = useRef<string | undefined>(undefined);
-  const actionThreads = useRef(new Map<string, string>());
+  const session = useRef(newSession());
+  const panel = useAssistantPanel();
+  const [turns, setTurns] = useState<PanelTurn[]>([]);
+  const [repairTurn, setRepairTurn] = useState<RepairTurn>();
+  const unaskedRepair = useRef<string | undefined>(undefined);
+  const repairWaiter = useRef<{ after: number; done: (answer: AiConversationMessage) => void }>(
+    undefined,
+  );
   const repairController = useRef<EvalRepairController | null>(null);
   const [repairView, setRepairView] = useState<EvalRepairConversationView & { id: string }>();
   const onRepairViewChange = useCallback(
@@ -419,15 +467,6 @@ export function EvalAssistantDrawer({
   const enabledRules = useMemo(() => rules.filter((rule) => rule.enabled), [rules]);
   const examples = tabExamples[activeTab];
   const activeSection = tabLabels[activeTab];
-  const assistantWorkspace = useMemo<EvalAssistantWorkspaceContext>(
-    () => ({
-      ...workspace,
-      activeSection,
-      ruleCount: scan ? enabledRules.length : workspace?.ruleCount,
-      resourceContextAvailable: Boolean(scan) && !catalogError,
-    }),
-    [activeSection, enabledRules.length, workspace, scan, catalogError],
-  );
   const locked = repairRequest ? Boolean(activeRepairView?.locked) : aiGenerating;
 
   const appendReply = (content: string, tone?: "error") =>
@@ -444,8 +483,7 @@ export function EvalAssistantDrawer({
     onClearRepair?.();
     aiAbortRef.current?.abort();
     aiAbortRef.current = null;
-    threadIdRef.current = undefined;
-    actionThreads.current.clear();
+    session.current = newSession();
     setAiGenerating(false);
     setConversation([]);
     setPromptRequest(undefined);
@@ -457,8 +495,7 @@ export function EvalAssistantDrawer({
     if (!repairRequest) return;
     setCatalogLoading(false);
     aiAbortRef.current?.abort();
-    threadIdRef.current = undefined;
-    actionThreads.current.clear();
+    session.current = newSession();
     setAiGenerating(false);
     setConversation([]);
     setError("");
@@ -523,6 +560,7 @@ export function EvalAssistantDrawer({
 
   const loadAssistantWorkspace = async (
     goal: string,
+    catalog: AssistantCatalog | undefined,
     signal: AbortSignal,
   ): Promise<EvalAssistantWorkspaceContext> => {
     const [overviewResult, suitesResult, runsResult] = await Promise.allSettled([
@@ -530,7 +568,12 @@ export function EvalAssistantDrawer({
       listEvalSuites(networkId, 1),
       searchM0Runs(networkId, { page: 1, limit: 5 }),
     ]);
-    const current: EvalAssistantWorkspaceContext = { ...assistantWorkspace };
+    const current: EvalAssistantWorkspaceContext = {
+      ...workspace,
+      activeSection,
+      ruleCount: catalog ? catalog.rules.length : workspace?.ruleCount,
+      resourceContextAvailable: Boolean(catalog),
+    };
     if (overviewResult.status === "fulfilled") {
       current.overview = assistantOverviewSnapshot(overviewResult.value);
       current.caseCount = overviewResult.value.cases.total;
@@ -645,6 +688,261 @@ export function EvalAssistantDrawer({
     return current;
   };
 
+  /** One request to the assistant; `undefined` when the user stopped it. */
+  const answerPrompt = async (
+    prompt: string,
+    catalog: AssistantCatalog | undefined,
+    session: AssistantSession,
+    signal: AbortSignal,
+  ): Promise<AssistantAnswer | undefined> => {
+    session.said.push(prompt);
+    const currentWorkspace = await loadAssistantWorkspace(prompt, catalog, signal);
+    if (signal.aborted) return;
+    let assistantResources = catalog?.resources ?? [];
+    let assistantRules = catalog?.rules ?? [];
+    let actionInput: { resourceKey: string; schema?: CaseSchema } | undefined;
+    if (
+      /(?:生成|构建|编写|设计|创建|generate|build|design|create).*(?:用例|场景|cases?|scenarios?)/i.test(
+        prompt,
+      )
+    ) {
+      const quotes = /[“「"]([^”」"]+)[”」"]/g;
+      const quoted = [...prompt.matchAll(quotes)].map((match) => match[1].trim());
+      const unquoted = prompt.replace(quotes, " ");
+      const readableActions = assistantResources.filter(
+        (resource) => resource.kind === "action" && Boolean(resource.name),
+      );
+      const mentionedAsAction = readableActions.filter((resource) => {
+        const escaped = resource.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`${escaped}["”」]?\\s*(?:行动|action\\b)`, "i").test(prompt);
+      });
+      let action = mentionedAsAction.length
+        ? mentionedAsAction
+        : readableActions.filter((resource) => quoted.includes(resource.name));
+      if (!action.length) {
+        action = readableActions.filter((resource) => unquoted.includes(resource.name));
+      }
+      if (!action.length && quoted.length === 1 && /行动|\baction\b/i.test(prompt)) {
+        const result = await listEvalCaseResourcesPage(
+          networkId,
+          "action",
+          quoted[0],
+          1,
+          100,
+          true,
+        );
+        action = result.entries.filter(
+          (resource) => resource.kind === "action" && resource.name === quoted[0],
+        );
+        if (action.length !== 1 || result.total > 100 || result.read_issues?.length)
+          throw new Error(workspaceUi("actionTargetUnresolved"));
+      }
+      if (
+        action.length > 1 &&
+        (!action.every((resource) => quoted.includes(resource.name)) ||
+          new Set(action.map((resource) => resource.name)).size !== action.length)
+      )
+        throw new Error(workspaceUi("actionTargetUnresolved"));
+      const target = action.length === 1 ? action[0] : undefined;
+      if (target) {
+        assistantResources = [target];
+        assistantRules = assistantRules.filter((rule) => rule.kind === "action");
+        if (!assistantRules.length) throw new Error(workspaceUi("actionRuleRequired"));
+        actionInput = { resourceKey: `action:${target.id}` };
+        try {
+          const form = await getCaseTargetSchema(target, networkId);
+          actionInput.schema = form.available === false ? undefined : form.input;
+        } catch {
+          // Preflight supplies the authoritative contract or the reason it could not be read.
+        }
+      }
+    }
+    if (signal.aborted) return;
+    const threadId = actionInput
+      ? session.actionThreads.get(actionInput.resourceKey)
+      : session.threadId;
+    const result = await runEvalAssistant({
+      base: typeof window === "undefined" ? "" : window.location.origin,
+      tokenProvider: {
+        getToken: () => runtimeConfig.auth.tokenManager.getAccessToken() ?? "",
+        refresh: () => runtimeConfig.auth.tokenManager.refreshAccessToken(),
+      },
+      knId: networkId,
+      goal: prompt,
+      resources: assistantResources,
+      rules: assistantRules,
+      ...(actionInput ? { actionInput } : {}),
+      workspace: currentWorkspace,
+      ...(threadId ? { threadId } : {}),
+      signal: signal,
+    });
+    if (signal.aborted) return;
+    if (actionInput) {
+      if (result.threadId) session.actionThreads.set(actionInput.resourceKey, result.threadId);
+    } else {
+      session.threadId = result.threadId;
+    }
+    if (!result.proposal) return { text: result.answer, actions: result.actions };
+    if (!assistantResources.length) {
+      return {
+        text: workspaceUi("noResourcesAvailableForCaseGenerationHaveBeenLoaded"),
+        failed: true,
+      };
+    }
+    const suggestionsByPair = new Map<string, EvalCaseDesignProposal["suggestions"]>();
+    for (const item of result.proposal.suggestions) {
+      const key = `${item.resource_key}:${item.rule_id}`;
+      const list = suggestionsByPair.get(key) ?? [];
+      list.push(item);
+      suggestionsByPair.set(key, list);
+    }
+    const targets = [...suggestionsByPair.values()].map(([item]) => ({
+      resource_key: item.resource_key,
+      rule_id: item.rule_id,
+    }));
+    if (!onApplyRules || !canManageCases) return { text: result.answer };
+    const resourceKeys = new Set(targets.map((target) => target.resource_key));
+    const request = {
+      resources: assistantResources
+        .filter((resource) => resourceKeys.has(`${resource.kind}:${resource.id}`))
+        .map(({ kind, id }) => ({ kind, id })),
+      rule_ids: [...new Set(targets.map((target) => target.rule_id))],
+      targets,
+      page: 1,
+      limit: 100,
+    };
+    const readPreview = async (
+      body: typeof request & { samples?: RuleApplicationSample[]; only_samples?: boolean },
+    ) => {
+      const first = await previewRuleApplication(networkId, body);
+      const rows = [...first.entries];
+      for (let page = 2; !signal.aborted && rows.length < Math.min(first.total, 200); page++) {
+        const next = await previewRuleApplication(networkId, { ...body, page });
+        if (!next.entries.length) break;
+        rows.push(...next.entries);
+      }
+      return { rows, total: first.total };
+    };
+    const base = await readPreview(request);
+    if (signal.aborted) return;
+    const replaced = new Set<string>();
+    const reasons = new Map<string, string>();
+    const preparedSamples: RuleApplicationSample[] = [];
+    const scenarioInputs = new Set<string>();
+    const userMessages = session.said.join("\n");
+    for (const row of base.rows) {
+      const suggestions =
+        suggestionsByPair.get(`${row.resource.kind}:${row.resource.id}:${row.rule_id}`) ?? [];
+      reasons.set(row.key, suggestions[0]?.reason ?? "");
+      if (row.resource.kind !== "action" || row.match !== "applicable") continue;
+      for (const suggestion of suggestions) {
+        if (
+          (!suggestion.scenario && (suggestions.some((item) => item.scenario) || !actionInput)) ||
+          preparedSamples.length >= 200
+        )
+          continue;
+        const sample_id = randomUUID();
+        const { question, title, arguments: args } = suggestion.scenario ?? row.sample;
+        const supplied = userSuppliedArgument(args, userMessages) as Record<string, unknown>;
+        const argumentsValue = { ...supplied, ...row.input_contract?.system_arguments };
+        const identity = transformPrecisionSafeJSONRequest([
+          row.target_key,
+          question.replace(/\s+/g, " ").trim(),
+          argumentsValue,
+        ]);
+        if (scenarioInputs.has(identity)) continue;
+        scenarioInputs.add(identity);
+        preparedSamples.push({
+          ...row.sample,
+          sample_id,
+          title,
+          question,
+          arguments: argumentsValue,
+        });
+        reasons.set(`${row.target_key}:${sample_id}`, suggestion.reason);
+        replaced.add(row.key);
+      }
+    }
+    const scenarioPreview = preparedSamples.length
+      ? await readPreview({
+          ...request,
+          samples: preparedSamples,
+          only_samples: true,
+        })
+      : { rows: [], total: 0 };
+    if (signal.aborted) return;
+    const scenarioKeys = new Set(scenarioPreview.rows.map((row) => row.key));
+    const rows = [...scenarioPreview.rows, ...base.rows.filter((row) => !replaced.has(row.key))];
+    const items: RecommendationItem[] = rows.slice(0, 200).map((row) => {
+      const scenario = scenarioKeys.has(row.key) ? row : undefined;
+      const missing =
+        scenario && !row.ready_for_save
+          ? requiredArgumentPaths(row.input_contract?.input, row.sample.arguments)
+          : [];
+      return {
+        resource_id: row.resource.id,
+        resource_name: row.resource_name,
+        resource_kind: row.resource.kind,
+        target_id: row.target_id,
+        target_name: row.target_name,
+        rule_id: row.rule_id,
+        rule_title: row.rule_title,
+        pending_count: row.existing_case_id ? 1 : 0,
+        configuration: row.configuration,
+        execution: row.execution,
+        status:
+          row.match !== "applicable" ? "unverified" : row.ready_for_save ? "ready" : "blocked",
+        reason:
+          row.match !== "applicable"
+            ? row.match_reason
+            : missing.length
+              ? workspaceUi("missingScenarioArguments", { fields: missing.join("、") })
+              : row.save_error || row.missing.join("；") || row.execution_reason,
+        recommendation: reasons.get(row.key),
+        scenario,
+      };
+    });
+    const scenarioCount = scenarioPreview.total;
+    const proposedScenarios = result.proposal.suggestions.filter((item) => item.scenario).length;
+    const actionScenarios = !!actionInput || proposedScenarios > 0;
+    const nextPreview: RecommendationPreview = {
+      items,
+      total: base.total - replaced.size + scenarioCount,
+      ready: items.filter((item) => item.status === "ready").length,
+      blocked: items.filter((item) => item.status === "blocked").length,
+      confirmed_total: 0,
+      pending_total: items.filter((item) => item.pending_count > 0).length,
+      scenarioCount,
+      actionScenarios,
+      discarded:
+        (result.proposal.discarded ?? 0) +
+        Math.max(
+          0,
+          (actionInput && !proposedScenarios
+            ? result.proposal.suggestions.length
+            : proposedScenarios) - scenarioCount,
+        ),
+    };
+    const text = actionScenarios
+      ? workspaceUi("scenarioPreflightSummary", {
+          count: nextPreview.scenarioCount,
+          blocked: items.filter((item) => item.scenario && item.status === "blocked").length,
+          ready: items.filter((item) => item.scenario && item.status === "ready").length,
+          unavailable: items.filter((item) => item.scenario && item.status === "unverified").length,
+          discarded: nextPreview.discarded,
+        })
+      : workspaceUi("recommendationPreflightSummary", {
+          value0: result.proposal.summary || result.answer,
+          value1: nextPreview.total,
+          value2: items.length,
+          value3:
+            items.length < nextPreview.total
+              ? workspaceUi("narrowRecommendationScope")
+              : workspaceUi("configurableRecommendationsHint"),
+        });
+    return { text, proposal: result.proposal, preview: nextPreview };
+  };
+
   const submitPrompt = async (submittedPrompt: string) => {
     const prompt = submittedPrompt.trim();
     if (!prompt || locked) return;
@@ -656,272 +954,20 @@ export function EvalAssistantDrawer({
     const controller = new AbortController();
     aiAbortRef.current = controller;
     try {
-      const currentWorkspace = await loadAssistantWorkspace(prompt, controller.signal);
-      if (controller.signal.aborted) return;
-      let assistantResources = scan?.resources ?? [];
-      let assistantRules = enabledRules;
-      let actionInput: { resourceKey: string; schema?: CaseSchema } | undefined;
-      if (
-        /(?:生成|构建|编写|设计|创建|generate|build|design|create).*(?:用例|场景|cases?|scenarios?)/i.test(
-          prompt,
-        )
-      ) {
-        const quotes = /[“「"]([^”」"]+)[”」"]/g;
-        const quoted = [...prompt.matchAll(quotes)].map((match) => match[1].trim());
-        const unquoted = prompt.replace(quotes, " ");
-        const readableActions = assistantResources.filter(
-          (resource) => resource.kind === "action" && Boolean(resource.name),
-        );
-        const mentionedAsAction = readableActions.filter((resource) => {
-          const escaped = resource.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          return new RegExp(`${escaped}["”」]?\\s*(?:行动|action\\b)`, "i").test(prompt);
-        });
-        let action = mentionedAsAction.length
-          ? mentionedAsAction
-          : readableActions.filter((resource) => quoted.includes(resource.name));
-        if (!action.length) {
-          action = readableActions.filter((resource) => unquoted.includes(resource.name));
-        }
-        if (!action.length && quoted.length === 1 && /行动|\baction\b/i.test(prompt)) {
-          const result = await listEvalCaseResourcesPage(
-            networkId,
-            "action",
-            quoted[0],
-            1,
-            100,
-            true,
-          );
-          action = result.entries.filter(
-            (resource) => resource.kind === "action" && resource.name === quoted[0],
-          );
-          if (action.length !== 1 || result.total > 100 || result.read_issues?.length)
-            throw new Error(workspaceUi("actionTargetUnresolved"));
-        }
-        if (
-          action.length > 1 &&
-          (!action.every((resource) => quoted.includes(resource.name)) ||
-            new Set(action.map((resource) => resource.name)).size !== action.length)
-        )
-          throw new Error(workspaceUi("actionTargetUnresolved"));
-        const target = action.length === 1 ? action[0] : undefined;
-        if (target) {
-          assistantResources = [target];
-          assistantRules = enabledRules.filter((rule) => rule.kind === "action");
-          if (!assistantRules.length) throw new Error(workspaceUi("actionRuleRequired"));
-          actionInput = { resourceKey: `action:${target.id}` };
-          try {
-            const form = await getCaseTargetSchema(target, networkId);
-            actionInput.schema = form.available === false ? undefined : form.input;
-          } catch {
-            // Preflight supplies the authoritative contract or the reason it could not be read.
-          }
-        }
-      }
-      if (controller.signal.aborted) return;
-      const threadId = actionInput
-        ? actionThreads.current.get(actionInput.resourceKey)
-        : threadIdRef.current;
-      const result = await runEvalAssistant({
-        base: typeof window === "undefined" ? "" : window.location.origin,
-        tokenProvider: {
-          getToken: () => runtimeConfig.auth.tokenManager.getAccessToken() ?? "",
-          refresh: () => runtimeConfig.auth.tokenManager.refreshAccessToken(),
-        },
-        knId: networkId,
-        goal: prompt,
-        resources: assistantResources,
-        rules: assistantRules,
-        ...(actionInput ? { actionInput } : {}),
-        workspace: currentWorkspace,
-        ...(threadId ? { threadId } : {}),
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      if (actionInput) {
-        if (result.threadId) actionThreads.current.set(actionInput.resourceKey, result.threadId);
-      } else {
-        threadIdRef.current = result.threadId;
-      }
-      if (!result.proposal) {
-        setAssistantActions(result.actions ?? []);
-        appendReply(result.answer);
-        return;
-      }
-      if (!assistantResources.length) {
-        appendReply(workspaceUi("noResourcesAvailableForCaseGenerationHaveBeenLoaded"), "error");
-        return;
-      }
-      const suggestionsByPair = new Map<string, EvalCaseDesignProposal["suggestions"]>();
-      for (const item of result.proposal.suggestions) {
-        const key = `${item.resource_key}:${item.rule_id}`;
-        const list = suggestionsByPair.get(key) ?? [];
-        list.push(item);
-        suggestionsByPair.set(key, list);
-      }
-      const targets = [...suggestionsByPair.values()].map(([item]) => ({
-        resource_key: item.resource_key,
-        rule_id: item.rule_id,
-      }));
-      if (!onApplyRules || !canManageCases) {
-        appendReply(result.answer);
-        return;
-      }
-      const resourceKeys = new Set(targets.map((target) => target.resource_key));
-      const request = {
-        resources: assistantResources
-          .filter((resource) => resourceKeys.has(`${resource.kind}:${resource.id}`))
-          .map(({ kind, id }) => ({ kind, id })),
-        rule_ids: [...new Set(targets.map((target) => target.rule_id))],
-        targets,
-        page: 1,
-        limit: 100,
-      };
-      const readPreview = async (
-        body: typeof request & { samples?: RuleApplicationSample[]; only_samples?: boolean },
-      ) => {
-        const first = await previewRuleApplication(networkId, body);
-        const rows = [...first.entries];
-        for (
-          let page = 2;
-          !controller.signal.aborted && rows.length < Math.min(first.total, 200);
-          page++
-        ) {
-          const next = await previewRuleApplication(networkId, { ...body, page });
-          if (!next.entries.length) break;
-          rows.push(...next.entries);
-        }
-        return { rows, total: first.total };
-      };
-      const base = await readPreview(request);
-      if (controller.signal.aborted) return;
-      const replaced = new Set<string>();
-      const reasons = new Map<string, string>();
-      const preparedSamples: RuleApplicationSample[] = [];
-      const scenarioInputs = new Set<string>();
-      const userMessages = [
-        ...conversation.flatMap((entry) =>
-          entry.role === "user" && typeof entry.content === "string" ? [entry.content] : [],
-        ),
+      const answer = await answerPrompt(
         prompt,
-      ].join("\n");
-      for (const row of base.rows) {
-        const suggestions =
-          suggestionsByPair.get(`${row.resource.kind}:${row.resource.id}:${row.rule_id}`) ?? [];
-        reasons.set(row.key, suggestions[0]?.reason ?? "");
-        if (row.resource.kind !== "action" || row.match !== "applicable") continue;
-        for (const suggestion of suggestions) {
-          if (
-            (!suggestion.scenario && (suggestions.some((item) => item.scenario) || !actionInput)) ||
-            preparedSamples.length >= 200
-          )
-            continue;
-          const sample_id = randomUUID();
-          const { question, title, arguments: args } = suggestion.scenario ?? row.sample;
-          const supplied = userSuppliedArgument(args, userMessages) as Record<string, unknown>;
-          const argumentsValue = { ...supplied, ...row.input_contract?.system_arguments };
-          const identity = transformPrecisionSafeJSONRequest([
-            row.target_key,
-            question.replace(/\s+/g, " ").trim(),
-            argumentsValue,
-          ]);
-          if (scenarioInputs.has(identity)) continue;
-          scenarioInputs.add(identity);
-          preparedSamples.push({
-            ...row.sample,
-            sample_id,
-            title,
-            question,
-            arguments: argumentsValue,
-          });
-          reasons.set(`${row.target_key}:${sample_id}`, suggestion.reason);
-          replaced.add(row.key);
-        }
+        scan && { resources: scan.resources, rules: enabledRules },
+        session.current,
+        controller.signal,
+      );
+      if (!answer) return;
+      setAssistantActions(answer.actions ?? []);
+      if (answer.preview) {
+        setProposal(answer.proposal);
+        setPreview(answer.preview);
+        setSelectedPreviewKeys(selectableKeys(answer.preview));
       }
-      const scenarioPreview = preparedSamples.length
-        ? await readPreview({
-            ...request,
-            samples: preparedSamples,
-            only_samples: true,
-          })
-        : { rows: [], total: 0 };
-      if (controller.signal.aborted) return;
-      const scenarioKeys = new Set(scenarioPreview.rows.map((row) => row.key));
-      const rows = [...scenarioPreview.rows, ...base.rows.filter((row) => !replaced.has(row.key))];
-      const items: RecommendationItem[] = rows.slice(0, 200).map((row) => {
-        const scenario = scenarioKeys.has(row.key) ? row : undefined;
-        const missing =
-          scenario && !row.ready_for_save
-            ? requiredArgumentPaths(row.input_contract?.input, row.sample.arguments)
-            : [];
-        return {
-          resource_id: row.resource.id,
-          resource_name: row.resource_name,
-          resource_kind: row.resource.kind,
-          target_id: row.target_id,
-          target_name: row.target_name,
-          rule_id: row.rule_id,
-          rule_title: row.rule_title,
-          pending_count: row.existing_case_id ? 1 : 0,
-          configuration: row.configuration,
-          execution: row.execution,
-          status:
-            row.match !== "applicable" ? "unverified" : row.ready_for_save ? "ready" : "blocked",
-          reason:
-            row.match !== "applicable"
-              ? row.match_reason
-              : missing.length
-                ? workspaceUi("missingScenarioArguments", { fields: missing.join("、") })
-                : row.save_error || row.missing.join("；") || row.execution_reason,
-          recommendation: reasons.get(row.key),
-          scenario,
-        };
-      });
-      const scenarioCount = scenarioPreview.total;
-      const proposedScenarios = result.proposal.suggestions.filter((item) => item.scenario).length;
-      const actionScenarios = !!actionInput || proposedScenarios > 0;
-      const nextPreview: RecommendationPreview = {
-        items,
-        total: base.total - replaced.size + scenarioCount,
-        ready: items.filter((item) => item.status === "ready").length,
-        blocked: items.filter((item) => item.status === "blocked").length,
-        confirmed_total: 0,
-        pending_total: items.filter((item) => item.pending_count > 0).length,
-        scenarioCount,
-        actionScenarios,
-        discarded:
-          (result.proposal.discarded ?? 0) +
-          Math.max(
-            0,
-            (actionInput && !proposedScenarios
-              ? result.proposal.suggestions.length
-              : proposedScenarios) - scenarioCount,
-          ),
-      };
-      setProposal(result.proposal);
-      setPreview(nextPreview);
-      setSelectedPreviewKeys(
-        nextPreview.items.filter((item) => item.status !== "unverified").map(planItemKey),
-      );
-      appendReply(
-        actionScenarios
-          ? workspaceUi("scenarioPreflightSummary", {
-              count: nextPreview.scenarioCount,
-              blocked: items.filter((item) => item.scenario && item.status === "blocked").length,
-              ready: items.filter((item) => item.scenario && item.status === "ready").length,
-              unavailable: items.filter((item) => item.scenario && item.status === "unverified")
-                .length,
-              discarded: nextPreview.discarded,
-            })
-          : workspaceUi("recommendationPreflightSummary", {
-              value0: result.proposal.summary || result.answer,
-              value1: nextPreview.total,
-              value2: items.length,
-              value3:
-                items.length < nextPreview.total
-                  ? workspaceUi("narrowRecommendationScope")
-                  : workspaceUi("configurableRecommendationsHint"),
-            }),
-      );
+      appendReply(answer.text, answer.failed ? "error" : undefined);
     } catch (cause) {
       if (controller.signal.aborted) {
         appendReply(workspaceUi("generationStopped"), "error");
@@ -959,6 +1005,233 @@ export function EvalAssistantDrawer({
     const destination = destinations[action.type];
     onNavigate?.(destination.tab, destination.caseSection);
   };
+
+  const panelText = (key: string, values?: Record<string, unknown>) =>
+    t(`knowledgeNetwork.eval.panel.${key}`, values);
+  const repairSentence = repairRequest
+    ? panelText("repairAsk", { name: repairRequest.target.name })
+    : "";
+
+  // The page asks for a repair by handing over the request; the talking is the panel's.
+  useEffect(() => {
+    if (!panel || !repairRequest) return;
+    unaskedRepair.current = repairRequest.id;
+    askAssistant({ agent: EVAL_AGENT_ID, text: repairSentence });
+  }, [panel, repairRequest, repairSentence]);
+
+  useEffect(() => {
+    const waiter = repairWaiter.current;
+    if (!waiter || !activeRepairView || activeRepairView.thinking) return;
+    const reply = activeRepairView.messages.slice(waiter.after).at(-1);
+    if (reply?.role !== "assistant") return;
+    repairWaiter.current = undefined;
+    waiter.done(reply);
+  }, [activeRepairView]);
+
+  // With the repair panel gone, by leaving the page or for another repair, no reply comes any more.
+  useEffect(
+    () => () => {
+      repairWaiter.current?.done({
+        id: "left",
+        role: "assistant",
+        content: workspaceUi("generationStopped"),
+        tone: "error",
+      });
+      repairWaiter.current = undefined;
+    },
+    [repairRequest?.id],
+  );
+
+  /** The repair panel does the analysis; this waits for what it says. */
+  const awaitRepair = async (signal: AbortSignal, after: number) => {
+    const reply = await new Promise<AiConversationMessage | undefined>((resolve) => {
+      repairWaiter.current = { after, done: resolve };
+      signal.addEventListener(
+        "abort",
+        () => {
+          repairWaiter.current = undefined;
+          repairController.current?.stop();
+          resolve(undefined);
+        },
+        { once: true },
+      );
+    });
+    if (!reply) return "";
+    // What the panel itself says is plain text.
+    const said = reply.content as string;
+    if (reply.tone === "error") throw new Error(said);
+    return said;
+  };
+
+  const runAgent = async ({ turnId, threadId, text, signal, emit }: AssistantAgentRequest) => {
+    if (repairRequest) {
+      if (unaskedRepair.current === repairRequest.id && text === repairSentence) {
+        unaskedRepair.current = undefined;
+        setRepairTurn({ requestId: repairRequest.id, threadId, turnId });
+        return awaitRepair(signal, 0);
+      }
+      if (repairTurn?.requestId === repairRequest.id && repairTurn.threadId === threadId) {
+        const after = activeRepairView?.messages.length ?? 0;
+        setRepairTurn({ ...repairTurn, turnId });
+        // While it applies or retests nothing comes of the question but where that stands.
+        const refused = repairController.current?.submit(text);
+        return refused ?? awaitRepair(signal, after);
+      }
+    }
+    const key = `${networkId}:${threadId}`;
+    const current = panelSessions.get(key) ?? newSession();
+    panelSessions.set(key, current);
+    const step = { id: turnId, name: panelText("step") };
+    emit({ type: "tool_started", ...step, input: null });
+    let answer: AssistantAnswer | undefined;
+    try {
+      const loaded = await loadCatalog();
+      answer = await answerPrompt(
+        text,
+        loaded && {
+          resources: loaded.resourceScan.resources,
+          rules: loaded.rules.filter((rule) => rule.enabled),
+        },
+        current,
+        signal,
+      );
+    } finally {
+      emit({
+        type: "tool_finished",
+        ...step,
+        status: answer ? "succeeded" : "failed",
+        output: null,
+      });
+    }
+    if (!answer) return "";
+    if (answer.failed) throw new Error(answer.text);
+    const { actions, preview } = answer;
+    if (preview || actions?.length) {
+      setTurns((list) => [
+        ...list,
+        { id: turnId, actions, preview, chosen: preview ? selectableKeys(preview) : [] },
+      ]);
+    }
+    return answer.text;
+  };
+
+  useAssistantPage({
+    agents: panel
+      ? [
+          {
+            id: EVAL_AGENT_ID,
+            name: panelText("name"),
+            description:
+              "Works on this network's quality evaluation: explains coverage, cases and run results, proposes test cases the user can add to the test set, and analyses and repairs a failed case.",
+            suggestions: examples,
+            run: runAgent,
+          },
+        ]
+      : [],
+  });
+
+  const updateTurn = (id: string, patch: Partial<PanelTurn>) =>
+    setTurns((list) => list.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)));
+
+  const actionButtons = (actions: EvalAssistantAction[]) => (
+    <Card
+      actions={actions.map((action) => (
+        <Action
+          disabled={
+            (action.type === "create_case" && !canManageCases) ||
+            (action.type === "run_selected_cases" && !workspace?.selectedCaseCount)
+          }
+          key={action.type}
+          onClick={() => performAssistantAction(action)}
+          primary={action.type === "create_case"}
+        >
+          {assistantActionLabels[action.type]}
+          {action.type === "run_selected_cases" && workspace?.selectedCaseCount
+            ? `（${workspace.selectedCaseCount}）`
+            : ""}
+        </Action>
+      ))}
+      title={workspaceUi("suggestedActions")}
+    />
+  );
+
+  const candidates = (turn: PanelTurn, preview: RecommendationPreview) => {
+    const chosen = preview.items.filter((item) => turn.chosen.includes(planItemKey(item)));
+    const open = () => {
+      onApplyRules?.(recommendationSeed(chosen));
+      updateTurn(turn.id, { outcome: "opened" });
+    };
+    if (turn.outcome === "opened") {
+      return (
+        <Receipt
+          action={
+            <Action onClick={open} small>
+              {panelText("reopen")}
+            </Action>
+          }
+          state="asks"
+          title={panelText("opened", { count: chosen.length })}
+        />
+      );
+    }
+    return (
+      <Card
+        actions={
+          <>
+            <Action disabled={!canManageCases || !chosen.length} onClick={open} primary>
+              {panelText("add", { count: chosen.length })}
+            </Action>
+            <Action onClick={() => updateTurn(turn.id, { outcome: "dropped" })}>
+              {panelText("drop")}
+            </Action>
+          </>
+        }
+        closed={turn.outcome === "dropped"}
+        title={workspaceUi("candidateCases")}
+      >
+        <ReviewList
+          chosen={turn.chosen}
+          items={preview.items.map((item) => ({
+            key: planItemKey(item),
+            title: item.scenario?.sample.title ?? (item.target_name || item.resource_name),
+            detail: `${item.rule_title} · ${item.recommendation || workspaceUi("ruleApplicabilityMatched")}`,
+            warning:
+              item.status === "ready"
+                ? undefined
+                : item.reason || workspaceUi("awaitingConfigurationOrPreflight"),
+            disabled: item.status === "unverified",
+          }))}
+          onChange={(keys) => updateTurn(turn.id, { chosen: keys })}
+        />
+        <Note>{panelText("addNote")}</Note>
+      </Card>
+    );
+  };
+
+  if (panel) {
+    return (
+      <>
+        {turns.map((turn) => (
+          <AssistantSlot id={turn.id} key={turn.id}>
+            {turn.preview ? candidates(turn, turn.preview) : null}
+            {turn.actions?.length ? actionButtons(turn.actions) : null}
+          </AssistantSlot>
+        ))}
+        {repairRequest && repairTurn?.requestId === repairRequest.id ? (
+          <EvalRepairPanel
+            key={repairRequest.id}
+            networkId={networkId}
+            request={repairRequest}
+            controllerRef={repairController}
+            onViewChange={onRepairViewChange}
+            onUpdated={onRepairUpdated ?? onAdopted}
+            onInspectRun={(run) => onRepairRun?.(run)}
+            slot={repairTurn.turnId}
+          />
+        ) : null}
+      </>
+    );
+  }
 
   // Hidden, the panel stays mounted: the conversation, a repair under way and an answer still
   // being written are kept.

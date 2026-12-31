@@ -5,10 +5,11 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
+import { runClientAction } from "@/shared/assistant/registry";
 import type { KnVersioning } from "@/modules/knowledge-network/types/kn-version";
 
 const { listEvents, listVersions } = vi.hoisted(() => ({
@@ -39,7 +40,8 @@ vi.mock("@/modules/knowledge-network/components/versions/PublishVersionModal", (
   PublishVersionModal: () => null,
 }));
 vi.mock("@/modules/knowledge-network/components/versions/KnDiffModal", () => ({
-  KnDiffModal: () => null,
+  KnDiffModal: ({ open, initialTarget }: { open: boolean; initialTarget?: string }) =>
+    open ? <div>compare {initialTarget}</div> : null,
 }));
 
 import { KnVersionsPanel } from "@/modules/knowledge-network/components/versions/KnVersionsPanel";
@@ -105,6 +107,25 @@ describe("KnVersionsPanel", () => {
     cleanup();
     vi.clearAllMocks();
     resetExtensionsForTesting();
+  });
+
+  it("lets the assistant show what the draft changes, only to someone who can read it", async () => {
+    const action = { kind: "page_action" as const, action_id: "show_draft_changes" };
+    const turn = {
+      threadId: "c",
+      files: [],
+      signal: new AbortController().signal,
+      emit: vi.fn(),
+      keep: vi.fn(),
+    };
+
+    renderPanel({ canModify: false });
+    expect((await act(() => runClientAction(action, turn))).ok).toBe(false);
+    cleanup();
+
+    renderPanel({});
+    expect((await act(() => runClientAction(action, turn))).ok).toBe(true);
+    expect(screen.getByText("compare draft")).toBeTruthy();
   });
 
   it("shows the source project for each readable release using its own version metadata", async () => {

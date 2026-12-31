@@ -11,6 +11,7 @@
   container-type: inline-size;
   display: grid;
   gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 100%;
   min-width: 0;
   overflow: hidden;
@@ -108,6 +109,15 @@
 @container (max-width: 1080px) {
   .filterRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .auditTable :global(.ant-table-content) {
+    overflow-x: auto;
+  }
+
+  .auditTable :global(table) {
+    min-width: 960px;
+    max-width: none;
   }
 }
 

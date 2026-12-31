@@ -1613,7 +1613,11 @@ export function EvalCaseEditorDrawer({
           : caseUiText("knowledgeNetwork.eval.resourceOverview.createCase")
       }
       open={open}
-      width={showTrialPanel ? "min(1440px, 100vw)" : "min(800px, 100vw)"}
+      width={
+        showTrialPanel
+          ? "min(1440px, calc(100vw - var(--assistant-dock)))"
+          : "min(800px, calc(100vw - var(--assistant-dock)))"
+      }
       onClose={onClose}
       forceRender
       footer={

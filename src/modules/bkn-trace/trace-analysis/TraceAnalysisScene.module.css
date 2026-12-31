@@ -6,6 +6,7 @@
  */
 
 .workspace {
+  container: trace-workspace / inline-size;
   display: grid;
   gap: 18px;
   min-width: 0;
@@ -302,4 +303,19 @@
 :global(:root[data-theme="dark"]) .spanNode {
   background: var(--color-interface-panel-bg);
   border-color: var(--color-border);
+}
+
+@container trace-workspace (max-width: 960px) {
+  .filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .detailLayoutOpen {
+    grid-template-columns: 1fr;
+  }
+
+  .operationPanel {
+    max-height: none;
+    position: static;
+  }
 }

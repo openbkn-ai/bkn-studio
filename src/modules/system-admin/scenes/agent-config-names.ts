@@ -8,6 +8,11 @@
 import type { TFunction } from "i18next";
 
 const BUILTIN_AGENT_IDS: readonly string[] = [
+  "global_assistant",
+  "assistant_worker",
+  "ontology_optimizer",
+  "workshop_app_builder",
+  "workshop_page_agent",
   "studio_smart_qa",
   "eval_assistant",
   "cypher_generation",
@@ -28,6 +33,9 @@ const BUILTIN_AGENT_IDS: readonly string[] = [
 // Recognize names stored before the display-only Agent suffix was removed, and the identifiers
 // the project Agents are seeded with.
 const LEGACY_BUILTIN_IDS: readonly string[] = [
+  "ontology_optimizer",
+  "workshop_app_builder",
+  "workshop_page_agent",
   "business_provenance_claim_attribution",
   "business_provenance_optimizer",
   "bkn-project-requirements",

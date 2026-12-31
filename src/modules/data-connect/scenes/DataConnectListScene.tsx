@@ -68,6 +68,8 @@ import { supportsCatalogDiscovery } from "../lib/catalog-discovery";
 import { formatCatalogTime } from "../utils/format-catalog-time";
 
 import styles from "./DataConnectListScene.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction, openDetailAction } from "@/shared/assistant/actions";
 
 type DataConnectView = "list" | "cards";
 
@@ -287,6 +289,14 @@ export function DataConnectListScene({
     },
     [onOpenDetail],
   );
+
+  useAssistantPage({
+    context: {
+      selection: detailRecordId ? [{ type: "catalog", id: detailRecordId }] : [],
+    },
+    actions: [filterByNameAction(setKeyword), openDetailAction(setDetailRecordId)],
+  });
+  useAssistantRefresh([{ type: "catalog" }], () => setRefreshVersion((current) => current + 1));
 
   const openDiscovers = useCallback(
     (record: DataConnectRecord) => {

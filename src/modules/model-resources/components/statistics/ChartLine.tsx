@@ -7,9 +7,10 @@
 
 import type { EChartsOption } from "echarts";
 import * as echarts from "echarts";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { useResolvedTheme } from "@/app/theme/theme-context";
+import { CHART_COLORS } from "@/shared/charts/chart-style";
 
 type ChartLineProps = {
   option: EChartsOption;
@@ -20,10 +21,14 @@ export function ChartLine({ option, onClick }: ChartLineProps) {
   const resolvedTheme = useResolvedTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
-  const optionRef = useRef(option);
+  const coloured = useMemo(
+    () => ({ color: [...CHART_COLORS[resolvedTheme]], ...option }),
+    [option, resolvedTheme],
+  );
+  const optionRef = useRef(coloured);
   const onClickRef = useRef(onClick);
 
-  optionRef.current = option;
+  optionRef.current = coloured;
   onClickRef.current = onClick;
 
   useEffect(() => {
@@ -54,8 +59,8 @@ export function ChartLine({ option, onClick }: ChartLineProps) {
   }, [resolvedTheme]);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
+    chartRef.current?.setOption(coloured, true);
+  }, [coloured]);
 
   return <div ref={containerRef} style={{ width: "100%", height: "100%" }} />;
 }

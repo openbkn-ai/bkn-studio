@@ -34,6 +34,7 @@ export type BrowseObjectType = {
   id: string;
   name?: string;
   comment?: string;
+  color?: string;
   /** The caller's record operations on this object type. */
   operations?: string[];
   data_source?: BrowseDataSource | null;
@@ -99,6 +100,7 @@ export async function loadNetworkBrowseData(
       id: record.id,
       name: record.name,
       comment: definition?.comment ?? (record.description || undefined),
+      color: record.color,
       operations: record.operations,
       data_source: dataSource
         ? { type: dataSource.type, id: dataSource.id, name: dataSource.name }

@@ -64,6 +64,7 @@ import type { KnowledgeNetworkMutationPayload } from "@/modules/knowledge-networ
 import { hasKnowledgeNetworkRecordOperation } from "@/modules/knowledge-network/utils/record-operations";
 
 import styles from "./KnowledgeNetworkWorkspaceScene.module.css";
+import { useAssistantRefresh, useSideBarFolded } from "@/shared/assistant";
 
 // The query page brings its editor and chart; load them only when it is opened.
 const CypherQueryPage = lazy(async () => ({
@@ -175,7 +176,7 @@ export function KnowledgeNetworkWorkspaceScene({
 
   const [networkFormOpen, setNetworkFormOpen] = useState(false);
   const [upgradeItem, setUpgradeItem] = useState<WorkspaceNavItem | null>(null);
-  const [sideCollapsed, setSideCollapsed] = useState(false);
+  const [sideCollapsed, setSideCollapsed] = useSideBarFolded(...useState(false));
   const versioning = detail?.versioning;
   const mayModify = hasKnowledgeNetworkRecordOperation(detail, "modify");
   const mayDelete = hasKnowledgeNetworkRecordOperation(detail, "delete");
@@ -192,6 +193,18 @@ export function KnowledgeNetworkWorkspaceScene({
   const experienceNetwork = useMemo(
     () => (detail ? { id: detail.id, name: detail.name, slug: detail.identifier } : null),
     [detail],
+  );
+
+  useAssistantRefresh(
+    section === "overview"
+      ? ["knowledge_network", "object_type", "relation_type", "action_type", "concept_group"].map(
+          (type) => ({ type, knId: activeNetworkId }),
+        )
+      : [],
+    async () => {
+      await loadWorkspaceData();
+      await loadRecentObjects({ force: true });
+    },
   );
 
   const navigationItems: WorkspaceNavItem[] = useMemo(() => {
@@ -728,7 +741,7 @@ export function KnowledgeNetworkWorkspaceScene({
             <button
               aria-label={sideCollapsed ? t("shell.expandSidenav") : t("shell.collapseSidenav")}
               className={styles.sideCollapseButton}
-              onClick={() => setSideCollapsed((current) => !current)}
+              onClick={() => setSideCollapsed(!sideCollapsed)}
               title={sideCollapsed ? t("shell.expandSidenav") : t("shell.collapseSidenav")}
               type="button"
             >

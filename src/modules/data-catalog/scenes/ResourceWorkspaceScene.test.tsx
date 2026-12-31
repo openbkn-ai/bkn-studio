@@ -148,6 +148,9 @@ vi.mock("@/modules/data-catalog/components/ResourceIndexPanel", () => ({
 vi.mock("@/modules/data-catalog/components/ResourcePreviewPanel", () => ({
   ResourcePreviewPanel: () => <div />,
 }));
+vi.mock("@/modules/data-catalog/components/TableDescriptionsAgent", () => ({
+  TableDescriptionsAgent: () => null,
+}));
 vi.mock("@/modules/data-catalog/components/ResourceSemanticUnderstandingPanel", () => ({
   ResourceSemanticUnderstandingPanel: () => <div data-testid="semantic-panel" />,
 }));

@@ -51,6 +51,8 @@ import {
 } from "@/modules/model-resources/utils/model-table-sort";
 
 import styles from "./ModelListPanels.module.css";
+import { useAssistantPage, useAssistantRefresh } from "@/shared/assistant";
+import { filterByNameAction } from "@/shared/assistant/actions";
 
 type LargeModelSortRule = "model_name" | "create_time" | "update_time";
 
@@ -60,7 +62,7 @@ const LARGE_MODEL_SORT_FIELD_MAP: Record<string, LargeModelSortRule> = {
   updateTime: "update_time",
 };
 
-export function LargeModelListPanel() {
+export function LargeModelListPanel({ active = true }: { active?: boolean }) {
   const { t } = useTranslation();
   const { message, modal, runtimeConfig } = useAppServices();
   const { pageState, query, setKeyword, setPagination } = usePageState({ pageSize: 10 });
@@ -79,6 +81,8 @@ export function LargeModelListPanel() {
   const [monitorOpen, setMonitorOpen] = useState(false);
   const [canCreate, setCanCreate] = useState(false);
   const [canSetDefaultOnCreate, setCanSetDefaultOnCreate] = useState(false);
+  // Both tabs stay mounted: only the one on screen offers its actions.
+  useAssistantPage({ actions: active ? [filterByNameAction(setKeyword)] : [] });
   const userPermissions = runtimeConfig.currentUser.permissions;
   // `is_admin` is held by all three administrator roles, not only the resource-wildcard
   // super administrator. Resource operations must therefore come from effective grants.
@@ -130,6 +134,7 @@ export function LargeModelListPanel() {
       setLoading(false);
     }
   }, [modelType, query.keyword, query.page, query.pageSize, sortOrder, sortRule]);
+  useAssistantRefresh([{ type: "model" }], loadData);
 
   useEffect(() => {
     void loadData();

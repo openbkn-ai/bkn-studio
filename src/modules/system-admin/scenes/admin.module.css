@@ -2397,6 +2397,7 @@
 }
 
 .authzCreateComposer {
+  container: authz-composer / inline-size;
   min-width: 0;
   border: 1px solid var(--admin-color-border);
   background: var(--admin-color-surface);
@@ -3195,5 +3196,11 @@
 
   .topResourceChildren {
     grid-column: 2 / -1;
+  }
+}
+
+@container authz-composer (max-width: 560px) {
+  .createObjectPickerRow {
+    grid-template-columns: 1fr;
   }
 }

@@ -20,6 +20,7 @@ import {
   capabilityMinEdition,
   capabilityReportedByEndpoint,
 } from "@/modules/subscription/capability-catalog";
+import type { AssistantRouteMeta } from "@/shared/assistant";
 
 /**
  * What another build adds to Studio without this repository knowing about it: routes, the
@@ -203,6 +204,8 @@ export type WorkspaceNavPage = {
   component: ComponentType;
   /** Translation key of the route's description; the entry label stands in when absent. */
   descriptionKey?: string;
+  /** How the assistant names the page. */
+  assistant?: AssistantRouteMeta;
 };
 
 /**

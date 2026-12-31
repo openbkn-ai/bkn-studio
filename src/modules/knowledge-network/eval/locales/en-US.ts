@@ -566,6 +566,16 @@ export const evalPart = {
       unnamedRun: "Run record",
       decision: "Criterion {{index}}",
     },
+    panel: {
+      name: "Evaluation assistant",
+      step: "Read resources, rules and runs",
+      repairAsk: "Analyse the failed cases of {{name}} and propose a repair",
+      add: "Add {{count}} to the test set",
+      drop: "Add none",
+      addNote: "Nothing is saved to the test set until you confirm it on the page that opens.",
+      opened: "Cases opened: {{count}}; confirm saving on the page",
+      reopen: "Open again",
+    },
     repair: {
       runEntryHelp:
         "Analyze this execution and discuss a repair plan. Supported changes require confirmation, followed by retesting with the original cases.",

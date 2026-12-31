@@ -43,6 +43,7 @@ export const dataConnectRoutes: RouteObject[] = [
   {
     path: "data-connect",
     handle: {
+      assistant: { pageId: "data-connect" },
       console: {
         descriptionKey: "dataConnect.description",
         menuKey: "data-connection",
@@ -54,6 +55,7 @@ export const dataConnectRoutes: RouteObject[] = [
   {
     path: "data-connect/new",
     handle: {
+      assistant: { pageId: "data-connect.new" },
       console: {
         descriptionKey: "dataConnect.createDescription",
         menuKey: "data-connection",
@@ -65,6 +67,7 @@ export const dataConnectRoutes: RouteObject[] = [
   {
     path: "data-connect/:recordId/edit",
     handle: {
+      assistant: { pageId: "data-connect.edit", params: ["catalog_id"] },
       console: {
         descriptionKey: "dataConnect.editDescription",
         menuKey: "data-connection",
@@ -76,6 +79,7 @@ export const dataConnectRoutes: RouteObject[] = [
   {
     path: "data-connect/:catalogId/discover",
     handle: {
+      assistant: { pageId: "data-connect.discover", params: ["catalog_id"] },
       console: {
         descriptionKey: "dataConnect.discoverDescription",
         menuKey: "data-connection",

@@ -17,6 +17,8 @@ import { getModelViewAccess } from "@/modules/model-resources/utils/model-access
 
 import pageStyles from "./model-resources-page.module.css";
 import styles from "./ModelListScene.module.css";
+import { useAssistantPage } from "@/shared/assistant";
+import { switchTabAction } from "@/shared/assistant/actions";
 
 export function ModelListScene() {
   const { t } = useTranslation();
@@ -45,6 +47,15 @@ export function ModelListScene() {
     setSearchParams(nextSearchParams, { replace: true });
   };
 
+  useAssistantPage({
+    actions: [
+      switchTabAction(
+        [...(canViewLargeModel ? ["llm"] : []), ...(canViewSmallModel ? ["small-model"] : [])],
+        handleTabChange,
+      ),
+    ],
+  });
+
   return (
     <section className={pageStyles.page}>
       <div className={pageStyles.pageIntro}>
@@ -62,7 +73,7 @@ export function ModelListScene() {
                   {
                     key: "llm",
                     label: t("modelResources.models.tabs.llm"),
-                    children: <LargeModelListPanel />,
+                    children: <LargeModelListPanel active={activeKey === "llm"} />,
                   },
                 ]
               : []),
@@ -71,7 +82,7 @@ export function ModelListScene() {
                   {
                     key: "small-model",
                     label: t("modelResources.models.tabs.smallModel"),
-                    children: <SmallModelListPanel />,
+                    children: <SmallModelListPanel active={activeKey === "small-model"} />,
                   },
                 ]
               : []),

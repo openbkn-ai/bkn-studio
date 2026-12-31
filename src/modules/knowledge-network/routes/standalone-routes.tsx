@@ -85,7 +85,11 @@ export function workspaceExtensionPageRoute(
 ): RouteObject {
   return createKnowledgeNetworkRoute(
     entry.page.route,
-    { descriptionKey: entry.page.descriptionKey ?? entry.labelKey, titleKey: entry.labelKey },
+    {
+      assistant: entry.page.assistant,
+      descriptionKey: entry.page.descriptionKey ?? entry.labelKey,
+      titleKey: entry.labelKey,
+    },
     workspaceExtensionPage(entry.key),
   );
 }
@@ -94,6 +98,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/evals",
     {
+      assistant: { pageId: "kn.evals", params: ["kn_id"], query: ["suite_id"], agents: true },
       descriptionKey: "knowledgeNetwork.eval.description",
       titleKey: "knowledgeNetwork.eval.title",
     },
@@ -108,6 +113,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/overview",
     {
+      assistant: { pageId: "kn.overview", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.overviewDescription",
       titleKey: "knowledgeNetwork.workspaceOverview",
     },
@@ -116,6 +122,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/develop",
     {
+      assistant: { pageId: "kn.develop", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.appDevelopment.description",
       titleKey: "knowledgeNetwork.appDevelopment.title",
     },
@@ -124,6 +131,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/versions",
     {
+      assistant: { pageId: "kn.versions", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.versions.description",
       titleKey: "knowledgeNetwork.versions.title",
     },
@@ -132,6 +140,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/permissions",
     {
+      assistant: { pageId: "kn.permissions", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.permissionMatrix.description",
       titleKey: "knowledgeNetwork.permissionMatrix.title",
     },
@@ -146,6 +155,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/experience",
     {
+      assistant: { pageId: "kn.experience", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.experienceDescription",
       titleKey: "knowledgeNetwork.experienceAgentTitle",
     },
@@ -154,6 +164,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/experience/agent",
     {
+      assistant: { pageId: "kn.qa", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.experienceDescription",
       titleKey: "knowledgeNetwork.experienceAgentTitle",
     },
@@ -170,6 +181,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/experience/cypher",
     {
+      assistant: { pageId: "kn.cypher", params: ["kn_id"], agents: true },
       descriptionKey: "knowledgeNetwork.cypherQuery.description",
       titleKey: "knowledgeNetwork.cypherQuery.title",
     },
@@ -178,6 +190,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/graph-overview",
     {
+      assistant: { pageId: "kn.graph", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.graphOverview.description",
       titleKey: "knowledgeNetwork.graphOverview.title",
     },
@@ -186,6 +199,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/concept-groups",
     {
+      assistant: { pageId: "kn.concept-groups", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.conceptGroupsDescription",
       titleKey: "knowledgeNetwork.workspaceConceptGroups",
     },
@@ -194,6 +208,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/concept-groups/create",
     {
+      assistant: { pageId: "kn.concept-group-create", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.conceptGroupCreateDescription",
       titleKey: "knowledgeNetwork.conceptGroupCreateTitle",
     },
@@ -202,6 +217,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/concept-groups/:conceptGroupId/edit",
     {
+      assistant: { pageId: "kn.concept-group-edit", params: ["kn_id", "concept_group_id"] },
       descriptionKey: "knowledgeNetwork.conceptGroupEditDescription",
       titleKey: "knowledgeNetwork.conceptGroupEditTitle",
     },
@@ -210,6 +226,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/concept-groups/:conceptGroupId/detail",
     {
+      assistant: { pageId: "kn.concept-group", params: ["kn_id", "concept_group_id"] },
       descriptionKey: "knowledgeNetwork.conceptGroupDetailDescription",
       titleKey: "knowledgeNetwork.conceptGroupDetailTitle",
     },
@@ -218,6 +235,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types",
     {
+      assistant: { pageId: "kn.object-types", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.objectTypesDescription",
       titleKey: "knowledgeNetwork.workspaceObjectTypes",
     },
@@ -226,6 +244,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/relation-types",
     {
+      assistant: { pageId: "kn.relation-types", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.relationTypesDescription",
       titleKey: "knowledgeNetwork.workspaceRelationTypes",
     },
@@ -242,6 +261,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types/create",
     {
+      assistant: { pageId: "kn.object-type-create", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.objectTypeCreateDescription",
       titleKey: "knowledgeNetwork.objectTypeCreateTitle",
     },
@@ -250,6 +270,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types/:objectTypeId/edit",
     {
+      assistant: { pageId: "kn.object-type-edit", params: ["kn_id", "object_type_id"] },
       descriptionKey: "knowledgeNetwork.objectTypeEditDescription",
       titleKey: "knowledgeNetwork.objectTypeEditTitle",
     },
@@ -258,6 +279,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types/:objectTypeId/detail",
     {
+      assistant: { pageId: "kn.object-type", params: ["kn_id", "object_type_id"], query: ["tab"] },
       descriptionKey: "knowledgeNetwork.objectTypeDetailDescription",
       titleKey: "knowledgeNetwork.objectTypeDetailTitle",
     },
@@ -266,6 +288,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/object-types/:objectTypeId/authorization",
     {
+      assistant: { pageId: "kn.object-type-authorization", params: ["kn_id", "object_type_id"] },
       descriptionKey: "knowledgeNetwork.propertyAuthorizationDescription",
       titleKey: "knowledgeNetwork.propertyAuthorizationAction",
     },
@@ -274,6 +297,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/relation-types/create",
     {
+      assistant: { pageId: "kn.relation-type-create", params: ["kn_id"] },
       descriptionKey: "knowledgeNetwork.relationTypeCreateDescription",
       titleKey: "knowledgeNetwork.relationTypeCreateTitle",
     },
@@ -282,6 +306,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/relation-types/:relationTypeId/edit",
     {
+      assistant: { pageId: "kn.relation-type-edit", params: ["kn_id", "relation_type_id"] },
       descriptionKey: "knowledgeNetwork.relationTypeEditDescription",
       titleKey: "knowledgeNetwork.relationTypeEditTitle",
     },
@@ -294,6 +319,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/relation-types/:relationTypeId/detail",
     {
+      assistant: { pageId: "kn.relation-type", params: ["kn_id", "relation_type_id"] },
       descriptionKey: "knowledgeNetwork.relationTypeDetailDescription",
       titleKey: "knowledgeNetwork.relationTypeDetailTitle",
     },
@@ -302,6 +328,7 @@ export const knowledgeNetworkStandaloneRoutes: RouteObject[] = [
   createKnowledgeNetworkRoute(
     "/knowledge-network/workspace/:networkId/relation-types/:relationTypeId/mapping",
     {
+      assistant: { pageId: "kn.relation-type-mapping", params: ["kn_id", "relation_type_id"] },
       descriptionKey: "knowledgeNetwork.relationTypeMappingDescription",
       titleKey: "knowledgeNetwork.relationTypeMappingTitle",
     },

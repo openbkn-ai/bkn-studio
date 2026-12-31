@@ -6,8 +6,9 @@
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GRAPH_PALETTE } from "@/modules/knowledge-network/lib/graph-style";
 import type {
   KnowledgeNetworkObjectTypeRecord,
   KnowledgeNetworkRelationTypeRecord,
@@ -16,6 +17,7 @@ import type {
 const mocks = vi.hoisted(() => ({
   getObjectTypeDetail: vi.fn(),
   getOverviewGraph: vi.fn(),
+  listObjectTypes: vi.fn(),
   navigate: vi.fn(),
 }));
 
@@ -30,6 +32,7 @@ vi.mock("@/modules/knowledge-network/services/overview-graph.service", () => ({
 
 vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectTypeDetail,
+  listKnowledgeNetworkObjectTypes: mocks.listObjectTypes,
 }));
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -107,6 +110,7 @@ vi.mock("@/modules/knowledge-network/components/preview/OntologyGraphCard", () =
   }) => (
     <div
       data-objects={objectTypes.map((item) => `${item.id}:${item.conceptGroupIds[0]}`).join(",")}
+      data-colors={objectTypes.map((item) => item.color).join(",")}
       data-fill-height={String(fillAvailableHeight)}
       data-relations={relationTypes
         .map((item) => `${item.id}:${item.sourceObjectTypeName}->${item.targetObjectTypeName}`)
@@ -124,6 +128,10 @@ vi.mock("@/modules/knowledge-network/components/preview/OntologyGraphCard", () =
 
 import { ConceptGroupGraphPanel } from "./ConceptGroupGraphPanel";
 
+beforeEach(() => {
+  mocks.listObjectTypes.mockResolvedValue([]);
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -132,6 +140,12 @@ afterEach(() => {
 describe("ConceptGroupGraphPanel", () => {
   it("loads the bounded group projection and maps it into the shared ontology graph", async () => {
     const onFocusedObjectTypeIdChange = vi.fn();
+    // Types outside the group count too: a colour is a place among all types of the network.
+    mocks.listObjectTypes.mockResolvedValue([
+      { color: "#1677ff", id: "batch" },
+      { color: "#1677ff", id: "order" },
+      { color: "#52c41a", id: "customer" },
+    ]);
     mocks.getOverviewGraph.mockResolvedValue({
       graph: {
         nodes: [
@@ -183,6 +197,9 @@ describe("ConceptGroupGraphPanel", () => {
     });
     expect(graph).toHaveAttribute("data-objects", "order:group-1,customer:group-1");
     expect(graph).toHaveAttribute("data-relations", "places:Customer->Order");
+    await waitFor(() =>
+      expect(graph).toHaveAttribute("data-colors", `${GRAPH_PALETTE[1]},#52c41a`),
+    );
     expect(graph).toHaveAttribute("data-title", "Sales");
     expect(graph).toHaveAttribute("data-fill-height", "true");
     expect(graph).toHaveAttribute("data-show-inspector", "false");

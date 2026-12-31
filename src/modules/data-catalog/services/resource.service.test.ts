@@ -4137,7 +4137,7 @@ describe("resource.service · field filterability", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("uses the full Dataset field path for both names on creation", async () => {
+  it("creates an enabled Dataset with the full field path for both names", async () => {
     postMock.mockResolvedValue({ data: {} });
     const { createCatalogResource } = await import("./resource.service");
 
@@ -4153,6 +4153,7 @@ describe("resource.service · field filterability", () => {
     expect(postMock).toHaveBeenCalledWith(
       "/vega-backend/v1/resources",
       expect.objectContaining({
+        enabled: true,
         schema_definition: [
           expect.objectContaining({ name: "document.title", original_name: "document.title" }),
         ],

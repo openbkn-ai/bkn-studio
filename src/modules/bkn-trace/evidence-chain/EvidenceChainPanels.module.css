@@ -584,7 +584,7 @@
 .inspectorBackdrop {
   position: fixed;
   z-index: 1400;
-  inset: 0;
+  inset: 0 var(--assistant-dock) 0 0;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1103,8 +1103,7 @@
 .fullScreen {
   position: fixed;
   z-index: 1200;
-  inset: 0;
-  width: 100vw;
+  inset: 0 var(--assistant-dock) 0 0;
   max-width: none;
   height: 100vh;
   margin: 0;

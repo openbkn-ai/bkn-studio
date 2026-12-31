@@ -1366,7 +1366,33 @@ export const systemAdminZhCN = {
       updateTime: "更新时间",
       promptVersion: "Prompt v{{version}}",
       configVersion: "Agent v{{version}}",
+      quota: {
+        title: "用量与配额",
+        hint: "按 token 计算，每日零点重置，包含对话、后台任务、定时任务和页面助手的用量。配额用完后当日不能继续提问，正在执行的任务不会中断。此处仅显示用量，不显示对话内容。",
+        everybody: "每人每日上限",
+        everybodyTitle: "每人每日配额",
+        tokens_one: "{{tokens}} token",
+        tokens_other: "{{tokens}} token",
+        unit: "token",
+        none: "不限制",
+        atMost: "每日上限",
+        follow: "与默认配额相同",
+        deployed: "恢复部署时的设置（{{limit}}）",
+        add: "单独设置用户配额",
+        change: "修改",
+        changeOf: "修改 {{name}} 的配额",
+        user: "用户",
+        today: "今天",
+        month: "近 30 天",
+        limit: "每日配额",
+        usedUp: "已用完",
+        saved: "已保存，自下一条消息起生效",
+        empty: "近 30 天没有使用记录",
+      },
       legacyBuiltinNames: {
+        ontology_optimizer: "OntologyOptimizer",
+        workshop_app_builder: "WorkshopAppBuilder",
+        workshop_page_agent: "WorkshopPageAgent",
         business_provenance_claim_attribution: "业务溯源结论识别Agent",
         business_provenance_optimizer: "知识网络优化Agent",
         "bkn-project-requirements": "BKNProjectRequirements",
@@ -1378,6 +1404,11 @@ export const systemAdminZhCN = {
         "bkn-project-draft-naming": "BKNProjectDraftNaming",
       },
       builtinNames: {
+        global_assistant: "全局助手",
+        assistant_worker: "助手子Agent",
+        ontology_optimizer: "本体优化",
+        workshop_app_builder: "Workshop应用构建",
+        workshop_page_agent: "Workshop页面Agent",
         "bkn-project-document-extraction": "项目管理 - 文档抽取",
         "bkn-project-concept-extraction": "项目管理 - 概念抽取",
         graph_explorer: "图探索",
@@ -1395,6 +1426,14 @@ export const systemAdminZhCN = {
         "bkn-project-draft-naming": "项目管理 - 起草命名",
       },
       builtinDescriptions: {
+        global_assistant:
+          "可在任意页面打开的助手：查询数据、跟进任务、打开页面、调度子 Agent、设置提醒和定时任务。可访问的内容和可执行的操作以使用者本人的权限为准，修改须经使用者确认。",
+        assistant_worker: "执行全局助手下发的后台任务：以只读方式完成一项查询，并将结论返回对话。",
+        ontology_optimizer: "在后台分析知识网络的可改进之处，生成草稿供人工审阅，不直接修改网络。",
+        workshop_app_builder:
+          "Workshop 构建器的 Agent 模式：查阅知识网络和数据，分步新建或修改应用，每次修改都经过校验；修改保存在草稿中，由使用者发布。",
+        workshop_page_agent:
+          "回答 Workshop 应用页面上的提问，包括 Agent 对话组件和自定义组件的提问：以使用者本人的权限读取页面数据和知识网络，可按应用设置代为筛选、建议行动，不直接执行。",
         "resource-semantic-understanding":
           "读取数据表及其字段，推断业务名称和说明，供起草本体和抽取概念使用；表和字段的原始标识不变。",
         "bkn-project-draft-naming":
@@ -1417,6 +1456,8 @@ export const systemAdminZhCN = {
       intro:
         "这里是所有知识网络共用的配置。各网络的配置和用户个人偏好只能在此基础上追加提示词、收窄工具和限制。",
       introPlain: "这个 Agent 只在这里配置，没有网络和个人配置。",
+      introAssistant:
+        "这里的配置对所有用户生效。用户可以在助手的“记忆与设置”中补充个性化要求，并调整长对话压缩的时机。",
       readOnlyNotice: "你没有内置 Agent 的管理权限（admin-agent:manage），只能查看。",
       notFound: "这个 Agent 不存在，或不是平台内置的 Agent。",
       forbidden: "你没有查看这个 Agent 配置的权限。",

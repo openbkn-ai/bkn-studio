@@ -21,7 +21,7 @@ import { Link } from "react-router-dom";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { definitionDetailPath } from "@/modules/knowledge-network/components/definition-declarations/definition-path";
 import { OntologyGraphCard } from "@/modules/knowledge-network/components/preview/OntologyGraphCard";
-import { typeColors } from "@/modules/knowledge-network/components/preview/ontology-graph-data";
+import { typeColors } from "@/modules/knowledge-network/lib/graph-style";
 import { useObjectTypeEventClasses } from "@/modules/knowledge-network/hooks/useObjectTypeExtension";
 import { formatKnowledgeNetworkObjectTypeIndexStateLabel } from "@/modules/knowledge-network/utils/resource-index-state";
 import {
