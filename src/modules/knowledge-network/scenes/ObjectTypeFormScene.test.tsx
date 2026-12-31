@@ -147,6 +147,8 @@ const next = () => fireEvent.click(screen.getByText("common.next"));
 const origin = (value: string) =>
   screen.getByRole("radio", { name: new RegExp(`${value}(?!Hint)`) });
 
+const goTo = (step: string) => fireEvent.click(screen.getByText(`knowledgeNetwork.${step}`));
+
 const save = async () => {
   next();
   await screen.findByTestId("logic-editor");
@@ -250,6 +252,44 @@ describe("ObjectTypeFormScene data origin", () => {
     expect(mocks.updateObjectType.mock.calls[0][2]).toMatchObject({
       newDataset: { catalogId: "1", name: "Order" },
     });
+  });
+
+  it("checks the properties for a Dataset whichever way the last step is reached", async () => {
+    mocks.params = { networkId: "network-1", objectTypeId: "order" };
+    mocks.getDetail.mockResolvedValue(
+      detail({ dataProperties: [{ ...boundProperty, mappedField: undefined, name: "po-no" }] }),
+    );
+    renderScene("edit");
+    fireEvent.click(await screen.findByRole("radio", { name: /originDataset(?!Hint)/ }));
+    await screen.findByText("Catalog 1");
+
+    // The basic info does not lead to the last step past the properties.
+    goTo("objectTypeLogicProperty");
+    await expect(screen.findByTestId("logic-editor", {}, { timeout: 200 })).rejects.toThrow();
+    goTo("objectTypeDataProperty");
+    await screen.findByText(`${PREFIX}.hintDataset`);
+    goTo("objectTypeLogicProperty");
+
+    expect(await screen.findByText(`${PREFIX}.fieldNameInvalid`)).toBeInTheDocument();
+    expect(screen.queryByTestId("logic-editor")).toBeNull();
+  });
+
+  it("leads from the basic info of a bound object type straight to the last step", async () => {
+    mocks.params = { networkId: "network-1", objectTypeId: "order" };
+    mocks.getDetail.mockResolvedValue(
+      detail({
+        dataProperties: [boundProperty],
+        dataSource: { id: "resource-1", name: "orders", type: "resource" },
+      }),
+    );
+    renderScene("edit");
+    fireEvent.change(await screen.findByLabelText(NAME), { target: { value: "" } });
+    goTo("objectTypeLogicProperty");
+    expect(await screen.findByText("knowledgeNetwork.objectTypeNameRequired")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(NAME), { target: { value: "Order" } });
+    goTo("objectTypeLogicProperty");
+    expect(await screen.findByTestId("logic-editor")).toBeInTheDocument();
   });
 
   it("does not offer another origin once the object type is bound", async () => {

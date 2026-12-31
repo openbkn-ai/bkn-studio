@@ -593,8 +593,15 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
     }
   };
 
+  // The data origin decides how the properties are checked, so their step cannot be skipped.
+  const reachableStep = currentStep === 0 && choosesOrigin ? Math.min(doneStep, 1) : doneStep;
+
   const handleStepChange = (nextStep: number) => {
-    if (nextStep === currentStep || nextStep > doneStep) {
+    if (nextStep === currentStep || nextStep > reachableStep) {
+      return;
+    }
+    if (nextStep === 2 && currentStep === 1) {
+      void handleDataNext();
       return;
     }
 
@@ -614,7 +621,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           }
         }
 
-        if (nextStep === 1 && currentStep === 0) {
+        if (currentStep === 0) {
           const basicValues = await syncBasicValueFromForm();
           if (!basicValues) {
             return;
@@ -875,7 +882,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
       <ResourceFormStepsShell
         actions={stepActions}
         currentStep={currentStep}
-        doneStep={doneStep}
+        doneStep={reachableStep}
         onBack={goBack}
         onStepChange={handleStepChange}
         steps={steps}
