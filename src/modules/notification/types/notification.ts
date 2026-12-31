@@ -51,10 +51,14 @@ export type NotificationPage = {
   next_cursor: string | null;
 };
 
-/** Both counts stop at 100; Studio shows 99+ past 99. */
+/** Each count stops at 100; Studio shows 99+ past 99. */
 export type NotificationSummary = {
+  /** Without todo reminders. */
   unseen_count: number;
+  /** With todo reminders. */
   unread_count: number;
+  /** Without todo reminders; missing from a bkn-notify that predates it, which counts as unseen. */
+  unread_non_todo_count?: number;
 };
 
 export type NotificationChannelMode = "off" | "todo" | "all";

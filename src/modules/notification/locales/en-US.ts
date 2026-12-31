@@ -144,6 +144,14 @@ export const notificationEnUS = {
   notificationCenter: {
     settings: {
       title: "Notification settings",
+      back: "Back to notifications",
+      bell: "Bell",
+      bellModes: { number: "Number", dot: "Dot", once: "Until opened" },
+      bellHints: {
+        number: "Counts to-dos and unread notifications; goes down as you mark them read.",
+        dot: "Shows a dot, without a number, while there are to-dos or unread notifications.",
+        once: "Counts to-dos and new notifications; once you open the notifications, only to-dos.",
+      },
       external: "External reminders",
       sent: "Only the title and a link are sent, not the content.",
       channels: { email: "Email", feishu: "Feishu" },
@@ -160,6 +168,8 @@ export const notificationEnUS = {
     bell: "Notifications",
     bellWithCount_one: "Notifications, {{count}} new item",
     bellWithCount_other: "Notifications, {{count}} new items",
+    bellWithUnread_one: "Notifications, {{count}} to-do or unread item",
+    bellWithUnread_other: "Notifications, {{count}} to-do or unread items",
     todo_one: "{{count}} item awaiting action",
     todo_other: "{{count}} items awaiting action",
     filters: {

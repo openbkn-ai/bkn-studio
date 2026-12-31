@@ -22,6 +22,10 @@ export const accountZhCN = {
         title: "修改密码",
         description: "更新登录密码以保障账户安全。",
       },
+      notifications: {
+        title: "通知设置",
+        description: "设置顶栏铃铛的提示方式和站外提醒。",
+      },
       apiKeys: {
         title: "API Key 与客户端",
         description:

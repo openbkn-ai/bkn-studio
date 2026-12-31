@@ -22,6 +22,11 @@ export const accountEnUS = {
         title: "Change password",
         description: "Update your login password to keep your account secure.",
       },
+      notifications: {
+        title: "Notification settings",
+        description:
+          "Choose what the bell in the top bar shows, and reminders outside the platform.",
+      },
       apiKeys: {
         title: "API keys & clients",
         description:

@@ -7,3 +7,4 @@
 
 export { NotificationBell } from "./components/NotificationBell";
 export type { NotificationBellProps } from "./components/NotificationBell";
+export { NotificationSettings } from "./components/NotificationSettings";

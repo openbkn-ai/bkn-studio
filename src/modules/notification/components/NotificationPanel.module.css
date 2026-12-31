@@ -241,6 +241,17 @@
   padding-top: 4px;
 }
 
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 560px;
+}
+
+.settings p {
+  margin: 4px 0 10px;
+}
+
 .channel {
   display: flex;
   flex-wrap: wrap;
