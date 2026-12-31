@@ -11,6 +11,10 @@ import type {
   PropertyDeclarations,
 } from "./declarations";
 
+/** Why the instances of an object type cannot be written, as the backend says it. */
+export type ObjectTypeReadOnlyReason =
+  "no_data" | "no_primary_key" | "platform_data" | "read_only_data" | "resource_missing";
+
 export type KnowledgeNetworkObjectTypeRecord = {
   color: string;
   conceptGroupIds: string[];
@@ -25,9 +29,13 @@ export type KnowledgeNetworkObjectTypeRecord = {
   id: string;
   name: string;
   operations?: string[];
+  /** Present only when `writable` is false. */
+  readOnlyReason?: ObjectTypeReadOnlyReason;
   tags: string[];
   updateTime: string;
   updaterName: string;
+  /** Whether actions can write its instances; absent when the backend does not say. */
+  writable?: boolean;
 };
 
 export type ObjectTypeIndexState =
@@ -210,6 +218,8 @@ export type KnowledgeNetworkObjectTypeMutationPayload = {
   /** The aliases and lifecycle the form edits; absent on a save that does not edit them. */
   definitionDeclarationEdit?: DefinitionDeclarationEdit;
   dataSource?: ObjectTypeDataSource;
+  /** Has the save make a Dataset with a field for each data property; replaces `dataSource`. */
+  newDataset?: { catalogId: string; name: string };
   description: string;
   icon?: string;
   id?: string;

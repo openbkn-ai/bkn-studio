@@ -126,6 +126,8 @@ export function mapObjectType(item: BackendObjectType): KnowledgeNetworkObjectTy
     // The UI still keeps a boolean for graph rendering, but it is derived exclusively from the
     // current BKN index_status; there is no persisted-status fallback.
     hasIndex: indexStatus.state === "available",
+    ...(item.writable === undefined ? {} : { writable: item.writable }),
+    ...(item.read_only_reason ? { readOnlyReason: item.read_only_reason } : {}),
     updateTime: formatTimestamp(item.update_time),
     updaterName: item.updater?.name ?? item.updater?.id ?? "-",
   };
@@ -373,13 +375,19 @@ export function buildBackendObjectTypePayload(
     data_properties: dataProperties.map((property) =>
       toBackendDataProperty(property, input.declarationBaseline),
     ),
-    data_source: input.dataSource
+    data_source: input.newDataset
       ? {
           type: "resource",
-          id: input.dataSource.id,
-          name: input.dataSource.name,
+          catalog_id: input.newDataset.catalogId,
+          name: input.newDataset.name,
         }
-      : undefined,
+      : input.dataSource
+        ? {
+            type: "resource",
+            id: input.dataSource.id,
+            name: input.dataSource.name,
+          }
+        : undefined,
     display_key: dataProperties.find((item) => item.displayKey)?.name ?? "",
     icon: input.icon,
     id: objectTypeId ?? input.id,

@@ -63,6 +63,17 @@ export const DATA_PROPERTY_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 
 export const DATA_PROPERTY_COMMENT_MAX_LENGTH = 1000;
 
+/** What a field of a Dataset can be called; stricter than the name of a data property. */
+export const DATASET_FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,254}$/;
+
+/** The property types a new Dataset has a field for. */
+export const DATASET_FIELD_TYPES = DATA_PROPERTY_TYPES.filter(
+  (type) => type !== "binary" && type !== "vector" && type !== "other",
+);
+
+export const canBeDatasetField = (type: string) =>
+  (DATASET_FIELD_TYPES as readonly string[]).includes(type);
+
 export type ObjectTypeDataPropertyValidationResult =
   | {
       messageKey: string;

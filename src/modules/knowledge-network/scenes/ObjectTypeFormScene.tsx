@@ -22,6 +22,11 @@ import {
   areDataPropertiesEqual,
   areDataSourcesEqual,
 } from "@/modules/knowledge-network/components/object-type/data-attribute/object-type-data-attribute-editor.utils";
+import { ObjectTypePropertyListEditor } from "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypePropertyListEditor";
+import {
+  ObjectTypeDataOriginFields,
+  type ObjectTypeDataOriginValues,
+} from "@/modules/knowledge-network/components/object-type/ObjectTypeDataOriginFields";
 import {
   ObjectTypeLogicAttributeEditor,
   type ObjectTypeLogicAttributeExternalError,
@@ -44,6 +49,7 @@ import {
   DefinitionLifecycleFields,
 } from "@/modules/knowledge-network/components/definition-declarations/DefinitionDeclarationFields";
 import { DefinitionRefusal } from "@/modules/knowledge-network/components/definition-declarations/DefinitionRefusal";
+import { useDatasetCatalogs } from "@/modules/knowledge-network/hooks/useDatasetCatalogs";
 import { useKnowledgeNetworkCanModify } from "@/modules/knowledge-network/hooks/useKnowledgeNetworkCanModify";
 import { knowledgeNetworkReturnPath } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import {
@@ -95,15 +101,16 @@ const LOGIC_PROPERTY_ERROR_PATTERNS = [
   /logic property\[([^\]]+)\]/i,
 ];
 
-type BasicFormValues = DefinitionDeclarationFormValues & {
-  color: string;
-  conceptGroupIds: string[];
-  description: string;
-  icon?: string;
-  id?: string;
-  name: string;
-  tags: string[];
-};
+type BasicFormValues = DefinitionDeclarationFormValues &
+  ObjectTypeDataOriginValues & {
+    color: string;
+    conceptGroupIds: string[];
+    description: string;
+    icon?: string;
+    id?: string;
+    name: string;
+    tags: string[];
+  };
 
 type ObjectTypeFormSceneProps = {
   mode: "create" | "edit";
@@ -131,6 +138,9 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
   const [dataProperties, setDataProperties] = useState<ObjectTypeDataProperty[]>([]);
   const [dataSource, setDataSource] = useState<ObjectTypeDataSource | undefined>();
   const [savedResourceId, setSavedResourceId] = useState<string>();
+  // An object type that is bound to data stays bound: the origin is chosen before that only.
+  const [choosesOrigin, setChoosesOrigin] = useState(mode === "create");
+  const datasetCatalogs = useDatasetCatalogs(Form.useWatch("dataOrigin", basicForm) === "dataset");
   const [logicProperties, setLogicProperties] = useState<ObjectTypeLogicProperty[]>([]);
   const [logicValidationError, setLogicValidationError] =
     useState<ObjectTypeLogicAttributeExternalError | null>(null);
@@ -208,6 +218,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           const nextBasic: BasicFormValues = {
             color: detail.color || DEFAULT_RESOURCE_COLOR,
             conceptGroupIds: detail.conceptGroupIds,
+            dataOrigin: detail.dataSource ? "existing" : "none",
             description: detail.description,
             icon: detail.icon || DEFAULT_RESOURCE_ICON,
             id: detail.id,
@@ -234,6 +245,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           );
           setDataSource(detail.dataSource);
           setSavedResourceId(detail.dataSource?.id);
+          setChoosesOrigin(!detail.dataSource);
           setLogicProperties(detail.logicProperties.map((item) => ({ ...item })));
           setDoneStep(2);
         }
@@ -442,6 +454,9 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
         ? {
             color: storedBasicValue.color ?? basicValue.color,
             conceptGroupIds: storedBasicValue.conceptGroupIds ?? basicValue.conceptGroupIds,
+            dataOrigin: storedBasicValue.dataOrigin ?? basicValue.dataOrigin,
+            datasetCatalogId: storedBasicValue.datasetCatalogId ?? basicValue.datasetCatalogId,
+            datasetName: storedBasicValue.datasetName ?? basicValue.datasetName,
             description: storedBasicValue.description ?? basicValue.description,
             icon: storedBasicValue.icon ?? basicValue.icon,
             id: storedBasicValue.id ?? basicValue.id,
@@ -485,6 +500,21 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
       return;
     }
 
+    const { dataOrigin, datasetCatalogId = "", datasetName, name } = normalizedBasicValue;
+    const newDataset =
+      dataOrigin === "dataset"
+        ? { catalogId: datasetCatalogId, name: (datasetName ?? name).trim() }
+        : undefined;
+    if (dataOrigin === "dataset" || dataOrigin === "none") {
+      // A resource chosen before the origin was changed no longer counts.
+      normalizedDataSource = undefined;
+      normalizedDataProperties = normalizedDataProperties.map((property) => ({
+        ...property,
+        mappedField: undefined,
+        mappedFieldMissing: undefined,
+      }));
+    }
+
     const payload: KnowledgeNetworkObjectTypeMutationPayload = {
       color: normalizedBasicValue.color,
       conceptGroupIds: normalizedBasicValue.conceptGroupIds,
@@ -501,6 +531,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
       incrementalKey: mode === "edit" ? incrementalKey.current : undefined,
       logicProperties: normalizedLogicProperties,
       name: normalizedBasicValue.name,
+      newDataset,
       tags: normalizedBasicValue.tags,
     };
 
@@ -520,7 +551,17 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
         await createKnowledgeNetworkObjectType(networkId, payload);
       }
 
-      void message.success(t("common.success"));
+      void message.success(
+        newDataset
+          ? t("knowledgeNetwork.objectTypeDataset.created", {
+              catalog:
+                datasetCatalogs.catalogs?.find((item) => item.id === newDataset.catalogId)?.name ??
+                newDataset.catalogId,
+              fields: normalizedDataProperties.length,
+              name: newDataset.name,
+            })
+          : t("common.success"),
+      );
       void navigate(returnPath);
     } catch (error) {
       const refusal = readDeclarationRefusal(error);
@@ -552,8 +593,15 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
     }
   };
 
+  // The data origin decides how the properties are checked, so their step cannot be skipped.
+  const reachableStep = currentStep === 0 && choosesOrigin ? Math.min(doneStep, 1) : doneStep;
+
   const handleStepChange = (nextStep: number) => {
-    if (nextStep === currentStep || nextStep > doneStep) {
+    if (nextStep === currentStep || nextStep > reachableStep) {
+      return;
+    }
+    if (nextStep === 2 && currentStep === 1) {
+      void handleDataNext();
       return;
     }
 
@@ -573,7 +621,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
           }
         }
 
-        if (nextStep === 1 && currentStep === 0) {
+        if (currentStep === 0) {
           const basicValues = await syncBasicValueFromForm();
           if (!basicValues) {
             return;
@@ -626,6 +674,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
               color: DEFAULT_RESOURCE_COLOR,
               aliases: [],
               conceptGroupIds: [],
+              dataOrigin: "existing",
               description: "",
               icon: DEFAULT_RESOURCE_ICON,
               lifecycleStatus: "active",
@@ -665,6 +714,13 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
             >
               <Input disabled={mode === "edit"} maxLength={RESOURCE_ID_MAX_LENGTH} showCount />
             </Form.Item>
+            {choosesOrigin ? (
+              <ObjectTypeDataOriginFields
+                catalogs={datasetCatalogs.catalogs}
+                catalogsFailed={datasetCatalogs.failed}
+                onReloadCatalogs={() => void datasetCatalogs.reload()}
+              />
+            ) : null}
             <Form.Item label={t("knowledgeNetwork.iconField")} name="icon">
               <ResourceIconSelect inModal={false} />
             </Form.Item>
@@ -706,23 +762,34 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
     }
 
     if (currentStep === 1) {
-      if (!dataAttributeBasicValue) {
+      if (!basicValue || !dataAttributeBasicValue) {
         return null;
       }
 
       return (
         <div className={styles.dataAttributePanel}>
-          <ObjectTypeDataAttributeEditor
-            basicValue={dataAttributeBasicValue}
-            dataProperties={dataProperties}
-            dataSource={dataSource}
-            declarations={declarationEditing}
-            logicPropertyNames={logicPropertyNames}
-            networkId={networkId}
-            onChange={handleDataAttributeChange}
-            readResourceFields={readResourceFields}
-            ref={dataAttributeRef}
-          />
+          {choosesOrigin && basicValue.dataOrigin !== "existing" ? (
+            <ObjectTypePropertyListEditor
+              dataProperties={dataProperties}
+              dataSource={dataSource}
+              declarations={declarationEditing}
+              forDataset={basicValue.dataOrigin === "dataset"}
+              onChange={handleDataAttributeChange}
+              ref={dataAttributeRef}
+            />
+          ) : (
+            <ObjectTypeDataAttributeEditor
+              basicValue={dataAttributeBasicValue}
+              dataProperties={dataProperties}
+              dataSource={dataSource}
+              declarations={declarationEditing}
+              logicPropertyNames={logicPropertyNames}
+              networkId={networkId}
+              onChange={handleDataAttributeChange}
+              readResourceFields={readResourceFields}
+              ref={dataAttributeRef}
+            />
+          )}
         </div>
       );
     }
@@ -815,7 +882,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
       <ResourceFormStepsShell
         actions={stepActions}
         currentStep={currentStep}
-        doneStep={doneStep}
+        doneStep={reachableStep}
         onBack={goBack}
         onStepChange={handleStepChange}
         steps={steps}

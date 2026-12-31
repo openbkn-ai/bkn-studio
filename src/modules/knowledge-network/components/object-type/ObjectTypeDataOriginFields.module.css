@@ -1,0 +1,35 @@
+/**
+ * Copyright (c) 2026 OpenBKN
+ * SPDX-License-Identifier: LicenseRef-OpenBKN
+ * Licensed under the OpenBKN License, a modified Apache 2.0 with Additional
+ * Conditions. See LICENSE for the full text.
+ */
+
+.options {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.options :global(.ant-radio-wrapper) {
+  align-items: flex-start;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  margin-inline-end: 0;
+  padding: 10px 12px;
+}
+
+.options :global(.ant-radio-wrapper-checked) {
+  border-color: var(--color-primary-600);
+}
+
+.optionHint {
+  color: var(--color-text-secondary);
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.catalogNotice {
+  margin-block: 8px;
+}
