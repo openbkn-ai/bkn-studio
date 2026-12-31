@@ -514,7 +514,7 @@ export function SSOManagementScene() {
                   exchange_audience: "",
                   external_required_scope: "",
                   hydra_issue_scope: "",
-                  dingtalk: { corp_id: "", missing_user_policy: "retain" },
+                  dingtalk: editing?.dingtalk ?? { corp_id: "", missing_user_policy: "retain" },
                 });
               else form.setFieldsValue({ protocol: "oidc", dingtalk: undefined });
             }
@@ -582,7 +582,7 @@ export function SSOManagementScene() {
                     label="CorpId"
                     rules={[{ required: true }, { pattern: /^[a-zA-Z0-9_.-]{1,100}$/ }]}
                   >
-                    <Input disabled={!!editing} />
+                    <Input disabled={editing?.adapter === "dingtalk"} />
                   </Form.Item>
                   <Form.Item
                     name={["dingtalk", "missing_user_policy"]}

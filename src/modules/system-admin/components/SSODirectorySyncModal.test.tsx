@@ -258,7 +258,7 @@ describe("SSO directory synchronization", () => {
 it("DingTalk sync has no Casdoor webhook or role configuration", async () => {
   api.get.mockResolvedValue({
     ...view,
-    config: { ...view.config, missing_users: 2, last_request_count: 12 },
+    config: { ...view.config, missing_users: 0, last_request_count: 12 },
   });
   render(
     <SSODirectorySyncModal
@@ -281,4 +281,6 @@ it("DingTalk sync has no Casdoor webhook or role configuration", async () => {
   expect(corpId).toBeDisabled();
   expect(corpId).toHaveValue("ding-customer");
   expect(screen.getByText("systemAdmin.sso.dingtalk.requests")).toBeInTheDocument();
+  expect(screen.getByText("systemAdmin.sso.dingtalk.missing")).toBeInTheDocument();
+  expect(screen.queryByText("systemAdmin.sso.dingtalk.retries")).not.toBeInTheDocument();
 });

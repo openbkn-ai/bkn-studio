@@ -305,19 +305,19 @@ export function SSODirectorySyncModal({
                       {
                         key: "missing",
                         label: t("systemAdmin.sso.dingtalk.missing"),
-                        children: view.config.missing_users ?? 0,
+                        children: view.config.missing_users,
                       },
                       {
                         key: "requests",
                         label: t("systemAdmin.sso.dingtalk.requests"),
-                        children: view.config.last_request_count ?? 0,
+                        children: view.config.last_request_count,
                       },
                       {
                         key: "retries",
                         label: t("systemAdmin.sso.dingtalk.retries"),
-                        children: view.config.last_retry_count ?? 0,
+                        children: view.config.last_retry_count,
                       },
-                    ]
+                    ].filter(({ children }) => children != null)
                   : []),
                 {
                   key: "departments",
