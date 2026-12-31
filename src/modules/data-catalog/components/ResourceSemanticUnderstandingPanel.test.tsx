@@ -11,7 +11,10 @@ import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { deleteSemanticUnderstandingTask } from "@/modules/data-catalog/services/semantic-understanding-task.service";
-import type { SemanticUnderstandingTask } from "@/modules/data-catalog/services/semantic-understanding-task.service";
+import type {
+  SemanticUnderstandingTask,
+  listSemanticUnderstandingTasks,
+} from "@/modules/data-catalog/services/semantic-understanding-task.service";
 
 import sharedStyles from "@/modules/data-catalog/components/shared.module.css";
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
@@ -102,6 +105,17 @@ const manageableCatalog = {
   builtin: false,
   operations: ["task_manage", "view_detail"],
 } as CatalogRecord;
+
+function deferTaskList() {
+  type TaskList = Awaited<ReturnType<typeof listSemanticUnderstandingTasks>>;
+  let resolve!: (value: TaskList) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<TaskList>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 
 function SemanticUnderstandingTaskFormDefaultsHarness({
   form,
@@ -669,62 +683,168 @@ describe("ResourceSemanticUnderstandingPanel", () => {
     ).toBe(false);
   });
 
-  it("loads the summary independently from the paginated task history", async () => {
+  it("shows loading on first entry until the applied summary arrives", async () => {
+    const applied = deferTaskList();
     listSemanticUnderstandingTasksMock.mockImplementation((filters: { applied?: boolean }) => {
-      if (filters.applied) {
-        return Promise.resolve({
-          items: [
-            {
-              agentId: "resource-semantic-understanding",
-              applied: true,
-              applyMode: "fill_empty",
-              catalogId: resource.catalogId,
-              confidence: 0.8,
-              confidenceThreshold: 0.75,
-              createTime: 1,
-              creator: { id: "user-1", name: "User", type: "user" },
-              id: "applied-task",
-              resourceId: resource.id,
-              scope: "resource",
-              status: "completed",
-            },
-          ],
-          total: 1,
-        });
-      }
+      if (filters.applied) return applied.promise;
       return Promise.resolve({ items: [], total: 20 });
     });
 
+    const { rerender } = render(
+      <ResourceSemanticUnderstandingPanel
+        active={false}
+        catalog={manageableCatalog}
+        resource={resource}
+      />,
+    );
+    expect(listSemanticUnderstandingTasksMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
+    expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+
+    rerender(
+      <ResourceSemanticUnderstandingPanel active catalog={manageableCatalog} resource={resource} />,
+    );
+    expect(listSemanticUnderstandingTasksMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        applied: true,
+        resourceId: resource.id,
+        statuses: ["completed"],
+      }),
+      { limit: 1, offset: 0 },
+    );
+    expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
+
+    await act(async () => {
+      applied.resolve({
+        items: [
+          {
+            agentId: "resource-semantic-understanding",
+            applied: true,
+            applyMode: "fill_empty",
+            catalogId: resource.catalogId,
+            confidence: 0.8,
+            confidenceThreshold: 0.75,
+            createTime: 1,
+            creator: { id: "user-1", name: "User", type: "user" },
+            id: "applied-task",
+            resourceId: resource.id,
+            scope: "resource",
+            status: "completed",
+          },
+        ],
+        total: 1,
+      });
+      await applied.promise;
+    });
+    expect(screen.getByText("dataCatalog.semanticWorkspace.applied")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
+  });
+
+  it("shows no result only after the fallback summary query returns no tasks", async () => {
+    const applied = deferTaskList();
+    const recent = deferTaskList();
+    listSemanticUnderstandingTasksMock.mockImplementation(
+      (filters: { applied?: boolean }, { limit }: { limit: number }) => {
+        if (filters.applied) return applied.promise;
+        if (limit === 1) return recent.promise;
+        return Promise.resolve({ items: [], total: 0 });
+      },
+    );
     render(
       <ResourceSemanticUnderstandingPanel active catalog={manageableCatalog} resource={resource} />,
     );
+    expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(listSemanticUnderstandingTasksMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          applied: true,
-          resourceId: resource.id,
-          statuses: ["completed"],
-        }),
-        { limit: 1, offset: 0 },
-      ),
+    await act(async () => {
+      applied.resolve({ items: [], total: 0 });
+      await applied.promise;
+    });
+    expect(listSemanticUnderstandingTasksMock).toHaveBeenCalledWith(
+      { resourceId: resource.id, scope: "resource", direction: "desc", sort: "create_time" },
+      { limit: 1, offset: 0 },
     );
-    expect(screen.getByText("dataCatalog.semanticWorkspace.applied")).toBeTruthy();
+    expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
+
+    await act(async () => {
+      recent.resolve({ items: [], total: 0 });
+      await recent.promise;
+    });
+    expect(screen.getByText("dataCatalog.semanticWorkspace.noResult")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.loading")).not.toBeInTheDocument();
   });
 
   it("shows a summary error instead of no result when loading the summary fails", async () => {
+    const applied = deferTaskList();
     listSemanticUnderstandingTasksMock.mockImplementation((filters: { applied?: boolean }) => {
-      if (filters.applied) return Promise.reject(new Error("Summary unavailable"));
+      if (filters.applied) return applied.promise;
       return Promise.resolve({ items: [], total: 0 });
     });
 
     render(
       <ResourceSemanticUnderstandingPanel active catalog={manageableCatalog} resource={resource} />,
     );
+    expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
 
-    expect(await screen.findByText("Summary unavailable")).toBeTruthy();
-    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).toBeNull();
+    await act(async () => {
+      applied.reject(new Error("Summary unavailable"));
+      await expect(applied.promise).rejects.toThrow("Summary unavailable");
+    });
+    expect(screen.getByText("Summary unavailable")).toBeVisible();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.loading")).not.toBeInTheDocument();
+    expect(screen.queryByText("dataCatalog.semanticWorkspace.noResult")).not.toBeInTheDocument();
   });
+
+  it.each(["refresh", "resource change"])(
+    "ignores an older summary response after a %s",
+    async (trigger) => {
+      const older = deferTaskList();
+      const latest = deferTaskList();
+      const loadApplied = vi
+        .fn<() => typeof older.promise>()
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(latest.promise);
+      listSemanticUnderstandingTasksMock.mockImplementation((filters: { applied?: boolean }) => {
+        if (filters.applied) return loadApplied();
+        return Promise.resolve({ items: [], total: 0 });
+      });
+      const { rerender } = render(
+        <ResourceSemanticUnderstandingPanel
+          active
+          catalog={manageableCatalog}
+          resource={resource}
+        />,
+      );
+      if (trigger === "refresh") {
+        fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+      } else {
+        rerender(
+          <ResourceSemanticUnderstandingPanel
+            active
+            catalog={manageableCatalog}
+            resource={{ ...resource, id: "resource-2" }}
+          />,
+        );
+      }
+      expect(loadApplied).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        older.reject(new Error("Outdated summary error"));
+        await expect(older.promise).rejects.toThrow("Outdated summary error");
+      });
+      expect(screen.queryByText("Outdated summary error")).not.toBeInTheDocument();
+      expect(screen.getByText("dataCatalog.semanticWorkspace.loading")).toBeVisible();
+
+      await act(async () => {
+        latest.resolve({ items: [], total: 0 });
+        await latest.promise;
+      });
+      expect(screen.getByText("dataCatalog.semanticWorkspace.noResult")).toBeVisible();
+    },
+  );
 
   it("returns to the first page after creating a task", async () => {
     const tasks = Array.from({ length: 11 }, (_, index) => ({
