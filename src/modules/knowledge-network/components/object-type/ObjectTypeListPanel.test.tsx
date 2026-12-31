@@ -5,7 +5,8 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerExtension, resetExtensionsForTesting } from "@/framework/extension/registry";
@@ -67,6 +68,23 @@ vi.mock("@/modules/knowledge-network/services/object-type.service", () => ({
   getKnowledgeNetworkObjectTypeDetail: mocks.getObjectType,
   listKnowledgeNetworkObjectTypePage: mocks.listObjectTypes,
   listKnowledgeNetworkObjectTypes: () => Promise.resolve([]),
+}));
+
+vi.mock("@/modules/knowledge-network/components/object-type/ObjectTypeDeleteModal", () => ({
+  ObjectTypeDeleteModal: ({
+    objectType,
+    onDeleted,
+  }: {
+    objectType: KnowledgeNetworkObjectTypeRecord;
+    onDeleted: () => void;
+  }) => (
+    <div data-testid="delete-dialog">
+      {objectType.id}
+      <button onClick={onDeleted} type="button">
+        confirm-delete
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock("@/modules/knowledge-network/hooks/useKnVersionView", () => ({
@@ -243,10 +261,9 @@ describe("ObjectTypeListPanel graph view", () => {
       },
     );
     fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
-    expect(mocks.confirm).toHaveBeenCalledOnce();
-    const confirmation = mocks.confirm.mock.calls[0]?.[0] as { onOk: () => Promise<void> };
-    await confirmation.onOk();
-    expect(onDelete).toHaveBeenCalledWith([order]);
+    expect(screen.getByTestId("delete-dialog")).toHaveTextContent("order");
+    fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }));
+    expect(screen.queryByTestId("delete-dialog")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("knowledgeNetwork.objectTypeListView"));
     expect(screen.queryByTestId("object-resource-graph")).not.toBeInTheDocument();
@@ -349,7 +366,7 @@ describe("ObjectTypeListPanel without the Dynamic Model", () => {
     await screen.findByTestId("object-resource-graph");
     fireEvent.click(screen.getByRole("button", { name: "delete-object" }));
 
-    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("delete-dialog")).toHaveTextContent("order_overdue");
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
@@ -377,6 +394,26 @@ describe("ObjectTypeListPanel without the Dynamic Model", () => {
     ).not.toBeInTheDocument();
     const eventRow = screen.getByText("Overdue order").closest("tr");
     expect(within(eventRow as HTMLElement).getByRole("checkbox")).toBeEnabled();
+  });
+
+  it("deletes several at once and says that their Datasets stay", async () => {
+    searchParams.set("view", "list");
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    renderPanel({ onDelete });
+
+    await screen.findByText("Overdue order");
+    // The first one selects the whole page.
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getByRole("button", { name: /common\.delete/ }));
+
+    expect(screen.queryByTestId("delete-dialog")).not.toBeInTheDocument();
+    const confirmation = mocks.confirm.mock.calls[0]?.[0] as {
+      content: ReactElement<{ children: ReactElement<{ objectTypes?: unknown }>[] }>;
+      onOk: () => Promise<void>;
+    };
+    expect(confirmation.content.props.children[1].props.objectTypes).toEqual([overdue, order]);
+    await act(() => confirmation.onOk());
+    expect(onDelete).toHaveBeenCalledWith([overdue, order]);
   });
 });
 

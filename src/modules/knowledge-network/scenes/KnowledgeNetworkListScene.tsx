@@ -27,6 +27,7 @@ import { AppButton } from "@/framework/ui/common/AppButton";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import type { KnowledgeNetworkListSceneProps } from "@/modules/knowledge-network/contracts/scenes";
 import { KnowledgeNetworkCard } from "@/modules/knowledge-network/components/network/KnowledgeNetworkCard";
+import { KeptDatasets } from "@/modules/knowledge-network/components/object-type/KeptDatasets";
 import { KnowledgeNetworkCheckDialog } from "@/modules/knowledge-network/components/network/KnowledgeNetworkCheckDialog";
 import { KnowledgeNetworkExportRefusedDialog } from "@/modules/knowledge-network/components/network/KnowledgeNetworkExportRefusedDialog";
 import { KnowledgeNetworkFormModal } from "@/modules/knowledge-network/components/network/KnowledgeNetworkFormModal";
@@ -555,6 +556,7 @@ export function KnowledgeNetworkListScene({ onOpenWorkspace }: KnowledgeNetworkL
           showIcon
           type="info"
         />
+        {deletingRecord ? <KeptDatasets networkId={deletingRecord.id} /> : null}
         <div className={styles.deleteModalFooter}>
           <AppButton disabled={deleting} onClick={closeDelete}>
             {t("common.cancel")}

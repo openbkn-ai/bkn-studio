@@ -650,7 +650,15 @@ export async function validateKnowledgeNetworkObjectType(
   );
 }
 
-export async function deleteKnowledgeNetworkObjectType(networkId: string, objectTypeId: string) {
+/** What became of the Dataset of an object type that was deleted with it. */
+export type DeletedDataset = { deleted: boolean; keptReason?: "failed" | "in_use" };
+
+/** Deletes the object type; the Dataset it is bound to stays unless `deleteDataset` is set. */
+export async function deleteKnowledgeNetworkObjectType(
+  networkId: string,
+  objectTypeId: string,
+  { deleteDataset = false }: { deleteDataset?: boolean } = {},
+): Promise<DeletedDataset | undefined> {
   if (useMock) {
     mockObjectTypes[networkId] = (mockObjectTypes[networkId] ?? []).filter(
       (item) => item.id !== objectTypeId,
@@ -661,16 +669,19 @@ export async function deleteKnowledgeNetworkObjectType(networkId: string, object
     );
     syncMockConceptGroups(networkId);
     syncKnowledgeNetworkStatistics(networkId);
-    await wait(undefined);
-    return;
+    return wait(deleteDataset ? { deleted: true } : undefined);
   }
 
   try {
-    await http.delete(
-      `/bkn-backend/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`,
+    const { data } = await http.delete<
+      { dataset?: { deleted: boolean; kept_reason?: DeletedDataset["keptReason"] } } | ""
+    >(`/bkn-backend/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`, {
+      params: deleteDataset ? { delete_dataset: true } : undefined,
       // The caller shows the refusal, with the definitions that still name this one.
-      { skipErrorToast: true },
-    );
+      skipErrorToast: true,
+    });
+    const dataset = data ? data.dataset : undefined;
+    return dataset && { deleted: dataset.deleted, keptReason: dataset.kept_reason };
   } catch (error) {
     throwIfStillReferenced(error, { id: objectTypeId, kind: "object_type" });
     throw error;

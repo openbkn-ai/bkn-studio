@@ -770,6 +770,8 @@ export const dataCatalogZhCN = {
       deleteTitle: "删除资源？",
       deleteImpact:
         "删除会清理 OpenBKN 中的资源记录及其关联信息，删除所有绑定的构建计划，并保留已有构建任务历史；可能影响索引和授权。不会删除或修改源数据库中的表和数据。",
+      deleteDatasetImpact:
+        "Dataset 和其中的数据会一起删除，不能恢复。绑定的构建计划也会删除，已有构建任务历史会保留；可能影响索引和授权。",
       deleteUnknownReferences:
         "其他业务对象对该资源的引用无法在此自动核实，请确认已自行检查。删除后可能无法恢复。",
       deleteStateChanged: "资源状态或删除权限已变化，请刷新后重试。",

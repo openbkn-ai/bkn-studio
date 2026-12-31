@@ -11,6 +11,7 @@ import { conceptgroupPart } from "./concept-group";
 import { objecttypePart } from "./object-type";
 import { objectTypeDatasetPart } from "./object-type-dataset";
 import { relationtypePart } from "./relation-type";
+import { objectTypeDeletionPart } from "./object-type-deletion";
 import { integrationPart } from "./integration";
 import { packageImportPart } from "./package-import";
 import { declarationsPart } from "./declarations";
@@ -36,6 +37,7 @@ export const knowledgeNetworkEnUS = {
     ...objecttypePart,
     ...objectTypeDatasetPart,
     ...relationtypePart,
+    ...objectTypeDeletionPart,
     ...integrationPart,
     ...packageImportPart,
     ...declarationsPart,
