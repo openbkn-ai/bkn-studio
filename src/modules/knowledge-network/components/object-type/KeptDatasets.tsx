@@ -53,9 +53,9 @@ export function KeptDatasets({
             {bound.datasets.map(({ id, name, rowCount }) => (
               <li key={id}>
                 {t(`${PREFIX}.dataset`, { name })} ·{" "}
-                {rowCount === null
-                  ? t(`${PREFIX}.rowsUnknown`)
-                  : t(`${PREFIX}.rows`, { rows: Number(rowCount).toLocaleString() })}
+                {/^\d+$/.test(String(rowCount))
+                  ? t(`${PREFIX}.rows`, { rows: Number(rowCount).toLocaleString() })
+                  : t(`${PREFIX}.rowsUnknown`)}
               </li>
             ))}
           </ul>
