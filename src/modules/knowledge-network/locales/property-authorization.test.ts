@@ -11,11 +11,12 @@ import { propertyAuthorizationPart as enUS } from "./en-US/property-authorizatio
 import { propertyAuthorizationPart as zhCN } from "./zh-CN/property-authorization";
 
 describe("property authorization terminology", () => {
-  it("uses business-facing masking terms consistently in the permission selector and rule editor", () => {
+  it("labels the column masking entry and the rule editor", () => {
     expect(zhCN.propertyAuthorizationLevel.masked).toBe("脱敏后可见");
     expect(zhCN.objectTypeMaskRuleTitle).toBe("脱敏规则");
     expect(zhCN.propertyAuthorizationMaskedMissing).toContain("脱敏规则");
-    expect(JSON.stringify(zhCN)).not.toContain("列掩码");
+    expect(zhCN.propertyAuthorizationColumnMaskRule).toBe("列掩码规则");
+    expect(zhCN.propertyAuthorizationConfigureMask).toBe("配置规则");
 
     expect(enUS.propertyAuthorizationLevel.masked).toBe("Masked value");
     expect(enUS.objectTypeMaskRuleTitle).toBe("Column masking rule");

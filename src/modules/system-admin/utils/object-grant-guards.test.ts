@@ -43,6 +43,22 @@ function grant(accessorId: string, operations: string[]): ObjectGrant {
   };
 }
 
+describe("department scope", () => {
+  it("keeps both scopes distinct from each other and from equal user and role IDs", () => {
+    const department: ObjectGrant = {
+      ...grant("warehouse", ["view_detail"]),
+      objType: "object_type",
+      accessorType: "department",
+      includeDescendants: true,
+    };
+    expect(objectGrantMatchesSubject(department, "warehouse", "department", true)).toBe(true);
+    expect(objectGrantMatchesSubject(department, "warehouse", "department", false)).toBe(false);
+    expect(objectGrantMatchesSubject(department, "warehouse", "user")).toBe(false);
+    expect(objectGrantMatchesSubject(department, "warehouse", "role")).toBe(false);
+    expect(isUserDirectorySubject(department)).toBe(false);
+  });
+});
+
 describe("isDelegateProtectedGrant", () => {
   it("protects the public target without locking an unrelated authorize source", () => {
     expect(isDelegateProtectedGrant(grant("u-owner", ["view_detail", "authorize"]))).toBe(false);

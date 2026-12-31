@@ -51,6 +51,43 @@ describe("object-grant backend contract", () => {
     }
   });
 
+  it("checks legacy user candidates against the directory without adding unrelated users", async () => {
+    vi.stubEnv("VITE_USE_MOCK", "false");
+    vi.resetModules();
+    try {
+      const { http } = await import("@/framework/request/http");
+      const runtime = await import("@/framework/runtime/config");
+      const config = runtime.getRuntimeConfig();
+      vi.spyOn(runtime, "getRuntimeConfig").mockReturnValue({
+        ...config,
+        currentUser: { ...config.currentUser, permissions: ["admin-user:view"] },
+      });
+      const get = vi
+        .spyOn(http, "get")
+        .mockResolvedValueOnce({
+          data: { users: [{ id: "user" }, { id: "app" }] },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            users: [
+              { id: "user", account_type: "other" },
+              { id: "app", account_type: "app" },
+              { id: "outside", account_type: "other" },
+            ],
+          },
+        });
+      const service = await import("./authz.service");
+      const candidates = await service.listGrantableUsersForObject("knowledge_network", "network");
+      expect(candidates.map((user) => user.id)).toEqual(["user"]);
+      get.mockResolvedValueOnce({ data: { users: [{ id: "user", account_type: "other" }] } });
+      await service.listGrantableUsersForObject("knowledge_network", "network");
+      expect(get).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns searchable enabled candidates in mock mode", async () => {
     const candidates = await listGrantableUsersForObject(
       "knowledge_network",
@@ -198,6 +235,34 @@ describe("object-grant backend contract", () => {
         grantId: "grant-without-active",
       }),
     );
+  });
+
+  it("retains the department scope and per-operation grant provenance", () => {
+    const result = mapObjectGrantEntry({
+      accessor_id: "warehouse",
+      accessor_type: "department",
+      accessor_name: "仓库",
+      include_descendants: true,
+      resource: { id: "kn/order", type: "object_type" },
+      operations: ["query_data"],
+      grants: [
+        {
+          grant_id: "g1",
+          created_by: "admin",
+          created_at: "2026-12-26T01:02:03Z",
+          operation: "query_data",
+          effect: "allow",
+          policy_source: "professional_rule",
+        },
+      ],
+    });
+    expect(result).toMatchObject({
+      accessorId: "warehouse",
+      accessorType: "department",
+      accessorName: "仓库",
+      includeDescendants: true,
+      grants: [{ grantId: "g1", createdBy: "admin", createdAt: "2026-12-26T01:02:03Z" }],
+    });
   });
 
   it("keeps grantee display fields returned by the object-scoped API", () => {

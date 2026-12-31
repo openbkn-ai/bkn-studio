@@ -397,6 +397,41 @@ export function RoleManagementScene() {
       },
 
       {
+        title: t("systemAdmin.roles.columns.actions"),
+
+        key: "actions",
+        align: "center",
+        width: 84,
+
+        render: (_, role) => {
+          const menu = buildRoleActionMenu(role);
+          const hasActions = Boolean(menu.items?.length);
+
+          if (!hasActions) {
+            return <span className={styles.mutedText}>—</span>;
+          }
+
+          const trigger = (
+            <Dropdown menu={menu} trigger={["click"]}>
+              <AppButton
+                aria-label={t("systemAdmin.roles.columns.actions")}
+                className={styles.actionMore}
+                icon={<EllipsisOutlined />}
+                onClick={(event) => event.stopPropagation()}
+                type="text"
+              />
+            </Dropdown>
+          );
+
+          return isSuperAdminRole(role) && canEditRole ? (
+            <Tooltip title={t("systemAdmin.roles.superAdminLocked")}>{trigger}</Tooltip>
+          ) : (
+            trigger
+          );
+        },
+      },
+
+      {
         title: t("systemAdmin.roles.columns.permissions"),
 
         key: "permissions",
@@ -521,41 +556,6 @@ export function RoleManagementScene() {
         render: (value?: number) => (
           <span className={styles.singleLineText}>{formatTime(value, i18n.language)}</span>
         ),
-      },
-
-      {
-        title: t("systemAdmin.roles.columns.actions"),
-
-        key: "actions",
-        align: "center",
-        width: 84,
-
-        render: (_, role) => {
-          const menu = buildRoleActionMenu(role);
-          const hasActions = Boolean(menu.items?.length);
-
-          if (!hasActions) {
-            return <span className={styles.mutedText}>—</span>;
-          }
-
-          const trigger = (
-            <Dropdown menu={menu} trigger={["click"]}>
-              <AppButton
-                aria-label={t("systemAdmin.roles.columns.actions")}
-                className={styles.actionMore}
-                icon={<EllipsisOutlined />}
-                onClick={(event) => event.stopPropagation()}
-                type="text"
-              />
-            </Dropdown>
-          );
-
-          return isSuperAdminRole(role) && canEditRole ? (
-            <Tooltip title={t("systemAdmin.roles.superAdminLocked")}>{trigger}</Tooltip>
-          ) : (
-            trigger
-          );
-        },
       },
     ],
 

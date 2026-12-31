@@ -28,6 +28,9 @@ export type RowFilterAvailableField = {
 };
 
 export type RowFilterSnapshot = {
+  grantId?: string;
+  grantedBy?: string;
+  grantedAt?: string;
   availableFields: RowFilterAvailableField[];
   objectTypeRef: string;
   policy: RowFilterPolicy | null;

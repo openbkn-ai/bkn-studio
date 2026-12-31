@@ -19,14 +19,18 @@ import type {
   KnowledgeNetworkImportMode,
   KnowledgeNetworkObjectTypeMutationPayload,
   KnowledgeNetworkObjectTypeRecord,
+  ObjectTypeDataProperty,
   ObjectTypeResourcePreview,
 } from "@/modules/knowledge-network/types/knowledge-network";
 import type {
+  BackendDataProperty,
   BackendListResponse,
   BackendObjectType,
 } from "@/modules/knowledge-network/services/mappers/backend-types";
 import {
   buildBackendObjectTypePayload,
+  mapMaskRuleFromBackend,
+  mapMaskRuleToBackend,
   mapObjectType,
   mapObjectTypeDetail,
 } from "@/modules/knowledge-network/services/mappers";
@@ -548,6 +552,66 @@ export async function createKnowledgeNetworkObjectType(
 
   const createdId = resolveObjectTypeMutationResultId(response.data, input.id);
   return createdId ? getKnowledgeNetworkObjectType(networkId, createdId) : null;
+}
+
+function maskRulePath(networkId: string, objectTypeId: string, name: string) {
+  return `/bkn-backend/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}/data_properties/${encodeURIComponent(name)}/mask-rule`;
+}
+
+export async function getObjectTypePropertyMask(
+  networkId: string,
+  objectTypeId: string,
+  name: string,
+) {
+  if (useMock) {
+    const property = buildMockObjectTypeDetail(networkId, objectTypeId)?.dataProperties.find(
+      (item) => item.name === name,
+    );
+    if (!property) throw new Error("Property unavailable");
+    return { type: property.type, maskRule: property.maskRule, revision: undefined };
+  }
+  const { data } = await http.get<{
+    type: string;
+    mask_rule: BackendDataProperty["mask_rule"] | null;
+    revision?: string;
+  }>(maskRulePath(networkId, objectTypeId, name), { skipErrorToast: true });
+  return {
+    type: data.type,
+    maskRule: data.mask_rule ? mapMaskRuleFromBackend(data.mask_rule) : undefined,
+    revision: data.revision,
+  };
+}
+
+export async function updateObjectTypePropertyMask(
+  networkId: string,
+  objectTypeId: string,
+  property: ObjectTypeDataProperty,
+  target: { revision?: string },
+) {
+  if (useMock) {
+    const detail = buildMockObjectTypeDetail(networkId, objectTypeId);
+    if (!detail) throw new Error("Object type unavailable");
+    const updated = detail.dataProperties.map((item) =>
+      item.name === property.name ? { ...item, maskRule: property.maskRule } : item,
+    );
+    persistMockObjectTypeProperties(
+      networkId,
+      objectTypeId,
+      updated,
+      detail.logicProperties,
+      detail.dataSource,
+    );
+    return;
+  }
+
+  await http.put(
+    maskRulePath(networkId, objectTypeId, property.name),
+    { type: property.type, mask_rule: mapMaskRuleToBackend(property.maskRule) ?? null },
+    {
+      skipErrorToast: true,
+      headers: target.revision ? { "If-Match": `"${target.revision}"` } : undefined,
+    },
+  );
 }
 
 export async function updateKnowledgeNetworkObjectType(

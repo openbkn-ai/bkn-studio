@@ -15,7 +15,16 @@ import {
 } from "@ant-design/icons";
 import { Alert, Input, Segmented, Select, Spin, Tooltip } from "antd";
 import type { TFunction } from "i18next";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { useAppServices } from "@/framework/context/use-app-services";
@@ -57,8 +66,15 @@ type Props = {
   canWriteUser: boolean;
   discardNonce: number;
   initialSubjectId?: string;
+  recipientName?: string;
   initialSubjectType?: RowFilterSubjectType;
   onSaved?: () => void;
+  embedded?: boolean;
+  resultOnly?: boolean;
+  emptyState?: ReactNode;
+  onSavingChange?: (saving: boolean) => void;
+  onCanSubmitChange?: (canSubmit: boolean) => void;
+  submitRef?: Ref<{ submit: () => Promise<void> }>;
   objectTypeRef: string;
   onBeforeSubjectChange: (next: () => void) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -103,6 +119,10 @@ function parseConditionValues(
   return [values[0], upperValues[0]];
 }
 
+function emptyCondition(): EditableCondition {
+  return { id: randomUUID(), operator: "in", valuesText: "" };
+}
+
 function editableConditionsFor(policy: RowFilterPolicy | null): EditableCondition[] {
   return (policy?.conditions ?? []).map((condition, index) => ({
     id: `saved-${index}-${condition.propertyName}`,
@@ -122,9 +142,12 @@ function editableConditionsFor(policy: RowFilterPolicy | null): EditableConditio
 }
 
 function editableStateKey(relation: "and" | "or", conditions: EditableCondition[]) {
+  const filled = conditions.filter(
+    (item) => item.propertyName || item.valuesText || item.upperValueText,
+  );
   return JSON.stringify({
-    relation,
-    conditions: conditions.map(({ operator, propertyName, upperValueText, valuesText }) => ({
+    relation: filled.length > 1 ? relation : "and",
+    conditions: filled.map(({ operator, propertyName, upperValueText, valuesText }) => ({
       operator,
       propertyName: propertyName ?? "",
       upperValueText: upperValueText ?? "",
@@ -137,6 +160,7 @@ function policySummary(
   policy: RowFilterPolicy | null,
   t: TFunction,
   fields: RowFilterAvailableField[],
+  concise = false,
 ) {
   if (!policy) return t("knowledgeNetwork.rowFilterInherit");
   const relation = t(
@@ -148,7 +172,20 @@ function policySummary(
     .map((condition) => {
       const field = fields.find((item) => item.name === condition.propertyName);
       const operator = t(`knowledgeNetwork.rowFilterConditionOperator.${condition.operator}`);
-      return `${field ? rowFilterFieldBusinessLabel(field) : condition.propertyName} ${operator} ${condition.values.join("、")}`;
+      const label =
+        concise && field?.displayName?.trim()
+          ? field.displayName.trim()
+          : field
+            ? rowFilterFieldBusinessLabel(field)
+            : condition.propertyName;
+      if (
+        concise &&
+        condition.values.length === 1 &&
+        (condition.operator === "in" || condition.operator === "not_in")
+      ) {
+        return `${label} ${condition.operator === "in" ? "=" : "≠"} ${condition.values[0]}`;
+      }
+      return `${label} ${operator} ${condition.values.join(condition.operator === "between" ? " – " : "、")}`;
     })
     .join(` ${relation} `);
   return policy.conditions.length > 1
@@ -163,8 +200,15 @@ export function RowFilterAuthorizationPanel({
   canWriteUser,
   discardNonce,
   initialSubjectId,
+  recipientName,
   initialSubjectType = "user",
   onSaved,
+  embedded = false,
+  resultOnly = false,
+  emptyState,
+  onSavingChange,
+  onCanSubmitChange,
+  submitRef,
   objectTypeRef,
   onBeforeSubjectChange,
   onDirtyChange,
@@ -184,6 +228,10 @@ export function RowFilterAuthorizationPanel({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    onSavingChange?.(saving);
+    return () => onSavingChange?.(false);
+  }, [saving, onSavingChange]);
   const [editing, setEditing] = useState(false);
   const [conditions, setConditions] = useState<EditableCondition[]>([]);
   const [conditionRelation, setConditionRelation] = useState<"and" | "or">("and");
@@ -221,7 +269,11 @@ export function RowFilterAuthorizationPanel({
   const currentState = editableStateKey(conditionRelation, conditions);
   const canWriteCurrentSubject = subjectType === "user" ? canWriteUser : canWriteRole;
   const dirty =
-    canWriteCurrentSubject && Boolean(snapshot) && editing && currentState !== baselineState;
+    !resultOnly &&
+    canWriteCurrentSubject &&
+    Boolean(snapshot) &&
+    editing &&
+    currentState !== baselineState;
   const conditionErrors = conditions.map((condition) => {
     const field = snapshot?.availableFields.find((item) => item.name === condition.propertyName);
     return !condition.propertyName || parseConditionValues(condition, field?.type) === null;
@@ -230,7 +282,7 @@ export function RowFilterAuthorizationPanel({
   const validPolicy = useMemo<RowFilterPolicy | null>(() => {
     if (!conditions.length || hasConditionError) return null;
     return {
-      relation: conditionRelation,
+      relation: conditions.length > 1 ? conditionRelation : "and",
       conditions: conditions.map((condition) => {
         const field = snapshot?.availableFields.find(
           (item) => item.name === condition.propertyName,
@@ -249,6 +301,10 @@ export function RowFilterAuthorizationPanel({
     !saving &&
     !hasConditionError &&
     (Boolean(conditions.length) || Boolean(initialPolicy));
+  useEffect(() => {
+    onCanSubmitChange?.(canSave);
+    return () => onCanSubmitChange?.(false);
+  }, [canSave, onCanSubmitChange]);
   const policyTitle = (
     <span className={styles.cardTitleWithHelp}>
       {t("knowledgeNetwork.rowFilterPolicyTitle")}
@@ -273,16 +329,25 @@ export function RowFilterAuthorizationPanel({
           roles.find((item) => item.id === subjectId) ??
           pickedRoles.find((item) => item.id === subjectId)
         )?.name || subjectId;
+  const displayName =
+    recipientName ||
+    (currentSubjectName && currentSubjectName !== subjectId
+      ? currentSubjectName
+      : t(
+          subjectType === "user"
+            ? "knowledgeNetwork.dataPermissionRowRecipients_single"
+            : "knowledgeNetwork.propertyAuthorizationRole",
+        ));
   const effectiveSources: EffectiveRuleSource[] = [];
-  if (directPolicy) {
+  if (!embedded && directPolicy) {
     effectiveSources.push({
-      effect: policySummary(directPolicy, t, snapshot?.availableFields ?? []),
+      effect: policySummary(directPolicy, t, snapshot?.availableFields ?? [], resultOnly),
       id: `current-${subjectType}`,
       label: t(
         subjectType === "user"
           ? "knowledgeNetwork.rowFilterSourceCurrentUser"
           : "knowledgeNetwork.rowFilterSourceCurrentRole",
-        { name: currentSubjectName },
+        { name: resultOnly ? displayName : currentSubjectName },
       ),
     });
   }
@@ -291,7 +356,7 @@ export function RowFilterAuthorizationPanel({
       (
         roles.find((role) => role.id === source.subject.id) ??
         pickedRoles.find((role) => role.id === source.subject.id)
-      )?.name || source.subject.id;
+      )?.name || (embedded ? t("knowledgeNetwork.propertyAuthorizationRole") : source.subject.id);
     effectiveSources.push({
       effect: policySummary(source.policy, t, snapshot?.availableFields ?? []),
       id: `${source.subject.type}:${source.subject.id}`,
@@ -304,12 +369,44 @@ export function RowFilterAuthorizationPanel({
       ? t("knowledgeNetwork.rowFilterEffectFixedConditions")
       : t("knowledgeNetwork.rowFilterEffectOneOfSources");
 
-  const resetDraft = useCallback((next: RowFilterSnapshot | undefined) => {
-    const policy = next?.policy ?? null;
-    setEditing(Boolean(policy));
-    setConditions(editableConditionsFor(policy));
-    setConditionRelation(policy?.relation ?? "and");
-  }, []);
+  const embeddedSummary = (() => {
+    if (!snapshot || !embedded) return;
+    if (!canWriteCurrentSubject) return t("knowledgeNetwork.dataPermissionReadOnly");
+    if (!snapshot.availableFields.length && !initialPolicy)
+      return t("knowledgeNetwork.rowFilterNoFields");
+    if (!conditions.length && initialPolicy) return t("knowledgeNetwork.rowFilterRemovePolicyHint");
+    if (!conditions.length || conditions.some((item) => !item.propertyName))
+      return t("knowledgeNetwork.rowFilterChooseField");
+    if (
+      conditions.some(
+        (item) =>
+          !item.valuesText.trim() || (item.operator === "between" && !item.upperValueText?.trim()),
+      )
+    ) {
+      return;
+    }
+    if (!validPolicy) return t("knowledgeNetwork.rowFilterConditionValueInvalid");
+    return t("knowledgeNetwork.rowFilterDraftSummary", {
+      name:
+        subjectType === "role" && recipientName
+          ? t("knowledgeNetwork.dataPermissionRowRoleMembers", { role: displayName })
+          : displayName,
+      conditions: policySummary(validPolicy, t, snapshot.availableFields, true),
+    });
+  })();
+  const resetDraft = useCallback(
+    (next: RowFilterSnapshot | undefined) => {
+      const policy = next?.policy ?? null;
+      setEditing(embedded || Boolean(policy));
+      setConditions(
+        embedded && !policy && next?.availableFields.length
+          ? [emptyCondition()]
+          : editableConditionsFor(policy),
+      );
+      setConditionRelation(policy?.relation ?? "and");
+    },
+    [embedded],
+  );
 
   const load = useCallback(async () => {
     if (!subject) return;
@@ -317,10 +414,12 @@ export function RowFilterAuthorizationPanel({
     setLoading(true);
     setLoadError(undefined);
     try {
-      const [nextSnapshot, nextExplain] = await Promise.all([
-        getRowFilterSnapshot(subject, objectTypeRef),
-        explainRowFilter(subject, objectTypeRef),
-      ]);
+      const nextExplain = embedded ? undefined : await explainRowFilter(subject, objectTypeRef);
+      if (requestId !== loadRequestId.current) return;
+      // The configuration page only needs the selected subject's saved conditions.
+      const nextSnapshot = nextExplain?.snapshot.availableFields.length
+        ? nextExplain.snapshot
+        : await getRowFilterSnapshot(subject, objectTypeRef);
       if (requestId !== loadRequestId.current) return;
       setSnapshot(nextSnapshot);
       setExplain(nextExplain);
@@ -333,7 +432,7 @@ export function RowFilterAuthorizationPanel({
     } finally {
       if (requestId === loadRequestId.current) setLoading(false);
     }
-  }, [objectTypeRef, resetDraft, subject]);
+  }, [embedded, objectTypeRef, resetDraft, subject]);
 
   useEffect(() => {
     setSnapshot(undefined);
@@ -345,7 +444,9 @@ export function RowFilterAuthorizationPanel({
       loadRequestId.current += 1;
     };
   }, [load, resetDraft, subject]);
-  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useEffect(() => {
+    if (!resultOnly) onDirtyChange(dirty);
+  }, [dirty, onDirtyChange, resultOnly]);
   useEffect(() => {
     if (snapshot) resetDraft(snapshot);
   }, [discardNonce, resetDraft, snapshot]);
@@ -378,6 +479,7 @@ export function RowFilterAuthorizationPanel({
       setSnapshot(nextSnapshot);
       resetDraft(nextSnapshot);
       onSaved?.();
+      if (embedded) return;
       const nextExplain = await explainRowFilter(subject, objectTypeRef);
       if (requestId === loadRequestId.current) setExplain(nextExplain);
     } catch (error) {
@@ -393,66 +495,88 @@ export function RowFilterAuthorizationPanel({
     }
   };
 
-  const addCondition = () =>
-    setConditions((current) => [...current, { id: randomUUID(), operator: "in", valuesText: "" }]);
+  useImperativeHandle(submitRef, () => ({ submit: save }));
+  const addCondition = () => setConditions((current) => [...current, emptyCondition()]);
   const updateCondition = (id: string, update: Partial<EditableCondition>) =>
     setConditions((current) =>
       current.map((condition) => (condition.id === id ? { ...condition, ...update } : condition)),
     );
 
+  if (embedded && resultOnly && snapshot && !initialPolicy && !emptyState) return null;
+
   return (
-    <div className={styles.workspace}>
-      <aside className={styles.subjectRail}>
-        <div className={styles.railHead}>
-          <h2>
-            {t("knowledgeNetwork.rowFilterSubjectTitle")}
-            <Tooltip title={t("knowledgeNetwork.rowFilterSubjectHelp")}>
-              <InfoCircleOutlined
-                aria-label={t("knowledgeNetwork.rowFilterSubjectHelp")}
-                tabIndex={0}
+    <div className={`${styles.workspace} ${embedded ? styles.embeddedWorkspace : ""}`}>
+      {!embedded && (
+        <aside className={styles.subjectRail}>
+          <div className={styles.railHead}>
+            <h2>
+              {t("knowledgeNetwork.rowFilterSubjectTitle")}
+              <Tooltip title={t("knowledgeNetwork.rowFilterSubjectHelp")}>
+                <InfoCircleOutlined
+                  aria-label={t("knowledgeNetwork.rowFilterSubjectHelp")}
+                  tabIndex={0}
+                />
+              </Tooltip>
+            </h2>
+            <p>{t("knowledgeNetwork.rowFilterSubjectDescription")}</p>
+          </div>
+          <Segmented
+            block
+            onChange={(value) => changeSubjectType(value as RowFilterSubjectType)}
+            options={[
+              ...(allowUserSubjects
+                ? [
+                    {
+                      icon: <UserOutlined />,
+                      label: t("knowledgeNetwork.propertyAuthorizationUser"),
+                      value: "user",
+                    },
+                  ]
+                : []),
+              ...(allowRoleSubjects
+                ? [
+                    {
+                      icon: <TeamOutlined />,
+                      label: t("knowledgeNetwork.propertyAuthorizationRole"),
+                      value: "role",
+                    },
+                  ]
+                : []),
+            ]}
+            value={subjectType}
+          />
+          {subjectType === "user" ? (
+            <div className={styles.userPickerSection}>
+              <span>{t("knowledgeNetwork.rowFilterUserOrganizationFilter")}</span>
+              <GrantableUserPicker
+                ariaLabel={t("knowledgeNetwork.rowFilterSelectUser")}
+                className={styles.userPicker}
+                initialUsers={users}
+                onChange={(nextUserId) => onBeforeSubjectChange(() => setSubjectId(nextUserId))}
+                onUsersChange={(nextUsers) =>
+                  setPickedUsers((current) => {
+                    const byID = new Map(current.map((user) => [user.id, user]));
+                    nextUsers.forEach((user) => byID.set(user.id, user));
+                    return [...byID.values()];
+                  })
+                }
+                presentation="inline"
+                resourceId={objectTypeRef}
+                resourceType="object_type"
+                value={subjectId}
               />
-            </Tooltip>
-          </h2>
-          <p>{t("knowledgeNetwork.rowFilterSubjectDescription")}</p>
-        </div>
-        <Segmented
-          block
-          onChange={(value) => changeSubjectType(value as RowFilterSubjectType)}
-          options={[
-            ...(allowUserSubjects
-              ? [
-                  {
-                    icon: <UserOutlined />,
-                    label: t("knowledgeNetwork.propertyAuthorizationUser"),
-                    value: "user",
-                  },
-                ]
-              : []),
-            ...(allowRoleSubjects
-              ? [
-                  {
-                    icon: <TeamOutlined />,
-                    label: t("knowledgeNetwork.propertyAuthorizationRole"),
-                    value: "role",
-                  },
-                ]
-              : []),
-          ]}
-          value={subjectType}
-        />
-        {subjectType === "user" ? (
-          <div className={styles.userPickerSection}>
-            <span>{t("knowledgeNetwork.rowFilterUserOrganizationFilter")}</span>
-            <GrantableUserPicker
-              ariaLabel={t("knowledgeNetwork.rowFilterSelectUser")}
+            </div>
+          ) : (
+            <GrantableRolePicker
+              ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
               className={styles.userPicker}
-              initialUsers={users}
-              onChange={(nextUserId) => onBeforeSubjectChange(() => setSubjectId(nextUserId))}
-              onUsersChange={(nextUsers) =>
-                setPickedUsers((current) => {
-                  const byID = new Map(current.map((user) => [user.id, user]));
-                  nextUsers.forEach((user) => byID.set(user.id, user));
-                  return [...byID.values()];
+              initialRoles={roles}
+              onChange={(nextRoleId) => onBeforeSubjectChange(() => setSubjectId(nextRoleId))}
+              onRolesChange={(nextRoles) =>
+                setPickedRoles((current) => {
+                  const byId = new Map(current.map((role) => [role.id, role]));
+                  nextRoles.forEach((role) => byId.set(role.id, role));
+                  return [...byId.values()];
                 })
               }
               presentation="inline"
@@ -460,27 +584,9 @@ export function RowFilterAuthorizationPanel({
               resourceType="object_type"
               value={subjectId}
             />
-          </div>
-        ) : (
-          <GrantableRolePicker
-            ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
-            className={styles.userPicker}
-            initialRoles={roles}
-            onChange={(nextRoleId) => onBeforeSubjectChange(() => setSubjectId(nextRoleId))}
-            onRolesChange={(nextRoles) =>
-              setPickedRoles((current) => {
-                const byId = new Map(current.map((role) => [role.id, role]));
-                nextRoles.forEach((role) => byId.set(role.id, role));
-                return [...byId.values()];
-              })
-            }
-            presentation="inline"
-            resourceId={objectTypeRef}
-            resourceType="object_type"
-            value={subjectId}
-          />
-        )}
-      </aside>
+          )}
+        </aside>
+      )}
       <section className={styles.content}>
         {!subject ? (
           <div className={styles.emptyState}>
@@ -508,7 +614,7 @@ export function RowFilterAuthorizationPanel({
           </div>
         ) : (
           <>
-            {!editing ? (
+            {resultOnly ? null : !editing ? (
               <div className={`${styles.policyCard} ${styles.inheritCard}`}>
                 <div className={styles.cardHead}>
                   <div>{policyTitle}</div>
@@ -527,43 +633,38 @@ export function RowFilterAuthorizationPanel({
               </div>
             ) : (
               <div className={styles.policyCard}>
-                <div className={styles.cardHead}>
-                  <div>{policyTitle}</div>
-                </div>
+                {!embedded && (
+                  <div className={styles.cardHead}>
+                    <div>{policyTitle}</div>
+                  </div>
+                )}
                 <div className={styles.conditionsBlock}>
                   <div
                     className={conditions.length ? styles.conditionsGroup : styles.emptyConditions}
                   >
-                    <div className={styles.conditionsHead}>
-                      {conditions.length > 1 ? (
-                        <div className={styles.conditionRelation}>
-                          <span>{t("knowledgeNetwork.rowFilterConditionRelation")}</span>
-                          <Select
-                            disabled={!canWriteCurrentSubject}
-                            onChange={setConditionRelation}
-                            options={[
-                              {
-                                label: t("knowledgeNetwork.rowFilterConditionGroupAnd"),
-                                value: "and",
-                              },
-                              {
-                                label: t("knowledgeNetwork.rowFilterConditionGroupOr"),
-                                value: "or",
-                              },
-                            ]}
-                            value={conditionRelation}
-                          />
-                        </div>
-                      ) : null}
-                      <AppButton
-                        disabled={!canWriteCurrentSubject || conditions.length >= MAX_CONDITIONS}
-                        icon={<PlusOutlined />}
-                        onClick={addCondition}
-                        type="default"
-                      >
-                        {t("knowledgeNetwork.rowFilterAddCondition")}
-                      </AppButton>
-                    </div>
+                    {conditions.length > 1 ? (
+                      <div className={styles.conditionRelation}>
+                        <span className={styles.conditionRelationLabel}>
+                          {t("knowledgeNetwork.rowFilterConditionRelation")}
+                        </span>
+                        <Select<"and" | "or">
+                          aria-label={t("knowledgeNetwork.rowFilterConditionRelation")}
+                          disabled={!canWriteCurrentSubject}
+                          onChange={setConditionRelation}
+                          options={[
+                            {
+                              label: t("knowledgeNetwork.rowFilterConditionGroupAnd"),
+                              value: "and",
+                            },
+                            {
+                              label: t("knowledgeNetwork.rowFilterConditionGroupOr"),
+                              value: "or",
+                            },
+                          ]}
+                          value={conditionRelation}
+                        />
+                      </div>
+                    ) : null}
                     {conditions.length ? (
                       <div className={styles.conditionsList}>
                         {conditions.map((condition, index) => {
@@ -591,14 +692,25 @@ export function RowFilterAuthorizationPanel({
                                       valuesText: "",
                                     })
                                   }
+                                  aria-label={t("knowledgeNetwork.rowFilterFieldPlaceholder")}
+                                  showSearch
+                                  optionFilterProp="label"
+                                  labelRender={
+                                    embedded && field
+                                      ? () => field.displayName?.trim() || field.name
+                                      : undefined
+                                  }
                                   options={snapshot.availableFields.map((item) => ({
-                                    label: rowFilterFieldOptionLabel(item),
+                                    label: embedded
+                                      ? rowFilterFieldBusinessLabel(item)
+                                      : rowFilterFieldOptionLabel(item),
                                     value: item.name,
                                   }))}
                                   placeholder={t("knowledgeNetwork.rowFilterFieldPlaceholder")}
                                   value={condition.propertyName}
                                 />
                                 <Select
+                                  aria-label={t("knowledgeNetwork.rowFilterOperator")}
                                   className={styles.conditionOperatorSelect}
                                   disabled={!canWriteCurrentSubject || !condition.propertyName}
                                   onChange={(operator) =>
@@ -659,6 +771,7 @@ export function RowFilterAuthorizationPanel({
                                   </div>
                                 ) : (
                                   <Input.TextArea
+                                    aria-label={t("knowledgeNetwork.rowFilterValuePlaceholder")}
                                     autoSize={{ minRows: 1, maxRows: 3 }}
                                     disabled={!canWriteCurrentSubject || !condition.propertyName}
                                     inputMode={valueInputType(field?.type)}
@@ -689,7 +802,7 @@ export function RowFilterAuthorizationPanel({
                                   }
                                   type="text"
                                 />
-                                {showConditionError ? (
+                                {showConditionError && !embedded ? (
                                   <span className={styles.conditionError}>
                                     {t("knowledgeNetwork.rowFilterConditionValueInvalid")}
                                   </span>
@@ -700,53 +813,102 @@ export function RowFilterAuthorizationPanel({
                         })}
                       </div>
                     ) : null}
+                    <AppButton
+                      className={styles.addCondition}
+                      disabled={
+                        !canWriteCurrentSubject ||
+                        !snapshot.availableFields.length ||
+                        conditions.length >= MAX_CONDITIONS
+                      }
+                      icon={<PlusOutlined />}
+                      onClick={addCondition}
+                      type="default"
+                    >
+                      {t("knowledgeNetwork.rowFilterAddCondition")}
+                    </AppButton>
                   </div>
                 </div>
-                <div className={styles.actions}>
-                  <AppButton disabled={!dirty || saving} onClick={() => resetDraft(snapshot)}>
-                    {t("common.cancel")}
-                  </AppButton>
-                  <AppButton
-                    disabled={!canSave}
-                    loading={saving}
-                    onClick={() => void save()}
-                    type="primary"
-                  >
-                    {t("knowledgeNetwork.rowFilterSave")}
-                  </AppButton>
-                </div>
-              </div>
-            )}
-            <div className={styles.explainCard}>
-              <div className={styles.cardHead}>
-                <div>
-                  <span>{t("knowledgeNetwork.rowFilterResultTitle")}</span>
-                </div>
-              </div>
-              <div className={styles.effectiveResult}>
-                <strong>{effectivePolicyEffect}</strong>
-              </div>
-              <div className={styles.sourceSection}>
-                <span>{t("knowledgeNetwork.rowFilterSourcesTitle")}</span>
-                {effectiveSources.length ? (
-                  <div className={styles.sourceList}>
-                    {effectiveSources.map((source) => (
-                      <div className={styles.sourceItem} key={source.id}>
-                        <strong>{source.label}</strong>
-                        <span>
-                          <b>{t("knowledgeNetwork.rowFilterFixedConditionsLabel")}</b>
-                          {source.effect}
-                        </span>
-                      </div>
-                    ))}
+                {embedded && embeddedSummary && (
+                  <div className={styles.draftSummary} role="status" data-ready={canSave}>
+                    <span>{embeddedSummary}</span>
+                    {validPolicy && !dirty && canWriteCurrentSubject && (
+                      <small>{t("knowledgeNetwork.rowFilterUnchanged")}</small>
+                    )}
                   </div>
-                ) : (
-                  <p className={styles.sourceEmpty}>
-                    {t("knowledgeNetwork.rowFilterNoRuleSources")}
-                  </p>
+                )}
+                {!embedded && (
+                  <div className={styles.actions}>
+                    <AppButton disabled={!dirty || saving} onClick={() => resetDraft(snapshot)}>
+                      {t("common.cancel")}
+                    </AppButton>
+                    <AppButton
+                      disabled={!canSave}
+                      loading={saving}
+                      onClick={() => void save()}
+                      type="primary"
+                    >
+                      {t("knowledgeNetwork.rowFilterSave")}
+                    </AppButton>
+                  </div>
                 )}
               </div>
-            </div>
+            )}
+            {embedded &&
+              resultOnly &&
+              (initialPolicy ? (
+                <div className={styles.configuredRule}>
+                  <strong>{t("knowledgeNetwork.dataPermissionFixedConditions")}</strong>
+                  <span>{policySummary(initialPolicy, t, snapshot.availableFields, true)}</span>
+                </div>
+              ) : (
+                emptyState
+              ))}
+            {!embedded && (
+              <div className={styles.explainCard}>
+                {!resultOnly && (
+                  <div className={styles.cardHead}>
+                    <div>
+                      <span>{t("knowledgeNetwork.rowFilterResultTitle")}</span>
+                    </div>
+                  </div>
+                )}
+                {!resultOnly && (
+                  <div className={styles.effectiveResult}>
+                    <strong>{effectivePolicyEffect}</strong>
+                  </div>
+                )}
+                {(!resultOnly || effectiveSources.length > 0) && (
+                  <div className={styles.sourceSection}>
+                    <span>
+                      {t(
+                        resultOnly
+                          ? "knowledgeNetwork.rowFilterFixedConditionsLabel"
+                          : "knowledgeNetwork.rowFilterSourcesTitle",
+                      )}
+                    </span>
+                    {effectiveSources.length ? (
+                      <div className={styles.sourceList}>
+                        {effectiveSources.map((source) => (
+                          <div className={styles.sourceItem} key={source.id}>
+                            <strong>{source.label}</strong>
+                            <span>
+                              {!resultOnly && (
+                                <b>{t("knowledgeNetwork.rowFilterFixedConditionsLabel")}</b>
+                              )}
+                              {source.effect}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className={styles.sourceEmpty}>
+                        {t("knowledgeNetwork.rowFilterNoRuleSources")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </section>

@@ -35,3 +35,9 @@ export {
   PermissionExternalIdentityFields,
   PermissionRecipientLabel,
 } from "@/modules/system-admin/components/PermissionConfigurationControls";
+
+export { BaseOperationPermissionEditor } from "@/modules/system-admin/components/BaseOperationPermissionEditor";
+export { useBaseOperationChoices } from "@/modules/system-admin/hooks/use-base-operation-choices";
+
+export { PermissionSubjectPicker } from "@/modules/system-admin/components/PermissionSubjectPicker";
+export type { PermissionSubjectSelection } from "@/modules/system-admin/components/PermissionSubjectPicker";

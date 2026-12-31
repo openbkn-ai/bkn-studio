@@ -23,6 +23,7 @@ const EMPTY_ROLES: GrantableRole[] = [];
 export type GrantableRolePickerProps = {
   ariaLabel?: string;
   className?: string;
+  compact?: boolean;
   disabled?: boolean;
   id?: string;
   initialRoles?: GrantableRole[];
@@ -47,6 +48,7 @@ function mergeRoles(current: Record<string, GrantableRole>, roles: GrantableRole
 export function GrantableRolePicker({
   ariaLabel,
   className,
+  compact = false,
   disabled = false,
   id,
   initialRoles = EMPTY_ROLES,
@@ -61,6 +63,7 @@ export function GrantableRolePicker({
 }: GrantableRolePickerProps) {
   const { t } = useTranslation();
   const inline = presentation === "inline";
+  const compactList = inline && compact;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 250);
@@ -122,7 +125,12 @@ export function GrantableRolePicker({
   const panel = (
     <div
       aria-label={inline ? ariaLabel : undefined}
-      className={[styles.pickerPanel, inline ? styles.pickerPanelInline : "", className]
+      className={[
+        styles.pickerPanel,
+        inline ? styles.pickerPanelInline : "",
+        compactList ? styles.compactPicker : "",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
       onMouseDown={
@@ -142,22 +150,24 @@ export function GrantableRolePicker({
           disabled={disabled}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={searchHint}
-          prefix={<SearchOutlined aria-hidden />}
+          prefix={!compactList && <SearchOutlined aria-hidden />}
           value={search}
         />
       </div>
       <div className={inline ? styles.panelBodyInline : styles.panelBodyFlat}>
         <section className={styles.memberPane}>
-          <div className={styles.memberPaneHead}>
-            <div>
-              <strong>{t("knowledgeNetwork.propertyAuthorizationRole")}</strong>
-              <span>
-                {t("systemAdmin.rolePicker.resultCount", {
-                  count: debouncedSearch ? visibleRoles.length : panelRoles.length,
-                })}
-              </span>
+          {!compactList && (
+            <div className={styles.memberPaneHead}>
+              <div>
+                <strong>{t("knowledgeNetwork.propertyAuthorizationRole")}</strong>
+                <span>
+                  {t("systemAdmin.rolePicker.resultCount", {
+                    count: debouncedSearch ? visibleRoles.length : panelRoles.length,
+                  })}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
           {searchFailed && !debouncedSearch ? (
             <Alert message={t("common.requestFailed")} showIcon type="warning" />
           ) : null}
@@ -179,12 +189,20 @@ export function GrantableRolePicker({
                   role="option"
                   type="button"
                 >
-                  <Avatar className={styles.avatar} icon={<TeamOutlined />} size={30} />
+                  {compactList ? (
+                    <TeamOutlined aria-hidden />
+                  ) : (
+                    <Avatar className={styles.avatar} icon={<TeamOutlined />} size={30} />
+                  )}
                   <span className={styles.memberIdentity}>
-                    <strong>{role.name || role.id}</strong>
-                    {role.description ? <small>{role.description}</small> : null}
+                    <strong title={compactList ? role.name || role.id : undefined}>
+                      {role.name || role.id}
+                    </strong>
+                    {!compactList && role.description ? <small>{role.description}</small> : null}
                   </span>
-                  {value === role.id ? <CheckOutlined className={styles.checkIcon} /> : null}
+                  {value === role.id && !compactList ? (
+                    <CheckOutlined className={styles.checkIcon} />
+                  ) : null}
                 </button>
               ))
             ) : (

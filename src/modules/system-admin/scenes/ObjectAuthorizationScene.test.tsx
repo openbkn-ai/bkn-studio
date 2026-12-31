@@ -12,7 +12,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const capability = vi.hoisted((): { current: string } => ({ current: "available" }));
 const access = vi.hoisted(() => ({
   permissions: ["admin-authz:grant", "admin-authz:revoke"],
-  query: "",
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -20,7 +19,6 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }));
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams(access.query)],
 }));
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
@@ -55,9 +53,6 @@ vi.mock("@/modules/system-admin/utils/audit-lookup-cache", () => ({
   getCachedUserSync: vi.fn(() => undefined),
   hydrateUserLookup: vi.fn(() => Promise.resolve(undefined)),
 }));
-vi.mock("@/modules/system-admin/components/PermissionTemplateManager", () => ({
-  PermissionTemplateManager: () => <div>global-template-workbench</div>,
-}));
 vi.mock("@/modules/system-admin/components/ObjectAuthorizeDrawer", () => ({
   ObjectAuthorizeDrawer: () => null,
 }));
@@ -69,7 +64,6 @@ describe("ObjectAuthorizationScene", () => {
     vi.clearAllMocks();
     capability.current = "available";
     access.permissions = ["admin-authz:grant", "admin-authz:revoke"];
-    access.query = "";
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       addEventListener: vi.fn(),
       addListener: vi.fn(),
@@ -82,13 +76,11 @@ describe("ObjectAuthorizationScene", () => {
     }));
   });
 
-  it("groups the resource and user workbenches under permission configuration", async () => {
+  it("switches directly between resource and user permissions", async () => {
     render(<ObjectAuthorizationScene />);
     await act(async () => {});
 
-    expect(
-      screen.getByRole("tab", { name: "systemAdmin.objectGrants.tabConfiguration" }),
-    ).toBeVisible();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByText("top-resource-workbench")).toBeVisible();
     expect(
       screen.getByRole("radio", { name: "systemAdmin.objectGrants.tabResource" }),
@@ -101,34 +93,16 @@ describe("ObjectAuthorizationScene", () => {
     expect(screen.getByText("top-resource-workbench")).not.toBeVisible();
     expect(screen.queryByText("systemAdmin.objectGrants.tabAll")).toBeNull();
     expect(screen.queryByText("systemAdmin.objectGrants.permissionHelp")).toBeNull();
-    expect(screen.queryByText("knowledgeNetwork.dataPermissionGlobalTemplates")).toBeNull();
   });
-  it("preserves the selected configuration view while switching to and from templates", async () => {
+  it("refreshes the current user view without switching back to resources", async () => {
     access.permissions.push("admin-authz:view");
     render(<ObjectAuthorizationScene />);
     await act(async () => {});
     fireEvent.click(screen.getByRole("radio", { name: "systemAdmin.objectGrants.tabUser" }));
-    fireEvent.click(
-      screen.getByRole("tab", { name: /knowledgeNetwork.dataPermissionGlobalTemplates/ }),
-    );
-    expect(screen.getByText("global-template-workbench")).toBeVisible();
-    expect(screen.getByText("member-authorization-workbench")).not.toBeVisible();
-    fireEvent.click(screen.getByRole("tab", { name: "systemAdmin.objectGrants.tabConfiguration" }));
-    expect(screen.getByRole("radio", { name: "systemAdmin.objectGrants.tabUser" })).toBeChecked();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /common.refresh/ }));
+    });
     expect(screen.getByText("member-authorization-workbench")).toBeVisible();
-  });
-
-  it("opens a global template workbench for an authorized Enterprise user", async () => {
-    access.permissions.push("admin-authz:view");
-    access.query = "tab=templates";
-    render(<ObjectAuthorizationScene />);
-    await act(async () => {});
-    expect(screen.getByText("global-template-workbench")).not.toBeNull();
-    expect(screen.queryByText("knowledgeNetwork.dataPermissionGlobalHint")).toBeNull();
-    const help = screen.getByLabelText("knowledgeNetwork.dataPermissionGlobalHelp");
-    fireEvent.mouseEnter(help);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "knowledgeNetwork.dataPermissionGlobalHint",
-    );
+    expect(screen.getByText("top-resource-workbench")).not.toBeVisible();
   });
 });

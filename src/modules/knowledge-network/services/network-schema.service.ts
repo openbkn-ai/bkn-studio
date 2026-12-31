@@ -26,6 +26,7 @@ export type NetworkSchemaRelationType = {
   name: string;
   sourceId: string;
   targetId: string;
+  join?: { sourceProperty: string; targetProperty: string };
 };
 
 export type NetworkSchema = {
@@ -34,10 +35,16 @@ export type NetworkSchema = {
 };
 
 /** Every object type and relation type of the network the caller may see. */
-export async function loadNetworkSchema(networkId: string): Promise<NetworkSchema> {
+export async function loadNetworkSchema(
+  networkId: string,
+  options?: { includeRelationJoins?: boolean },
+): Promise<NetworkSchema> {
   const [objectTypes, relationTypes] = await Promise.all([
     listKnowledgeNetworkObjectTypes(networkId, { skipErrorToast: true }),
-    listKnowledgeNetworkRelationTypes(networkId, { skipErrorToast: true }),
+    listKnowledgeNetworkRelationTypes(networkId, {
+      skipErrorToast: true,
+      ...(options?.includeRelationJoins ? { includePropertyMappings: true } : {}),
+    }),
   ]);
   return {
     objectTypes: objectTypes.map(({ id, name, color }) => ({ id, name, color })),
@@ -46,6 +53,14 @@ export async function loadNetworkSchema(networkId: string): Promise<NetworkSchem
       name: item.name,
       sourceId: item.sourceObjectTypeId,
       targetId: item.targetObjectTypeId,
+      ...(item.propertyMappings?.length === 1 && item.mappingMode === "direct"
+        ? {
+            join: {
+              sourceProperty: item.propertyMappings[0].sourcePropertyName,
+              targetProperty: item.propertyMappings[0].targetPropertyName,
+            },
+          }
+        : {}),
     })),
   };
 }

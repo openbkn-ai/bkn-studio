@@ -8,7 +8,19 @@
 // Copyright openbkn.ai
 // Licensed under the OpenBKN License. See LICENSE for the full text.
 
-import { Alert, Select, Space, Table, Tag, Typography } from "antd";
+import { ApartmentOutlined, TeamOutlined, UserOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  Drawer,
+  Empty,
+  Pagination,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppButton } from "@/framework/ui/common/AppButton";
@@ -26,21 +38,107 @@ import {
   listObjectPropertyGrants,
   patchPropertyGrants,
 } from "../../../services/property-authorization.service";
-import type { Selector } from "../../../services/data-permission.service";
+import type {
+  BaseGrantSource,
+  BasePermissionEffect,
+  Selector,
+  TemplateBinding,
+} from "../../../services/data-permission.service";
 import type { PropertyGrantSnapshot } from "../../../types/property-authorization";
 import type { RowFilterSnapshot, RowFilterSubject } from "../../../types/row-filter-authorization";
+
+import { grantSubjectTypes } from "./data-permission-config";
+import styles from "./DataPermissionPanel.module.css";
+
+function subjectKey(row: PermissionListRow) {
+  const directory = row.departmentDirectory;
+  return directory
+    ? JSON.stringify([
+        directory.source,
+        directory.provider_id,
+        directory.system_key,
+        directory.organization,
+        row.subjectId,
+        row.includeDescendants,
+      ])
+    : row.subjectId;
+}
+
+export type GrantRecipient =
+  RowFilterSubject | { type: "department"; id: string; descendants: boolean };
+
+type DataRule = {
+  label: string;
+  denied?: boolean;
+  result: string;
+  source: string;
+  actor?: string;
+  createdAt?: string;
+  grantId?: string;
+};
 
 export type PermissionListRow = {
   id: string;
   subjectType: Selector["type"] | "public";
   subjectId: string;
+  departmentDirectory?: TemplateBinding["namespace"];
+  includeDescendants?: boolean;
   subject: ReactNode;
-  rule: ReactNode;
-  matching?: ReactNode;
-  status?: ReactNode;
-  actions: ReactNode;
-  mode: "manual" | "automatic";
+  subjectDetail?: string;
+  subjectLimit?: ReactNode;
+  rule?: ReactNode;
+  baseRules?: {
+    operation: string;
+    effect: BasePermissionEffect;
+    inherited?: boolean;
+    source?: BaseGrantSource;
+  }[];
+  dataRules?: DataRule[];
+  actions: ReactNode | ((edit: (subject: GrantRecipient) => void) => ReactNode);
 };
+
+export function GrantSourceDrawer({
+  open,
+  onClose,
+  subject,
+  summary,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  subject: ReactNode;
+  summary?: ReactNode;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      destroyOnHidden
+      width="min(960px, 100vw)"
+      rootClassName={styles.authorizationDrawer}
+      title={
+        <>
+          {subject} / {t("systemAdmin.objectGrants.grantSource")}
+        </>
+      }
+    >
+      {summary && <div className={styles.ruleSummary}>{summary}</div>}
+      {children}
+    </Drawer>
+  );
+}
+
+export function Grantor({ name, createdAt }: { name?: string | null; createdAt?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.grantSubject}>
+      <span>{name || t("knowledgeNetwork.dataPermissionGrantorNameUnavailable")}</span>
+      {createdAt && <small>{new Date(createdAt).toLocaleString()}</small>}
+    </div>
+  );
+}
 
 const pageSize = 10;
 
@@ -54,21 +152,43 @@ export function PermissionRuleList({
   canWriteUser,
   canWriteRole,
   propertyName,
+  users,
+  operationLabel,
+  toolbarActions,
+  toolbarExtra,
+  compact,
 }: {
   section: "base" | "row" | "column";
   objectTypeRef: string;
   automaticRows: PermissionListRow[];
   baseRows: PermissionListRow[];
   manualRevision: number;
-  onEditManual: (subject: RowFilterSubject) => void;
+  onEditManual: (subject: GrantRecipient) => void;
   canWriteUser: boolean;
   canWriteRole: boolean;
   propertyName: (name: string) => string;
+  users?: { id: string; name?: string }[];
+  operationLabel?: (operation: string) => string;
+  toolbarActions?: ReactNode;
+  toolbarExtra?: ReactNode;
+  compact?: {
+    kind: GrantRecipient["type"];
+    selected?: GrantRecipient;
+    disabled: boolean;
+  };
 }) {
   const { t } = useTranslation();
-  const { modal } = useAppServices();
-  const [mode, setMode] = useState<"all" | "manual" | "automatic">("all");
-  const [subjectType, setSubjectType] = useState<string>();
+  const { modal, runtimeConfig } = useAppServices();
+  const actorName = (id?: string) =>
+    id && id === runtimeConfig.currentUser.id
+      ? runtimeConfig.currentUser.name
+      : users?.find((user) => user.id === id)?.name;
+  const [details, setDetails] = useState<PermissionListRow>();
+  useEffect(() => {
+    setDetails(undefined);
+  }, [objectTypeRef, section, manualRevision]);
+  const [filterType, setSubjectType] = useState<string>();
+  const subjectType = compact?.kind ?? filterType;
   const [subjectId, setSubjectId] = useState<string>();
   const [page, setPage] = useState(1);
   const [remote, setRemote] = useState<{
@@ -81,17 +201,15 @@ export function PermissionRuleList({
   const [refresh, setRefresh] = useState(0);
   const matches = (row: PermissionListRow) =>
     (!subjectType || row.subjectType === subjectType) &&
-    (!subjectId || row.subjectId === subjectId);
-  const automatic = mode === "manual" ? [] : automaticRows.filter(matches);
-  const manual = mode === "automatic" ? [] : baseRows.filter(matches);
+    (!subjectId || subjectKey(row) === subjectId);
+  const automatic = automaticRows.filter(matches);
+  const manual = baseRows.filter(matches);
   const offset = (page - 1) * pageSize;
   const autoPage = automatic.slice(offset, offset + pageSize);
   const manualOffset = Math.max(0, offset - automatic.length);
   const manualLimit = pageSize - autoPage.length;
   const loadRemote =
-    section !== "base" &&
-    mode !== "automatic" &&
-    (!subjectType || subjectType === "user" || subjectType === "role");
+    section !== "base" && (!subjectType || subjectType === "user" || subjectType === "role");
   useEffect(() => {
     setRemote(undefined);
     setLoadFailed(false);
@@ -140,7 +258,7 @@ export function PermissionRuleList({
     manualRevision,
     refresh,
   ]);
-  const edit = (subject: RowFilterSubject) => onEditManual(subject);
+  const edit = (subject: GrantRecipient) => onEditManual(subject);
   const canWrite = (subject: RowFilterSubject) =>
     subject.type === "user" ? canWriteUser : canWriteRole;
   const rowEntries = remote?.rowEntries ?? [];
@@ -151,23 +269,34 @@ export function PermissionRuleList({
           id: `manual:${entry.subject.type}:${entry.subject.id}`,
           subjectType: entry.subject.type,
           subjectId: entry.subject.id,
-          mode: "manual",
-          subject: <PermissionRecipientLabel subject={entry.subject} />,
-          rule: entry.policy?.conditions
-            .map(
-              (condition) =>
-                `${entry.availableFields.find((field) => field.name === condition.propertyName)?.displayName || propertyName(condition.propertyName)} ${t(`knowledgeNetwork.rowFilterConditionOperator.${condition.operator}`)} ${condition.values.join("、")}`,
-            )
-            .join(
-              ` ${t(entry.policy?.relation === "and" ? "knowledgeNetwork.rowFilterConditionGroupAnd" : "knowledgeNetwork.rowFilterConditionGroupOr")} `,
-            ),
-          matching: entry.policy?.conditions
-            .map((condition) => propertyName(condition.propertyName))
-            .join("、"),
+          subject: <PermissionRecipientLabel subject={entry.subject} showType={false} />,
+          subjectDetail: entry.subject.type === "user" ? entry.subject.id : undefined,
+          dataRules: (entry.policy?.conditions ?? []).map((condition) => ({
+            label:
+              entry.availableFields.find((field) => field.name === condition.propertyName)
+                ?.displayName || propertyName(condition.propertyName),
+            result: `${t(`knowledgeNetwork.rowFilterConditionOperator.${condition.operator}`)} ${condition.values.join("、")}`,
+            source: t("knowledgeNetwork.dataPermissionFixedConditions"),
+            grantId: entry.grantId,
+            actor: entry.grantedBy,
+            createdAt: entry.grantedAt,
+          })),
+          rule:
+            (entry.policy?.conditions.length ?? 0) > 1
+              ? t(
+                  entry.policy?.relation === "and"
+                    ? "knowledgeNetwork.rowFilterConditionGroupAnd"
+                    : "knowledgeNetwork.rowFilterConditionGroupOr",
+                )
+              : undefined,
           actions: (
             <Space>
-              <AppButton type="link" onClick={() => edit(entry.subject)}>
-                {canWrite(entry.subject) ? t("common.edit") : t("common.viewDetails")}
+              <AppButton
+                type="link"
+                disabled={!canWrite(entry.subject)}
+                onClick={() => edit(entry.subject)}
+              >
+                {t("common.edit")}
               </AppButton>
               <AppButton
                 type="link"
@@ -198,33 +327,29 @@ export function PermissionRuleList({
           id: `manual:${entry.accessor.type}:${entry.accessor.id}`,
           subjectType: entry.accessor.type,
           subjectId: entry.accessor.id,
-          mode: "manual",
-          subject: <PermissionRecipientLabel subject={entry.accessor} />,
-          status: entry.entries.every(
-            (grant) => grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now(),
-          )
-            ? t("knowledgeNetwork.dataPermissionExpired")
-            : t("knowledgeNetwork.dataPermissionConfigured"),
-          rule: (
-            <Space wrap>
-              {entry.entries.slice(0, 5).map((grant) => (
-                <Tag key={grant.propertyName}>
-                  {propertyName(grant.propertyName)} ·{" "}
-                  {t(`knowledgeNetwork.dataPermissionLevels.${grant.level}`)}
-                  {grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()
-                    ? ` · ${t("knowledgeNetwork.dataPermissionExpired")}`
-                    : ""}
-                </Tag>
-              ))}
-              {entry.entries.length > 5 && (
-                <Typography.Text type="secondary">+{entry.entries.length - 5}</Typography.Text>
-              )}
-            </Space>
-          ),
+          subject: <PermissionRecipientLabel subject={entry.accessor} showType={false} />,
+          subjectDetail: entry.accessor.type === "user" ? entry.accessor.id : undefined,
+          dataRules: entry.entries.map((grant) => ({
+            label: grant.displayName || propertyName(grant.propertyName),
+            result:
+              t(`knowledgeNetwork.dataPermissionLevels.${grant.level}`) +
+              (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()
+                ? ` · ${t("knowledgeNetwork.dataPermissionExpired")}`
+                : ""),
+            source: t("knowledgeNetwork.dataPermissionFixedProperties"),
+            denied: grant.level === "none",
+            actor: grant.createdBy,
+            grantId: grant.grantId,
+            createdAt: grant.createdAt,
+          })),
           actions: (
             <Space>
-              <AppButton type="link" onClick={() => edit(entry.accessor)}>
-                {canWrite(entry.accessor) ? t("common.edit") : t("common.viewDetails")}
+              <AppButton
+                type="link"
+                disabled={!canWrite(entry.accessor)}
+                onClick={() => edit(entry.accessor)}
+              >
+                {t("common.edit")}
               </AppButton>
               <AppButton
                 type="link"
@@ -271,87 +396,171 @@ export function PermissionRuleList({
     )
       setPage(Math.max(1, Math.ceil(total / pageSize)));
   }, [total, page, loading, section, loadRemote, remote]);
+  if (compact) {
+    const subjects = new Map<string, PermissionListRow>();
+    for (const row of data) {
+      if (row.subjectType === "department" && row.departmentDirectory?.source === "sso") continue;
+      subjects.set(`${row.subjectId}:${!!row.includeDescendants}`, row);
+    }
+    return (
+      <div className={styles.compactList}>
+        {loadFailed ? (
+          <Alert
+            type="warning"
+            message={t("knowledgeNetwork.dataPermissionManualLoadFailed")}
+            action={
+              <AppButton onClick={() => setRefresh((current) => current + 1)}>
+                {t("common.retry")}
+              </AppButton>
+            }
+          />
+        ) : loading ? (
+          <Spin />
+        ) : !subjects.size ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t("knowledgeNetwork.dataPermissionNoConfiguredSubjects")}
+          />
+        ) : (
+          <div role="listbox" aria-label={t("knowledgeNetwork.dataPermissionGrantedSubjects")}>
+            {[...subjects.values()].map((row) => {
+              const type = compact.kind;
+              const subject: GrantRecipient =
+                type === "department"
+                  ? { type, id: row.subjectId, descendants: !!row.includeDescendants }
+                  : { type, id: row.subjectId };
+              const selected =
+                compact.selected?.type === type &&
+                compact.selected.id === row.subjectId &&
+                (compact.selected.type !== "department" ||
+                  compact.selected.descendants === !!row.includeDescendants);
+              return (
+                <button
+                  key={row.id}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  disabled={compact.disabled}
+                  onClick={() => onEditManual(subject)}
+                >
+                  {type === "department" ? (
+                    <ApartmentOutlined aria-hidden />
+                  ) : type === "user" ? (
+                    <UserOutlined aria-hidden />
+                  ) : (
+                    <TeamOutlined aria-hidden />
+                  )}
+                  <span>{row.subject}</span>
+                  {type === "department" && (
+                    <small>
+                      {t(
+                        row.includeDescendants
+                          ? "knowledgeNetwork.dataPermissionDescendants"
+                          : "knowledgeNetwork.dataPermissionDirectMembers",
+                      )}
+                    </small>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {total > pageSize && (
+          <Pagination
+            size="small"
+            simple
+            current={page}
+            pageSize={pageSize}
+            total={total}
+            onChange={setPage}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <>
-      <Space wrap>
-        <Select
-          aria-label={t("knowledgeNetwork.dataPermissionGrantMethod")}
-          value={mode}
-          onChange={(value) => {
-            setMode(value);
-            setPage(1);
-          }}
-          options={[
-            { value: "all", label: t("knowledgeNetwork.dataPermissionAllMethods") },
-            { value: "manual", label: t("knowledgeNetwork.dataPermissionManual") },
-            { value: "automatic", label: t("knowledgeNetwork.dataPermissionTab") },
-          ]}
-        />
-        <Select
-          allowClear
-          aria-label={t("knowledgeNetwork.dataPermissionSubjectType")}
-          placeholder={t("knowledgeNetwork.dataPermissionSubjectType")}
-          value={subjectType}
-          onChange={(value) => {
-            setSubjectType(value);
-            setSubjectId(undefined);
-            setPage(1);
-          }}
-          options={[
-            "user",
-            "role",
-            "department",
-            "organization",
-            "position",
-            ...(section === "base" ? ["public"] : []),
-          ].map((value) => ({
-            value,
-            label: t(`knowledgeNetwork.dataPermissionSubjects.${value}`, { defaultValue: value }),
-          }))}
-        />
-        {subjectType && subjectType !== "user" && subjectType !== "role" && (
+      <div className={styles.grantToolbar}>
+        <Space wrap>
+          {toolbarActions}
           <Select
             allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder={t("knowledgeNetwork.dataPermissionSubjectId")}
-            value={subjectId}
+            aria-label={t("knowledgeNetwork.dataPermissionSubjectType")}
+            placeholder={t("knowledgeNetwork.dataPermissionSubjectType")}
+            value={subjectType}
             onChange={(value) => {
-              setSubjectId(value);
+              setSubjectType(value);
+              setSubjectId(undefined);
               setPage(1);
             }}
             options={[
-              ...new Map(
-                [...automaticRows, ...baseRows]
-                  .filter((row) => row.subjectType === subjectType)
-                  .map((row) => [row.subjectId, { value: row.subjectId, label: row.subject }]),
-              ).values(),
-            ]}
+              ...grantSubjectTypes,
+              ...["organization", "position", "public"].filter(
+                (type) =>
+                  automaticRows.some((row) => row.subjectType === type) ||
+                  baseRows.some((row) => row.subjectType === type),
+              ),
+            ].map((value) => ({
+              value,
+              label: t(`knowledgeNetwork.dataPermissionSubjects.${value}`, { defaultValue: value }),
+            }))}
           />
-        )}
-        {subjectType === "user" && (
-          <GrantableUserPicker
-            resourceType="object_type"
-            resourceId={objectTypeRef}
-            value={subjectId}
-            onChange={(value) => {
-              setSubjectId(value);
-              setPage(1);
-            }}
-          />
-        )}
-        {subjectType === "role" && (
-          <GrantableRolePicker
-            resourceType="object_type"
-            resourceId={objectTypeRef}
-            value={subjectId}
-            onChange={(value) => {
-              setSubjectId(value);
-              setPage(1);
-            }}
-          />
-        )}
-      </Space>
+          {subjectType && subjectType !== "user" && subjectType !== "role" && (
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder={t("knowledgeNetwork.dataPermissionSubjectId")}
+              value={subjectId}
+              onChange={(value) => {
+                setSubjectId(value);
+                setPage(1);
+              }}
+              options={[
+                ...new Map(
+                  [...automaticRows, ...baseRows]
+                    .filter((row) => row.subjectType === subjectType)
+                    .map((row) => [
+                      subjectKey(row),
+                      {
+                        value: subjectKey(row),
+                        label: (
+                          <span>
+                            {row.subject}
+                            {row.subjectDetail && ` · ${row.subjectDetail}`}
+                          </span>
+                        ),
+                      },
+                    ]),
+                ).values(),
+              ]}
+            />
+          )}
+          {subjectType === "user" && (
+            <GrantableUserPicker
+              resourceType="object_type"
+              resourceId={objectTypeRef}
+              value={subjectId}
+              onChange={(value) => {
+                setSubjectId(value);
+                setPage(1);
+              }}
+            />
+          )}
+          {subjectType === "role" && (
+            <GrantableRolePicker
+              resourceType="object_type"
+              resourceId={objectTypeRef}
+              value={subjectId}
+              onChange={(value) => {
+                setSubjectId(value);
+                setPage(1);
+              }}
+            />
+          )}
+        </Space>
+        {toolbarExtra}
+      </div>
       {loadFailed && (
         <Alert
           type="warning"
@@ -370,36 +579,141 @@ export function PermissionRuleList({
         loading={loading}
         pagination={{ current: page, pageSize, total, onChange: setPage, showSizeChanger: false }}
         columns={[
-          { title: t("knowledgeNetwork.dataPermissionSubjectId"), dataIndex: "subject" },
-          { title: t("knowledgeNetwork.dataPermissionRule"), dataIndex: "rule" },
-          ...(section === "row"
-            ? [
-                {
-                  title: t("knowledgeNetwork.dataPermissionMatchingProperty"),
-                  dataIndex: "matching",
-                },
-              ]
-            : []),
           {
-            title: t("knowledgeNetwork.dataPermissionGrantMethod"),
+            title: t("knowledgeNetwork.dataPermissionSubjectId"),
+            dataIndex: "subject",
+            width: "32%",
             render: (_, row) => (
-              <Tag>
-                {t(
-                  row.mode === "manual"
-                    ? "knowledgeNetwork.dataPermissionManual"
-                    : "knowledgeNetwork.dataPermissionTab",
+              <div className={styles.grantSubject}>
+                <div className={styles.grantSubjectHeading}>
+                  {row.subjectType !== "public" && (
+                    <span className={styles.grantSubjectType}>
+                      {t(`knowledgeNetwork.dataPermissionSubjects.${row.subjectType}`)}
+                    </span>
+                  )}
+                  <span className={styles.grantSubjectName}>{row.subject}</span>
+                </div>
+                {(row.subjectDetail || row.subjectLimit) && (
+                  <div className={styles.grantSubjectMeta}>
+                    {row.subjectDetail && <span>{row.subjectDetail}</span>}
+                    {row.subjectLimit}
+                  </div>
                 )}
-              </Tag>
+              </div>
             ),
           },
           {
-            title: t("common.status"),
-            render: (_, row) => row.status ?? t("knowledgeNetwork.dataPermissionConfigured"),
-            width: 110,
+            title: t("knowledgeNetwork.dataPermissionRule"),
+            dataIndex: "rule",
+            render: (_, row) => (
+              <Space wrap>
+                {row.baseRules?.map(({ operation, effect, inherited }) => (
+                  <Tag key={`${operation}:${effect}`} color={effect === "deny" ? "red" : undefined}>
+                    {operationLabel?.(operation) ?? operation} ·{" "}
+                    {t(`systemAdmin.objectGrants.effect.${effect}`)}
+                    {inherited ? ` · ${t("knowledgeNetwork.dataPermissionInherited")}` : ""}
+                  </Tag>
+                ))}
+                {row.dataRules?.slice(0, 5).map((rule, index) => (
+                  <Tag key={index} color={rule.denied ? "red" : undefined}>
+                    {rule.label} · {rule.result}
+                  </Tag>
+                ))}
+                {row.dataRules && row.dataRules.length > 5 && (
+                  <Typography.Text type="secondary">+{row.dataRules.length - 5}</Typography.Text>
+                )}
+                {row.rule}
+              </Space>
+            ),
           },
-          { title: t("common.actions"), dataIndex: "actions", width: 160 },
+          {
+            title: t("common.actions"),
+            render: (_, row) => (
+              <Space>
+                {section !== "base" && (
+                  <AppButton type="link" onClick={() => setDetails(row)}>
+                    {t("common.viewDetails")}
+                  </AppButton>
+                )}
+                {typeof row.actions === "function" ? row.actions(onEditManual) : row.actions}
+              </Space>
+            ),
+            width: 300,
+          },
         ]}
       />
+      {section !== "base" && (
+        <GrantSourceDrawer
+          open={!!details}
+          onClose={() => setDetails(undefined)}
+          subject={details?.subject}
+          summary={
+            details && (
+              <>
+                <span>
+                  {t(`knowledgeNetwork.dataPermissionSubjects.${details.subjectType}`)} ·{" "}
+                  {details.subjectDetail || details.subjectId}
+                </span>
+                {details.subjectLimit}
+                {details.rule}
+              </>
+            )
+          }
+        >
+          {details && (
+            <Table<DataRule & { key: string }>
+              dataSource={details.dataRules?.map((rule, index) => ({
+                ...rule,
+                key: String(index),
+              }))}
+              size="small"
+              pagination={false}
+              className={styles.table}
+              tableLayout="fixed"
+              columns={[
+                {
+                  title: t(
+                    section === "row"
+                      ? "knowledgeNetwork.dataPermissionMatchingProperty"
+                      : "knowledgeNetwork.dataPermissionProperty",
+                  ),
+                  dataIndex: "label",
+                  width: "18%",
+                },
+                {
+                  title: t("systemAdmin.objectGrants.sourceDecision"),
+                  dataIndex: "result",
+                  width: "22%",
+                },
+                {
+                  title: t("systemAdmin.objectGrants.grantSource"),
+                  dataIndex: "source",
+                  width: "14%",
+                },
+                {
+                  title: t("systemAdmin.objectGrants.actualGrantor"),
+                  width: "21%",
+                  render: (_, rule) => {
+                    const name = actorName(rule.actor);
+                    return (
+                      <Grantor
+                        name={name !== rule.actor ? name : undefined}
+                        createdAt={rule.createdAt}
+                      />
+                    );
+                  },
+                },
+                {
+                  title: t("systemAdmin.objectGrants.grantId"),
+                  dataIndex: "grantId",
+                  width: "25%",
+                  render: (id?: string) => (id ? <code title={id}>{id}</code> : "—"),
+                },
+              ]}
+            />
+          )}
+        </GrantSourceDrawer>
+      )}
     </>
   );
 }

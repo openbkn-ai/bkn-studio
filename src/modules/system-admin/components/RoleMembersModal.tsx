@@ -5,8 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import { PlusOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import { Input, Modal, Tag, Tooltip } from "antd";
+import { Input, Modal, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +19,7 @@ import { EmptyStatePanel } from "@/framework/ui/common/EmptyStatePanel";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { setRoleMember } from "@/modules/system-admin/services/admin.service";
 import type { AdminDepartment, AdminRole, RoleMember } from "@/modules/system-admin/types/admin";
+import { builtinRoleLabel, isSuperAdminRole, resolveBuiltinRoleKey } from "../utils/role-catalog";
 import { deptPath } from "@/modules/system-admin/utils/admin-helpers";
 import {
   getCachedUserSync,
@@ -28,7 +30,7 @@ import { DirectoryUserPicker } from "./DirectoryUserPicker";
 import modalStyles from "@/modules/system-admin/components/RoleMembersModal.module.css";
 import styles from "@/modules/system-admin/scenes/admin.module.css";
 
-const DEFAULT_PAGE_SIZE = 5;
+const DEFAULT_PAGE_SIZE = 10;
 
 type RoleMembersModalProps = {
   departments: AdminDepartment[];
@@ -39,6 +41,8 @@ type RoleMembersModalProps = {
 };
 
 type ResolvedRoleMember = RoleMember & {
+  name?: string;
+  account?: string;
   userLookup?: "loading" | "unresolved";
 };
 
@@ -59,6 +63,10 @@ export function RoleMembersModal({
   const [userLookupRevision, setUserLookupRevision] = useState(0);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const readOnly = isSuperAdminRole(role);
+  const roleKey = resolveBuiltinRoleKey(role);
+  const roleName = roleKey ? builtinRoleLabel(roleKey) : role.name;
   const [memberSearch, setMemberSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -73,6 +81,7 @@ export function RoleMembersModal({
       setUserLabels({});
       setUnresolvedUserLabelIds(new Set());
       setCandidates([]);
+      setAddOpen(false);
       setMemberSearch("");
       setPage(1);
       loadedUserLabelIds.current = new Set();
@@ -133,7 +142,14 @@ export function RoleMembersModal({
         return { id, type: "department", label: deptPath(departments, id) };
       }
       if (userLabels[id]) {
-        return { id, type: "user", label: userLabels[id] };
+        const user = getCachedUserSync(id);
+        return {
+          id,
+          type: "user",
+          label: userLabels[id],
+          name: user?.name,
+          account: user?.account,
+        };
       }
       if (unresolvedUserLabelIds.has(id)) {
         return {
@@ -172,6 +188,7 @@ export function RoleMembersModal({
 
   const removeMember = useCallback(
     async (accessorId: string) => {
+      if (readOnly) return;
       try {
         await setRoleMember(role.id, accessorId, false);
         setAccessorIds((current) => current.filter((id) => id !== accessorId));
@@ -181,11 +198,11 @@ export function RoleMembersModal({
         void message.error(extractRequestErrorMessage(error));
       }
     },
-    [message, notifyChanged, role.id, t],
+    [message, notifyChanged, readOnly, role.id, t],
   );
 
   const handleAdd = async () => {
-    if (!candidates.length || adding) {
+    if (readOnly || !candidates.length || adding) {
       return;
     }
     const addingIds = [...candidates];
@@ -214,19 +231,6 @@ export function RoleMembersModal({
     [accessorIds, resolveMember],
   );
 
-  const memberCounts = useMemo(() => {
-    let userCount = 0;
-    let deptCount = 0;
-    resolvedMembers.forEach((member) => {
-      if (member.type === "department") {
-        deptCount += 1;
-      } else {
-        userCount += 1;
-      }
-    });
-    return { deptCount, userCount };
-  }, [resolvedMembers]);
-
   const filteredMembers = useMemo(() => {
     const keyword = memberSearch.trim().toLowerCase();
     if (!keyword) {
@@ -252,33 +256,33 @@ export function RoleMembersModal({
   const columns = useMemo<ColumnsType<ResolvedRoleMember>>(
     () => [
       {
-        title: t("systemAdmin.roles.membersModal.columns.member"),
+        title: t("systemAdmin.roles.membersModal.memberUser"),
         key: "member",
         width: 320,
         render: (_, member) => (
           <div className={styles.nameCell}>
             <Tooltip title={member.userLookup ? member.id : undefined}>
-              <span className={styles.nameTitle}>{member.label}</span>
+              <span className={styles.nameTitle}>{member.name || member.label}</span>
             </Tooltip>
-            <span className={styles.subText}>
-              {member.type === "user"
-                ? t("systemAdmin.roles.membersModal.memberUser")
-                : t("systemAdmin.roles.membersModal.memberDeptInactive")}
-            </span>
+            {member.type === "department" && (
+              <span className={styles.subText}>
+                {t("systemAdmin.roles.membersModal.memberDeptInactive")}
+              </span>
+            )}
+            {member.userLookup === "unresolved" && (
+              <AppButton type="link" onClick={() => retryUserLabelLookup(member.id)}>
+                {t("systemAdmin.objectGrants.retryGranteeLookup")}
+              </AppButton>
+            )}
           </div>
         ),
       },
       {
-        title: t("systemAdmin.roles.membersModal.columns.type"),
-        key: "type",
-        width: 100,
-        render: (_, member) => (
-          <Tag className={member.type === "user" ? styles.roleTag : styles.permChip}>
-            {member.type === "user"
-              ? t("systemAdmin.roles.membersModal.memberUser")
-              : t("systemAdmin.roles.membersModal.memberDeptInactive")}
-          </Tag>
-        ),
+        title: t("systemAdmin.users.drawer.account"),
+        key: "account",
+        width: 220,
+        ellipsis: true,
+        render: (_, member) => member.account || <span className={styles.mutedText}>—</span>,
       },
       {
         title: t("systemAdmin.roles.membersModal.columns.actions"),
@@ -287,15 +291,6 @@ export function RoleMembersModal({
         fixed: "right",
         render: (_, member) => (
           <>
-            {member.userLookup === "unresolved" ? (
-              <AppButton
-                className={styles.actionLink}
-                onClick={() => retryUserLabelLookup(member.id)}
-                type="link"
-              >
-                {t("systemAdmin.objectGrants.retryGranteeLookup")}
-              </AppButton>
-            ) : null}
             <AppButton
               className={[styles.actionLink, styles.actionDanger].join(" ")}
               onClick={() => void removeMember(member.id)}
@@ -317,80 +312,85 @@ export function RoleMembersModal({
       onCancel={onClose}
       open={open}
       rootClassName={styles.adminOverlay}
-      title={t("systemAdmin.roles.membersModal.title", { name: role.name })}
-      width={880}
+      title={t("systemAdmin.roles.membersModal.title", { name: roleName })}
+      width={760}
     >
       <div className={modalStyles.content}>
-        <div className={modalStyles.summaryGrid}>
-          <div className={modalStyles.summaryCard}>
-            <span className={modalStyles.summaryLabel}>
-              {t("common.total", { total: accessorIds.length })}
-            </span>
-            <strong className={modalStyles.summaryValue}>{accessorIds.length}</strong>
-          </div>
-          <div className={modalStyles.summaryCard}>
-            <span className={modalStyles.summaryLabel}>
-              {t("systemAdmin.roles.membersModal.memberUser")}
-            </span>
-            <strong className={modalStyles.summaryValue}>{memberCounts.userCount}</strong>
-          </div>
-          {memberCounts.deptCount > 0 ? (
-            <div className={modalStyles.summaryCard}>
-              <span className={modalStyles.summaryLabel}>
-                {t("systemAdmin.roles.membersModal.memberDeptInactive")}
-              </span>
-              <strong className={modalStyles.summaryValue}>{memberCounts.deptCount}</strong>
+        {roleKey && <span className={modalStyles.note}>{role.name}</span>}
+        {readOnly ? (
+          <p className={modalStyles.note}>{t("systemAdmin.roles.membersModal.managedMembers")}</p>
+        ) : (
+          <>
+            <div className={modalStyles.toolbarCard}>
+              <Input
+                allowClear
+                className={modalStyles.searchInput}
+                onChange={(event) => setMemberSearch(event.target.value)}
+                placeholder={t("systemAdmin.roles.membersModal.searchPlaceholder")}
+                value={memberSearch}
+              />
+              <Tooltip title={t("systemAdmin.roles.membersModal.note")}>
+                <AppButton
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => setAddOpen((current) => !current)}
+                  aria-expanded={addOpen}
+                >
+                  {t("systemAdmin.roles.membersModal.addMembers")}
+                </AppButton>
+              </Tooltip>
             </div>
-          ) : null}
-        </div>
-
-        <div className={modalStyles.toolbarCard}>
-          <div className={modalStyles.addRow}>
-            <DirectoryUserPicker
-              className={modalStyles.memberSelect}
-              departments={departments}
-              disabledUserIds={accessorIds}
-              mode="multiple"
-              onChange={setCandidates}
-              placeholder={t("systemAdmin.roles.membersModal.addPlaceholder")}
-              value={candidates}
-            />
-            <AppButton
-              className={modalStyles.addButton}
-              disabled={!candidates.length}
-              loading={adding}
-              onClick={() => void handleAdd()}
-              type="primary"
-            >
-              {t("systemAdmin.roles.membersModal.add")}
-            </AppButton>
-          </div>
-          <Input
-            allowClear
-            className={[styles.searchInput, modalStyles.searchInput].join(" ")}
-            onChange={(event) => setMemberSearch(event.target.value)}
-            placeholder={t("systemAdmin.roles.membersModal.searchPlaceholder")}
-            value={memberSearch}
-          />
-        </div>
+            {addOpen && (
+              <div className={modalStyles.addRow}>
+                <DirectoryUserPicker
+                  className={modalStyles.memberSelect}
+                  departments={departments}
+                  disabledUserIds={accessorIds}
+                  mode="multiple"
+                  onChange={setCandidates}
+                  placeholder={t("systemAdmin.roles.membersModal.addPlaceholder")}
+                  value={candidates}
+                />
+                <AppButton
+                  disabled={!candidates.length}
+                  loading={adding}
+                  onClick={() => void handleAdd()}
+                  type="primary"
+                >
+                  {t("systemAdmin.roles.membersModal.add")}
+                </AppButton>
+                <AppButton
+                  onClick={() => {
+                    setAddOpen(false);
+                    setCandidates([]);
+                  }}
+                  disabled={adding}
+                >
+                  {t("common.cancel")}
+                </AppButton>
+              </div>
+            )}
+          </>
+        )}
 
         <div className={modalStyles.memberPanel}>
           {filteredMembers.length ? (
             <AppTable<ResolvedRoleMember>
               className={modalStyles.memberTable}
-              columns={columns}
+              columns={readOnly ? columns.filter((column) => column.key !== "actions") : columns}
               dataSource={pagedMembers}
               locale={{ emptyText: muted }}
               pagination={false}
               rowKey="id"
-              scroll={{ x: 720 }}
+              scroll={{ x: 560 }}
+              tableLayout="fixed"
               size="small"
             />
           ) : (
             <EmptyStatePanel title={t("systemAdmin.roles.membersModal.empty")} />
           )}
         </div>
-        {filteredMembers.length ? (
+        {filteredMembers.length > DEFAULT_PAGE_SIZE && (
           <TablePaginationBar
             current={page}
             onChange={(nextPage, nextPageSize) => {
@@ -399,13 +399,11 @@ export function RoleMembersModal({
             }}
             pageSize={pageSize}
             showSizeChanger
+            pageSizeOptions={[10, 20, 50]}
             showTotal={(total) => t("common.total", { total })}
             total={filteredMembers.length}
           />
-        ) : null}
-        <p className={modalStyles.note}>
-          {t("systemAdmin.roles.membersModal.note", { id: role.id })}
-        </p>
+        )}
       </div>
     </Modal>
   );

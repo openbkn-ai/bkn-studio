@@ -47,11 +47,18 @@ export type BusinessProvider = {
 };
 export type BusinessOrganizations = { user_id: string; providers: BusinessProvider[] };
 
-export async function getBusinessOrganizations(userId: string): Promise<BusinessOrganizations> {
+export async function getBusinessOrganizations(
+  userId: string,
+  options?: { providerId?: string; systemKey?: string; signal?: AbortSignal },
+): Promise<BusinessOrganizations> {
   return (
     await http.get<BusinessOrganizations>(
       `/safe/v1/admin/users/${encodeURIComponent(userId)}/business-organizations`,
-      { skipErrorToast: true },
+      {
+        params: { provider_id: options?.providerId, system_key: options?.systemKey },
+        signal: options?.signal,
+        skipErrorToast: true,
+      },
     )
   ).data;
 }

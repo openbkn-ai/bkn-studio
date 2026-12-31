@@ -6,7 +6,8 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import { useEffect, type PropsWithChildren, type ReactNode } from "react";
+import type { PublishedPermissionModel } from "../services/data-permission.service";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -16,11 +17,17 @@ const mocks = vi.hoisted(() => ({
     runtimeConfig: { currentUser: { id: "u-owner", permissions: [] as string[] } },
   },
   getDetail: vi.fn(),
+  getMask: vi.fn(),
+  getEffectivePropertySnapshot: vi.fn(),
+  updateMask: vi.fn(),
   listGrantableUsersForObject: vi.fn(),
   listGrantableRolesForObject: vi.fn(),
   listObjectGrantsForObject: vi.fn(),
   listPropertyGrantSnapshot: vi.fn(),
   navigate: vi.fn(),
+  locationSearch: "",
+  departmentScopes: new Map<string, Set<boolean>>(),
+  columnModel: undefined as PublishedPermissionModel | undefined,
   networkAuthorized: true,
   propertyCapability: "available",
   revokeObjectGrantForObject: vi.fn(),
@@ -38,7 +45,8 @@ const mocks = vi.hoisted(() => ({
 }));
 const translation = vi.hoisted(() => ({
   i18n: { exists: () => false, language: "zh-CN" },
-  t: (key: string) => key,
+  t: (key: string, options?: { count?: number }) =>
+    key.endsWith("PropertyCount") ? `${key}:${options?.count}` : key,
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -48,7 +56,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
-  useLocation: () => ({ state: null }),
+  useLocation: () => ({ state: null, search: mocks.locationSearch, pathname: "/authorization" }),
   useNavigate: () => mocks.navigate,
   useParams: () => ({ networkId: "network-1", objectTypeId: "object-1" }),
 }));
@@ -77,18 +85,25 @@ vi.mock("@/modules/knowledge-network/services/object-type.service", async (impor
     typeof import("@/modules/knowledge-network/services/object-type.service")
   >()),
   getKnowledgeNetworkObjectTypeDetail: mocks.getDetail,
-  updateKnowledgeNetworkObjectType: vi.fn(),
+  getObjectTypePropertyMask: mocks.getMask,
+  updateObjectTypePropertyMask: mocks.updateMask,
 }));
 
 vi.mock("@/modules/knowledge-network/services/property-authorization.service", () => ({
+  getEffectivePropertySnapshot: mocks.getEffectivePropertySnapshot,
   listPropertyGrantSnapshot: mocks.listPropertyGrantSnapshot,
   patchPropertyGrants: vi.fn(),
 }));
 
 vi.mock("@/modules/system-admin/services/authz.service", () => ({
+  listGrantableDepartmentsForObject: async () => ({
+    departments: [{ id: "dept-1", name: "Sales", type: "department", parentId: null }],
+  }),
   listGrantableRolesForObject: mocks.listGrantableRolesForObject,
   listGrantableUsersForObject: mocks.listGrantableUsersForObject,
   listObjectGrantsForObject: mocks.listObjectGrantsForObject,
+  projectNetworkPermissions: vi.fn().mockResolvedValue([]),
+  getNetworkPermissionSources: vi.fn().mockResolvedValue([]),
   revokeObjectGrantForObject: mocks.revokeObjectGrantForObject,
   revokeObjectGrantsForObject: mocks.revokeObjectGrantsForObject,
   upsertObjectGrantForObject: mocks.upsertObjectGrantForObject,
@@ -100,25 +115,81 @@ vi.mock(
     DataPermissionPanel: ({
       onDirtyChange,
       onAddManual,
+      grantEditorRequest,
+      grantTitle,
+      manualData,
+      onColumnModelChange,
+      onColumnDepartmentScopesChange,
+      workspace,
     }: {
+      onColumnModelChange?: (model: PublishedPermissionModel | undefined) => void;
+      onColumnDepartmentScopesChange?: (scopes: Map<string, Set<boolean>>) => void;
+      workspace?: {
+        recipient?: { id: string; type: string };
+        editing: boolean;
+        onEdit: () => void;
+        departmentScope?: ReactNode;
+        renderLayout: (grants: ReactNode, content: ReactNode) => ReactNode;
+      };
+      manualData?: {
+        controls: (name?: string, resultOnly?: boolean) => ReactNode;
+      };
+      grantEditorRequest?: string;
+      grantTitle?: string;
       onDirtyChange: (dirty: boolean) => void;
       onAddManual: () => void;
-    }) => (
-      <>
-        <button type="button" onClick={() => onDirtyChange(true)}>
-          Edit automatic permission
-        </button>
-        <button type="button" onClick={onAddManual}>
-          Add manual permission
-        </button>
-      </>
-    ),
+    }) => {
+      useEffect(() => {
+        onColumnModelChange?.(mocks.columnModel);
+        onColumnDepartmentScopesChange?.(mocks.departmentScopes);
+      }, [onColumnModelChange, onColumnDepartmentScopesChange]);
+      const content = (
+        <>
+          {grantEditorRequest && <div>{grantTitle}</div>}
+          {workspace?.recipient && (
+            <>
+              <span data-testid="recipient">{workspace.recipient.id}</span>
+              <button type="button" onClick={workspace.onEdit}>
+                Edit permissions
+              </button>
+              {manualData?.controls(undefined, true)}
+              {workspace.editing && (
+                <div role="dialog">
+                  {workspace.departmentScope}
+                  {manualData?.controls(undefined, false)}
+                </div>
+              )}
+            </>
+          )}
+          <button type="button" onClick={() => onDirtyChange(true)}>
+            Edit automatic permission
+          </button>
+          <button type="button" onClick={onAddManual}>
+            Add manual permission
+          </button>
+        </>
+      );
+      return workspace ? workspace.renderLayout(null, content) : content;
+    },
   }),
 );
 
 vi.mock(
   "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypeDataAttributeFormDrawer",
-  () => ({ ObjectTypeDataAttributeFormDrawer: () => null }),
+  () => ({
+    ObjectTypeDataAttributeFormDrawer: ({
+      property,
+      onSubmit,
+    }: {
+      property?: { name: string; maskRule?: { kind: string } };
+      onSubmit: (property: unknown) => Promise<void>;
+    }) =>
+      property ? (
+        <button type="button" onClick={() => void onSubmit(property)}>
+          {property.name} / {property.maskRule?.kind}
+        </button>
+      ) : null,
+  }),
 );
 
 vi.mock(
@@ -127,14 +198,19 @@ vi.mock(
     KnowledgeNetworkResourceConfigShell: ({
       children,
       loading = false,
+      onBack,
       subtitle,
       title,
     }: PropsWithChildren<{
       loading?: boolean;
+      onBack: () => void;
       subtitle?: ReactNode;
       title: ReactNode;
     }>) => (
       <div data-loading={String(loading)} data-testid="authorization-shell">
+        <button type="button" onClick={onBack}>
+          common.back
+        </button>
         <div>{title}</div>
         <div>{subtitle}</div>
         {children}
@@ -168,6 +244,9 @@ describe("ObjectTypeAuthorizationScene", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.appServices.runtimeConfig.currentUser.permissions = [];
+    mocks.locationSearch = "";
+    mocks.departmentScopes = new Map();
+    mocks.columnModel = undefined;
     mocks.networkAuthorized = true;
     mocks.propertyCapability = "available";
     mocks.snapshot = {
@@ -180,6 +259,9 @@ describe("ObjectTypeAuthorizationScene", () => {
       state: "valid",
     };
     mocks.getDetail.mockImplementation(() => new Promise(() => undefined));
+    mocks.getEffectivePropertySnapshot.mockResolvedValue({
+      decisions: [{ name: "email", level: "none", source: "property" }],
+    });
     mocks.listObjectGrantsForObject.mockResolvedValue({ accounts: [], grants: [] });
     mocks.listGrantableUsersForObject.mockResolvedValue([]);
     mocks.listGrantableRolesForObject.mockResolvedValue([]);
@@ -218,10 +300,13 @@ describe("ObjectTypeAuthorizationScene", () => {
     render(<ObjectTypeAuthorizationScene />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit automatic permission" }));
     fireEvent.click(screen.getByRole("button", { name: "Add manual permission" }));
-    const manualEditor = await screen.findByRole("dialog", {
-      name: "knowledgeNetwork.dataPermissionManualRule",
-    });
-    fireEvent.click(within(manualEditor).getByRole("button", { name: "Close" }));
+    const drawer = await screen.findByRole("dialog");
+    expect(
+      within(drawer).getByText(/knowledgeNetwork.dataPermissionAddAuthorization/),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /knowledgeNetwork.rowFilterTab/ })).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: /close/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mocks.appServices.modal.confirm).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: /knowledgeNetwork.rowFilterTab/ }));
     expect(mocks.appServices.modal.confirm).toHaveBeenCalledWith(
@@ -229,6 +314,38 @@ describe("ObjectTypeAuthorizationScene", () => {
         title: "knowledgeNetwork.dataPermissionDiscardTitle",
         content: "knowledgeNetwork.dataPermissionDiscard",
       }),
+    );
+  });
+
+  it.each([
+    ["base_grant", "knowledgeNetwork.propertyAuthorizationTabBase"],
+    ["row_grant", "knowledgeNetwork.rowFilterTab"],
+    ["column_grant", "knowledgeNetwork.propertyAuthorizationTabProperty"],
+  ])("keeps the permission tabs when opening %s directly", async (param, title) => {
+    mocks.locationSearch = `?${param}=new`;
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+      "admin-authz:revoke",
+    ];
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["view_detail"],
+      dataProperties: [],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    render(<ObjectTypeAuthorizationScene />);
+    await screen.findByText("knowledgeNetwork.propertyAuthorizationSubjectTitle");
+    expect(screen.getByRole("tab", { name: new RegExp(title) })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ search: "" }),
+      expect.objectContaining({ replace: true }),
     );
   });
 
@@ -521,7 +638,7 @@ describe("ObjectTypeAuthorizationScene", () => {
     fireEvent.click(within(row as HTMLElement).getByText("common.viewDetails"));
     const sourceDrawer = await screen.findByRole("dialog");
     expect(within(sourceDrawer).getByText("Other Grantor")).toBeInTheDocument();
-    expect(within(sourceDrawer).getByText("other.account")).toBeInTheDocument();
+    expect(within(sourceDrawer).queryByText("other.account")).toBeNull();
     expect(within(sourceDrawer).queryByText("u-other")).not.toBeInTheDocument();
     const deleteActions = within(sourceDrawer).getAllByText("systemAdmin.objectGrants.deleteGrant");
     expect((deleteActions[0].closest("button") as HTMLButtonElement).disabled).toBe(false);
@@ -892,7 +1009,10 @@ describe("ObjectTypeAuthorizationScene", () => {
     expect(
       within(sourceDrawer).getAllByText("systemAdmin.objectGrants.actualGrantor"),
     ).not.toHaveLength(0);
-    expect(within(sourceDrawer).getAllByText("u-owner")).not.toHaveLength(0);
+    expect(within(sourceDrawer).queryByText("u-owner")).toBeNull();
+    expect(
+      within(sourceDrawer).getAllByText("knowledgeNetwork.dataPermissionGrantorNameUnavailable"),
+    ).not.toHaveLength(0);
     expect(
       within(sourceDrawer).getByText("systemAdmin.objectGrants.collapsedSourceCount"),
     ).not.toBeNull();
@@ -943,6 +1063,281 @@ describe("ObjectTypeAuthorizationScene", () => {
       "grant-view-duplicate",
     ]);
   }, 20_000);
+
+  it("opens the published descendant scope when it is the only department column grant", async () => {
+    mocks.locationSearch = "?column_grant=new";
+    mocks.departmentScopes = new Map([["dept-1", new Set([true])]]);
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+    ];
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["modify"],
+      dataProperties: [],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    render(<ObjectTypeAuthorizationScene />);
+    fireEvent.click(await screen.findByText("knowledgeNetwork.dataPermissionSubjects.department"));
+    fireEvent.click(await screen.findByText("Sales"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit permissions" }));
+    const scope = screen.getByRole("checkbox", {
+      name: "knowledgeNetwork.dataPermissionDescendants",
+    });
+    expect(scope).toBeChecked();
+    fireEvent.click(scope);
+    expect(scope).not.toBeChecked();
+  });
+
+  it("retains the selected department across the three permission tabs", async () => {
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+    ];
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["modify"],
+      dataProperties: [],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    render(<ObjectTypeAuthorizationScene />);
+    fireEvent.click(await screen.findByText("knowledgeNetwork.dataPermissionSubjects.department"));
+    const department = await screen.findByText("Sales");
+    const rail = department.closest("aside");
+    fireEvent.click(department);
+    expect(screen.getByTestId("recipient").textContent).toBe("dept-1");
+    expect(rail).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "knowledgeNetwork.dataPermissionDescendants" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit permissions" }));
+    const scope = screen.getByRole("checkbox", {
+      name: "knowledgeNetwork.dataPermissionDescendants",
+    });
+    expect(scope.closest("aside")).toBeNull();
+    expect(scope.closest("section")).not.toBeNull();
+    const drawer = scope.closest('[role="dialog"]');
+    fireEvent.click(scope);
+    expect(scope.closest('[role="dialog"]')).toBe(drawer);
+    expect(scope).toBeChecked();
+    for (const tab of [
+      "rowFilterTab",
+      "propertyAuthorizationTabProperty",
+      "propertyAuthorizationTabBase",
+    ]) {
+      fireEvent.click(screen.getByRole("tab", { name: new RegExp(tab) }));
+      expect(screen.getByTestId("recipient").textContent).toBe("dept-1");
+      fireEvent.click(screen.getByRole("button", { name: "Edit permissions" }));
+      expect(
+        screen.getByRole("checkbox", { name: "knowledgeNetwork.dataPermissionDescendants" }),
+      ).toBeChecked();
+    }
+  });
+
+  it("shows role settings separately from member access when another column rule is active", async () => {
+    mocks.locationSearch = "?column_grant=new";
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+    ];
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["modify"],
+      dataProperties: [
+        { name: "email", displayName: "Email", type: "string" },
+        { name: "state", displayName: "Status", type: "string" },
+      ],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    mocks.listGrantableRolesForObject.mockResolvedValue([{ id: "role-1", name: "Sales team" }]);
+    mocks.listPropertyGrantSnapshot.mockResolvedValue({
+      accessor: { id: "role-1", type: "role" },
+      objectTypeRef: "network-1/object-1",
+      entries: [{ propertyName: "state", level: "full" }],
+    });
+    render(<ObjectTypeAuthorizationScene />);
+    fireEvent.click(await screen.findByText("knowledgeNetwork.dataPermissionSubjects.role"));
+    fireEvent.click(await screen.findByRole("option", { name: /Sales team/ }));
+    const inherited = (await screen.findByText("Email")).closest("tr")!;
+    const direct = screen.getByText("Status").closest("tr")!;
+    expect(
+      within(inherited).getByText("knowledgeNetwork.propertyAuthorizationSource.no_direct"),
+    ).toBeVisible();
+    expect(
+      within(direct).getByText("knowledgeNetwork.propertyAuthorizationSource.property"),
+    ).toBeVisible();
+    expect(screen.getAllByText("knowledgeNetwork.dataPermissionPerMember")).toHaveLength(2);
+  });
+
+  it("shows published fields when the viewer cannot read any properties in object details", async () => {
+    mocks.locationSearch = "?column_grant=new";
+    mocks.appServices.runtimeConfig.currentUser.permissions = [
+      "admin-authz:view",
+      "admin-authz:grant",
+    ];
+    mocks.columnModel = {
+      object_type_ref: "network-1/object-1",
+      published: true,
+      properties: {},
+      all_properties: {
+        state: { display_name: "Status", type: "string", maskable: false },
+        email: { display_name: "Email", type: "string", maskable: true },
+      },
+    };
+    mocks.getDetail.mockResolvedValue({
+      id: "object-1",
+      name: "Customer",
+      operations: ["modify"],
+      dataProperties: [],
+      logicProperties: [],
+      primaryKeys: [],
+      tags: [],
+      conceptGroupIds: [],
+      conceptGroupNames: [],
+    });
+    mocks.listGrantableUsersForObject.mockResolvedValue([
+      { id: "user-1", name: "Alice", account: "alice" },
+    ]);
+    render(<ObjectTypeAuthorizationScene />);
+    fireEvent.click(await screen.findByRole("option", { name: /Alice/ }));
+    expect(await screen.findByText("Status")).toBeVisible();
+    expect(screen.getByText("knowledgeNetwork.propertyAuthorizationPropertyCount:2")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Edit permissions" }));
+    const drawer = within(screen.getByRole("dialog"));
+    const row = (await drawer.findByText("Email")).closest("tr")!;
+    expect(
+      within(row).getByText("knowledgeNetwork.propertyAuthorizationMaskState.configured"),
+    ).toBeVisible();
+    mocks.getMask.mockResolvedValueOnce({
+      type: "string",
+      maskRule: { kind: "fixed", replacement: "*" },
+      revision: "rev-1",
+    });
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "knowledgeNetwork.propertyAuthorizationConfigureMask",
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "email / fixed" }));
+    expect(mocks.updateMask).toHaveBeenCalledWith(
+      "network-1",
+      "object-1",
+      expect.objectContaining({ name: "email", maskRule: { kind: "fixed", replacement: "*" } }),
+      expect.objectContaining({ revision: "rev-1" }),
+    );
+    fireEvent.mouseDown(within(row).getByRole("combobox"));
+    fireEvent.click(await screen.findByText("knowledgeNetwork.propertyAuthorizationLevel.masked"));
+    expect(
+      within(row).getAllByText("knowledgeNetwork.propertyAuthorizationLevel.none"),
+    ).toHaveLength(2);
+  });
+
+  it.each([false, true])(
+    "shows one column matrix with a matching column restriction: %s",
+    async (restricted) => {
+      if (restricted) {
+        mocks.getEffectivePropertySnapshot.mockResolvedValue({
+          decisions: [
+            {
+              name: "email",
+              level: "none",
+              source: "property",
+              origins: [{ kind: "department", binding_id: "dept-1" }],
+            },
+          ],
+        });
+      }
+      mocks.locationSearch = "?column_grant=new";
+      mocks.columnModel = {
+        object_type_ref: "network-1/object-1",
+        published: true,
+        properties: {},
+        all_properties: {
+          email: { display_name: "Email", type: "string", maskable: false },
+          state: { display_name: "Status", type: "string", maskable: false },
+        },
+      };
+      mocks.appServices.runtimeConfig.currentUser.permissions = [
+        "admin-authz:view",
+        "admin-authz:grant",
+      ];
+      mocks.getDetail.mockResolvedValue({
+        id: "object-1",
+        name: "Customer",
+        operations: ["modify"],
+        dataProperties: [{ name: "email", displayName: "Email", type: "string" }],
+        logicProperties: [],
+        primaryKeys: [],
+        tags: [],
+        conceptGroupIds: [],
+        conceptGroupNames: [],
+      });
+      mocks.listGrantableUsersForObject.mockResolvedValue([
+        { id: "user-1", name: "Alice", account: "alice" },
+      ]);
+      render(<ObjectTypeAuthorizationScene />);
+      fireEvent.click(await screen.findByRole("option", { name: /Alice/ }));
+      const viewRow = (await screen.findByText("Email")).closest("tr")!;
+      expect(within(viewRow).queryByRole("checkbox")).toBeNull();
+      expect(within(viewRow).queryByRole("combobox")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Edit permissions" }));
+      const drawer = within(screen.getByRole("dialog"));
+      const row = (await drawer.findByText("Email")).closest("tr")!;
+      expect(drawer.queryByRole("radio")).toBeNull();
+      expect(drawer.queryByText("knowledgeNetwork.dataPermissionAutomaticProperties")).toBeNull();
+      const key = "knowledgeNetwork.propertyAuthorization";
+      expect(drawer.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+        "",
+        ...[
+          "ColumnProperty",
+          "ColumnType",
+          "BasePermission",
+          "ColumnExplicit",
+          "ColumnEffective",
+          "ColumnSource",
+          "ColumnMaskRule",
+        ].map((suffix) => key + suffix),
+      ]);
+      expect(within(row).getByRole("checkbox")).toBeTruthy();
+      expect(
+        within(row).getByText(key + (restricted ? "Source.department" : "Source.column")),
+      ).toBeTruthy();
+      mocks.getMask.mockResolvedValueOnce({ type: "string", revision: "rev-2" });
+      fireEvent.click(within(row).getByRole("button", { name: key + "ConfigureMask" }));
+      expect(await screen.findByRole("button", { name: "email /" })).toBeVisible();
+      expect(mocks.getMask).toHaveBeenCalledWith("network-1", "object-1", "email");
+      const hidden = drawer.getByText("Status").closest("tr")!;
+      expect(within(hidden).getByRole("button", { name: key + "ConfigureMask" })).toBeEnabled();
+      fireEvent.mouseDown(within(row).getByRole("combobox"));
+      fireEvent.click(await screen.findByText(key + "Level.full"));
+      if (restricted) {
+        expect(within(row).getByText(key + "CheckAfterSave")).toBeVisible();
+        expect(within(row).getByText(key + "Source.property")).toBeVisible();
+      } else {
+        expect(within(row).getAllByText(key + "Level.none")).toHaveLength(2);
+        expect(within(row).getByText(key + "Source.property")).toBeTruthy();
+      }
+      expect(
+        within(viewRow).getByText(key + (restricted ? "Source.department" : "Source.column")),
+      ).toBeTruthy();
+      expect(within(viewRow).queryByRole("combobox")).toBeNull();
+    },
+  );
 
   it("renders clamped effective access when server decisions are unavailable", async () => {
     mocks.getDetail.mockResolvedValue({

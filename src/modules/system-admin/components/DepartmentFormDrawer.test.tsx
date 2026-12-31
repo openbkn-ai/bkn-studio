@@ -55,6 +55,56 @@ describe("DepartmentFormDrawer parent selection", () => {
     }));
   });
 
+  it("creates a sub-department with only a name and the preset parent", async () => {
+    render(
+      <DepartmentFormDrawer
+        department={null}
+        departments={departments}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        open
+        presetParentId="root"
+      />,
+    );
+    expect(screen.getByText("systemAdmin.users.actions.addChild")).toBeVisible();
+    for (const field of ["code", "email", "remark"]) {
+      expect(screen.getByLabelText(`systemAdmin.users.deptDrawer.${field}`)).toBeVisible();
+    }
+    fireEvent.change(screen.getByLabelText("systemAdmin.users.deptDrawer.name"), {
+      target: { value: "New child" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    await waitFor(() =>
+      expect(mocks.createDepartment).toHaveBeenCalledWith({
+        name: "New child",
+        parentId: "root",
+        type: "dept",
+        managerId: "",
+        code: "",
+        email: "",
+        remark: "",
+      }),
+    );
+  });
+
+  it("shows saved details and rejects an invalid email", async () => {
+    render(
+      <DepartmentFormDrawer
+        department={{ ...departments[1], email: "child@example.com" }}
+        departments={departments}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        open
+      />,
+    );
+    const email = screen.getByDisplayValue("child@example.com");
+    expect(email).toBeVisible();
+    fireEvent.change(email, { target: { value: "invalid" } });
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(await screen.findByText("systemAdmin.users.deptDrawer.emailInvalid")).toBeVisible();
+    expect(mocks.updateDepartment).not.toHaveBeenCalled();
+  });
+
   it("offers ancestors and siblings but excludes self, children and deep descendants", async () => {
     render(
       <DepartmentFormDrawer
@@ -75,7 +125,7 @@ describe("DepartmentFormDrawer parent selection", () => {
     expect(screen.getAllByText("Root").length).toBeGreaterThan(0);
   });
 
-  it("locks synchronized name and hierarchy while preserving editable local metadata", async () => {
+  it("does not open an editor for a synchronized department", () => {
     render(
       <DepartmentFormDrawer
         department={{ ...departments[1], source: "sso" }}
@@ -85,20 +135,8 @@ describe("DepartmentFormDrawer parent selection", () => {
         open
       />,
     );
-    expect(screen.getByLabelText("systemAdmin.users.deptDrawer.name")).toBeDisabled();
-    expect(
-      screen.getByRole("combobox", { name: "systemAdmin.users.deptDrawer.parent" }),
-    ).toBeDisabled();
-    const remark = screen.getByLabelText("systemAdmin.users.deptDrawer.remark");
-    expect(remark).toBeEnabled();
-    fireEvent.change(remark, { target: { value: "Local note" } });
-    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
-    await waitFor(() =>
-      expect(mocks.updateDepartment).toHaveBeenCalledWith(
-        "child",
-        expect.objectContaining({ name: "Child", parentId: "root", remark: "Local note" }),
-      ),
-    );
+    expect(screen.queryByRole("button", { name: "common.save" })).toBeNull();
+    expect(screen.queryByLabelText("systemAdmin.users.deptDrawer.name")).toBeNull();
   });
 
   it("shows a backend cycle rejection and keeps the editor open without reporting success", async () => {

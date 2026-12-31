@@ -34,12 +34,13 @@ type SharedProps = {
   departments?: AdminDepartment[];
   disabled?: boolean;
   disabledUserIds?: string[];
+  disabledUserLabel?: string;
   id?: string;
   initialUsers?: AdminUser[];
   loading?: boolean;
   onUsersChange?: (users: AdminUser[]) => void;
   placeholder?: string;
-  presentation?: "inline" | "select";
+  presentation?: "inline" | "panel" | "select";
 };
 
 type SingleProps = SharedProps & {
@@ -124,6 +125,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     departments: providedDepartments,
     disabled = false,
     disabledUserIds = EMPTY_USER_IDS,
+    disabledUserLabel,
     id,
     initialUsers: providedUsers = EMPTY_USERS,
     loading = false,
@@ -136,6 +138,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     () => providedUsers.filter((user) => user.accountType !== "app"),
     [providedUsers],
   );
+  const embedded = presentation !== "select";
   const multiple = props.mode === "multiple";
   const selectedIds = useMemo(
     () => (multiple ? (props.value ?? []) : props.value ? [props.value] : []),
@@ -158,7 +161,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
   const [userTotal, setUserTotal] = useState(initialUsers.length);
   const [hasMoreUsers, setHasMoreUsers] = useState(false);
   const requestSequence = useRef(0);
-  const active = inline || open;
+  const active = embedded || open;
 
   const departments = providedDepartments ?? loadedDepartments;
   const disabledUserIdsKey = disabledUserIds.join("\u0000");
@@ -217,7 +220,8 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
           return;
         }
         const users = result.users.filter(
-          (user) => user.accountType !== "app" && !disabledIdSet.has(user.id),
+          (user) =>
+            user.accountType !== "app" && (disabledUserLabel || !disabledIdSet.has(user.id)),
         );
         setVisibleUsers(users);
         setKnownUsers((current) => mergeUsers(current, users));
@@ -238,7 +242,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
           setUserLoading(false);
         }
       });
-  }, [active, activeDepartmentId, debouncedSearch, disabledIdSet]);
+  }, [active, activeDepartmentId, debouncedSearch, disabledIdSet, disabledUserLabel]);
 
   const loadMoreUsers = useCallback(() => {
     if (!active || !hasMoreUsers || userLoading || moreUsersLoading) {
@@ -266,7 +270,8 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
           return;
         }
         const users = result.users.filter(
-          (user) => user.accountType !== "app" && !disabledIdSet.has(user.id),
+          (user) =>
+            user.accountType !== "app" && (disabledUserLabel || !disabledIdSet.has(user.id)),
         );
         setVisibleUsers((current) => {
           const existingIds = new Set(current.map((user) => user.id));
@@ -289,6 +294,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     activeDepartmentId,
     debouncedSearch,
     disabledIdSet,
+    disabledUserLabel,
     hasMoreUsers,
     loadedUserCount,
     moreUsersLoading,
@@ -329,8 +335,9 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     return Object.values(users).map((user) => ({
       label: `${displayName(user)} (${user.account || user.id})`,
       value: user.id,
+      disabled: Boolean(disabledUserLabel && disabledIdSet.has(user.id)),
     }));
-  }, [knownUsers, visibleUsers]);
+  }, [disabledIdSet, disabledUserLabel, knownUsers, visibleUsers]);
 
   const changeSelection = (userId: string) => {
     if (multiple) {
@@ -348,7 +355,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     props.onChange?.(userId);
     const user = knownUsers[userId] ?? visibleUsers.find((item) => item.id === userId);
     onUsersChange?.(user ? [user] : []);
-    if (!inline) {
+    if (!embedded) {
       setOpen(false);
       setSearch("");
     }
@@ -380,7 +387,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
         ? t("systemAdmin.userPicker.users")
         : t("systemAdmin.userPicker.allUsers"));
   const resultSummary =
-    disabledUserIds.length > 0
+    disabledUserIds.length > 0 && !disabledUserLabel
       ? hasMoreUsers || loadedUserCount < userTotal
         ? t("systemAdmin.userPicker.loadedSelectableCount", { count: visibleUsers.length })
         : t("systemAdmin.userPicker.resultCount", { count: visibleUsers.length })
@@ -405,17 +412,17 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
   const panelBusy = loading || userLoading;
   const pickerPanel = (
     <div
-      aria-label={inline ? ariaLabel : undefined}
+      aria-label={embedded ? ariaLabel : undefined}
       className={[
         styles.pickerPanel,
         inline ? styles.pickerPanelInline : "",
-        inline ? className : "",
+        embedded ? className : "",
       ]
         .filter(Boolean)
         .join(" ")}
       data-presentation={presentation}
       onMouseDown={
-        inline
+        embedded
           ? undefined
           : (event) => {
               if (!(event.target instanceof HTMLInputElement)) {
@@ -424,7 +431,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
               event.stopPropagation();
             }
       }
-      role={inline ? "group" : undefined}
+      role={embedded ? "group" : undefined}
     >
       {inline ? (
         <div className={styles.inlineControls}>
@@ -520,7 +527,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
               <strong>{panelTitle}</strong>
               <span>{resultSummary}</span>
             </div>
-            {multiple && selectedIds.length ? (
+            {presentation !== "panel" && multiple && selectedIds.length ? (
               <span className={styles.selectedCount}>
                 {t("systemAdmin.userPicker.selectedCount", { count: selectedIds.length })}
               </span>
@@ -535,6 +542,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
                 loadMoreUsers();
               }
             }}
+            aria-multiselectable={multiple}
             role="listbox"
           >
             {panelBusy ? (
@@ -544,7 +552,8 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
             ) : visibleUsers.length ? (
               visibleUsers.map((user) => {
                 const selected = selectedIds.includes(user.id);
-                const unavailable = disabled || user.enabled === false;
+                const excluded = disabledIdSet.has(user.id);
+                const unavailable = disabled || user.enabled === false || excluded;
                 return (
                   <button
                     aria-disabled={unavailable}
@@ -556,16 +565,24 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
                     role="option"
                     type="button"
                   >
-                    <Avatar className={styles.avatar} icon={<UserOutlined />} size={30} />
+                    {presentation === "panel" && multiple ? (
+                      <span className={styles.selectionBox} aria-hidden>
+                        {selected && <CheckOutlined />}
+                      </span>
+                    ) : (
+                      <Avatar className={styles.avatar} icon={<UserOutlined />} size={30} />
+                    )}
                     <span className={styles.memberIdentity}>
                       <strong>{displayName(user)}</strong>
                       <small>{user.account || user.id}</small>
                     </span>
-                    {user.enabled === false ? (
+                    {excluded && disabledUserLabel ? (
+                      <span className={styles.disabledStatus}>{disabledUserLabel}</span>
+                    ) : user.enabled === false ? (
                       <span className={styles.disabledStatus}>
                         {t("systemAdmin.userPicker.disabledUser")}
                       </span>
-                    ) : selected ? (
+                    ) : selected && presentation !== "panel" ? (
                       <CheckOutlined className={styles.checkIcon} />
                     ) : null}
                   </button>
@@ -608,7 +625,7 @@ export function DirectoryUserPicker(props: DirectoryUserPickerProps) {
     </div>
   );
 
-  if (inline) {
+  if (embedded) {
     return pickerPanel;
   }
 

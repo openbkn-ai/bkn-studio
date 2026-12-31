@@ -56,15 +56,15 @@ export type ObjectGrantSubjectType = "user" | "role";
 export function objectGrantMatchesSubject(
   grant: ObjectGrant,
   accessorId: string | undefined,
-  subjectType: ObjectGrantSubjectType,
+  subjectType: ObjectGrantSubjectType | "department",
+  includeDescendants = false,
 ) {
   if (!accessorId || grant.accessorId !== accessorId) return false;
+  if (subjectType === "department") {
+    return grant.accessorType === "department" && !!grant.includeDescendants === includeDescendants;
+  }
   if (subjectType === "role") return isRoleGrantSubject(grant);
-  return (
-    !isRoleGrantSubject(grant) &&
-    grant.accessorType !== "public" &&
-    grant.accessorId !== PUBLIC_ACCESSOR_ID
-  );
+  return isUserDirectorySubject(grant) && grant.accessorId !== PUBLIC_ACCESSOR_ID;
 }
 
 /**
@@ -103,6 +103,7 @@ export function managedObjectGrantOperations(
 /** Only real users may be resolved through the user-directory API. */
 export function isUserDirectorySubject(grant: ObjectGrant) {
   return (
+    grant.accessorType !== "department" &&
     grant.accessorType !== "public" &&
     grant.accessorId !== PUBLIC_ACCESSOR_ID &&
     !isRoleGrantSubject(grant)
@@ -182,6 +183,7 @@ export function isSelfAuthorizeLockout({
   return (
     !isAdminGrantor &&
     currentUserId !== null &&
+    isUserDirectorySubject(grant) &&
     grant.accessorId === currentUserId &&
     grant.operations.includes("authorize")
   );

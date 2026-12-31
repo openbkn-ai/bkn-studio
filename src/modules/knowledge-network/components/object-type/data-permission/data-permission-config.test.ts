@@ -15,17 +15,18 @@ vi.mock("@/modules/knowledge-network/services/data-permission.service", async (i
   validateDataPermissionRelation: validateRelation,
 }));
 import {
-  hasPendingPermissionDraft,
   type DataPermissionConfiguration,
   type ObjectMapping,
 } from "@/modules/knowledge-network/services/data-permission.service";
 import {
-  buildRowRule,
+  buildGroupedRowRule,
+  withConditionFields,
+  rowFieldsNeedingConfirmation,
+  recommendRowMatch,
+  recommendRelationPath,
   directRowRule,
-  replaceObjectBinding,
   parseConfig,
   releasesFor,
-  unmatchedRowDimensions,
   validatedRelationDimension,
 } from "./data-permission-config";
 
@@ -39,56 +40,170 @@ const mapping: ObjectMapping = {
     department: { property: "department_code", identity: "department_code", type: "string" },
     owner: { property: "owner_id", identity: "user_id", type: "string" },
   },
-  property_categories: {},
 };
 const config: DataPermissionConfiguration = { objects: [mapping], templates: [], bindings: [] };
 
-describe("automatic permission configuration", () => {
-  it("enables publication based on configuration changes rather than independent revision numbers", () => {
-    const draft = { draft_revision: 52, published_revision: 34, configuration: config };
-    const published = { published_revision: 34, configuration: config };
-    expect(hasPendingPermissionDraft(draft, published)).toBe(false);
+describe("direct fields in condition groups", () => {
+  const namespace = {
+    source: "sso" as const,
+    provider_id: "casdoor",
+    system_key: "feishu",
+    organization: "company",
+  };
+  const original = { ...mapping, namespace };
+  const rule = directRowRule(
+    original,
+    "direct_departments",
+    "dept_id",
+    "external_department_id",
+    "string",
+  );
+  const id = rule.rows.groups[0][0].dimension;
+  const field = { id, dimension: rule.mapping.dimensions[id], namespace };
+
+  it("includes a new field only when the final group refers to it", () => {
     expect(
-      hasPendingPermissionDraft(
-        {
-          ...draft,
-          configuration: {
-            ...config,
-            templates: [{ id: "reader", name: "Reader", base_operations: ["query_data"] }],
-          },
-        },
-        published,
-      ),
-    ).toBe(true);
+      withConditionFields(original, rule.rows.groups[0], { [id]: field }).mapping.dimensions[id],
+    ).toEqual(field.dimension);
+    expect(withConditionFields(original, [], { [id]: field }).mapping).toBe(original);
+    expect(withConditionFields(original, rule.rows.groups[0], {}).mapping).toBe(original);
+    expect(original.dimensions[id]).toBeUndefined();
   });
 
-  it("requires explicit all-data or a complete nonempty group", () => {
-    expect(buildRowRule(mapping, [], false, false)).toBeUndefined();
-    expect(buildRowRule(mapping, ["department", "deleted"], false, false)).toBeUndefined();
-    expect(buildRowRule(mapping, ["deleted"], false, false)).toBeUndefined();
-    expect(buildRowRule(mapping, [], true, false)).toEqual({ all_data: true });
-    expect(buildRowRule(mapping, ["department", "owner"], false, true)).toEqual({
-      groups: [
-        [
-          { dimension: "department", scope: "department_descendants" },
-          { dimension: "owner", scope: "current_user" },
-        ],
-      ],
+  it("requires confirmation after changing the business system with the same identity type", () => {
+    const changed = { ...original, namespace: { ...namespace, system_key: "erp" } };
+    const staged = withConditionFields(changed, rule.rows.groups[0], { [id]: field }).mapping;
+    const pending = rowFieldsNeedingConfirmation(staged, rule.rows.groups, original, {
+      [id]: field,
     });
+    expect(pending.map((item) => item.id)).toEqual([id]);
+    expect(
+      rowFieldsNeedingConfirmation(staged, rule.rows.groups, original, { [id]: pending[0] }),
+    ).toEqual([]);
+    expect(rowFieldsNeedingConfirmation(staged, [], original, { [id]: field })).toEqual([]);
   });
 
-  it("detects missing dimensions and incompatible identities when applying a row template", () => {
-    expect(unmatchedRowDimensions(mapping, { all_data: true })).toEqual([]);
-    const missing = { dimension: "organization", scope: "member_organizations" } as const;
-    const incompatible = { dimension: "owner", scope: "direct_departments" } as const;
+  it("checks each remaining shared field after the first condition is removed", () => {
+    const saved: ObjectMapping = {
+      ...original,
+      dimensions: {
+        ...original.dimensions,
+        secondary: { property: "buyer_dept", identity: "external_department_id", type: "string" },
+      },
+    };
+    const changed = { ...saved, namespace: { ...namespace, system_key: "erp" } };
+    const secondary = { dimension: "secondary", scope: "direct_departments" as const };
+    const groups = [[...rule.rows.groups[0], secondary], [secondary]];
+    const staged = withConditionFields(changed, groups.flat(), { [id]: field }).mapping;
+    const pending = rowFieldsNeedingConfirmation(staged, groups, saved, { [id]: field });
+    expect(pending.map((item) => item.id)).toEqual([id, "secondary"]);
+    expect(rowFieldsNeedingConfirmation(staged, groups, saved, { [id]: pending[0] })).toEqual([
+      pending[1],
+    ]);
+    expect(rowFieldsNeedingConfirmation(changed, [[secondary]], saved, { [id]: field })).toEqual([
+      pending[1],
+    ]);
     expect(
-      unmatchedRowDimensions(mapping, {
-        groups: [
-          [{ dimension: "department", scope: "department_descendants" }, missing],
-          [incompatible],
-        ],
-      }),
-    ).toEqual([missing, incompatible]);
+      rowFieldsNeedingConfirmation(changed, [[secondary]], saved, { secondary: pending[1] }),
+    ).toEqual([]);
+    expect(rowFieldsNeedingConfirmation(saved, [[secondary]], saved, {})).toEqual([]);
+    expect(
+      rowFieldsNeedingConfirmation(
+        { ...changed, namespace: { ...changed.namespace, organization: "other" } },
+        [[secondary]],
+        saved,
+        { secondary: pending[1] },
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("automatic permission configuration", () => {
+  it("recommends only unambiguous identity fields and keeps business factory codes explicit", () => {
+    const model = {
+      object_type_ref: mapping.object_type_ref,
+      published: true,
+      model_version: "v1",
+      properties: {
+        factory_code: { type: "string" as const, exact_filterable: true },
+        external_department_id: { type: "string" as const, exact_filterable: true },
+      },
+    };
+    const local = { ...mapping, dimensions: {} };
+    expect(recommendRowMatch(local, model, "direct_departments")).toBeUndefined();
+    const external = { ...local, namespace: { source: "sso" as const } };
+    expect(recommendRowMatch(external, model, "direct_departments")).toEqual({
+      property: "external_department_id",
+      identity: "external_department_id",
+    });
+    expect(
+      recommendRowMatch(external, model, "direct_departments", "factory_code"),
+    ).toBeUndefined();
+  });
+
+  it("requires confirmation before reusing an unrecognized field as a platform user ID", () => {
+    const saved: ObjectMapping = {
+      ...mapping,
+      dimensions: {
+        ...mapping.dimensions,
+        contract: { property: "contract_number", identity: "user_id", type: "string" },
+      },
+    };
+    const model = {
+      object_type_ref: saved.object_type_ref,
+      published: true,
+      properties: {
+        contract_number: {
+          type: "string" as const,
+          exact_filterable: true,
+          display_name: "合同编号",
+        },
+        owner_id: { type: "string" as const, exact_filterable: true },
+      },
+    };
+    const groups = [
+      [
+        { dimension: "contract", scope: "current_user" as const },
+        { dimension: "owner", scope: "current_user" as const },
+      ],
+    ];
+    const pending = rowFieldsNeedingConfirmation(saved, groups, saved, {}, model);
+    expect(pending.map(({ id }) => id)).toEqual(["contract"]);
+    expect(
+      rowFieldsNeedingConfirmation(saved, groups, saved, { contract: pending[0] }, model),
+    ).toEqual([]);
+  });
+
+  it("preserves each rule group's exact relationship and scope", () => {
+    const groups = [
+      [{ dimension: "department", scope: "department_descendants" as const }],
+      [
+        { dimension: "owner", scope: "current_user" as const },
+        { dimension: "department", scope: "direct_departments" as const },
+      ],
+    ];
+    expect(buildGroupedRowRule(mapping, groups, false)).toEqual({ groups });
+    expect(
+      buildGroupedRowRule(mapping, [[{ dimension: "owner", scope: "direct_departments" }]], false),
+    ).toBeUndefined();
+  });
+
+  it("recommends only a unique shortest relationship path", () => {
+    const edges = [
+      { id: "one", sourceId: "dep", targetId: "warehouse" },
+      { id: "two", sourceId: "orders", targetId: "warehouse" },
+    ];
+    expect(recommendRelationPath(edges, "dep", "orders")).toEqual([
+      { relation_type_id: "one", direction: "forward" },
+      { relation_type_id: "two", direction: "reverse" },
+    ]);
+    expect(
+      recommendRelationPath(
+        [...edges, { id: "three", sourceId: "dep", targetId: "warehouse" }],
+        "dep",
+        "orders",
+      ),
+    ).toBeUndefined();
   });
 
   it("reuses an existing direct match and allocates another dimension when the property changes", () => {
@@ -119,46 +234,28 @@ describe("automatic permission configuration", () => {
     ]);
   });
 
-  it("edits and deletes a shared grant only for the current object", () => {
-    const original = {
-      id: "binding",
-      template_id: "reader",
-      object_type_refs: ["kn/customer", "kn/order"],
-      subject: { type: "role" as const, id: "sales" },
-    };
-    const next = {
-      ...original,
-      id: "edited",
-      object_type_refs: ["kn/customer"],
-      template_id: "new",
-    };
-    const bindings = [original];
-    expect(
-      replaceObjectBinding(bindings, "kn/customer", original.id, {
-        ...original,
-        id: "unused",
-        object_type_refs: ["kn/customer"],
-        subject: { ...original.subject, descendants: false },
-      }),
-    ).toBe(bindings);
-    expect(replaceObjectBinding([original], "kn/customer", original.id, next)).toEqual([
-      { ...original, object_type_refs: ["kn/order"] },
-      next,
-    ]);
-    expect(replaceObjectBinding([original], "kn/customer", original.id)).toEqual([
-      { ...original, object_type_refs: ["kn/order"] },
-    ]);
-  });
-
-  it("releases only previously controlled dimensions explicitly removed from configuration", () => {
+  it("requires an explicit release only for removal of an entire object mapping", () => {
     const previous = { published_revision: 1, configuration: config };
     expect(releasesFor(previous, config)).toEqual([]);
     expect(
       releasesFor(previous, { ...config, objects: [{ ...mapping, row_managed: false }] }),
-    ).toEqual([{ object_type_ref: mapping.object_type_ref, rows: true, columns: false }]);
+    ).toEqual([]);
     expect(releasesFor(previous, { ...config, objects: [] })).toEqual([
       { object_type_ref: mapping.object_type_ref, rows: true, columns: true },
     ]);
+  });
+
+  it("accepts null maps from the server for an object with only base permissions", () => {
+    const base = {
+      ...mapping,
+      row_managed: false,
+      column_managed: false,
+      dimensions: null,
+    };
+    expect(parseConfig(JSON.stringify({ ...config, objects: [base] }))).toEqual({
+      ...config,
+      objects: [{ ...base, dimensions: {} }],
+    });
   });
 
   it("rejects malformed configuration while retaining valid namespace and dimensions", () => {

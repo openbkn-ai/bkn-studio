@@ -169,7 +169,7 @@ export function mapDataProperty(
   };
 }
 
-function mapMaskRuleFromBackend(
+export function mapMaskRuleFromBackend(
   rule: NonNullable<BackendDataProperty["mask_rule"]>,
 ): ObjectTypeMaskRule {
   switch (rule.kind) {
@@ -192,7 +192,7 @@ function mapMaskRuleFromBackend(
   }
 }
 
-function mapMaskRuleToBackend(
+export function mapMaskRuleToBackend(
   rule: ObjectTypeMaskRule | undefined,
 ): BackendDataProperty["mask_rule"] {
   if (!rule) {

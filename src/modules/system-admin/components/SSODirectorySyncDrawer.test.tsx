@@ -33,7 +33,7 @@ vi.mock("../services/sso-provider.service", () => ({
   saveDirectorySync: api.save,
   runDirectorySync: api.run,
 }));
-import { SSODirectorySyncModal } from "./SSODirectorySyncModal";
+import { SSODirectorySyncDrawer } from "./SSODirectorySyncDrawer";
 const provider = {
   id: "casdoor",
   enabled: true,
@@ -83,12 +83,14 @@ beforeEach(() => {
 });
 describe("SSO directory synchronization", () => {
   it("does not read configuration while closed", () => {
-    render(<SSODirectorySyncModal onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer onClose={() => undefined} />);
     expect(api.get).not.toHaveBeenCalled();
   });
   it("loads the saved organization and queues a full reconciliation", async () => {
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     expect(await screen.findByLabelText("systemAdmin.sso.sync.organization")).toHaveValue("org");
+    expect(screen.getByRole("dialog").closest(".ant-drawer")).not.toBeNull();
+    expect(screen.getByText("systemAdmin.sso.sync.title · casdoor")).toBeVisible();
     expect(screen.getByLabelText("systemAdmin.sso.sync.organization")).toBeDisabled();
     expect(
       screen.getByText(/https:\/\/safe.example\/api\/safe\/v1\/auth\/sso\/events\/casdoor/),
@@ -96,8 +98,25 @@ describe("SSO directory synchronization", () => {
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.sync.run" }));
     await waitFor(() => expect(api.run).toHaveBeenCalledWith("casdoor"));
   });
+  it("discards unsaved edits when the drawer is closed and reopened", async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<SSODirectorySyncDrawer provider={provider} onClose={onClose} />);
+    const interval = await screen.findByRole("spinbutton", {
+      name: "systemAdmin.sso.sync.interval",
+    });
+    fireEvent.change(interval, { target: { value: "600" } });
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.sync.close" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    rerender(<SSODirectorySyncDrawer onClose={onClose} />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    rerender(<SSODirectorySyncDrawer provider={provider} onClose={onClose} />);
+    expect(
+      await screen.findByRole("spinbutton", { name: "systemAdmin.sso.sync.interval" }),
+    ).toHaveValue("300");
+    expect(api.save).not.toHaveBeenCalled();
+  });
   it("preserves the write-only secret on an ordinary edit", async () => {
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByLabelText("systemAdmin.sso.sync.secret")).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.sync.save" }));
@@ -115,7 +134,7 @@ describe("SSO directory synchronization", () => {
     "does not expose the retired identity endpoint for %s",
     async (adapter) => {
       render(
-        <SSODirectorySyncModal provider={{ ...provider, adapter }} onClose={() => undefined} />,
+        <SSODirectorySyncDrawer provider={{ ...provider, adapter }} onClose={() => undefined} />,
       );
       await screen.findByLabelText("systemAdmin.sso.sync.organization");
       expect(
@@ -127,7 +146,7 @@ describe("SSO directory synchronization", () => {
     },
   );
   it("clears a replacement secret after saving it", async () => {
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     const secret = await screen.findByLabelText("systemAdmin.sso.sync.secret");
     const replacement = "a".repeat(64);
     fireEvent.change(secret, { target: { value: replacement } });
@@ -140,7 +159,7 @@ describe("SSO directory synchronization", () => {
   });
   it("does not queue a disabled configuration", async () => {
     api.get.mockResolvedValue({ ...view, config: { ...view.config, enabled: false } });
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByRole("button", { name: "systemAdmin.sso.sync.run" })).toBeDisabled();
   });
@@ -149,7 +168,7 @@ describe("SSO directory synchronization", () => {
       ...view,
       config: { ...view.config, enabled: false, role_sync_enabled: true },
     });
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByLabelText("systemAdmin.sso.sync.enabled")).not.toBeChecked();
     expect(screen.getByLabelText("systemAdmin.sso.sync.roleSyncEnabled")).toBeChecked();
@@ -158,7 +177,7 @@ describe("SSO directory synchronization", () => {
   });
   it("saves role sync independently of user and department sync", async () => {
     api.get.mockResolvedValue({ ...view, config: { ...view.config, enabled: false } });
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByLabelText("systemAdmin.sso.sync.roleSyncEnabled")).not.toBeChecked();
     fireEvent.click(screen.getByLabelText("systemAdmin.sso.sync.roleSyncEnabled"));
@@ -171,7 +190,7 @@ describe("SSO directory synchronization", () => {
     );
   });
   it("can disable both kinds of sync", async () => {
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByLabelText("systemAdmin.sso.sync.enabled")).toBeChecked();
     fireEvent.click(screen.getByLabelText("systemAdmin.sso.sync.enabled"));
@@ -185,7 +204,7 @@ describe("SSO directory synchronization", () => {
   });
   it("does not submit role settings without role management permissions", async () => {
     api.permissions = [];
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.getByLabelText("systemAdmin.sso.sync.roleSyncEnabled")).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "systemAdmin.sso.sync.save" }));
@@ -194,7 +213,7 @@ describe("SSO directory synchronization", () => {
   });
   it("does not display a role count when the backend does not provide one", async () => {
     api.get.mockResolvedValue({ ...view, config: { ...view.config, roles: undefined } });
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     expect(screen.queryByText("systemAdmin.sso.sync.roles")).not.toBeInTheDocument();
   });
@@ -207,7 +226,7 @@ describe("SSO directory synchronization", () => {
       return timerHandle;
     });
     api.run.mockRejectedValueOnce(new Error("sync failed"));
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     await screen.findByLabelText("systemAdmin.sso.sync.organization");
     const interval = screen.getByRole("spinbutton", { name: "systemAdmin.sso.sync.interval" });
     fireEvent.change(interval, { target: { value: "600" } });
@@ -226,7 +245,7 @@ describe("SSO directory synchronization", () => {
     vi.useFakeTimers();
     try {
       api.get.mockRejectedValueOnce(new Error("configuration unavailable"));
-      render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+      render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
@@ -250,7 +269,7 @@ describe("SSO directory synchronization", () => {
       ...view,
       config: { ...view.config, last_error_code: "NEW_ERROR" },
     });
-    render(<SSODirectorySyncModal provider={provider} onClose={() => undefined} />);
+    render(<SSODirectorySyncDrawer provider={provider} onClose={() => undefined} />);
     expect(await screen.findByText("systemAdmin.sso.sync.unknownError")).toBeInTheDocument();
   });
 });

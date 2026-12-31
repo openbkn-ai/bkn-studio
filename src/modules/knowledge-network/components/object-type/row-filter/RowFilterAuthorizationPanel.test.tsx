@@ -5,8 +5,9 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRef } from "react";
 
 import type {
   RowFilterExplain,
@@ -22,8 +23,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
-    t: (key: string, values?: { name?: string }) =>
-      key === "knowledgeNetwork.rowFilterSourceCurrentUser" ? `User: ${values?.name}` : key,
+    t: (key: string, values?: { name?: string; conditions?: string }) => {
+      if (key === "knowledgeNetwork.rowFilterSourceCurrentUser") return `User: ${values?.name}`;
+      if (key === "knowledgeNetwork.rowFilterDraftSummary")
+        return `${values?.name}: ${values?.conditions}`;
+      return key;
+    },
   }),
 }));
 
@@ -132,6 +137,9 @@ function renderPanel(
     allowUserSubjects: boolean;
     canWriteRole: boolean;
     canWriteUser: boolean;
+    embedded: boolean;
+    resultOnly: boolean;
+    initialSubjectId: string;
   }> = {},
 ) {
   return render(
@@ -141,6 +149,10 @@ function renderPanel(
       canWriteRole={access.canWriteRole ?? true}
       canWriteUser={access.canWriteUser ?? true}
       discardNonce={0}
+      embedded={access.embedded}
+      resultOnly={access.resultOnly}
+      emptyState={<span>No configured rules</span>}
+      initialSubjectId={access.initialSubjectId}
       objectTypeRef="network-1/object-1"
       onBeforeSubjectChange={(next) => next()}
       onDirtyChange={vi.fn()}
@@ -152,6 +164,132 @@ function renderPanel(
 
 describe("RowFilterAuthorizationPanel", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("reads only the saved fixed conditions for the configuration summary", async () => {
+    mocks.getSnapshot.mockResolvedValue(snapshot("user-a"));
+    renderPanel({ embedded: true, resultOnly: true, initialSubjectId: "user-a" });
+    expect(await screen.findByText("region = east")).toBeVisible();
+    expect(screen.queryByText("No configured rules")).toBeNull();
+    expect(mocks.explain).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty configuration only after loading the saved conditions", async () => {
+    mocks.getSnapshot.mockResolvedValue(emptySnapshot("user-a"));
+    renderPanel({ embedded: true, resultOnly: true, initialSubjectId: "user-a" });
+    expect(await screen.findByText("No configured rules")).toBeVisible();
+    expect(mocks.explain).not.toHaveBeenCalled();
+  });
+
+  it("hides the fixed rule effect in embedded mode when no rule applies", async () => {
+    const value = emptySnapshot("user-a");
+    mocks.getSnapshot.mockResolvedValue(value);
+    mocks.explain.mockResolvedValue(explain({ ...value, availableFields: [] }));
+
+    renderPanel({ embedded: true, initialSubjectId: "user-a" });
+
+    await screen.findByRole("button", { name: /rowFilterAddCondition/ });
+    expect(mocks.getSnapshot).toHaveBeenCalledWith(
+      { type: "user", id: "user-a" },
+      "network-1/object-1",
+    );
+    expect(screen.getByText("knowledgeNetwork.rowFilterChooseField")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.rowFilterFieldPlaceholder" }),
+    ).toBeInTheDocument();
+  });
+
+  it("updates the fixed condition preview with the selected name and the unsaved value", async () => {
+    const value = snapshot("user-a");
+    value.availableFields = [{ name: "region", displayName: "外部部门ID", type: "string" }];
+    mocks.getSnapshot.mockResolvedValue(value);
+    const canSubmit = vi.fn();
+    render(
+      <RowFilterAuthorizationPanel
+        allowRoleSubjects
+        allowUserSubjects
+        canWriteRole
+        canWriteUser
+        discardNonce={0}
+        objectTypeRef="network-1/object-1"
+        initialSubjectId="user-a"
+        recipientName="billy"
+        embedded
+        onCanSubmitChange={canSubmit}
+        onBeforeSubjectChange={(next) => next()}
+        onDirtyChange={vi.fn()}
+        roles={[]}
+        users={[]}
+      />,
+    );
+    const valueInput = await screen.findByRole("textbox", {
+      name: "knowledgeNetwork.rowFilterValuePlaceholder",
+    });
+    expect(screen.getByText("billy: 外部部门ID = east")).toBeInTheDocument();
+    expect(screen.getByText("knowledgeNetwork.rowFilterUnchanged")).toBeInTheDocument();
+    expect(canSubmit).toHaveBeenLastCalledWith(false);
+    fireEvent.change(valueInput, { target: { value: "111" } });
+    expect(screen.getByText("billy: 外部部门ID = 111")).toBeInTheDocument();
+    expect(screen.queryByText("billy: 外部部门ID = east")).toBeNull();
+    expect(screen.queryByText(/user-a/)).toBeNull();
+    expect(canSubmit).toHaveBeenLastCalledWith(true);
+    fireEvent.change(valueInput, { target: { value: "" } });
+    expect(valueInput).toHaveAttribute(
+      "placeholder",
+      "knowledgeNetwork.rowFilterValuesPlaceholder",
+    );
+    expect(screen.queryByText("knowledgeNetwork.rowFilterEnterValue")).toBeNull();
+    expect(canSubmit).toHaveBeenLastCalledWith(false);
+  });
+
+  it("uses the selected recipient and the enclosing page's confirm action in embedded mode", async () => {
+    const value = snapshot("user-a");
+    mocks.getSnapshot.mockResolvedValue(value);
+    mocks.explain.mockResolvedValue(explain(value));
+    mocks.patch.mockResolvedValue(emptySnapshot("user-a"));
+    const submitRef = createRef<{ submit: () => Promise<void> }>();
+    const canSubmit = vi.fn();
+    const saved = vi.fn();
+    render(
+      <RowFilterAuthorizationPanel
+        allowRoleSubjects
+        allowUserSubjects
+        canWriteRole
+        canWriteUser
+        discardNonce={0}
+        objectTypeRef="network-1/object-1"
+        initialSubjectId="user-a"
+        embedded
+        submitRef={submitRef}
+        onCanSubmitChange={canSubmit}
+        onSaved={saved}
+        onBeforeSubjectChange={(next) => next()}
+        onDirtyChange={vi.fn()}
+        roles={[]}
+        users={[]}
+      />,
+    );
+    const remove = await screen.findByRole("button", {
+      name: "knowledgeNetwork.rowFilterRemoveCondition",
+    });
+    expect(
+      screen.getByText("knowledgeNetwork.dataPermissionRowRecipients_single: region = east"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("user-picker")).toBeNull();
+    expect(screen.queryByText("knowledgeNetwork.rowFilterSave")).toBeNull();
+    fireEvent.click(remove);
+    await waitFor(() => expect(canSubmit).toHaveBeenLastCalledWith(true));
+    await act(async () => {
+      await submitRef.current?.submit();
+    });
+    expect(mocks.patch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: { id: "user-a", type: "user" },
+        expectedRevision: value.revision,
+        policy: null,
+      }),
+    );
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
 
   it("keeps the business field label next to its persisted technical name", () => {
     const field = {

@@ -27,6 +27,9 @@ type BackendCondition = {
 };
 type BackendPolicy = { conditions: BackendCondition[]; relation: "and" | "or" };
 type BackendSnapshot = {
+  grant_id?: string;
+  granted_by?: string;
+  granted_at?: string;
   available_fields?: Array<{ display_name?: string; name: string; type: RowFilterValueType }>;
   object_type_ref: string;
   policy?: BackendPolicy | null;
@@ -82,6 +85,9 @@ function mapSnapshot(snapshot: BackendSnapshot): RowFilterSnapshot {
     })),
     objectTypeRef: snapshot.object_type_ref,
     policy: mapPolicy(snapshot.policy),
+    grantId: snapshot.grant_id,
+    grantedBy: snapshot.granted_by,
+    grantedAt: snapshot.granted_at,
     revision: snapshot.revision ?? null,
     subject: snapshot.subject,
   };

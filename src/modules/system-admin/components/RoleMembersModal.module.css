@@ -6,63 +6,26 @@
  */
 
 .modal :global(.ant-modal-body) {
-  background: var(--color-bg-page);
+  background: var(--color-bg-surface);
 }
 
 .content {
   display: grid;
-  gap: 12px;
-}
-
-.summaryGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.summaryCard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
-}
-
-.summaryLabel {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.summaryValue {
-  flex: 0 0 auto;
-  color: var(--color-text-primary);
-  font-family: "SFMono-Regular", "JetBrains Mono", monospace;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
+  gap: 16px;
 }
 
 .toolbarCard {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 10px;
+  display: flex;
   align-items: center;
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
+  gap: 12px;
 }
 
 .addRow {
   display: flex;
-  min-width: 0;
+  align-items: flex-start;
   gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
 }
 
 .memberSelect {
@@ -70,54 +33,32 @@
   min-width: 0;
 }
 
-.addButton {
-  flex: 0 0 auto;
-  min-width: 72px;
-}
-
 .searchInput {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .memberPanel {
   overflow: hidden;
-  border: 1px solid var(--admin-color-border, var(--color-border));
-  background: var(--admin-color-surface, var(--color-bg-surface));
 }
 
 .memberPanel :global(.ant-table-tbody > tr > td) {
-  padding-top: 12px !important;
-  padding-bottom: 12px !important;
-  border-bottom-color: var(--admin-color-border, var(--color-border));
-}
-
-.memberPanel :global(.ant-table-tbody > tr:hover > td) {
-  background: var(--admin-color-surface-muted, var(--color-fill-secondary));
-}
-
-.memberTable :global(.ant-table-wrapper) {
-  border: 0;
-}
-
-.memberTable :global(.ant-table) {
-  background: var(--admin-color-surface, var(--color-bg-surface));
-}
-
-.memberTable :global(.ant-table-thead > tr > th) {
-  border-bottom-color: var(--admin-color-border, var(--color-border));
-  background: var(--admin-color-surface-muted, var(--color-fill-secondary));
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
 
 .note {
-  margin: 2px 0 0;
-  color: var(--admin-color-muted, var(--color-text-secondary));
+  margin: 0;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.6;
 }
 
-@media (max-width: 720px) {
-  .summaryGrid,
-  .toolbarCard {
-    grid-template-columns: 1fr;
+@media (max-width: 540px) {
+  .addRow {
+    flex-wrap: wrap;
+  }
+  .memberSelect {
+    flex-basis: 100%;
   }
 }

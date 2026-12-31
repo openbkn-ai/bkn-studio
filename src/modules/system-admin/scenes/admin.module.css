@@ -1187,6 +1187,22 @@
   font-size: 11px;
 }
 
+.departmentForm :global(.ant-form-item) {
+  margin-bottom: 16px;
+}
+
+.departmentFormRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  column-gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .departmentFormRow {
+    grid-template-columns: 1fr;
+  }
+}
+
 .drawerFooter {
   display: flex;
   align-items: center;
@@ -2025,10 +2041,6 @@
   padding-top: 0;
 }
 
-.authzTemplatePane {
-  padding-top: 12px;
-}
-
 .authzWorkspaceTabs :global(.ant-tabs-nav) {
   margin: 0;
   padding: 0;
@@ -2046,10 +2058,6 @@
 
 .authzWorkspaceTabs :global(.ant-tabs-ink-bar) {
   background: var(--admin-color-selection);
-}
-
-.authzWorkspacePane {
-  padding-top: 0;
 }
 
 .memberAuthorizationLayout {

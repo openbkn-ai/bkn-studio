@@ -5,11 +5,26 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { Alert, Checkbox, Col, Form, Row, Select, TreeSelect, Tooltip } from "antd";
+import {
+  Alert,
+  Checkbox,
+  Col,
+  Empty,
+  Form,
+  Input,
+  Row,
+  Select,
+  Spin,
+  TreeSelect,
+  Tooltip,
+} from "antd";
+import { ApartmentOutlined, BankOutlined } from "@ant-design/icons";
+import { BusinessTree } from "@/framework/ui/common/BusinessTreePanel";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getCachedDepartments, getCachedUser } from "../utils/audit-lookup-cache";
 import { getRole } from "../services/admin.service";
+import { listGrantableDepartmentsForObject } from "../services/authz.service";
 import {
   readBusinessDirectory,
   type DirectoryDepartment,
@@ -52,16 +67,29 @@ export function PermissionDirectoryPicker({
   disabled,
   root = false,
   permission = true,
+  inline = false,
+  platformTree = false,
+  departmentOnly = false,
+  grantObjectTypeRef,
+  systemName,
+  placeholder: customPlaceholder,
 }: {
   namespace: Namespace;
   kind: "department" | "organization" | "position";
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, label?: string) => void;
   disabled?: boolean;
   root?: boolean;
   permission?: boolean;
+  inline?: boolean;
+  platformTree?: boolean;
+  departmentOnly?: boolean;
+  grantObjectTypeRef?: string;
+  systemName?: string;
+  placeholder?: string;
 }) {
   const { t } = useTranslation();
+  const [keyword, setKeyword] = useState("");
   const [departments, setDepartments] = useState<AdminDepartment[]>([]);
   const [external, setExternal] = useState<DirectoryDepartment[]>([]);
   const [positions, setPositions] = useState<string[]>([]);
@@ -85,9 +113,16 @@ export function PermissionDirectoryPicker({
     }
     setLoading(true);
     const request = local
-      ? getCachedDepartments({ skipErrorToast: true }).then((result) => {
-          if (active) setDepartments(result);
-        })
+      ? grantObjectTypeRef
+        ? listGrantableDepartmentsForObject(grantObjectTypeRef, controller.signal).then(
+            (result) => {
+              if (!active) return;
+              setDepartments(result.departments);
+            },
+          )
+        : getCachedDepartments({ skipErrorToast: true }).then((result) => {
+            if (active) setDepartments(result);
+          })
       : readBusinessDirectory(provider_id, system_key, {
           permission,
           includeOrganizationRoots: root,
@@ -95,7 +130,12 @@ export function PermissionDirectoryPicker({
           signal: controller.signal,
         }).then((result) => {
           if (active) {
-            if (!result.providers.some((provider) => provider.organization === organization)) {
+            if (
+              !result.providers.some(
+                (provider) =>
+                  provider.provider_id === provider_id && provider.organization === organization,
+              )
+            ) {
               setFailed(true);
               return;
             }
@@ -114,7 +154,7 @@ export function PermissionDirectoryPicker({
       active = false;
       controller.abort();
     };
-  }, [local, provider_id, system_key, organization, permission, root, kind]);
+  }, [local, provider_id, system_key, organization, permission, root, kind, grantObjectTypeRef]);
   const byId = new Map(departments.map((department) => [department.id, department]));
   const externalById = new Map(external.map((department) => [department.id, department]));
   const label = (id: string) =>
@@ -123,26 +163,40 @@ export function PermissionDirectoryPicker({
         ? departmentLabel(byId.get(id)!, byId)
         : id
       : externalById.get(id)?.path || externalById.get(id)?.name || id;
+  const displayPath = (id: string) => {
+    const path = label(id);
+    return systemName ? `${systemName} / ${path.replace(/^\/+/, "")}` : path;
+  };
   const entries = local
     ? departments.map((dept) => ({
         id: dept.id,
         name: dept.name,
         parentId: dept.parentId,
-        path: departmentLabel(dept, byId),
+        path: platformTree
+          ? [
+              dept.name,
+              dept.source === "sso" && t("systemAdmin.users.identitySources.sso"),
+              dept.type === "org" && t("systemAdmin.users.deptDrawer.typeOrg"),
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : departmentLabel(dept, byId),
       }))
     : external.map((dept) => ({
         id: dept.id,
         name: dept.name,
         parentId: dept.parent_id,
-        path: dept.path || dept.name,
+        path: displayPath(dept.id),
       }));
-  const placeholder = t(
-    kind === "organization"
-      ? "knowledgeNetwork.dataPermissionChooseOrganization"
-      : root
-        ? "knowledgeNetwork.dataPermissionRootId"
-        : "knowledgeNetwork.dataPermissionChooseDepartment",
-  );
+  const placeholder =
+    customPlaceholder ??
+    t(
+      kind === "organization"
+        ? "knowledgeNetwork.dataPermissionChooseOrganization"
+        : root
+          ? "knowledgeNetwork.dataPermissionRootId"
+          : "knowledgeNetwork.dataPermissionChooseDepartment",
+    );
   if (kind === "position") {
     const positionPlaceholder = t("knowledgeNetwork.dataPermissionChoosePosition");
     const options = positions.map((title) => ({ value: title, label: title, disabled: false }));
@@ -182,7 +236,7 @@ export function PermissionDirectoryPicker({
       ...new Map(
         Object.entries(namespace.organization_roots ?? {}).map(([id, org]) => [
           org,
-          { value: org, label: `${label(id)} (${org})` },
+          { value: org, label: `${displayPath(id)} (${org})` },
         ]),
       ).values(),
     ];
@@ -193,7 +247,7 @@ export function PermissionDirectoryPicker({
         allowClear
         value={value || undefined}
         loading={loading}
-        disabled={disabled || failed}
+        disabled={disabled || failed || loading}
         aria-label={placeholder}
         placeholder={placeholder}
         options={options}
@@ -202,7 +256,80 @@ export function PermissionDirectoryPicker({
       />
     );
   }
-  const treeData = departmentTree(entries);
+  const treeData = departmentTree(entries).map((node) => ({
+    ...node,
+    selectedLabel: platformTree ? label(node.id) : node.title,
+    selectable: !departmentOnly || byId.get(node.id)?.type !== "org",
+  }));
+  if (inline) {
+    const query = keyword.trim().toLowerCase();
+    const visible = new Set<string>();
+    const nodes = new Map(treeData.map((node) => [node.id, node]));
+    for (const node of treeData) {
+      if (!node.title.toLowerCase().includes(query)) continue;
+      let current = nodes.get(node.id);
+      while (current && !visible.has(current.id)) {
+        visible.add(current.id);
+        current = nodes.get(current.pId);
+      }
+    }
+    const children = new Map<string, typeof treeData>();
+    for (const node of treeData) {
+      if (!visible.has(node.id)) continue;
+      const siblings = children.get(node.pId) ?? [];
+      siblings.push(node);
+      children.set(node.pId, siblings);
+    }
+    const buildTree = (id: string): import("antd").TreeDataNode[] =>
+      (children.get(id) ?? []).map((node) => ({
+        key: node.id,
+        title: (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            {byId.get(node.id)?.type === "org" ? <BankOutlined /> : <ApartmentOutlined />}
+            <span>{node.title}</span>
+          </span>
+        ),
+        selectable: node.selectable,
+        children: buildTree(node.id),
+      }));
+    return (
+      <>
+        <Input
+          allowClear
+          value={keyword}
+          disabled={disabled}
+          onChange={(event) => setKeyword(event.target.value)}
+          aria-label={t("systemAdmin.users.deptNode.deptSearchPlaceholder")}
+          placeholder={t("systemAdmin.users.deptNode.deptSearchPlaceholder")}
+        />
+        {loading ? (
+          <Spin />
+        ) : failed ? (
+          <Alert
+            type="warning"
+            message={t("knowledgeNetwork.dataPermissionDirectoryLookupFailed")}
+          />
+        ) : !visible.size ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t("systemAdmin.users.deptNode.searchEmpty")}
+          />
+        ) : (
+          <BusinessTree
+            key={query}
+            disabled={disabled}
+            defaultExpandAll
+            selectedKeys={value ? [value] : []}
+            treeData={buildTree("0")}
+            onSelect={(keys) => {
+              const id = String(keys[0] ?? "");
+              onChange(id, byId.get(id)?.name);
+            }}
+          />
+        )}
+      </>
+    );
+  }
   // A historical value remains visible but cannot be selected as a new grant.
   if (value && !entries.some((item) => item.id === value)) {
     treeData.push({
@@ -210,6 +337,8 @@ export function PermissionDirectoryPicker({
       pId: "0",
       value,
       title: `${value} (${t("knowledgeNetwork.dataPermissionUnmapped")})`,
+      selectedLabel: `${value} (${t("knowledgeNetwork.dataPermissionUnmapped")})`,
+      selectable: false,
       disabled: true,
     } as (typeof treeData)[number] & { disabled: boolean });
   }
@@ -219,11 +348,17 @@ export function PermissionDirectoryPicker({
         treeDataSimpleMode={{ rootPId: "0" }}
         showSearch
         treeNodeFilterProp="title"
+        treeNodeLabelProp="selectedLabel"
         allowClear
         value={value || undefined}
         treeData={treeData}
         loading={loading}
-        disabled={disabled || failed || (!local && (!provider_id || !system_key || !organization))}
+        disabled={
+          disabled ||
+          failed ||
+          (!!grantObjectTypeRef && loading) ||
+          (!local && (loading || !provider_id || !system_key || !organization))
+        }
         aria-label={placeholder}
         placeholder={placeholder}
         onChange={(next) => onChange(next ?? "")}

@@ -6,7 +6,10 @@
  */
 
 import {
+  ApartmentOutlined,
   CheckCircleOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   CloseCircleOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
@@ -21,22 +24,29 @@ import {
 import {
   Alert,
   Avatar,
+  Checkbox,
   Drawer,
   Empty,
   Input,
-  Modal,
   Space,
+  Spin,
   Segmented,
   Select,
   Table,
   Tabs,
   Tag,
   Tooltip,
+  Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { RowFilterSubject } from "../types/row-filter-authorization";
-import type { PermissionListRow } from "../components/object-type/data-permission/PermissionRuleList";
-import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
+import {
+  GrantSourceDrawer,
+  Grantor,
+  type PermissionListRow,
+  type GrantRecipient,
+} from "../components/object-type/data-permission/PermissionRuleList";
+import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -48,7 +58,15 @@ import { useAppServices } from "@/framework/context/use-app-services";
 import { hasPermissions } from "@/framework/permission/has-permissions";
 import { extractRequestErrorMessage, readErrorDetails } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
-import { GrantableRolePicker, GrantableUserPicker } from "@/modules/system-admin";
+import {
+  BaseOperationPermissionEditor,
+  GrantableRolePicker,
+  GrantableUserPicker,
+  PermissionDirectoryPicker,
+  PermissionRecipientLabel,
+  useBaseOperationChoices,
+} from "@/modules/system-admin";
+import { listDepartmentMemberIds } from "@/modules/system-admin/services/admin.service";
 import { AuthorizationRegistryFailureAlert } from "@/modules/system-admin/components/AuthorizationRegistryFailureAlert";
 import { ObjectTypeDataAttributeFormDrawer } from "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypeDataAttributeFormDrawer";
 import { DataPermissionPanel } from "@/modules/knowledge-network/components/object-type/data-permission/DataPermissionPanel";
@@ -58,9 +76,11 @@ import { useKnowledgeNetworkCanOperate } from "@/modules/knowledge-network/hooks
 import { knowledgeNetworkReturnPath } from "@/modules/knowledge-network/lib/knowledge-network-navigation";
 import {
   getKnowledgeNetworkObjectTypeDetail,
-  updateKnowledgeNetworkObjectType,
+  getObjectTypePropertyMask,
+  updateObjectTypePropertyMask,
 } from "@/modules/knowledge-network/services/object-type.service";
 import {
+  getEffectivePropertySnapshot,
   listPropertyGrantSnapshot,
   patchPropertyGrants,
 } from "@/modules/knowledge-network/services/property-authorization.service";
@@ -73,23 +93,32 @@ import type {
   PropertyGrantSubject,
   PropertyGrantSubjectType,
 } from "@/modules/knowledge-network/types/knowledge-network";
-import { isMaskRuleValid } from "@/modules/knowledge-network/utils/mask-rule";
+import type { PublishedPermissionModel } from "../services/data-permission.service";
 import {
   applyPropertySelectionBatch,
   basePropertyAccessLevel,
   propertyAccessRowState,
+  propertyMaskState,
   summarizePropertyGrantChanges,
 } from "@/modules/knowledge-network/utils/property-authorization";
 import { authzPoints } from "@/modules/system-admin/permissions";
 import {
   type GrantableRole,
+  getNetworkPermissionSources,
+  type PermissionSourceDecision,
   listGrantableRolesForObject,
   listObjectGrantsForObject,
+  projectNetworkPermissions,
   revokeObjectGrantsForObject,
   upsertObjectGrantForObject,
 } from "@/modules/system-admin/services/authz.service";
 import type { AdminUser } from "@/modules/system-admin/types/admin";
-import type { GrantEffect, GrantRecord, ObjectGrant } from "@/modules/system-admin/types/authz";
+import type {
+  GrantAuthoritySource,
+  GrantEffect,
+  GrantRecord,
+  ObjectGrant,
+} from "@/modules/system-admin/types/authz";
 import { HIDDEN_INSTANCE_OPS } from "@/modules/system-admin/utils/authz-catalog";
 import {
   canManageGrantSource,
@@ -111,7 +140,7 @@ import { useAssistantPage } from "@/shared/assistant";
 type AuthorizationTab = "base" | "row-filter" | "property";
 type PropertyFilter = "all" | "explicit" | "inherit" | "invalid";
 
-type PropertyRow = ObjectTypeDataProperty & {
+type PropertyRow = Pick<ObjectTypeDataProperty, "name" | "displayName" | "type"> & {
   effective: PropertyAccessLevel;
   explicit: PropertyAccessSelection;
   maskState: "configured" | "missing" | "invalid" | "unsupported";
@@ -121,6 +150,14 @@ type PropertyRow = ObjectTypeDataProperty & {
 type GrantSourceRow = GrantRecord & {
   grantIds: string[];
 };
+
+type BindingSourceRow = Pick<GrantRecord, "operation" | "effect"> & {
+  bindingId: string;
+  createdBy?: string;
+  createdAt?: string;
+  policySource: "automatic_template";
+};
+type SourceRow = GrantSourceRow | BindingSourceRow;
 
 const LEVELS: PropertyAccessSelection[] = ["inherit", "none", "schema", "masked", "full"];
 const MAX_PROPERTY_GRANT_CHANGES = 200;
@@ -175,8 +212,63 @@ export function ObjectTypeAuthorizationScene() {
   const objectTypeRef = `${networkId}/${objectTypeId}`;
   const detailPath = `/knowledge-network/workspace/${networkId}/object-types/${objectTypeId}/detail`;
   const returnPath = knowledgeNetworkReturnPath(networkId, location.state, detailPath);
+  const matrixState = location.state as {
+    matrixReturn?: unknown;
+    matrixTarget?: {
+      networkId: string;
+      objectId: string;
+      tab: AuthorizationTab;
+      subject: { type: GrantRecipient["type"]; id: string; name: string };
+      descendants: boolean;
+    };
+  } | null;
+  const matrixTarget = matrixState?.matrixTarget;
+  const fromMatrix =
+    matrixTarget?.networkId === networkId &&
+    matrixTarget.objectId === objectTypeId &&
+    ["base", "row-filter", "property"].includes(matrixTarget.tab) &&
+    ["department", "user", "role"].includes(matrixTarget.subject?.type) &&
+    matrixTarget.subject.id
+      ? matrixTarget
+      : undefined;
+  const returnToWorkspace = () =>
+    navigate(returnPath, {
+      state: fromMatrix ? { matrixReturn: matrixState?.matrixReturn } : undefined,
+    });
   const configurationSearch = useMemo(() => new URLSearchParams(window.location.search), []);
   const configurationRequesterID = configurationSearch.get("requester_id") ?? undefined;
+  const grantParams = new URLSearchParams(location.search);
+  const editorTab = grantParams.has("base_grant")
+    ? "base"
+    : grantParams.has("row_grant")
+      ? "row-filter"
+      : grantParams.has("column_grant")
+        ? "property"
+        : undefined;
+  const grantEditorRequest =
+    grantParams.get("base_grant") ??
+    grantParams.get("row_grant") ??
+    grantParams.get("column_grant") ??
+    undefined;
+  const changeGrantEditorRequest = (request?: string) => {
+    const params = new URLSearchParams(location.search);
+    params.delete("base_grant");
+    params.delete("row_grant");
+    params.delete("column_grant");
+    if (request)
+      params.set(
+        activeTab === "base"
+          ? "base_grant"
+          : activeTab === "row-filter"
+            ? "row_grant"
+            : "column_grant",
+        request,
+      );
+    void navigate(
+      { pathname: location.pathname, search: params.toString() },
+      { replace: !request, state: location.state },
+    );
+  };
   const currentPermissions = runtimeConfig.currentUser.permissions;
   const isAdminGrantor = hasPermissions({
     currentPermissions,
@@ -225,31 +317,83 @@ export function ObjectTypeAuthorizationScene() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<GrantableRole[]>([]);
   const [candidateUserId, setCandidateUserId] = useState<string>();
-  const [candidateSubjectType, setCandidateSubjectType] = useState<"user" | "role">("user");
+  const [candidateSubjectType, setCandidateSubjectType] = useState<GrantRecipient["type"]>("user");
+  const [candidateDescendants, setCandidateDescendants] = useState(false);
   const [candidateEffect, setCandidateEffect] = useState<GrantEffect>("allow");
   const [candidateOperations, setCandidateOperations] = useState<string[]>([]);
-  const [sourceAccessorId, setSourceAccessorId] = useState<string>();
+  const [sourceTarget, setSourceTarget] = useState<ObjectGrant>();
+  const [sourceOperation, setSourceOperation] = useState<string>();
+  const [bindingDetails, setBindingDetails] = useState<{
+    bindingId: string;
+    row: PermissionListRow;
+    removeOperation?: (operation: string) => Promise<boolean>;
+  }>();
   const [activeTab, setActiveTab] = useState<AuthorizationTab>(
-    configurationRequesterID && canReadUserRowFilters ? "row-filter" : "base",
+    editorTab ??
+      fromMatrix?.tab ??
+      (configurationRequesterID && canReadUserRowFilters ? "row-filter" : "base"),
   );
+  useEffect(() => {
+    if (editorTab) setActiveTab(editorTab);
+  }, [editorTab]);
+  const [grantEditorBusy, setGrantEditorBusy] = useState(false);
+  const [rowEditorBusy, setRowEditorBusy] = useState(false);
+  const [rowEditorCanSubmit, setRowEditorCanSubmit] = useState(false);
+  const rowEditorRef = useRef<{ submit: () => Promise<void> }>(null);
   const unified = canReadDataPermissions && propertyAvailable;
-  const [manualEditorOpen, setManualEditorOpen] = useState(
-    Boolean(unified && configurationRequesterID && canReadAnyRowFilters),
-  );
-  const [manualSubject, setManualSubject] = useState<RowFilterSubject | undefined>(
-    configurationRequesterID ? { type: "user", id: configurationRequesterID } : undefined,
-  );
+  const inline = unified && (!grantEditorRequest || grantEditorRequest === "new");
+  const embeddedProperty = unified && activeTab === "property";
+  const [manualEditorOpen, setManualEditorOpen] = useState(false);
+  const [subjectKind, setSubjectKind] = useState<GrantRecipient["type"]>("user");
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [onlyGranted, setOnlyGranted] = useState(false);
+  const [workspaceEditing, setWorkspaceEditing] = useState(false);
+  const [operationSources, setOperationSources] = useState<PermissionSourceDecision[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [sourcesFailed, setSourcesFailed] = useState(false);
+  const [filterDepartment, setFilterDepartment] = useState("");
+  const [departmentMembers, setDepartmentMembers] = useState<ReadonlySet<string>>();
+  const [filterFailed, setFilterFailed] = useState(false);
+  useEffect(() => {
+    setDepartmentMembers(undefined);
+    setFilterFailed(false);
+    if (!filterDepartment) return;
+    let current = true;
+    void listDepartmentMemberIds(filterDepartment, { skipErrorToast: true })
+      .then((ids) => {
+        if (current) setDepartmentMembers(new Set(ids));
+      })
+      .catch(() => {
+        if (current) setFilterFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [filterDepartment]);
+  const [manualSubject, setManualSubject] = useState<GrantRecipient>();
   const [manualRevision, setManualRevision] = useState(0);
   const [subjectType, setSubjectType] = useState<PropertyGrantSubjectType>("user");
   const [subjectId, setSubjectId] = useState<string>();
   const [propertyKeyword, setPropertyKeyword] = useState("");
   const [propertyFilter, setPropertyFilter] = useState<PropertyFilter>("all");
   const [selectedProperties, setSelectedProperties] = useState<Key[]>([]);
+  const [columnModel, setColumnModel] = useState<PublishedPermissionModel>();
+  const [columnDepartmentScopes, setColumnDepartmentScopes] = useState(
+    new Map<string, Set<boolean>>(),
+  );
   const [grantSnapshot, setGrantSnapshot] = useState<PropertyGrantSnapshot | null>(null);
+  const [effectiveGrant, setEffectiveGrant] = useState<ObjectGrant>();
   const [propertyLoading, setPropertyLoading] = useState(false);
+  const [projectionFailed, setProjectionFailed] = useState(false);
+  const [propertyRetry, setPropertyRetry] = useState(0);
   const [propertySaving, setPropertySaving] = useState(false);
   const [draft, setDraft] = useState<Map<string, PropertyAccessSelection>>(new Map());
-  const [editingMaskProperty, setEditingMaskProperty] = useState<ObjectTypeDataProperty>();
+  const [editingMask, setEditingMask] = useState<{
+    property: ObjectTypeDataProperty;
+    target: { revision?: string };
+  }>();
+  const [loadingMask, setLoadingMask] = useState<string>();
+  const [maskRevision, setMaskRevision] = useState(0);
   const [rowFilterDirty, setRowFilterDirty] = useState(false);
   const [dataPermissionDirty, setDataPermissionDirty] = useState(false);
   const [rowFilterDiscardNonce, setRowFilterDiscardNonce] = useState(0);
@@ -272,7 +416,7 @@ export function ObjectTypeAuthorizationScene() {
         ]);
         if (!isCurrent()) return;
         setObjectGrants(grantResult.grants);
-        setUsers(grantResult.accounts);
+        setUsers((current) => mergeUsers(current, grantResult.accounts));
         setRoles(roleResult ?? []);
         setLoadedBaseRef(objectTypeRef);
       } catch (error) {
@@ -295,6 +439,23 @@ export function ObjectTypeAuthorizationScene() {
     let cancelled = false;
     const controller = new AbortController();
     activeBaseRef.current = objectTypeRef;
+    const initialSubject = fromMatrix?.subject;
+    setManualSubject(
+      initialSubject
+        ? initialSubject.type === "department"
+          ? { type: "department", id: initialSubject.id, descendants: !!fromMatrix?.descendants }
+          : { type: initialSubject.type, id: initialSubject.id }
+        : configurationRequesterID && canReadUserRowFilters
+          ? { type: "user", id: configurationRequesterID }
+          : undefined,
+    );
+    setSubjectKind(initialSubject?.type ?? "user");
+    setOnlyGranted(false);
+    setWorkspaceEditing(false);
+    setUsers([]);
+    setFilterDepartment("");
+    setSubjectId(undefined);
+    setDraft(new Map());
     setLoading(true);
     setCandidateUserId(undefined);
     setCandidateOperations([]);
@@ -320,26 +481,98 @@ export function ObjectTypeAuthorizationScene() {
       cancelled = true;
       controller.abort();
     };
-  }, [loadBase, message, networkId, objectTypeId, objectTypeRef]);
+  }, [
+    loadBase,
+    message,
+    networkId,
+    objectTypeId,
+    objectTypeRef,
+    configurationRequesterID,
+    canReadUserRowFilters,
+    fromMatrix,
+  ]);
 
-  const selectedSubject = useMemo<PropertyGrantSubject | null>(
-    () => (subjectId ? { id: subjectId, type: subjectType } : null),
-    [subjectId, subjectType],
-  );
+  const selectedSubject = useMemo<PropertyGrantSubject | null>(() => {
+    if (inline) return manualSubject && manualSubject.type !== "department" ? manualSubject : null;
+    return subjectId ? { id: subjectId, type: subjectType } : null;
+  }, [inline, manualSubject, subjectId, subjectType]);
 
   useEffect(() => {
-    if (!selectedSubject || !propertyAvailable) {
+    setOperationSources([]);
+    setSourcesFailed(false);
+    setSourcesLoading(false);
+    if (!inline || !selectedSubject || !baseReady || activeTab !== "base") return;
+    const controller = new AbortController();
+    setSourcesLoading(true);
+    void getNetworkPermissionSources(
+      networkId,
+      selectedSubject,
+      { type: "object_type", id: objectTypeRef },
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setOperationSources(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSourcesFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSourcesLoading(false);
+      });
+    return () => controller.abort();
+  }, [inline, selectedSubject, baseReady, networkId, objectTypeRef, activeTab]);
+
+  useEffect(() => {
+    setEffectiveGrant(undefined);
+    if (!inline || !selectedSubject || !baseReady) return;
+    const controller = new AbortController();
+    void projectNetworkPermissions(
+      networkId,
+      selectedSubject,
+      [{ type: "object_type", id: objectTypeRef }],
+      controller.signal,
+    )
+      .then((entries) => {
+        if (!controller.signal.aborted)
+          setEffectiveGrant(entries.find((entry) => entry.objId === objectTypeRef));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEffectiveGrant(undefined);
+      });
+    return () => controller.abort();
+  }, [inline, selectedSubject, baseReady, networkId, objectTypeRef]);
+
+  useEffect(() => {
+    setProjectionFailed(false);
+    if (!selectedSubject || !propertyAvailable || (unified && activeTab !== "property")) {
       setGrantSnapshot(null);
       setPropertyLoading(false);
       return;
     }
 
     let cancelled = false;
+    setGrantSnapshot(null);
     setPropertyLoading(true);
-    void listPropertyGrantSnapshot(selectedSubject, objectTypeRef)
-      .then((snapshot) => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal, skipErrorToast: true };
+    // The editable grant list is sparse. Effective access also includes inherited rules.
+    const effective =
+      inline && selectedSubject.type === "user"
+        ? getEffectivePropertySnapshot(selectedSubject, objectTypeRef, options).catch(() => {
+            if (!cancelled) setProjectionFailed(true);
+            return undefined;
+          })
+        : undefined;
+    void Promise.all([
+      listPropertyGrantSnapshot(selectedSubject, objectTypeRef, options),
+      effective,
+    ])
+      .then(([snapshot, projection]) => {
         if (!cancelled) {
-          setGrantSnapshot(snapshot);
+          setGrantSnapshot({
+            ...snapshot,
+            decisions: projection?.decisions ?? snapshot.decisions,
+          });
           setDraft(new Map());
           setSelectedProperties([]);
           setManualRevision((current) => current + 1);
@@ -359,8 +592,18 @@ export function ObjectTypeAuthorizationScene() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [message, objectTypeRef, propertyAvailable, selectedSubject]);
+  }, [
+    inline,
+    message,
+    objectTypeRef,
+    propertyAvailable,
+    selectedSubject,
+    propertyRetry,
+    unified,
+    activeTab,
+  ]);
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -393,6 +636,7 @@ export function ObjectTypeAuthorizationScene() {
             : t("knowledgeNetwork.propertyAuthorizationDiscard"),
         onOk: () => {
           setDraft(new Map());
+          setRowFilterDirty(false);
           setRowFilterDiscardNonce((current) => current + 1);
           setDataPermissionDiscardNonce((current) => current + 1);
           next();
@@ -427,6 +671,7 @@ export function ObjectTypeAuthorizationScene() {
           : t("knowledgeNetwork.propertyAuthorizationDiscardTitle"),
         onOk: () => {
           setDraft(new Map());
+          setRowFilterDirty(false);
           setRowFilterDiscardNonce((current) => current + 1);
           next();
         },
@@ -440,7 +685,7 @@ export function ObjectTypeAuthorizationScene() {
   const resolveGrantSubject = useCallback(
     (grant: ObjectGrant) => {
       const id = grant.accessorId;
-      const user = directoryUser(id);
+      const user = grant.accessorType === "department" ? undefined : directoryUser(id);
       const name = grantGranteeLabel(grant, user);
       const roleSubject = isRoleGrantSubject(grant);
       const publicSubject = grant.accessorType === "public" || id === PUBLIC_ACCESSOR_ID;
@@ -464,16 +709,31 @@ export function ObjectTypeAuthorizationScene() {
     subjectType === "user" ? userMap.get(subjectId ?? "") : roleMap.get(subjectId ?? "");
 
   const subjectOperations = useMemo(() => {
-    if (!subjectId) {
-      return [];
+    const subject = inline ? manualSubject : selectedSubject;
+    if (!subject) return [];
+    const grant =
+      (effectiveGrant?.accessorId === subject.id ? effectiveGrant : undefined) ??
+      objectGrants.find((grant) =>
+        objectGrantMatchesSubject(
+          grant,
+          subject.id,
+          subject.type,
+          subject.type === "department" && subject.descendants,
+        ),
+      );
+    if (subject.type === "department" && grant && !grant.effectiveDecisions?.length) {
+      const active = grant.grants?.filter((source) => source.active) ?? [];
+      const denied = new Set(
+        active.filter((source) => source.effect === "deny").map((source) => source.operation),
+      );
+      return active
+        .filter((source) => source.effect === "allow" && !denied.has(source.operation))
+        .map((source) => source.operation);
     }
-    return (
-      objectGrants.find((grant) => objectGrantMatchesSubject(grant, subjectId, subjectType))
-        ?.effectiveDecisions ?? []
-    )
+    return (grant?.effectiveDecisions ?? [])
       .filter((decision) => decision.decision === "allow")
       .map((decision) => decision.operation);
-  }, [objectGrants, subjectId, subjectType]);
+  }, [objectGrants, inline, manualSubject, selectedSubject, effectiveGrant]);
   const baseLevel = basePropertyAccessLevel(subjectOperations);
 
   const entryMap = useMemo(
@@ -485,38 +745,82 @@ export function ObjectTypeAuthorizationScene() {
     [grantSnapshot],
   );
 
-  const propertyRows = useMemo<PropertyRow[]>(() => {
-    const keyword = propertyKeyword.trim().toLowerCase();
-    return (detail?.dataProperties ?? [])
-      .map((property) => ({
+  const managedFields =
+    unified && columnModel?.object_type_ref === objectTypeRef
+      ? columnModel.all_properties
+      : undefined;
+  const propertyFields = useMemo(() => {
+    const visible = detail?.dataProperties ?? [];
+    if (!managedFields)
+      return visible.map((property) => ({
         ...property,
-        ...propertyAccessRowState(property, baseLevel, entryMap, decisionMap, draft),
-      }))
-      .filter((row) => {
-        if (keyword && !`${row.name} ${row.displayName}`.toLowerCase().includes(keyword)) {
-          return false;
-        }
-        if (propertyFilter === "explicit" && row.explicit === "inherit") {
-          return false;
-        }
-        if (propertyFilter === "inherit" && row.explicit !== "inherit") {
-          return false;
-        }
-        if (
-          propertyFilter === "invalid" &&
-          row.maskState !== "invalid" &&
-          !(row.explicit === "masked" && row.maskState !== "configured")
-        ) {
-          return false;
-        }
-        return true;
-      });
+        maskState: propertyMaskState(property),
+      }));
+    // The object detail is filtered for the viewer. The permission model lists all
+    // published fields, including those the viewer cannot read.
+    const byName = new Map(visible.map((property) => [property.name, property]));
+    return Object.entries(managedFields).map(([name, field]) => {
+      const property = byName.get(name);
+      const maskState = propertyMaskState(property ?? field);
+      return {
+        name,
+        displayName: field.display_name || property?.displayName || name,
+        type: field.type,
+        maskState: field.maskable
+          ? ("configured" as const)
+          : maskState === "configured"
+            ? ("invalid" as const)
+            : maskState,
+      };
+    });
+  }, [detail?.dataProperties, managedFields]);
+  const { propertyRows, savedPropertyRows } = useMemo(() => {
+    const getPropertyRows = (changes: typeof draft): PropertyRow[] => {
+      const keyword = propertyKeyword.trim().toLowerCase();
+      return propertyFields
+        .map((property) => ({
+          ...property,
+          ...propertyAccessRowState(
+            property,
+            baseLevel,
+            entryMap,
+            decisionMap,
+            changes,
+            property.maskState,
+          ),
+        }))
+        .filter((row) => {
+          if (keyword && !`${row.name} ${row.displayName}`.toLowerCase().includes(keyword)) {
+            return false;
+          }
+          if (propertyFilter === "explicit" && row.explicit === "inherit") {
+            return false;
+          }
+          if (propertyFilter === "inherit" && row.explicit !== "inherit") {
+            return false;
+          }
+          if (
+            propertyFilter === "invalid" &&
+            row.maskState !== "invalid" &&
+            !(row.explicit === "masked" && row.maskState !== "configured")
+          ) {
+            return false;
+          }
+          return true;
+        });
+    };
+    const propertyRows = getPropertyRows(draft);
+    return {
+      propertyRows,
+      savedPropertyRows: inline && draft.size ? getPropertyRows(new Map()) : propertyRows,
+    };
   }, [
     baseLevel,
     decisionMap,
-    detail?.dataProperties,
+    propertyFields,
     draft,
     entryMap,
+    inline,
     propertyFilter,
     propertyKeyword,
   ]);
@@ -534,28 +838,30 @@ export function ObjectTypeAuthorizationScene() {
     });
   };
 
+  const canMaskSelection = selectedProperties.every((key) =>
+    propertyFields.some((row) => row.name === String(key) && row.maskState === "configured"),
+  );
   const applyBatch = (next: PropertyAccessSelection) => {
     setDraft((current) =>
       applyPropertySelectionBatch(
-        (detail?.dataProperties ?? []).map((property) => property.name),
+        propertyFields.map((property) => property.name),
         selectedProperties.map(String),
         next,
         entryMap,
         current,
       ),
     );
+    if (embeddedProperty) setSelectedProperties([]);
   };
 
   const invalidMaskedProperties = useMemo(
     () =>
-      [...draft]
-        .filter(([, level]) => level === "masked")
-        .map(([name]) => detail?.dataProperties.find((property) => property.name === name))
-        .filter(
-          (property): property is ObjectTypeDataProperty =>
-            property !== undefined && !isMaskRuleValid(property.type, property.maskRule),
-        ),
-    [detail?.dataProperties, draft],
+      [...draft].filter(
+        ([name, level]) =>
+          level === "masked" &&
+          !propertyFields.some((item) => item.name === name && item.maskState === "configured"),
+      ),
+    [propertyFields, draft],
   );
   const tooManyChanges = draft.size > MAX_PROPERTY_GRANT_CHANGES;
 
@@ -563,6 +869,8 @@ export function ObjectTypeAuthorizationScene() {
     if (
       !canManageSelectedPropertySubject ||
       !selectedSubject ||
+      !grantSnapshot ||
+      propertyLoading ||
       !draft.size ||
       invalidMaskedProperties.length ||
       tooManyChanges
@@ -570,12 +878,60 @@ export function ObjectTypeAuthorizationScene() {
       return;
     }
     const summary = summarizePropertyGrantChanges(baseLevel, entryMap, draft);
+    const needsConfirmation =
+      !embeddedProperty ||
+      selectedSubject.type === "role" ||
+      [...draft.values()].some((next) => next === "full" || next === "inherit");
+    const save = async () => {
+      setPropertySaving(true);
+      try {
+        const result = await patchPropertyGrants({
+          accessor: selectedSubject,
+          changes: [...draft].map(([propertyName, level]) => ({ level, propertyName })),
+          objectTypeRef,
+          reason: PROPERTY_GRANT_AUDIT_REASON,
+        });
+        setGrantSnapshot(result);
+        if (inline) setPropertyRetry((current) => current + 1);
+        setDraft(new Map());
+        setSelectedProperties([]);
+        void message.success(
+          t("knowledgeNetwork.propertyAuthorizationSaveSuccess", { count: result.changed }),
+        );
+        if (unified && activeTab === "property") {
+          setWorkspaceEditing(false);
+          setManualRevision((current) => current + 1);
+          if (grantEditorRequest && !inline) changeGrantEditorRequest();
+          else setManualEditorOpen(false);
+        }
+      } catch (error) {
+        void message.error(extractRequestErrorMessage(error));
+        if (needsConfirmation) throw error;
+      } finally {
+        setPropertySaving(false);
+      }
+    };
+    if (!needsConfirmation) {
+      void save();
+      return;
+    }
     void modal.confirm({
       cancelText: t("common.cancel"),
       content: (
         <div className={styles.confirmContent}>
-          <p>{t("knowledgeNetwork.propertyAuthorizationConfirmSummary", summary)}</p>
-          {subjectType === "role" ? (
+          {embeddedProperty ? (
+            <ul className={styles.propertyChanges}>
+              {[...draft].map(([name, level]) => (
+                <li key={name}>
+                  {propertyFields.find((property) => property.name === name)?.displayName || name}
+                  <strong>{t(`knowledgeNetwork.propertyAuthorizationLevel.${level}`)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t("knowledgeNetwork.propertyAuthorizationConfirmSummary", summary)}</p>
+          )}
+          {selectedSubject.type === "role" ? (
             <Alert
               message={t("knowledgeNetwork.propertyAuthorizationRoleImpactUnknown")}
               showIcon
@@ -594,54 +950,25 @@ export function ObjectTypeAuthorizationScene() {
         </div>
       ),
       okText: t("common.confirm"),
-      onOk: async () => {
-        setPropertySaving(true);
-        try {
-          const result = await patchPropertyGrants({
-            accessor: selectedSubject,
-            changes: [...draft].map(([propertyName, level]) => ({ level, propertyName })),
-            objectTypeRef,
-            reason: PROPERTY_GRANT_AUDIT_REASON,
-          });
-          setGrantSnapshot(result);
-          setDraft(new Map());
-          setSelectedProperties([]);
-          void message.success(
-            t("knowledgeNetwork.propertyAuthorizationSaveSuccess", { count: result.changed }),
-          );
-        } catch (error) {
-          void message.error(extractRequestErrorMessage(error));
-          throw error;
-        } finally {
-          setPropertySaving(false);
-        }
-      },
+      onOk: save,
       title: t("knowledgeNetwork.propertyAuthorizationConfirmTitle"),
       width: 520,
     });
   };
 
   const saveMaskRule = async (nextProperty: ObjectTypeDataProperty) => {
-    if (!detail) {
-      return;
-    }
-    const dataProperties = detail.dataProperties.map((property) =>
-      property.name === nextProperty.name ? nextProperty : property,
+    if (!editingMask) return;
+    await updateObjectTypePropertyMask(networkId, objectTypeId, nextProperty, editingMask.target);
+    setDetail(
+      (current) =>
+        current && {
+          ...current,
+          dataProperties: current.dataProperties.map((item) =>
+            item.name === nextProperty.name ? { ...item, maskRule: nextProperty.maskRule } : item,
+          ),
+        },
     );
-    await updateKnowledgeNetworkObjectType(networkId, objectTypeId, {
-      color: detail.color,
-      conceptGroupIds: detail.conceptGroupIds,
-      dataProperties,
-      dataSource: detail.dataSource,
-      description: detail.description,
-      icon: detail.icon,
-      id: detail.id,
-      incrementalKey: detail.incrementalKey,
-      logicProperties: detail.logicProperties,
-      name: detail.name,
-      tags: detail.tags,
-    });
-    setDetail((current) => (current ? { ...current, dataProperties } : current));
+    setMaskRevision((current) => current + 1);
     void message.success(t("common.success"));
   };
 
@@ -651,53 +978,189 @@ export function ObjectTypeAuthorizationScene() {
     </Tag>
   );
 
-  const propertyColumns: ColumnsType<PropertyRow> = [
+  const explicitCount = useMemo(() => {
+    let count = entryMap.size;
+    for (const [name, level] of draft) {
+      if (level === "inherit" && entryMap.has(name)) count--;
+      if (level !== "inherit" && !entryMap.has(name)) count++;
+    }
+    return count;
+  }, [entryMap, draft]);
+  const propertySource = (source: string) =>
+    t(`knowledgeNetwork.propertyAuthorizationSource.${source}`, { defaultValue: source });
+  const renderPropertySource = (row: PropertyRow, propertyEditable: boolean) => {
+    const decision = decisionMap.get(row.name);
+    if (
+      selectedSubject?.type === "role" ||
+      (propertyEditable && draft.has(row.name)) ||
+      (!decision && projectionFailed)
+    ) {
+      return propertySource(row.explicit === "inherit" ? "no_direct" : "property");
+    }
+    if (!decision?.origins?.length) {
+      return propertySource(decision?.source === "property" ? "column" : row.source);
+    }
+    const labels = decision.origins.map(({ kind, subject_id }) => {
+      const name = kind === "role" && subject_id ? roleMap.get(subject_id)?.name : undefined;
+      const subject = name || (kind === "user" ? undefined : subject_id);
+      return subject ? `${propertySource(kind)} · ${subject}` : propertySource(kind);
+    });
+    return (
+      <Tooltip title={labels.join("、")}>
+        {[...new Set(decision.origins.map(({ kind }) => propertySource(kind)))].join("、")}
+      </Tooltip>
+    );
+  };
+  const openMaskEditor = async (name: string) => {
+    const property = detail?.dataProperties.find((item) => item.name === name);
+    const field = managedFields?.[name];
+    if (loadingMask || (!field && !property)) return;
+    if (field && property && field.type !== property.type) {
+      void message.error(t("knowledgeNetwork.propertyAuthorizationMaskChanged"));
+      return;
+    }
+    setLoadingMask(name);
+    try {
+      const target = await getObjectTypePropertyMask(networkId, objectTypeId, name);
+      if (target.type !== (field?.type ?? property?.type)) {
+        void message.error(t("knowledgeNetwork.propertyAuthorizationMaskChanged"));
+        return;
+      }
+      setEditingMask({
+        target,
+        property: {
+          name,
+          displayName: field?.display_name || property?.displayName || name,
+          type: target.type,
+          maskRule: target.maskRule,
+          displayKey: false,
+          primaryKey: false,
+          incrementalKey: false,
+        },
+      });
+    } catch (error) {
+      void message.error(extractRequestErrorMessage(error));
+    } finally {
+      setLoadingMask(undefined);
+    }
+  };
+  const renderMaskAction = (name: string) => {
+    const reason = !detail?.operations?.includes("modify")
+      ? t("knowledgeNetwork.propertyAuthorizationMaskNeedsModify")
+      : undefined;
+    return (
+      <Tooltip title={reason}>
+        <span>
+          <AppButton
+            type="link"
+            disabled={!!reason || !!loadingMask}
+            loading={loadingMask === name}
+            onClick={() => void openMaskEditor(name)}
+          >
+            {t("knowledgeNetwork.propertyAuthorizationConfigureMask")}
+          </AppButton>
+        </span>
+      </Tooltip>
+    );
+  };
+  const maskControl = (row: PropertyRow, propertyEditable: boolean) => {
+    const value = row.maskState;
+    return (
+      <div className={styles.maskStateCell}>
+        <span className={`${styles.maskState} ${styles[`mask_${value}`]}`}>
+          {value === "configured" ? (
+            <CheckCircleOutlined />
+          ) : value === "invalid" ? (
+            <WarningOutlined />
+          ) : (
+            <LockOutlined />
+          )}
+          {t(`knowledgeNetwork.propertyAuthorizationMaskState.${value}`)}
+        </span>
+        {propertyEditable && value !== "unsupported" && renderMaskAction(row.name)}
+      </div>
+    );
+  };
+
+  const propertyColumns = (propertyEditable: boolean): ColumnsType<PropertyRow> => [
     {
       dataIndex: "name",
-      fixed: "left",
+      fixed: embeddedProperty ? undefined : "left",
       key: "property",
       render: (_name, row) => (
         <div className={styles.propertyIdentity}>
           <strong>{row.displayName || row.name}</strong>
-          <span>{row.name}</span>
+          {row.displayName && row.displayName !== row.name && <span>{row.name}</span>}
         </div>
       ),
       title: t("knowledgeNetwork.propertyAuthorizationColumnProperty"),
-      width: 185,
+      width: embeddedProperty ? "18%" : 185,
     },
     {
       dataIndex: "type",
       key: "type",
       title: t("knowledgeNetwork.propertyAuthorizationColumnType"),
-      width: 85,
+      width: embeddedProperty ? "8%" : 85,
     },
     {
       key: "base",
       render: () => levelTag(baseLevel),
       title: t("knowledgeNetwork.propertyAuthorizationBasePermission"),
-      width: 105,
+      width: embeddedProperty ? "13.5%" : 105,
     },
     {
       dataIndex: "explicit",
       key: "explicit",
-      render: (value: PropertyAccessSelection, row) => (
-        <Select
-          className={styles.levelSelect}
-          onChange={(next) => setPropertySelection(row.name, next)}
-          options={LEVELS.map((level) => ({
-            label: t(`knowledgeNetwork.propertyAuthorizationLevel.${level}`),
-            value: level,
-          }))}
-          value={value}
-        />
-      ),
+      render: (value: PropertyAccessSelection, row) =>
+        !propertyEditable ? (
+          <span className={styles.savedSelection}>
+            {t(`knowledgeNetwork.propertyAuthorizationLevel.${value}`)}
+          </span>
+        ) : (
+          <Select
+            className={styles.levelSelect}
+            aria-label={`${row.displayName || row.name} · ${t("knowledgeNetwork.propertyAuthorizationColumnExplicit")}`}
+            disabled={
+              !canManageSelectedPropertySubject ||
+              propertySaving ||
+              propertyLoading ||
+              !grantSnapshot
+            }
+            popupMatchSelectWidth={embeddedProperty ? false : undefined}
+            onChange={(next) => setPropertySelection(row.name, next)}
+            options={LEVELS.map((level) => ({
+              label: t(`knowledgeNetwork.propertyAuthorizationLevel.${level}`),
+              value: level,
+              disabled: level === "masked" && row.maskState !== "configured",
+              title:
+                level === "masked" && row.maskState !== "configured"
+                  ? t("knowledgeNetwork.propertyAuthorizationMaskedUnavailable")
+                  : undefined,
+            }))}
+            value={value}
+          />
+        ),
       title: t("knowledgeNetwork.propertyAuthorizationColumnExplicit"),
-      width: 125,
+      width: embeddedProperty ? "16%" : 125,
     },
     {
       dataIndex: "effective",
       key: "effective",
-      render: levelTag,
+      render: (level: PropertyAccessLevel, row) => {
+        // A direct edit cannot predict the result of a separately published column rule.
+        if (selectedSubject?.type === "role") return t("knowledgeNetwork.dataPermissionPerMember");
+        if (
+          propertyEditable &&
+          draft.has(row.name) &&
+          decisionMap.get(row.name)?.origins?.some((origin) => origin.binding_id)
+        ) {
+          return t("knowledgeNetwork.propertyAuthorizationCheckAfterSave");
+        }
+        if (!decisionMap.has(row.name)) {
+          if (projectionFailed) return t("knowledgeNetwork.propertyAuthorizationProjectionFailed");
+        }
+        return levelTag(level);
+      },
       title: (
         <span className={styles.columnTitleWithHelp}>
           {t("knowledgeNetwork.propertyAuthorizationColumnEffective")}
@@ -710,40 +1173,21 @@ export function ObjectTypeAuthorizationScene() {
           </Tooltip>
         </span>
       ),
-      width: 105,
+      width: embeddedProperty ? "13.5%" : 105,
     },
     {
       dataIndex: "source",
       key: "source",
-      render: (value: string) =>
-        t(`knowledgeNetwork.propertyAuthorizationSource.${value}`, { defaultValue: value }),
+      render: (_, row) => renderPropertySource(row, propertyEditable),
       title: t("knowledgeNetwork.propertyAuthorizationColumnSource"),
-      width: 125,
+      width: embeddedProperty ? "13%" : 125,
     },
     {
       dataIndex: "maskState",
       key: "mask",
-      render: (value: PropertyRow["maskState"], row) => (
-        <div className={styles.maskStateCell}>
-          <span className={`${styles.maskState} ${styles[`mask_${value}`]}`}>
-            {value === "configured" ? (
-              <CheckCircleOutlined />
-            ) : value === "invalid" ? (
-              <WarningOutlined />
-            ) : (
-              <LockOutlined />
-            )}
-            {t(`knowledgeNetwork.propertyAuthorizationMaskState.${value}`)}
-          </span>
-          {value !== "unsupported" && detail?.operations?.includes("modify") ? (
-            <button onClick={() => setEditingMaskProperty(row)} type="button">
-              {t("knowledgeNetwork.propertyAuthorizationConfigureMask")}
-            </button>
-          ) : null}
-        </div>
-      ),
+      render: (_, row) => maskControl(row, propertyEditable),
       title: t("knowledgeNetwork.propertyAuthorizationColumnMaskRule"),
-      width: 150,
+      width: embeddedProperty ? "18%" : 150,
     },
   ];
 
@@ -752,8 +1196,9 @@ export function ObjectTypeAuthorizationScene() {
   const canEditBaseDraft = baseReady && !baseBusy && canGrant;
   const canManageUserPropertyGrants = networkAuthorized || canWriteUserRowFilters;
   const canManageSelectedPropertySubject =
-    subjectType === "user" ? canManageUserPropertyGrants : canUseRoleSubjects;
+    selectedSubject?.type === "user" ? canManageUserPropertyGrants : canUseRoleSubjects;
   const isPlatformAuthzRevoker = isAdminRevoker;
+  const bindingOperations = useBaseOperationChoices();
   const baseOps = useMemo(
     () =>
       operationsForType("object_type").filter(
@@ -789,12 +1234,14 @@ export function ObjectTypeAuthorizationScene() {
     });
 
   const candidateGrant = objectGrants.find((grant) =>
-    objectGrantMatchesSubject(grant, candidateUserId, candidateSubjectType),
+    objectGrantMatchesSubject(grant, candidateUserId, candidateSubjectType, candidateDescendants),
   );
   // `POST /me/object-grants` replaces one professional-rule source slice. The server derives the
   // authority source from the current grantor, so an owner must not submit an administrator's
   // operations (and vice versa) as part of its own replacement set.
-  const candidateAuthoritySource = isAdminGrantor ? "admin_authz" : "owner_delegate";
+  const candidateAuthoritySource: GrantAuthoritySource = isAdminGrantor
+    ? "admin_authz"
+    : "owner_delegate";
   const candidateManagedSources = managedObjectGrantSources({
     authoritySource: candidateAuthoritySource,
     createdBy: runtimeConfig.currentUser.id,
@@ -817,7 +1264,7 @@ export function ObjectTypeAuthorizationScene() {
   const selectCandidateSubject = (accessorId?: string) => {
     setCandidateUserId(accessorId);
     const grant = objectGrants.find((candidate) =>
-      objectGrantMatchesSubject(candidate, accessorId, candidateSubjectType),
+      objectGrantMatchesSubject(candidate, accessorId, candidateSubjectType, candidateDescendants),
     );
     setCandidateOperations(
       managedObjectGrantOperations({
@@ -872,7 +1319,7 @@ export function ObjectTypeAuthorizationScene() {
       candidateWriteLocked ||
       !detail
     ) {
-      return;
+      return false;
     }
     setBaseBusy(true);
     try {
@@ -880,6 +1327,8 @@ export function ObjectTypeAuthorizationScene() {
         await upsertObjectGrantForObject({
           accessorId: candidateUserId,
           accessorType: candidateSubjectType,
+          includeDescendants:
+            candidateSubjectType === "department" ? candidateDescendants : undefined,
           effect: candidateEffect,
           objId: objectTypeRef,
           objName: detail.name,
@@ -902,12 +1351,14 @@ export function ObjectTypeAuthorizationScene() {
             : "systemAdmin.objectGrants.toast.revoked",
         ),
       );
+      return true;
     } catch (error) {
       void message.error(
         isDelegatedSelfViewDeny(readErrorDetails(error))
           ? t("systemAdmin.objectGrants.selfViewDenyBlocked")
           : extractRequestErrorMessage(error),
       );
+      return false;
     } finally {
       setBaseBusy(false);
     }
@@ -946,7 +1397,7 @@ export function ObjectTypeAuthorizationScene() {
     if (!sources.length) {
       return;
     }
-    const grantee = grantGranteeLabel(grant, directoryUser(grant.accessorId));
+    const grantee = resolveGrantSubject(grant).name;
     const denyCount = sources.filter((source) => source.effect === "deny").length;
     void modal.confirm({
       cancelText: t("common.cancel"),
@@ -967,7 +1418,7 @@ export function ObjectTypeAuthorizationScene() {
         setBaseBusy(true);
         try {
           await revokeObjectGrantsForObject(sources.map((source) => source.grantId));
-          setSourceAccessorId(undefined);
+          setSourceTarget(undefined);
           await loadBase();
           void message.success(t("systemAdmin.objectGrants.toast.revoked"));
         } catch (error) {
@@ -980,32 +1431,40 @@ export function ObjectTypeAuthorizationScene() {
     });
   };
 
-  const sourceGrant = objectGrants.find((grant) => grant.accessorId === sourceAccessorId);
-  const sourceGrantee = sourceGrant ? resolveGrantSubject(sourceGrant).name : undefined;
-  const sourceRows = collapseGrantSources(
-    (sourceGrant?.grants ?? []).filter((source) => source.active),
+  const sourceGrant = objectGrants.find(
+    (grant) =>
+      grant.accessorId === sourceTarget?.accessorId &&
+      grant.accessorType === sourceTarget?.accessorType &&
+      grant.includeDescendants === sourceTarget?.includeDescendants,
   );
+  const sourceGrantee = sourceGrant ? resolveGrantSubject(sourceGrant).name : undefined;
+  const sourceRows: SourceRow[] = bindingDetails
+    ? (bindingDetails.row.baseRules ?? []).map(({ operation, effect, source }) => ({
+        operation,
+        effect,
+        createdBy: source?.created_by,
+        createdAt: source?.created_at,
+        policySource: "automatic_template",
+        bindingId: bindingDetails.bindingId,
+      }))
+    : collapseGrantSources(
+        (sourceGrant?.grants ?? []).filter(
+          (source) => source.active && (!sourceOperation || source.operation === sourceOperation),
+        ),
+      );
 
-  const resolveGrantCreator = (source: GrantRecord) => {
-    const id = grantCreatorUserId(source);
-    if (!id) {
-      return {
-        name: source.createdBy
-          ? t(`systemAdmin.objectGrants.authority.${source.authoritySource}`)
-          : t("systemAdmin.objectGrants.creatorNotRecorded"),
-      };
+  const resolveGrantCreator = (source: SourceRow) => {
+    const id = "bindingId" in source ? source.createdBy : grantCreatorUserId(source);
+    if (!id && !("bindingId" in source) && source.createdBy) {
+      return t(`systemAdmin.objectGrants.authority.${source.authoritySource}`);
     }
-    if (source.createdByName || source.createdByAccount) {
-      return {
-        name: source.createdByName || source.createdByAccount,
-        sub: source.createdByAccount,
-      };
-    }
-    const user = directoryUser(id);
-    if (user) {
-      return { name: user.name, sub: user.account };
-    }
-    return { name: id };
+    const displayName = "bindingId" in source ? undefined : source.createdByName;
+    const name =
+      displayName ||
+      (id === runtimeConfig.currentUser.id
+        ? runtimeConfig.currentUser.name
+        : id && directoryUser(id)?.name);
+    return name !== id ? name : undefined;
   };
 
   const allowedOperationsForGrant = (grant: ObjectGrant) =>
@@ -1016,10 +1475,16 @@ export function ObjectTypeAuthorizationScene() {
             .map((decision) => decision.operation)
         : grant.operations,
     );
-  const blockingDependentsForSource = (source: GrantSourceRow) => {
-    if (!sourceGrant || source.effect !== "allow") {
-      return [];
+  const blockingDependentsForSource = (source: SourceRow) => {
+    if (source.effect !== "allow") return [];
+    if ("bindingId" in source) {
+      return bindingOperations.filter(
+        (operation) =>
+          sourceRows.some((rule) => rule.operation === operation.value) &&
+          operation.requires?.some((required) => required === source.operation),
+      );
     }
+    if (!sourceGrant) return [];
     const remainingRequirementSource = (sourceGrant.grants ?? []).some(
       (candidate) =>
         candidate.active &&
@@ -1037,43 +1502,65 @@ export function ObjectTypeAuthorizationScene() {
     );
   };
 
-  const handleDeleteSource = (source: GrantSourceRow) => {
-    if (!baseReady || !sourceGrant || !canRevoke || isProtectedBaseGrant(sourceGrant)) {
-      return;
-    }
-    const blockingDependents = blockingDependentsForSource(source);
-    if (
-      !source.active ||
-      source.inherited ||
-      source.policySource === "role_permission" ||
-      !canManageGrantSource({
+  const canDeleteSource = (source: SourceRow) => {
+    if (baseBusy || blockingDependentsForSource(source).length) return false;
+    if ("bindingId" in source) return !!bindingDetails?.removeOperation;
+    if (!baseReady || !sourceGrant || !canRevoke || isProtectedBaseGrant(sourceGrant)) return false;
+    return (
+      source.active &&
+      !source.inherited &&
+      source.policySource !== "role_permission" &&
+      canManageGrantSource({
         allowDelegatedDeny: true,
         currentUserId: runtimeConfig.currentUser.id,
         isPlatformAuthzAdmin: isPlatformAuthzRevoker,
         source,
-      }) ||
-      isSelfAuthorizeSourceLocked(sourceGrant, source.operation) ||
-      !source.grantIds.length ||
-      blockingDependents.length
-    ) {
-      return;
-    }
+      }) &&
+      !isSelfAuthorizeSourceLocked(sourceGrant, source.operation) &&
+      source.grantIds.length > 0
+    );
+  };
+
+  const sourceLabel = (source: SourceRow) =>
+    "bindingId" in source
+      ? t("knowledgeNetwork.dataPermissionScopedGrant", {
+          subject: t(`knowledgeNetwork.dataPermissionSubjects.${bindingDetails?.row.subjectType}`),
+        })
+      : t(`systemAdmin.objectGrants.source.${source.policySource}`);
+
+  const handleDeleteSource = (source: SourceRow) => {
+    if (!canDeleteSource(source)) return;
+    const shared = "bindingId" in source;
     void modal.confirm({
       cancelText: t("common.cancel"),
-      content: t("systemAdmin.objectGrants.deleteSourceConfirm", {
-        effect: t(`systemAdmin.objectGrants.effect.${source.effect}`),
-        grantId: source.grantIds.join("、"),
-        name: sourceGrantee || t("systemAdmin.objectGrants.granteeUnresolved"),
-        operation:
-          baseOps.find((operation) => operation.key === source.operation)?.label ??
-          source.operation,
-        source: t(`systemAdmin.objectGrants.source.${source.policySource}`),
-      }),
+      content: shared
+        ? t("knowledgeNetwork.dataPermissionRemoveOperation", {
+            operation:
+              baseOps.find((operation) => operation.key === source.operation)?.label ??
+              source.operation,
+            grantId: source.bindingId,
+          })
+        : t("systemAdmin.objectGrants.deleteSourceConfirm", {
+            effect: t(`systemAdmin.objectGrants.effect.${source.effect}`),
+            grantId: source.grantIds.join("、"),
+            name: sourceGrantee || t("systemAdmin.objectGrants.granteeUnresolved"),
+            operation:
+              baseOps.find((operation) => operation.key === source.operation)?.label ??
+              source.operation,
+            source: sourceLabel(source),
+          }),
       okButtonProps: { danger: true },
       okText: t("systemAdmin.objectGrants.deleteGrant"),
       onOk: async () => {
         setBaseBusy(true);
         try {
+          if (shared) {
+            if (await bindingDetails?.removeOperation?.(source.operation)) {
+              setBindingDetails(undefined);
+              await loadBase();
+            }
+            return;
+          }
           await revokeObjectGrantsForObject(source.grantIds);
           await loadBase();
           void message.success(t("systemAdmin.objectGrants.toast.revoked"));
@@ -1087,7 +1574,7 @@ export function ObjectTypeAuthorizationScene() {
     });
   };
 
-  const sourceColumns: ColumnsType<GrantSourceRow> = [
+  const sourceColumns: ColumnsType<SourceRow> = [
     {
       key: "operation",
       render: (_value, source) => {
@@ -1103,7 +1590,7 @@ export function ObjectTypeAuthorizationScene() {
         );
       },
       title: t("systemAdmin.objectGrants.columns.operations"),
-      width: 140,
+      width: "16%",
     },
     {
       dataIndex: "effect",
@@ -1114,39 +1601,34 @@ export function ObjectTypeAuthorizationScene() {
         </Tag>
       ),
       title: t("systemAdmin.objectGrants.sourceDecision"),
-      width: 84,
+      width: "11%",
     },
     {
       dataIndex: "policySource",
       key: "source",
-      render: (policySource: GrantRecord["policySource"]) =>
-        t(`systemAdmin.objectGrants.source.${policySource}`),
+      render: (_value, source) => sourceLabel(source),
       title: t("systemAdmin.objectGrants.grantSource"),
-      width: 128,
+      width: "17%",
     },
     {
       dataIndex: "createdBy",
       key: "createdBy",
-      render: (_createdBy: string | undefined, source) => {
-        const creator = resolveGrantCreator(source);
-        return (
-          <span className={styles.sourceOperationCell}>
-            <strong>{creator.name}</strong>
-            {creator.sub ? <small>{creator.sub}</small> : null}
-          </span>
-        );
-      },
+      render: (_, source) => (
+        <Grantor name={resolveGrantCreator(source)} createdAt={source.createdAt} />
+      ),
       title: t("systemAdmin.objectGrants.actualGrantor"),
-      width: 140,
+      width: "20%",
     },
     {
       dataIndex: "grantId",
-      ellipsis: true,
+      width: "24%",
       key: "grantId",
       render: (_grantId: string, source) => (
         <div className={styles.sourceGrantIds}>
-          <code>{source.grantIds[0]}</code>
-          {source.grantIds.length > 1 ? (
+          <code title={"bindingId" in source ? source.bindingId : source.grantIds[0]}>
+            {"bindingId" in source ? source.bindingId : source.grantIds[0]}
+          </code>
+          {!("bindingId" in source) && source.grantIds.length > 1 ? (
             <Tag>
               {t("systemAdmin.objectGrants.collapsedSourceCount", {
                 count: source.grantIds.length,
@@ -1162,24 +1644,14 @@ export function ObjectTypeAuthorizationScene() {
       key: "actions",
       render: (_value, source) => {
         const blockingDependents = blockingDependentsForSource(source);
-        const protectedGrant = sourceGrant ? isProtectedBaseGrant(sourceGrant) : true;
-        const deleteDisabled =
-          !baseReady ||
-          baseBusy ||
-          !canRevoke ||
-          protectedGrant ||
-          !source.active ||
-          source.inherited ||
-          source.policySource === "role_permission" ||
-          !canManageGrantSource({
-            allowDelegatedDeny: true,
-            currentUserId: runtimeConfig.currentUser.id,
-            isPlatformAuthzAdmin: isPlatformAuthzRevoker,
-            source,
-          }) ||
-          (sourceGrant ? isSelfAuthorizeSourceLocked(sourceGrant, source.operation) : true) ||
-          !source.grantIds.length ||
-          blockingDependents.length > 0;
+        const protectedGrant = !!sourceGrant && isProtectedBaseGrant(sourceGrant);
+        const deleteDisabled = !canDeleteSource(source);
+        const readOnly =
+          "bindingId" in source
+            ? !bindingDetails?.removeOperation
+            : source.inherited ||
+              source.policySource === "role_permission" ||
+              source.policySource === "automatic_template";
         return (
           <Tooltip
             title={
@@ -1192,9 +1664,7 @@ export function ObjectTypeAuthorizationScene() {
                   })
                 : protectedGrant
                   ? t("systemAdmin.objectGrants.delegateLocked")
-                  : source.inherited ||
-                      source.policySource === "role_permission" ||
-                      source.policySource === "automatic_template"
+                  : readOnly
                     ? t("systemAdmin.objectGrants.readOnlySource")
                     : undefined
             }
@@ -1214,7 +1684,7 @@ export function ObjectTypeAuthorizationScene() {
         );
       },
       title: t("common.actions"),
-      width: 104,
+      width: "12%",
     },
   ];
 
@@ -1244,12 +1714,16 @@ export function ObjectTypeAuthorizationScene() {
             />
             <span>
               <strong>{displayName}</strong>
-              {account ? <small>{account}</small> : null}
+              {grant.accessorType === "department" ? (
+                <small>{departmentScope(grant)}</small>
+              ) : account ? (
+                <small>{account}</small>
+              ) : null}
             </span>
           </div>
         );
       },
-      title: t("knowledgeNetwork.propertyAuthorizationUser"),
+      title: t("knowledgeNetwork.dataPermissionSubjectId"),
       width: 220,
     },
     {
@@ -1260,7 +1734,12 @@ export function ObjectTypeAuthorizationScene() {
             (candidate) => candidate.operation === operation.key,
           );
           const state =
-            decision?.decision ?? (grant.operations.includes(operation.key) ? "allow" : "unset");
+            decision?.decision ??
+            (grant.deniedOperations?.includes(operation.key)
+              ? "deny"
+              : grant.operations.includes(operation.key)
+                ? "allow"
+                : "unset");
           return state === "unset" ? [] : [{ operation, state }];
         });
         return visibleDecisions.length ? (
@@ -1303,7 +1782,7 @@ export function ObjectTypeAuthorizationScene() {
         return collapsedSources.length ? (
           <AppButton
             className={styles.sourceSummary}
-            onClick={() => setSourceAccessorId(grant.accessorId)}
+            onClick={() => setSourceTarget(grant)}
             size="small"
             type="link"
           >
@@ -1328,11 +1807,7 @@ export function ObjectTypeAuthorizationScene() {
           !baseReady || baseBusy || !canRevoke || protectedGrant || !hasRevocableSource;
         return (
           <div className={styles.grantActions}>
-            <AppButton
-              onClick={() => setSourceAccessorId(grant.accessorId)}
-              size="small"
-              type="link"
-            >
+            <AppButton onClick={() => setSourceTarget(grant)} size="small" type="link">
               {t("common.viewDetails")}
             </AppButton>
             <span aria-hidden className={styles.grantActionDivider} />
@@ -1365,11 +1840,111 @@ export function ObjectTypeAuthorizationScene() {
     },
   ];
 
+  const renderBaseOperationFields = () => (
+    <div className={styles.baseGrantOperationsField}>
+      <Segmented
+        aria-label={t("systemAdmin.objectGrants.effectLabel")}
+        disabled={!canEditBaseDraft}
+        onChange={selectCandidateEffect}
+        options={[
+          { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
+          { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
+        ]}
+        value={candidateEffect}
+      />
+      <div className={styles.baseGrantFieldHead}>
+        <div className={styles.baseGrantStepTitle} id="base-grant-operations-label">
+          <span aria-hidden className={styles.baseGrantStepIndex}>
+            2
+          </span>
+          <span>
+            {t(
+              candidateEffect === "deny"
+                ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
+                : "systemAdmin.objectGrants.grantOperationsLabel",
+            )}
+          </span>
+          <small className={styles.baseGrantOperationCount}>
+            {t("systemAdmin.objectGrants.selectedOperationCount", {
+              selected: candidateOperations.length,
+              total: baseOps.length,
+            })}
+          </small>
+        </div>
+        <div>
+          <AppButton
+            disabled={
+              !canEditBaseDraft || catalogLoading || candidateOperations.length === baseOps.length
+            }
+            onClick={() => setCandidateOperations(baseOps.map((operation) => operation.key))}
+            size="small"
+            type="link"
+          >
+            {t("systemAdmin.objectGrants.selectAllOperations")}
+          </AppButton>
+          <AppButton
+            disabled={!canEditBaseDraft || catalogLoading || !candidateOperations.length}
+            onClick={() => setCandidateOperations([])}
+            size="small"
+            type="link"
+          >
+            {t("systemAdmin.objectGrants.clearOperations")}
+          </AppButton>
+        </div>
+      </div>
+      <div
+        aria-labelledby="base-grant-operations-label"
+        className={styles.baseGrantOperations}
+        role="group"
+      >
+        {baseOps.map((operation) => {
+          const selected = candidateOperations.includes(operation.key);
+          const required = candidateRequirements.some(
+            ({ requirement }) => requirement.key === operation.key,
+          );
+          return (
+            <Tooltip key={operation.key} title={operation.description ?? operation.key}>
+              <button
+                aria-label={operation.key}
+                aria-pressed={selected}
+                className={selected ? styles.baseGrantOperationSelected : styles.baseGrantOperation}
+                disabled={!canEditBaseDraft || catalogLoading}
+                onClick={() => toggleCandidateOperation(operation.key)}
+                type="button"
+              >
+                {operation.label}
+                {required ? <LockOutlined /> : null}
+              </button>
+            </Tooltip>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const baseGrantNotice = (
+    <>
+      {candidateRequirements.length ? (
+        <div className={styles.baseGrantNotice}>
+          <InfoCircleOutlined />
+          {candidateRequirements.map(({ dependents, requirement }) => (
+            <span key={requirement.key}>
+              {t("systemAdmin.objectGrants.requiredSelectionNotice", {
+                dependents: dependents.map((operation) => operation.label).join("、"),
+                requirement: requirement.label,
+              })}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
   const baseComposer = (
     <section className={styles.baseGrantComposer}>
-      <header className={styles.baseGrantComposerHead}>
-        <strong>{t("systemAdmin.objectGrants.newGrantTitle")}</strong>
-      </header>
+      {!unified && (
+        <header className={styles.baseGrantComposerHead}>
+          <strong>{t("systemAdmin.objectGrants.newGrantTitle")}</strong>
+        </header>
+      )}
       <div className={styles.baseGrantForm}>
         <div className={styles.baseGrantUserField}>
           <label
@@ -1384,9 +1959,12 @@ export function ObjectTypeAuthorizationScene() {
           </label>
           <Segmented
             block
-            disabled={!canEditBaseDraft}
+            disabled={
+              !canEditBaseDraft || (manualEditorOpen && manualSubject?.type === "department")
+            }
             onChange={(value) => {
-              setCandidateSubjectType(value as "user" | "role");
+              setCandidateSubjectType(value as GrantRecipient["type"]);
+              setCandidateDescendants(false);
               setCandidateUserId(undefined);
               setCandidateOperations([]);
             }}
@@ -1395,6 +1973,11 @@ export function ObjectTypeAuthorizationScene() {
                 icon: <UserOutlined />,
                 label: t("knowledgeNetwork.propertyAuthorizationUser"),
                 value: "user",
+              },
+              {
+                icon: <TeamOutlined />,
+                label: t("knowledgeNetwork.dataPermissionSubjects.department"),
+                value: "department",
               },
               {
                 icon: <TeamOutlined />,
@@ -1416,6 +1999,40 @@ export function ObjectTypeAuthorizationScene() {
               resourceType="object_type"
               value={candidateUserId}
             />
+          ) : candidateSubjectType === "department" ? (
+            <>
+              <PermissionDirectoryPicker
+                namespace={{ source: "local" }}
+                kind="department"
+                platformTree
+                departmentOnly
+                grantObjectTypeRef={objectTypeRef}
+                value={candidateUserId ?? ""}
+                disabled={
+                  !canEditBaseDraft || (manualEditorOpen && manualSubject?.type === "department")
+                }
+                onChange={selectCandidateSubject}
+              />
+              <Checkbox
+                checked={candidateDescendants}
+                disabled={
+                  !canEditBaseDraft || (manualEditorOpen && manualSubject?.type === "department")
+                }
+                onChange={(event) => {
+                  if (candidateUserId) {
+                    initializeBaseCandidate({
+                      type: "department",
+                      id: candidateUserId,
+                      descendants: event.target.checked,
+                    });
+                  } else {
+                    setCandidateDescendants(event.target.checked);
+                  }
+                }}
+              >
+                {t("knowledgeNetwork.dataPermissionDescendants")}
+              </Checkbox>
+            </>
           ) : (
             <GrantableRolePicker
               ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
@@ -1430,89 +2047,7 @@ export function ObjectTypeAuthorizationScene() {
             />
           )}
         </div>
-        <div className={styles.baseGrantOperationsField}>
-          <Segmented
-            aria-label={t("systemAdmin.objectGrants.effectLabel")}
-            disabled={!canEditBaseDraft}
-            onChange={selectCandidateEffect}
-            options={[
-              { label: t("systemAdmin.objectGrants.effectAllow"), value: "allow" },
-              { label: t("systemAdmin.objectGrants.effectDeny"), value: "deny" },
-            ]}
-            value={candidateEffect}
-          />
-          <div className={styles.baseGrantFieldHead}>
-            <div className={styles.baseGrantStepTitle} id="base-grant-operations-label">
-              <span aria-hidden className={styles.baseGrantStepIndex}>
-                2
-              </span>
-              <span>
-                {t(
-                  candidateEffect === "deny"
-                    ? "systemAdmin.objectGrants.grantDeniedOperationsLabel"
-                    : "systemAdmin.objectGrants.grantOperationsLabel",
-                )}
-              </span>
-              <small className={styles.baseGrantOperationCount}>
-                {t("systemAdmin.objectGrants.selectedOperationCount", {
-                  selected: candidateOperations.length,
-                  total: baseOps.length,
-                })}
-              </small>
-            </div>
-            <div>
-              <AppButton
-                disabled={
-                  !canEditBaseDraft ||
-                  catalogLoading ||
-                  candidateOperations.length === baseOps.length
-                }
-                onClick={() => setCandidateOperations(baseOps.map((operation) => operation.key))}
-                size="small"
-                type="link"
-              >
-                {t("systemAdmin.objectGrants.selectAllOperations")}
-              </AppButton>
-              <AppButton
-                disabled={!canEditBaseDraft || catalogLoading || !candidateOperations.length}
-                onClick={() => setCandidateOperations([])}
-                size="small"
-                type="link"
-              >
-                {t("systemAdmin.objectGrants.clearOperations")}
-              </AppButton>
-            </div>
-          </div>
-          <div
-            aria-labelledby="base-grant-operations-label"
-            className={styles.baseGrantOperations}
-            role="group"
-          >
-            {baseOps.map((operation) => {
-              const selected = candidateOperations.includes(operation.key);
-              const required = candidateRequirements.some(
-                ({ requirement }) => requirement.key === operation.key,
-              );
-              return (
-                <Tooltip key={operation.key} title={operation.description ?? operation.key}>
-                  <button
-                    aria-label={operation.key}
-                    aria-pressed={selected}
-                    className={
-                      selected ? styles.baseGrantOperationSelected : styles.baseGrantOperation
-                    }
-                    disabled={!canEditBaseDraft || catalogLoading}
-                    onClick={() => toggleCandidateOperation(operation.key)}
-                    type="button"
-                  >
-                    {operation.label}
-                    {required ? <LockOutlined /> : null}
-                  </button>
-                </Tooltip>
-              );
-            })}
-          </div>
-        </div>
+        {renderBaseOperationFields()}
         <footer className={styles.baseGrantFooter}>
           <div className={styles.baseGrantSubmitSummary}>
             <span aria-hidden className={styles.baseGrantStepIndex}>
@@ -1521,7 +2056,7 @@ export function ObjectTypeAuthorizationScene() {
             <span aria-live="polite">
               {t(
                 !candidateUserId
-                  ? "systemAdmin.objectGrants.grantNeedsUser"
+                  ? "systemAdmin.objectGrants.grantNeedsSubject"
                   : candidateWriteLocked
                     ? "systemAdmin.objectGrants.delegateLocked"
                     : !candidateOperations.length
@@ -1560,50 +2095,65 @@ export function ObjectTypeAuthorizationScene() {
           </AppButton>
         </footer>
       </div>
-      {candidateRequirements.length ? (
-        <div className={styles.baseGrantNotice}>
-          <InfoCircleOutlined />
-          {candidateRequirements.map(({ dependents, requirement }) => (
-            <span key={requirement.key}>
-              {t("systemAdmin.objectGrants.requiredSelectionNotice", {
-                dependents: dependents.map((operation) => operation.label).join("、"),
-                requirement: requirement.label,
-              })}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      {baseGrantNotice}
     </section>
   );
+  const departmentScope = (grant: ObjectGrant) =>
+    [
+      t("knowledgeNetwork.dataPermissionLocal"),
+      t(
+        grant.includeDescendants
+          ? "knowledgeNetwork.dataPermissionDescendants"
+          : "knowledgeNetwork.dataPermissionDirectMembers",
+      ),
+    ].join(" · ");
+  const sourceScope =
+    bindingDetails?.row.subjectDetail ??
+    (sourceGrant?.accessorType === "department" ? departmentScope(sourceGrant) : undefined);
   const baseSourceDrawer = (
-    <Drawer
-      destroyOnHidden
-      onClose={() => setSourceAccessorId(undefined)}
-      open={Boolean(sourceGrant)}
-      rootClassName={styles.baseSourceDrawer}
-      title={
-        sourceGrant
-          ? `${sourceGrantee || sourceGrant.accessorId} / ${t("systemAdmin.objectGrants.grantSource")}`
-          : t("systemAdmin.objectGrants.grantSource")
+    <GrantSourceDrawer
+      onClose={() => {
+        setSourceTarget(undefined);
+        setSourceOperation(undefined);
+        setBindingDetails(undefined);
+      }}
+      open={Boolean(sourceGrant || bindingDetails)}
+      subject={
+        bindingDetails ? bindingDetails.row.subject : sourceGrantee || sourceGrant?.accessorId
       }
-      width="min(760px, 100vw)"
+      summary={
+        <>
+          {sourceScope && (
+            <span>
+              {sourceScope}
+              {bindingDetails?.row.subjectLimit && <> · {bindingDetails.row.subjectLimit}</>}
+            </span>
+          )}
+          <Typography.Text type="secondary">
+            {t(
+              bindingDetails
+                ? "knowledgeNetwork.dataPermissionBindingSourceHint"
+                : "systemAdmin.objectGrants.sourceDrawerDescription",
+            )}
+          </Typography.Text>
+        </>
+      }
     >
-      <div className={styles.sourceDrawerIntro}>
-        <InfoCircleOutlined />
-        <span>{t("systemAdmin.objectGrants.sourceDrawerDescription")}</span>
-      </div>
-      <Table<GrantSourceRow>
+      <Table<SourceRow>
         className={styles.sourceTable}
         columns={sourceColumns}
         dataSource={sourceRows}
         locale={{ emptyText: t("systemAdmin.objectGrants.sourceEmpty") }}
         pagination={false}
-        rowKey={(source) => source.grantIds.join("|")}
-        scroll={{ x: 820 }}
+        rowKey={(source) =>
+          "bindingId" in source
+            ? `${source.bindingId}:${source.operation}`
+            : source.grantIds.join("|")
+        }
         size="small"
         tableLayout="fixed"
       />
-    </Drawer>
+    </GrantSourceDrawer>
   );
   const basePanel = (
     <div className={[styles.panel, styles.basePanel].join(" ")}>
@@ -1650,7 +2200,9 @@ export function ObjectTypeAuthorizationScene() {
             ),
           }}
           pagination={false}
-          rowKey="accessorId"
+          rowKey={(grant) =>
+            JSON.stringify([grant.accessorType, grant.accessorId, grant.includeDescendants])
+          }
           size="small"
           tableLayout="fixed"
         />
@@ -1659,230 +2211,281 @@ export function ObjectTypeAuthorizationScene() {
       {baseSourceDrawer}
     </div>
   );
-  const propertyPanel = (
-    <div className={styles.propertyWorkspace}>
-      <aside className={styles.subjectRail}>
-        <div className={styles.subjectRailHead}>
-          <h2>
-            {t("knowledgeNetwork.propertyAuthorizationSubjectTitle")}
-            <Tooltip title={t("knowledgeNetwork.propertyAuthorizationSubjectHelp")}>
-              <InfoCircleOutlined
-                aria-label={t("knowledgeNetwork.propertyAuthorizationSubjectHelp")}
-                tabIndex={0}
-              />
-            </Tooltip>
-          </h2>
-          <p>{t("knowledgeNetwork.propertyAuthorizationSubjectDescription")}</p>
-        </div>
-        <Segmented
-          block
-          onChange={(value) =>
-            confirmManualDiscard(() => {
-              setSubjectType(value as PropertyGrantSubjectType);
-              setSubjectId(undefined);
-              setDraft(new Map());
-            })
-          }
-          options={[
-            {
-              icon: <UserOutlined />,
-              label: t("knowledgeNetwork.propertyAuthorizationUser"),
-              value: "user",
-            },
-            ...(canUseRoleSubjects
-              ? [
-                  {
-                    icon: <TeamOutlined />,
-                    label: t("knowledgeNetwork.propertyAuthorizationRole"),
-                    value: "role",
-                  },
-                ]
-              : []),
-          ]}
-          value={subjectType}
-        />
-        {subjectType === "user" ? (
-          <div className={styles.subjectUserPickerSection}>
-            <span>{t("knowledgeNetwork.propertyAuthorizationUserOrganizationFilter")}</span>
-            <GrantableUserPicker
-              ariaLabel={t("knowledgeNetwork.propertyAuthorizationSelectUser")}
-              className={styles.subjectUserPicker}
-              initialUsers={users}
-              onChange={(nextUserId) => confirmManualDiscard(() => setSubjectId(nextUserId))}
-              onUsersChange={(selectedUsers) => {
-                if (selectedUsers.length) {
-                  setUsers((current) => mergeUsers(current, selectedUsers));
-                }
-              }}
-              presentation="inline"
-              resourceId={objectTypeRef}
-              resourceType="object_type"
-              value={subjectId}
-            />
-          </div>
-        ) : (
-          <GrantableRolePicker
-            ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
-            className={styles.subjectUserPicker}
-            initialRoles={roles}
-            onChange={(nextRoleId) => confirmManualDiscard(() => setSubjectId(nextRoleId))}
-            onRolesChange={(selectedRoles) => {
-              if (!selectedRoles.length) return;
-              setRoles((current) => {
-                const byId = new Map(current.map((role) => [role.id, role]));
-                selectedRoles.forEach((role) => byId.set(role.id, role));
-                return [...byId.values()];
-              });
-            }}
-            presentation="inline"
-            resourceId={objectTypeRef}
-            resourceType="object_type"
-            value={subjectId}
-          />
-        )}
-      </aside>
-
-      <section className={styles.matrixArea}>
-        {!selectedSubject ? (
-          <div className={styles.subjectEmpty}>
-            <SafetyCertificateOutlined />
-            <h3>{t("knowledgeNetwork.propertyAuthorizationSelectSubject")}</h3>
-            <p>{t("knowledgeNetwork.propertyAuthorizationSelectSubjectDescription")}</p>
-          </div>
-        ) : (
-          <>
-            <div className={styles.subjectSummary}>
-              <div className={styles.subjectSummaryIdentity}>
-                <Avatar
-                  icon={subjectType === "role" ? <TeamOutlined /> : <UserOutlined />}
-                  size={42}
-                />
-                <span>
-                  <strong>{currentSubjectRecord?.name || selectedSubject.id}</strong>
-                  <span className={styles.subjectSummaryMeta}>
-                    <small>
-                      {subjectType === "role"
-                        ? t("knowledgeNetwork.propertyAuthorizationRole")
-                        : (currentSubjectRecord as AdminUser | undefined)?.account}
-                    </small>
-                  </span>
-                </span>
-              </div>
-              <div className={styles.summaryStat}>
-                <span>{t("knowledgeNetwork.propertyAuthorizationBasePermission")}</span>
-                {levelTag(baseLevel)}
-              </div>
-              <div className={styles.summaryStat}>
-                <span>
-                  {t("knowledgeNetwork.propertyAuthorizationPropertyCount", {
-                    count: detail?.dataProperties.length ?? 0,
-                  })}
-                </span>
-                <strong>{detail?.dataProperties.length ?? 0}</strong>
-              </div>
-              <div className={styles.summaryStat}>
-                <span>
-                  {t("knowledgeNetwork.propertyAuthorizationExplicitCount", {
-                    count: entryMap.size,
-                  })}
-                </span>
-                <strong>{entryMap.size}</strong>
-              </div>
+  const propertyPanel = (propertyEditable: boolean) => {
+    const rows = propertyEditable ? propertyRows : savedPropertyRows;
+    return (
+      <div
+        className={`${styles.propertyWorkspace} ${embeddedProperty ? styles.embeddedPropertyWorkspace : ""}`}
+      >
+        {!embeddedProperty && (
+          <aside className={styles.subjectRail}>
+            <div className={styles.subjectRailHead}>
+              <h2>
+                {t("knowledgeNetwork.propertyAuthorizationSubjectTitle")}
+                <Tooltip title={t("knowledgeNetwork.propertyAuthorizationSubjectHelp")}>
+                  <InfoCircleOutlined
+                    aria-label={t("knowledgeNetwork.propertyAuthorizationSubjectHelp")}
+                    tabIndex={0}
+                  />
+                </Tooltip>
+              </h2>
+              <p>{t("knowledgeNetwork.propertyAuthorizationSubjectDescription")}</p>
             </div>
-            <div className={styles.matrixToolbar}>
-              <div className={styles.matrixFilters}>
-                <Input
-                  allowClear
-                  onChange={(event) => setPropertyKeyword(event.target.value)}
-                  placeholder={t("knowledgeNetwork.propertyAuthorizationSearchProperty")}
-                  prefix={<SearchOutlined />}
-                  value={propertyKeyword}
-                />
-                <Select
-                  onChange={setPropertyFilter}
-                  options={(["all", "explicit", "inherit", "invalid"] as PropertyFilter[]).map(
-                    (value) => ({
-                      label: t(
-                        `knowledgeNetwork.propertyAuthorizationFilter${value[0].toUpperCase()}${value.slice(1)}`,
-                      ),
-                      value,
-                    }),
-                  )}
-                  value={propertyFilter}
+            <Segmented
+              block
+              onChange={(value) =>
+                confirmManualDiscard(() => {
+                  setSubjectType(value as PropertyGrantSubjectType);
+                  setSubjectId(undefined);
+                  setDraft(new Map());
+                })
+              }
+              options={[
+                {
+                  icon: <UserOutlined />,
+                  label: t("knowledgeNetwork.propertyAuthorizationUser"),
+                  value: "user",
+                },
+                ...(canUseRoleSubjects
+                  ? [
+                      {
+                        icon: <TeamOutlined />,
+                        label: t("knowledgeNetwork.propertyAuthorizationRole"),
+                        value: "role",
+                      },
+                    ]
+                  : []),
+              ]}
+              value={subjectType}
+            />
+            {subjectType === "user" ? (
+              <div className={styles.subjectUserPickerSection}>
+                <span>{t("knowledgeNetwork.propertyAuthorizationUserOrganizationFilter")}</span>
+                <GrantableUserPicker
+                  ariaLabel={t("knowledgeNetwork.propertyAuthorizationSelectUser")}
+                  className={styles.subjectUserPicker}
+                  initialUsers={users}
+                  onChange={(nextUserId) => confirmManualDiscard(() => setSubjectId(nextUserId))}
+                  onUsersChange={(selectedUsers) => {
+                    if (selectedUsers.length) {
+                      setUsers((current) => mergeUsers(current, selectedUsers));
+                    }
+                  }}
+                  presentation="inline"
+                  resourceId={objectTypeRef}
+                  resourceType="object_type"
+                  value={subjectId}
                 />
               </div>
-              {selectedProperties.length ? (
-                <div className={styles.matrixToolbarActions}>
-                  <div className={styles.batchBar}>
-                    <strong>
-                      {t("knowledgeNetwork.propertyAuthorizationSelected", {
-                        count: selectedProperties.length,
-                      })}
-                    </strong>
-                    <Select
-                      onChange={applyBatch}
-                      options={LEVELS.filter((level) => level !== "inherit").map((level) => ({
-                        label: t(`knowledgeNetwork.propertyAuthorizationLevel.${level}`),
-                        value: level,
-                      }))}
-                      placeholder={t("knowledgeNetwork.propertyAuthorizationBatchSet")}
+            ) : (
+              <GrantableRolePicker
+                ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
+                className={styles.subjectUserPicker}
+                initialRoles={roles}
+                onChange={(nextRoleId) => confirmManualDiscard(() => setSubjectId(nextRoleId))}
+                onRolesChange={(selectedRoles) => {
+                  if (!selectedRoles.length) return;
+                  setRoles((current) => {
+                    const byId = new Map(current.map((role) => [role.id, role]));
+                    selectedRoles.forEach((role) => byId.set(role.id, role));
+                    return [...byId.values()];
+                  });
+                }}
+                presentation="inline"
+                resourceId={objectTypeRef}
+                resourceType="object_type"
+                value={subjectId}
+              />
+            )}
+          </aside>
+        )}
+
+        <section className={styles.matrixArea}>
+          {!selectedSubject ? (
+            <div className={styles.subjectEmpty}>
+              <SafetyCertificateOutlined />
+              <h3>{t("knowledgeNetwork.propertyAuthorizationSelectSubject")}</h3>
+              <p>{t("knowledgeNetwork.propertyAuthorizationSelectSubjectDescription")}</p>
+            </div>
+          ) : (
+            <>
+              {!embeddedProperty && (
+                <div className={styles.subjectSummary}>
+                  <div className={styles.subjectSummaryIdentity}>
+                    <Avatar
+                      icon={subjectType === "role" ? <TeamOutlined /> : <UserOutlined />}
+                      size={42}
                     />
-                    <AppButton onClick={() => applyBatch("inherit")}>
-                      {t("knowledgeNetwork.propertyAuthorizationRestoreInheritance")}
-                    </AppButton>
+                    <span>
+                      <strong>{currentSubjectRecord?.name || selectedSubject.id}</strong>
+                      <span className={styles.subjectSummaryMeta}>
+                        <small>
+                          {subjectType === "role"
+                            ? t("knowledgeNetwork.propertyAuthorizationRole")
+                            : (currentSubjectRecord as AdminUser | undefined)?.account}
+                        </small>
+                      </span>
+                    </span>
+                  </div>
+                  <div className={styles.summaryStat}>
+                    <span>{t("knowledgeNetwork.propertyAuthorizationBasePermission")}</span>
+                    {levelTag(baseLevel)}
+                  </div>
+                  <div className={styles.summaryStat}>
+                    <span>
+                      {t("knowledgeNetwork.propertyAuthorizationPropertyCount", {
+                        count: propertyFields.length,
+                      })}
+                    </span>
+                  </div>
+                  <div className={styles.summaryStat}>
+                    <span>
+                      {t("knowledgeNetwork.propertyAuthorizationExplicitCount", {
+                        count: explicitCount,
+                      })}
+                    </span>
                   </div>
                 </div>
+              )}
+              {embeddedProperty && !propertyLoading && (!grantSnapshot || projectionFailed) && (
+                <Alert
+                  type="error"
+                  message={t(
+                    grantSnapshot
+                      ? "knowledgeNetwork.propertyAuthorizationProjectionFailed"
+                      : "knowledgeNetwork.propertyAuthorizationSnapshotFailed",
+                  )}
+                  action={
+                    <AppButton
+                      disabled={!!draft.size}
+                      onClick={() => setPropertyRetry((current) => current + 1)}
+                    >
+                      {t("common.retry")}
+                    </AppButton>
+                  }
+                />
+              )}
+              <div className={styles.matrixToolbar}>
+                <div className={styles.matrixFilters}>
+                  <Input
+                    allowClear
+                    onChange={(event) => {
+                      setPropertyKeyword(event.target.value);
+                      if (embeddedProperty) setSelectedProperties([]);
+                    }}
+                    placeholder={t("knowledgeNetwork.propertyAuthorizationSearchProperty")}
+                    prefix={<SearchOutlined />}
+                    value={propertyKeyword}
+                  />
+                  <Select
+                    onChange={(filter) => {
+                      setPropertyFilter(filter);
+                      if (embeddedProperty) setSelectedProperties([]);
+                    }}
+                    options={(["all", "explicit", "inherit", "invalid"] as PropertyFilter[]).map(
+                      (value) => ({
+                        label: t(
+                          `knowledgeNetwork.propertyAuthorizationFilter${value[0].toUpperCase()}${value.slice(1)}`,
+                        ),
+                        value,
+                      }),
+                    )}
+                    value={propertyFilter}
+                  />
+                </div>
+                {propertyEditable && selectedProperties.length ? (
+                  <div className={styles.matrixToolbarActions}>
+                    <div className={styles.batchBar}>
+                      <strong>
+                        {t("knowledgeNetwork.propertyAuthorizationSelected", {
+                          count: selectedProperties.length,
+                        })}
+                      </strong>
+                      <Select
+                        aria-label={t("knowledgeNetwork.propertyAuthorizationBatchSet")}
+                        onChange={applyBatch}
+                        options={LEVELS.filter((level) => level !== "inherit").map((level) => ({
+                          label: t(`knowledgeNetwork.propertyAuthorizationLevel.${level}`),
+                          value: level,
+                          disabled: level === "masked" && !canMaskSelection,
+                        }))}
+                        placeholder={t("knowledgeNetwork.propertyAuthorizationBatchSet")}
+                      />
+                      <AppButton onClick={() => applyBatch("inherit")}>
+                        {t("knowledgeNetwork.propertyAuthorizationRestoreInheritance")}
+                      </AppButton>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              {propertyEditable && invalidMaskedProperties.length ? (
+                <Alert
+                  className={styles.validationAlert}
+                  message={t("knowledgeNetwork.propertyAuthorizationMaskedMissing")}
+                  showIcon
+                  type="error"
+                />
               ) : null}
-            </div>
+              {propertyEditable && tooManyChanges ? (
+                <Alert
+                  className={styles.validationAlert}
+                  message={t("knowledgeNetwork.propertyAuthorizationBatchLimit", {
+                    count: MAX_PROPERTY_GRANT_CHANGES,
+                  })}
+                  showIcon
+                  type="error"
+                />
+              ) : null}
 
-            {invalidMaskedProperties.length ? (
-              <Alert
-                className={styles.validationAlert}
-                message={t("knowledgeNetwork.propertyAuthorizationMaskedMissing")}
-                showIcon
-                type="error"
+              <Table<PropertyRow>
+                columns={propertyColumns(propertyEditable)}
+                dataSource={embeddedProperty && !grantSnapshot ? [] : rows}
+                loading={propertyLoading}
+                locale={{
+                  emptyText: t(
+                    propertyFields.length
+                      ? "knowledgeNetwork.propertyAuthorizationNoProperty"
+                      : "knowledgeNetwork.propertyAuthorizationEmptyModel",
+                  ),
+                }}
+                pagination={
+                  rows.length > PROPERTY_PAGE_SIZE
+                    ? {
+                        defaultPageSize: PROPERTY_PAGE_SIZE,
+                        pageSizeOptions: [50, 100, 200],
+                        showSizeChanger: true,
+                      }
+                    : false
+                }
+                rowKey="name"
+                rowSelection={
+                  propertyEditable
+                    ? {
+                        columnWidth: embeddedProperty ? 36 : undefined,
+                        getCheckboxProps: () => ({
+                          disabled:
+                            !canManageSelectedPropertySubject ||
+                            !grantSnapshot ||
+                            propertySaving ||
+                            propertyLoading,
+                        }),
+                        onChange: setSelectedProperties,
+                        preserveSelectedRowKeys: true,
+                        selectedRowKeys: selectedProperties,
+                      }
+                    : undefined
+                }
+                scroll={{ x: embeddedProperty ? 840 : 930 }}
+                tableLayout={embeddedProperty ? "fixed" : undefined}
+                size="middle"
               />
-            ) : null}
-            {tooManyChanges ? (
-              <Alert
-                className={styles.validationAlert}
-                message={t("knowledgeNetwork.propertyAuthorizationBatchLimit", {
-                  count: MAX_PROPERTY_GRANT_CHANGES,
-                })}
-                showIcon
-                type="error"
-              />
-            ) : null}
-
-            <Table<PropertyRow>
-              columns={propertyColumns}
-              dataSource={propertyRows}
-              loading={propertyLoading}
-              locale={{ emptyText: t("knowledgeNetwork.propertyAuthorizationNoProperty") }}
-              pagination={
-                propertyRows.length > PROPERTY_PAGE_SIZE
-                  ? {
-                      defaultPageSize: PROPERTY_PAGE_SIZE,
-                      pageSizeOptions: [50, 100, 200],
-                      showSizeChanger: true,
-                    }
-                  : false
-              }
-              rowKey="name"
-              rowSelection={{
-                onChange: setSelectedProperties,
-                preserveSelectedRowKeys: true,
-                selectedRowKeys: selectedProperties,
-              }}
-              scroll={{ x: 930 }}
-              size="middle"
-            />
-          </>
-        )}
-      </section>
-    </div>
-  );
-
+            </>
+          )}
+        </section>
+      </div>
+    );
+  };
   const propertySaveActions = draft.size ? (
     <div className={styles.saveActions}>
       <span>{t("knowledgeNetwork.propertyAuthorizationUnsaved", { count: draft.size })}</span>
@@ -1915,23 +2518,52 @@ export function ObjectTypeAuthorizationScene() {
       </Tooltip>
     </div>
   ) : null;
-  const openManualEditor = (recipient?: RowFilterSubject) => {
+  const initializeBaseCandidate = (recipient?: GrantRecipient) => {
+    const descendants = recipient?.type === "department" && recipient.descendants;
+    setCandidateDescendants(descendants);
+    const type = recipient?.type ?? "user";
+    setCandidateSubjectType(type);
+    setCandidateUserId(recipient?.id);
+    const grant = objectGrants.find((row) =>
+      objectGrantMatchesSubject(row, recipient?.id, type, descendants),
+    );
+    if (
+      !inline &&
+      !grant &&
+      !candidateGrant &&
+      type === "department" &&
+      candidateSubjectType === type &&
+      candidateUserId === recipient?.id
+    )
+      return;
+    const source = {
+      authoritySource: candidateAuthoritySource,
+      createdBy: runtimeConfig.currentUser.id,
+      grant,
+    };
+    const allowed = managedObjectGrantOperations(source);
+    const denied = managedObjectGrantOperations({ ...source, effect: "deny" });
+    const showDenied = !allowed.length && denied.length > 0;
+    setCandidateEffect(showDenied ? "deny" : "allow");
+    setCandidateOperations(showDenied ? denied : allowed);
+  };
+  const selectManualDataSubject = (recipient?: RowFilterSubject) => {
+    if (inline) return;
+    setManualSubject(recipient);
+    if (activeTab === "property") {
+      setSubjectType(recipient?.type ?? "user");
+      setSubjectId(recipient?.id);
+      setDraft(new Map());
+      setSelectedProperties([]);
+      setPropertyKeyword("");
+      setPropertyFilter("all");
+    }
+  };
+  const openManualEditor = (recipient?: GrantRecipient) => {
     setManualSubject(recipient);
     if (activeTab === "base") {
-      const type = recipient?.type ?? "user";
-      setCandidateSubjectType(type);
-      setCandidateEffect("allow");
-      setCandidateUserId(recipient?.id);
-      const grant = objectGrants.find((row) => objectGrantMatchesSubject(row, recipient?.id, type));
-      setCandidateOperations(
-        managedObjectGrantOperations({
-          authoritySource: candidateAuthoritySource,
-          createdBy: runtimeConfig.currentUser.id,
-          effect: "allow",
-          grant,
-        }),
-      );
-    } else if (activeTab === "property") {
+      initializeBaseCandidate(recipient);
+    } else if (activeTab === "property" && recipient?.type !== "department") {
       setSubjectType(recipient?.type ?? "user");
       setSubjectId(recipient?.id);
       setDraft(new Map());
@@ -1945,13 +2577,7 @@ export function ObjectTypeAuthorizationScene() {
       setManualEditorOpen(false);
       setManualRevision((current) => current + 1);
     };
-    if (draft.size || rowFilterDirty) {
-      void modal.confirm({
-        title: t("knowledgeNetwork.rowFilterDiscardTitle"),
-        content: t("knowledgeNetwork.rowFilterDiscardDescription"),
-        onOk: close,
-      });
-    } else close();
+    confirmManualDiscard(close);
   };
   const baseManualRows: PermissionListRow[] = objectGrants.flatMap((grant) => {
     const sources = grant.grants?.filter(
@@ -1960,48 +2586,63 @@ export function ObjectTypeAuthorizationScene() {
     if (grant.grants?.length && !sources?.length) return [];
     const subjectType = grant.accessorType ?? (isRoleGrantSubject(grant) ? "role" : "user");
     const subject = resolveGrantSubject(grant);
-    const rules = sources?.length
+    const baseRules = sources?.length
       ? [
           ...new Map(
             sources.map((source) => [`${source.operation}:${source.effect}`, source]),
           ).values(),
-        ].map((source) => (
-          <Tag
-            key={`${source.operation}:${source.effect}`}
-            color={source.effect === "deny" ? "red" : undefined}
-          >
-            {baseOps.find((op) => op.key === source.operation)?.label ?? source.operation} ·{" "}
-            {t(`systemAdmin.objectGrants.effect.${source.effect}`)}
-            {source.inherited ? ` · ${t("knowledgeNetwork.dataPermissionInherited")}` : ""}
-          </Tag>
-        ))
+        ]
       : [
-          ...grant.operations.map((operation) => ({ operation, effect: "allow" })),
-          ...(grant.deniedOperations ?? []).map((operation) => ({ operation, effect: "deny" })),
-        ].map(({ operation, effect }) => (
-          <Tag key={operation + ":" + effect} color={effect === "deny" ? "red" : undefined}>
-            {baseOps.find((op) => op.key === operation)?.label ?? operation} ·{" "}
-            {t("systemAdmin.objectGrants.effect." + effect)}
-          </Tag>
-        ));
+          ...grant.operations.map((operation) => ({ operation, effect: "allow" as const })),
+          ...(grant.deniedOperations ?? []).map((operation) => ({
+            operation,
+            effect: "deny" as const,
+          })),
+        ];
     return [
       {
-        id: `manual:${subjectType}:${grant.accessorId}`,
+        id: `manual:${subjectType === "department" && grant.includeDescendants ? "department-tree" : subjectType}:${grant.accessorId}`,
+        departmentDirectory: subjectType === "department" ? { source: "local" } : undefined,
+        includeDescendants: grant.includeDescendants,
         subjectType,
         subjectId: grant.accessorId,
-        mode: "manual",
-        subject: subject.name,
-        rule: <Space wrap>{rules}</Space>,
-        actions: (
+        subject:
+          subjectType === "department" && !grant.accessorName ? (
+            <PermissionRecipientLabel
+              subject={{ type: "department", id: grant.accessorId }}
+              source="local"
+              showType={false}
+            />
+          ) : (
+            subject.name
+          ),
+        subjectDetail:
+          subjectType === "department"
+            ? departmentScope(grant)
+            : subjectType === "user" && subject.account !== subject.name
+              ? subject.account
+              : undefined,
+        baseRules,
+        actions: (edit) => (
           <Space>
-            <AppButton type="link" onClick={() => setSourceAccessorId(grant.accessorId)}>
+            <AppButton type="link" onClick={() => setSourceTarget(grant)}>
               {t("common.viewDetails")}
             </AppButton>
             {subjectType !== "public" && (
               <AppButton
                 type="link"
                 disabled={!canEditBaseDraft || isProtectedBaseGrant(grant)}
-                onClick={() => openManualEditor({ type: subjectType, id: grant.accessorId })}
+                onClick={() =>
+                  edit(
+                    subjectType === "department"
+                      ? {
+                          type: subjectType,
+                          id: grant.accessorId,
+                          descendants: !!grant.includeDescendants,
+                        }
+                      : { type: subjectType, id: grant.accessorId },
+                  )
+                }
               >
                 {t("common.edit")}
               </AppButton>
@@ -2025,7 +2666,7 @@ export function ObjectTypeAuthorizationScene() {
       },
     ];
   });
-  const manualRowEditor = (
+  const manualRowEditor = (recipientName?: string, resultOnly = false, emptyState?: ReactNode) => (
     <RowFilterAuthorizationPanel
       allowRoleSubjects={canReadRoleRowFilters}
       allowUserSubjects={canReadUserRowFilters}
@@ -2033,11 +2674,25 @@ export function ObjectTypeAuthorizationScene() {
       canWriteUser={canWriteUserRowFilters}
       discardNonce={rowFilterDiscardNonce}
       initialSubjectId={manualSubject?.id}
-      initialSubjectType={manualSubject?.type}
+      recipientName={recipientName}
+      initialSubjectType={manualSubject?.type === "department" ? undefined : manualSubject?.type}
       objectTypeRef={objectTypeRef}
       onBeforeSubjectChange={confirmManualDiscard}
       onDirtyChange={setRowFilterDirty}
-      onSaved={() => setManualRevision((current) => current + 1)}
+      embedded={unified && !manualEditorOpen}
+      key={resultOnly ? manualRevision : "editor"}
+      resultOnly={resultOnly}
+      emptyState={emptyState}
+      onSavingChange={resultOnly ? undefined : setRowEditorBusy}
+      onCanSubmitChange={resultOnly ? undefined : setRowEditorCanSubmit}
+      submitRef={resultOnly ? undefined : rowEditorRef}
+      onSaved={() => {
+        setWorkspaceEditing(false);
+        setRowFilterDirty(false);
+        setManualRevision((current) => current + 1);
+        if (grantEditorRequest && !inline) changeGrantEditorRequest();
+        else setManualEditorOpen(false);
+      }}
       roles={roles}
       users={users}
     />
@@ -2047,7 +2702,7 @@ export function ObjectTypeAuthorizationScene() {
       <KnowledgeNetworkResourceConfigShell
         loading
         onBack={() => {
-          void navigate(returnPath);
+          void returnToWorkspace();
         }}
         subtitle={`${networkId} / ${objectTypeId}`}
         title={t("knowledgeNetwork.propertyAuthorizationAction")}
@@ -2058,10 +2713,472 @@ export function ObjectTypeAuthorizationScene() {
     return <Empty description={t("knowledgeNetwork.propertyAuthorizationLoadFailed")} />;
   }
 
+  const operationChoices = [...baseOps]
+    .sort((left, right) => {
+      const order = ["view_detail", "query_data", "modify", "delete", "authorize"];
+      return order.indexOf(left.key) - order.indexOf(right.key);
+    })
+    .map((operation) => ({
+      value: operation.key,
+      label: t(`knowledgeNetwork.dataPermissionBaseOperations.${operation.key}`, {
+        defaultValue: operation.label,
+      }),
+      requires: operation.requires,
+      description: operation.description,
+    }));
+  const workspaceBusy = baseBusy || grantEditorBusy || rowEditorBusy || propertySaving;
+  const selectWorkspaceSubject = (
+    recipient?: GrantRecipient,
+    kind = recipient?.type ?? subjectKind,
+  ) => {
+    if (workspaceBusy) return;
+    confirmDiscard(() => {
+      setSubjectKind(kind);
+      setWorkspaceEditing(false);
+      setManualSubject(recipient);
+      setSubjectId(undefined);
+      if (recipient?.id !== manualSubject?.id || recipient?.type !== manualSubject?.type)
+        setGrantSnapshot(null);
+      setDraft(new Map());
+      setSelectedProperties([]);
+      setPropertyKeyword("");
+      setPropertyFilter("all");
+      setDataPermissionDirty(false);
+      setRowFilterDirty(false);
+      setRowEditorCanSubmit(false);
+      if (kind !== "user") setFilterDepartment("");
+      if (recipient && window.matchMedia("(max-width: 760px)").matches) setRailCollapsed(true);
+    });
+  };
+  const selectedDepartment = manualSubject?.type === "department" ? manualSubject : undefined;
+  const departmentScopeControl = workspaceEditing && selectedDepartment && (
+    <Checkbox
+      checked={selectedDepartment.descendants}
+      disabled={workspaceBusy}
+      onChange={(event) => {
+        const descendants = event.target.checked;
+        confirmDiscard(() => setManualSubject({ ...selectedDepartment, descendants }));
+      }}
+    >
+      {t("knowledgeNetwork.dataPermissionDescendants")}
+    </Checkbox>
+  );
+  const selectedUser = manualSubject?.type === "user" ? userMap.get(manualSubject.id) : undefined;
+  const selectedRole = manualSubject?.type === "role" ? roleMap.get(manualSubject.id) : undefined;
+  const selectedBaseGrant =
+    manualSubject &&
+    objectGrants.find((grant) =>
+      objectGrantMatchesSubject(
+        grant,
+        manualSubject.id,
+        manualSubject.type,
+        selectedDepartment?.descendants,
+      ),
+    );
+  const subjectRail = (grantedSubjects: ReactNode) => (
+    <aside className={styles.subjectRail}>
+      <div className={styles.railHeading}>
+        {!railCollapsed && (
+          <>
+            <h2>{t("knowledgeNetwork.propertyAuthorizationSubjectTitle")}</h2>
+            <Checkbox
+              checked={onlyGranted}
+              disabled={workspaceBusy}
+              onChange={(event) => setOnlyGranted(event.target.checked)}
+            >
+              {t("knowledgeNetwork.dataPermissionOnlyGranted")}
+            </Checkbox>
+          </>
+        )}
+        <AppButton
+          type="text"
+          size="small"
+          icon={railCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          aria-expanded={!railCollapsed}
+          aria-label={t(
+            railCollapsed
+              ? "knowledgeNetwork.dataPermissionExpandSubjects"
+              : "knowledgeNetwork.dataPermissionCollapseSubjects",
+          )}
+          onClick={() => setRailCollapsed(!railCollapsed)}
+        />
+      </div>
+      {!railCollapsed && (
+        <>
+          <Segmented
+            block
+            size="small"
+            value={subjectKind}
+            disabled={workspaceBusy}
+            onChange={(type) => selectWorkspaceSubject(undefined, type as GrantRecipient["type"])}
+            options={[
+              {
+                value: "department",
+                label: t("knowledgeNetwork.dataPermissionSubjects.department"),
+                icon: <ApartmentOutlined />,
+              },
+              {
+                value: "user",
+                label: t("knowledgeNetwork.dataPermissionSubjects.user"),
+                icon: <UserOutlined />,
+              },
+              {
+                value: "role",
+                label: t("knowledgeNetwork.dataPermissionSubjects.role"),
+                icon: <TeamOutlined />,
+                disabled: !canReadRoleRowFilters && !canGrant,
+              },
+            ]}
+          />
+          {onlyGranted ? (
+            grantedSubjects
+          ) : subjectKind === "department" ? (
+            <PermissionDirectoryPicker
+              inline
+              kind="department"
+              platformTree
+              departmentOnly
+              namespace={{ source: "local" }}
+              grantObjectTypeRef={objectTypeRef}
+              disabled={workspaceBusy}
+              value={selectedDepartment?.id ?? ""}
+              onChange={(id) => {
+                const scopes =
+                  activeTab === "property" && id ? columnDepartmentScopes.get(id) : undefined;
+                selectWorkspaceSubject(
+                  id
+                    ? {
+                        type: "department",
+                        id,
+                        descendants: !!scopes?.has(true) && !scopes.has(false),
+                      }
+                    : undefined,
+                );
+              }}
+            />
+          ) : subjectKind === "user" ? (
+            <div className={styles.subjectUserPickerSection}>
+              <PermissionDirectoryPicker
+                kind="department"
+                platformTree
+                departmentOnly
+                namespace={{ source: "local" }}
+                grantObjectTypeRef={objectTypeRef}
+                placeholder={t("knowledgeNetwork.dataPermissionUserFilter")}
+                value={filterDepartment}
+                disabled={workspaceBusy}
+                onChange={setFilterDepartment}
+              />
+              {filterFailed ? (
+                <Alert
+                  type="warning"
+                  message={t("knowledgeNetwork.dataPermissionDirectoryLookupFailed")}
+                />
+              ) : filterDepartment && !departmentMembers ? (
+                <Spin />
+              ) : (
+                <GrantableUserPicker
+                  ariaLabel={t("knowledgeNetwork.dataPermissionSubjectId")}
+                  className={styles.subjectUserPicker}
+                  compact
+                  initialUsers={users}
+                  departmentMemberIds={filterDepartment ? departmentMembers : undefined}
+                  disabled={workspaceBusy}
+                  onChange={(id) => selectWorkspaceSubject(id ? { type: "user", id } : undefined)}
+                  onUsersChange={(picked) => setUsers((current) => mergeUsers(current, picked))}
+                  presentation="inline"
+                  resourceId={objectTypeRef}
+                  resourceType="object_type"
+                  value={manualSubject?.type === "user" ? manualSubject.id : undefined}
+                />
+              )}
+            </div>
+          ) : (
+            <GrantableRolePicker
+              ariaLabel={t("knowledgeNetwork.propertyAuthorizationSearchRole")}
+              className={styles.subjectUserPicker}
+              compact
+              initialRoles={roles}
+              disabled={workspaceBusy}
+              onChange={(id) => selectWorkspaceSubject(id ? { type: "role", id } : undefined)}
+              onRolesChange={(picked) =>
+                setRoles((current) => [
+                  ...new Map([...current, ...picked].map((role) => [role.id, role])).values(),
+                ])
+              }
+              presentation="inline"
+              resourceId={objectTypeRef}
+              resourceType="object_type"
+              value={manualSubject?.type === "role" ? manualSubject.id : undefined}
+            />
+          )}
+        </>
+      )}
+    </aside>
+  );
+  const resultRows = operationChoices.map(({ value: key, label }) => {
+    const decision = operationSources.find((item) => item.operation === key);
+    const matched = (decision?.steps ?? []).flatMap((step) =>
+      step.matched_grants.map((grant) => {
+        const kind = t(`knowledgeNetwork.dataPermissionSubjects.${grant.subject_kind}`, {
+          defaultValue: grant.subject_kind,
+        });
+        const name =
+          grant.subject_id === manualSubject?.id && step.resource_type === "object_type"
+            ? t("knowledgeNetwork.dataPermissionDirectBase")
+            : grant.subject_name || t("knowledgeNetwork.permissionMatrix.sourceByServer");
+        const scope =
+          step.resource_type === "knowledge_network"
+            ? t("knowledgeNetwork.dataPermissionNetworkSource")
+            : "";
+        return {
+          key: grant.grant_id,
+          label: [scope, kind, name].filter(Boolean).join(" · "),
+          effect: grant.effect,
+          operation: grant.operation,
+        };
+      }),
+    );
+    const direct = (selectedBaseGrant?.grants ?? []).filter(
+      (grant) => grant.active && grant.operation === key,
+    );
+    const sources = matched.length
+      ? matched
+      : direct.map((grant) => ({
+          key: grant.grantId,
+          label: sourceLabel({ ...grant, grantIds: [grant.grantId] }),
+          effect: grant.effect,
+          operation: grant.operation,
+        }));
+    const effective = selectedBaseGrant?.effectiveDecisions?.find((item) => item.operation === key);
+    const effect =
+      decision?.decision ??
+      effective?.decision ??
+      (sources.some((source) => source.effect === "deny")
+        ? "deny"
+        : subjectOperations.includes(key)
+          ? "allow"
+          : undefined);
+    const basis = decision?.basis ?? effective?.basis;
+    const status =
+      effect === "allow"
+        ? "allow"
+        : effect === "deny" && (basis !== "default" || sources.length)
+          ? "deny"
+          : "none";
+    return {
+      key,
+      label,
+      direct: direct.length > 0,
+      sources,
+      status,
+      basis,
+    };
+  });
+  const baseResults = (
+    <div className={styles.baseResults}>
+      {sourcesFailed && (
+        <Alert type="warning" message={t("knowledgeNetwork.permissionMatrix.effectiveLoadError")} />
+      )}
+      <Table
+        rowKey="key"
+        loading={sourcesLoading || baseLoading || catalogLoading}
+        pagination={false}
+        dataSource={resultRows}
+        columns={[
+          {
+            title: t("knowledgeNetwork.dataPermissionOperation"),
+            dataIndex: "label",
+            width: "30%",
+          },
+          {
+            title: t("knowledgeNetwork.permissionMatrix.effectivePermissions"),
+            width: "25%",
+            render: (_, row) => (
+              <Tag
+                color={row.status === "allow" ? "green" : row.status === "deny" ? "red" : undefined}
+              >
+                {t(
+                  row.status === "none"
+                    ? "knowledgeNetwork.dataPermissionNoGrant"
+                    : `knowledgeNetwork.permissionMatrix.${row.status}`,
+                )}
+              </Tag>
+            ),
+          },
+          {
+            title: t("knowledgeNetwork.propertyAuthorizationColumnSource"),
+            render: (_, row) => {
+              if (!row.sources.length)
+                return row.basis && row.basis !== "default"
+                  ? t(`knowledgeNetwork.permissionMatrix.basis.${row.basis}`, {
+                      defaultValue: row.basis,
+                    })
+                  : "—";
+              const lines = row.sources.map((source, index) => (
+                <div key={source.key + ":" + index} className={styles.operationSource}>
+                  <span>{source.label}</span>
+                  {source.operation !== row.key && (
+                    <span>
+                      {t(`knowledgeNetwork.dataPermissionBaseOperations.${source.operation}`, {
+                        defaultValue: source.operation,
+                      })}
+                    </span>
+                  )}
+                  {(row.sources.length > 1 || row.status !== source.effect) && (
+                    <span>{t(`knowledgeNetwork.permissionMatrix.${source.effect}`)}</span>
+                  )}
+                </div>
+              ));
+              return lines.length === 1 ? (
+                <div className={styles.operationSource}>
+                  {lines}
+                  {row.direct && selectedBaseGrant && (
+                    <AppButton
+                      type="link"
+                      onClick={() => {
+                        setSourceOperation(row.key);
+                        setSourceTarget(selectedBaseGrant);
+                      }}
+                    >
+                      {t("knowledgeNetwork.permissionMatrix.viewSources")}
+                    </AppButton>
+                  )}
+                </div>
+              ) : (
+                <details>
+                  <summary>
+                    {t("knowledgeNetwork.dataPermissionSourceCount", { count: lines.length })}
+                  </summary>
+                  {lines}
+                  {row.direct && selectedBaseGrant && (
+                    <AppButton
+                      type="link"
+                      onClick={() => {
+                        setSourceOperation(row.key);
+                        setSourceTarget(selectedBaseGrant);
+                      }}
+                    >
+                      {t("knowledgeNetwork.permissionMatrix.viewSources")}
+                    </AppButton>
+                  )}
+                </details>
+              );
+            },
+          },
+        ]}
+      />
+    </div>
+  );
+  const workspaceSubjectName =
+    manualSubject &&
+    (selectedUser?.name ||
+      selectedRole?.name ||
+      selectedBaseGrant?.accessorName ||
+      (manualSubject.id === fromMatrix?.subject.id && manualSubject.type === fromMatrix.subject.type
+        ? fromMatrix.subject.name
+        : undefined) || (
+        <PermissionRecipientLabel subject={manualSubject} source="local" showType={false} />
+      ));
+  const workspaceSummary = manualSubject && (
+    <div className={styles.subjectSummary}>
+      <div className={styles.subjectSummaryIdentity}>
+        <Avatar
+          icon={
+            selectedDepartment ? (
+              <ApartmentOutlined />
+            ) : selectedRole ? (
+              <TeamOutlined />
+            ) : (
+              <UserOutlined />
+            )
+          }
+          size={30}
+        />
+        <span>
+          <strong>{workspaceSubjectName}</strong>
+          <small className={styles.subjectSummaryMeta}>
+            <span>{t(`knowledgeNetwork.dataPermissionSubjects.${manualSubject.type}`)}</span>
+            {selectedDepartment
+              ? t(
+                  selectedDepartment.descendants
+                    ? "knowledgeNetwork.dataPermissionDescendants"
+                    : "knowledgeNetwork.dataPermissionDirectMembers",
+                )
+              : selectedUser?.account ||
+                (manualSubject.type === "role"
+                  ? t("knowledgeNetwork.dataPermissionRoleScope")
+                  : selectedBaseGrant?.accessorAccount)}
+          </small>
+        </span>
+      </div>
+      {activeTab !== "base" && (
+        <div className={styles.summaryStat}>
+          <span>
+            {t(
+              manualSubject.type === "department"
+                ? "knowledgeNetwork.propertyAuthorizationBasePermission"
+                : "knowledgeNetwork.dataPermissionEffectiveBase",
+            )}
+          </span>
+          {baseReady ? levelTag(baseLevel) : <span>—</span>}
+        </div>
+      )}
+      {activeTab === "property" && !selectedDepartment && (
+        <>
+          <div className={styles.summaryStat}>
+            <span>
+              {t("knowledgeNetwork.propertyAuthorizationPropertyCount", {
+                count: propertyFields.length,
+              })}
+            </span>
+          </div>
+          <div className={styles.summaryStat}>
+            <span>
+              {t("knowledgeNetwork.propertyAuthorizationExplicitCount", { count: explicitCount })}
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+  const changePermissionTab = (tab: AuthorizationTab) => {
+    if (workspaceBusy) return;
+    confirmDiscard(() => {
+      if (grantEditorRequest) changeGrantEditorRequest();
+      setActiveTab(tab);
+      setWorkspaceEditing(false);
+      setSelectedProperties([]);
+      setPropertyFilter("all");
+      setPropertyKeyword("");
+      setDataPermissionDirty(false);
+      setRowEditorCanSubmit(false);
+    });
+  };
+  const fallbackDrawerOpen = unified && manualEditorOpen;
+  const grantDrawerOpen = unified && (!!grantEditorRequest || fallbackDrawerOpen);
+  const returnFromGrantEditor = () => {
+    if (baseBusy || grantEditorBusy || rowEditorBusy || propertySaving) return;
+    if (fallbackDrawerOpen) closeManualEditor();
+    if (grantEditorRequest) confirmDiscard(() => changeGrantEditorRequest());
+  };
+  const editingGrant = grantEditorRequest ? grantEditorRequest !== "new" : !!manualSubject;
+  const tabTitle =
+    activeTab === "base"
+      ? "knowledgeNetwork.propertyAuthorizationTabBase"
+      : activeTab === "row-filter"
+        ? "knowledgeNetwork.rowFilterTab"
+        : "knowledgeNetwork.propertyAuthorizationTabProperty";
+  const grantTitle = `${t(tabTitle)} · ${t(editingGrant ? "knowledgeNetwork.dataPermissionEditAuthorization" : "knowledgeNetwork.dataPermissionAddAuthorization")}`;
+
   return (
     <KnowledgeNetworkResourceConfigShell
       actions={unified ? null : propertySaveActions}
-      onBack={() => confirmDiscard(() => void navigate(returnPath))}
+      onBack={
+        grantDrawerOpen
+          ? returnFromGrantEditor
+          : () => confirmDiscard(() => void returnToWorkspace())
+      }
       subtitle={`${networkId} / ${detail.id}`}
       title={t("knowledgeNetwork.propertyAuthorizationTitle", { name: detail.name })}
     >
@@ -2071,6 +3188,7 @@ export function ObjectTypeAuthorizationScene() {
           onRetry={retryAuthorizationRegistry}
         />
         <Tabs
+          className={unified ? styles.workspaceTabs : undefined}
           activeKey={activeTab}
           items={[
             {
@@ -2143,7 +3261,7 @@ export function ObjectTypeAuthorizationScene() {
             {
               children: (
                 <RequireEdition capability={CAPABILITIES.PERM_OBJECT_LEVEL} minEdition="enterprise">
-                  {!unified ? propertyPanel : null}
+                  {!unified ? propertyPanel(true) : null}
                 </RequireEdition>
               ),
               key: "property",
@@ -2166,28 +3284,87 @@ export function ObjectTypeAuthorizationScene() {
               ),
             },
           ]}
-          onChange={(key) =>
-            confirmDiscard(() => {
-              setActiveTab(key as AuthorizationTab);
-              setDataPermissionDirty(false);
-            })
-          }
+          onChange={(key) => changePermissionTab(key as AuthorizationTab)}
         />
-        {unified && activeTab === "base" && baseLoadError && (
+        {unified && baseLoadError && (
           <Alert
             type="error"
             message={baseLoadError}
             action={<AppButton onClick={() => void loadBase()}>{t("common.retry")}</AppButton>}
           />
         )}
+        <Drawer
+          open={fallbackDrawerOpen}
+          destroyOnHidden
+          title={grantTitle}
+          width={activeTab === "base" ? "min(760px, 100vw)" : "min(960px, 100vw)"}
+          maskClosable={false}
+          closable={!baseBusy && !rowEditorBusy && !propertySaving}
+          keyboard={!baseBusy && !rowEditorBusy && !propertySaving}
+          onClose={returnFromGrantEditor}
+        >
+          {activeTab === "base" ? (
+            baseComposer
+          ) : activeTab === "row-filter" ? (
+            manualRowEditor()
+          ) : (
+            <>
+              {propertyPanel(true)}
+              {propertySaveActions}
+            </>
+          )}
+        </Drawer>
         {unified && (
           <RequireEdition capability={CAPABILITIES.PERM_OBJECT_LEVEL} minEdition="enterprise">
             <DataPermissionPanel
-              key={activeTab}
+              key={JSON.stringify([objectTypeRef, activeTab, inline])}
+              workspace={
+                inline
+                  ? {
+                      recipient: manualSubject,
+                      subjectName: workspaceSubjectName,
+                      editing: workspaceEditing,
+                      departmentScope: departmentScopeControl,
+                      onEdit: () => setWorkspaceEditing(true),
+                      onFinish: () => setWorkspaceEditing(false),
+                      subjectKind,
+                      onlyGranted,
+                      renderLayout: (grants, content) => (
+                        <div
+                          className={`${styles.propertyWorkspace} ${styles.sharedWorkspace} ${railCollapsed ? styles.railCollapsed : ""}`}
+                        >
+                          {subjectRail(grants)}
+                          <section className={styles.workspaceContent}>
+                            {workspaceSummary}
+                            {content}
+                          </section>
+                        </div>
+                      ),
+                      beforeChange: confirmDiscard,
+                      baseLevel,
+                      decisions: decisionMap,
+                      onReset: () => {
+                        setWorkspaceEditing(false);
+                        setDraft(new Map());
+                        setSelectedProperties([]);
+                        setRowEditorCanSubmit(false);
+                        setRowFilterDiscardNonce((current) => current + 1);
+                        setDataPermissionDirty(false);
+                        setRowFilterDirty(false);
+                      },
+                      onBaseSaved: loadBase,
+                      onColumnSaved: () => setPropertyRetry((current) => current + 1),
+                    }
+                  : undefined
+              }
               section={
                 activeTab === "base" ? "base" : activeTab === "row-filter" ? "row" : "column"
               }
               objectTypeRef={objectTypeRef}
+              maskRevision={maskRevision}
+              onColumnModelChange={setColumnModel}
+              onColumnDepartmentScopesChange={setColumnDepartmentScopes}
+              renderMaskAction={renderMaskAction}
               canWrite={isAdminGrantor && isAdminRevoker}
               users={users}
               roles={roles}
@@ -2209,39 +3386,101 @@ export function ObjectTypeAuthorizationScene() {
                     ? canWriteRoleRowFilters
                     : canUseRoleSubjects
               }
-              onEditManual={openManualEditor}
+              onEditManual={inline ? selectWorkspaceSubject : openManualEditor}
               onAddManual={() => openManualEditor()}
+              grantEditorRequest={inline ? undefined : grantEditorRequest}
+              grantTitle={grantTitle}
+              onGrantEditorRequestChange={changeGrantEditorRequest}
+              manualData={
+                activeTab !== "base"
+                  ? {
+                      canEdit:
+                        activeTab === "row-filter"
+                          ? manualSubject?.type === "role"
+                            ? canWriteRoleRowFilters
+                            : canWriteUserRowFilters
+                          : canManageSelectedPropertySubject && !!grantSnapshot && !propertyLoading,
+                      selectSubject: selectManualDataSubject,
+                      beforeChange: confirmManualDiscard,
+                      controls: (name, resultOnly, emptyState) =>
+                        activeTab === "row-filter"
+                          ? manualRowEditor(name, resultOnly, emptyState)
+                          : propertyPanel(!resultOnly),
+                      changes: activeTab === "property" ? draft.size : undefined,
+                      hint:
+                        activeTab === "property" && !propertyLoading && grantSnapshot && !draft.size
+                          ? t("knowledgeNetwork.propertyAuthorizationNoChanges")
+                          : undefined,
+                      busy: activeTab === "row-filter" ? rowEditorBusy : propertySaving,
+                      canSubmit:
+                        activeTab === "row-filter"
+                          ? rowEditorCanSubmit
+                          : !!selectedSubject &&
+                            !!grantSnapshot &&
+                            !propertyLoading &&
+                            Boolean(draft.size) &&
+                            canManageSelectedPropertySubject &&
+                            !invalidMaskedProperties.length &&
+                            !tooManyChanges,
+                      submit:
+                        activeTab === "property"
+                          ? savePropertyChanges
+                          : () => void rowEditorRef.current?.submit(),
+                    }
+                  : undefined
+              }
+              onGrantEditorBusyChange={setGrantEditorBusy}
+              manualBase={
+                activeTab === "base"
+                  ? {
+                      selectSubject: initializeBaseCandidate,
+                      results: baseResults,
+                      canEdit: canEditBaseDraft && !candidateWriteLocked && !catalogLoading,
+                      ready: baseReady,
+                      dirty: Boolean(candidateUserId && candidateHasChanges),
+                      viewBinding: (bindingId, row, removeOperation) =>
+                        setBindingDetails({ bindingId, row, removeOperation }),
+                      operationLabel: (key) =>
+                        baseOps.find((operation) => operation.key === key)?.label ??
+                        t(`knowledgeNetwork.dataPermissionBaseOperations.${key}`, {
+                          defaultValue: key,
+                        }),
+                      controls: (
+                        <BaseOperationPermissionEditor
+                          choices={operationChoices}
+                          directOnly={inline}
+                          scopeControl={inline && departmentScopeControl}
+                          effect={candidateEffect}
+                          selected={candidateOperations}
+                          disabled={!canEditBaseDraft || catalogLoading || candidateWriteLocked}
+                          onEffectChange={selectCandidateEffect}
+                          onChange={setCandidateOperations}
+                        />
+                      ),
+                      canSubmit:
+                        Boolean(candidateUserId) &&
+                        (candidateOperations.length > 0 || canClearCandidate) &&
+                        candidateHasChanges &&
+                        canEditBaseDraft &&
+                        !candidateWriteLocked &&
+                        !catalogLoading,
+                      busy: baseBusy,
+                      submit: handleAddBaseUser,
+                    }
+                  : undefined
+              }
             />
           </RequireEdition>
         )}
       </div>
 
       {unified && baseSourceDrawer}
-      {unified && (
-        <Modal
-          open={manualEditorOpen}
-          title={t("knowledgeNetwork.dataPermissionManualRule")}
-          width={activeTab === "base" ? 1000 : 1180}
-          centered
-          destroyOnHidden
-          maskClosable={false}
-          onCancel={closeManualEditor}
-          footer={activeTab === "property" ? propertySaveActions : null}
-        >
-          {manualEditorOpen &&
-            (activeTab === "base"
-              ? baseComposer
-              : activeTab === "row-filter"
-                ? manualRowEditor
-                : propertyPanel)}
-        </Modal>
-      )}
       <ObjectTypeDataAttributeFormDrawer
         mode="mask-rule"
-        onClose={() => setEditingMaskProperty(undefined)}
+        onClose={() => setEditingMask(undefined)}
         onSubmit={saveMaskRule}
-        open={Boolean(editingMaskProperty)}
-        property={editingMaskProperty}
+        open={Boolean(editingMask)}
+        property={editingMask?.property}
       />
     </KnowledgeNetworkResourceConfigShell>
   );

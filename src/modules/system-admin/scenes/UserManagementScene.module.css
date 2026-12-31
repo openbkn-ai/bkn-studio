@@ -16,27 +16,47 @@
 
 .explorer {
   display: grid;
-  grid-template-columns: var(--dept-panel-width, 280px) 8px minmax(0, 1fr);
+  grid-template-columns: var(--dept-panel-width, 280px) 16px minmax(0, 1fr);
   gap: 0;
   flex: 1;
   align-items: stretch;
   min-height: 0;
 }
 
+.explorerCollapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.deptPanel[hidden] {
+  display: none;
+}
+
+.deptPanelDivider {
+  position: relative;
+  grid-column: 2;
+}
+
+.deptHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .deptPanel {
+  grid-column: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  padding: 14px 12px 16px;
-  border-right: 1px solid var(--admin-color-border);
-  background: var(--admin-color-surface-muted);
+  padding: 0;
+  background: var(--admin-color-surface);
   min-height: 0;
   min-width: 0;
 }
 
 .deptPanelSplitter {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
   cursor: col-resize;
   touch-action: none;
@@ -49,7 +69,7 @@
   bottom: 0;
   left: 0;
   width: 1px;
-  background: var(--admin-color-border);
+  background: transparent;
   content: "";
   transition:
     background 0.15s ease,
@@ -86,11 +106,15 @@
   overflow: hidden;
 }
 
-.deptActionRowSecondary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+.deptTreeWrap > aside {
+  padding: 16px 14px;
+}
+
+.deptPanelCollapse:global(.ant-btn) {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex-shrink: 0;
 }
 
 .userPanel {
@@ -100,6 +124,42 @@
   min-height: 0;
   height: 100%;
   padding: 14px 12px 20px;
+}
+
+.userIdentity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.userIdentityHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.userDisplayName,
+.userAccount {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.userDisplayName {
+  color: var(--admin-color-heading);
+}
+
+.userAccount {
+  color: var(--admin-color-secondary);
+  font-size: var(--admin-font-size-meta, 12px);
+}
+
+.userSourceTag:global(.ant-tag) {
+  flex-shrink: 0;
+  margin: 0;
 }
 
 .userPanelHead {
@@ -147,13 +207,32 @@
 }
 
 .userScopeLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 14px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.userScopeName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-color-heading);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userScopeCount {
+  flex-shrink: 0;
   color: var(--admin-color-secondary, #4b5563);
   font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.userScopeLabel + .userTableSection {
+  padding-top: 10px;
 }
 
 .moreIcon {
@@ -233,17 +312,17 @@
 }
 
 @media (max-width: 1200px) {
-  .explorer {
+  .explorer,
+  .explorerCollapsed {
     grid-template-columns: 1fr;
   }
 
+  .deptPanelDivider,
   .deptPanelSplitter {
     display: none;
   }
 
   .deptPanel {
-    border-right: 0;
-    border-bottom: 1px solid var(--admin-color-border, #d9e0ea);
     height: auto;
     max-height: none;
   }

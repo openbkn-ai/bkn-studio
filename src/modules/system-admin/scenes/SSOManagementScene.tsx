@@ -6,7 +6,7 @@
  */
 import {
   CopyOutlined,
-  DownOutlined,
+  EllipsisOutlined,
   InfoCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -14,10 +14,10 @@ import {
 import {
   Alert,
   Collapse,
+  Drawer,
   Dropdown,
   Form,
   Input,
-  Modal,
   Select,
   Space,
   Switch,
@@ -42,7 +42,7 @@ import {
   type SSOProviderPage,
 } from "@/modules/system-admin/services/sso-provider.service";
 
-import { SSODirectorySyncModal } from "../components/SSODirectorySyncModal";
+import { SSODirectorySyncDrawer } from "../components/SSODirectorySyncDrawer";
 import styles from "./admin.module.css";
 import ssoStyles from "./SSOManagementScene.module.css";
 
@@ -313,7 +313,7 @@ export function SSOManagementScene() {
     );
   return (
     <section className={[styles.contentSurface, styles.contentSurfacePlain].join(" ")}>
-      <SSODirectorySyncModal provider={syncProvider} onClose={() => setSyncProvider(undefined)} />
+      <SSODirectorySyncDrawer provider={syncProvider} onClose={() => setSyncProvider(undefined)} />
       <div className={styles.operationBar}>
         <div className={styles.operationPrimary}>
           <div className={styles.toolbarActions}>
@@ -345,13 +345,14 @@ export function SSOManagementScene() {
           dataSource={page.entries}
           pagination={false}
           scroll={{ x: 1000 }}
+          tableLayout="fixed"
           columns={[
             {
               title: label("display_name"),
               dataIndex: "display_name",
-              width: "30%",
+              ellipsis: true,
               render: (_, row) => (
-                <div className={styles.nameCell}>
+                <div className={ssoStyles.providerIdentity}>
                   <div className={ssoStyles.providerName}>
                     <span className={ssoStyles.nameText} title={row.display_name}>
                       {row.display_name}
@@ -367,9 +368,59 @@ export function SSOManagementScene() {
               ),
             },
             {
+              title: label("actions"),
+              width: 84,
+              align: "center",
+              render: (_, row) => (
+                <Dropdown
+                  trigger={["click"]}
+                  menu={{
+                    items: [
+                      { key: "edit", label: label("edit"), onClick: () => edit(row) },
+                      ...(row.adapter === "casdoor" || row.adapter === "casdoor_unified"
+                        ? [
+                            {
+                              key: "sync",
+                              label: label("sync.title"),
+                              onClick: () => setSyncProvider(row),
+                            },
+                          ]
+                        : []),
+                      {
+                        key: "toggle",
+                        label: label(row.enabled ? "disable" : "enable"),
+                        onClick: () => toggle(row),
+                      },
+                      { type: "divider" },
+                      {
+                        key: "delete",
+                        label: label("delete"),
+                        danger: true,
+                        disabled: row.enabled || row.default_for_login,
+                        title:
+                          row.enabled || row.default_for_login
+                            ? label("deleteDisabledHint")
+                            : undefined,
+                        onClick: () => remove(row),
+                      },
+                    ],
+                  }}
+                >
+                  <AppButton
+                    type="text"
+                    className={styles.actionMore}
+                    aria-label={label("actions")}
+                    icon={<EllipsisOutlined />}
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                </Dropdown>
+              ),
+            },
+            {
               title: label("adapter"),
               dataIndex: "adapter",
-              width: "14%",
+              width: 210,
+              ellipsis: true,
               render: (adapter: SSOProvider["adapter"]) =>
                 adapter === "casdoor"
                   ? "Casdoor"
@@ -377,7 +428,8 @@ export function SSOManagementScene() {
             },
             {
               title: label("status"),
-              width: "12%",
+              width: 110,
+              align: "center",
               render: (_, row) => (
                 <LightStatusTag tone={row.enabled ? "success" : "neutral"}>
                   {label(row.enabled ? "enabledStatus" : "disabledStatus")}
@@ -386,68 +438,15 @@ export function SSOManagementScene() {
             },
             {
               title: label("login_enabled"),
-              width: "15%",
+              width: 140,
+              align: "center",
               render: (_, row) => capabilityCell(row.login_enabled, row),
             },
             {
               title: label("exchange_enabled"),
-              width: "17%",
+              width: 180,
+              align: "center",
               render: (_, row) => capabilityCell(row.exchange_enabled, row),
-            },
-            {
-              title: label("actions"),
-              fixed: "right",
-              width: "12%",
-              render: (_, row) => (
-                <Space size="small">
-                  <AppButton
-                    type="link"
-                    size="small"
-                    className={styles.actionLink}
-                    onClick={() => edit(row)}
-                  >
-                    {label("edit")}
-                  </AppButton>
-                  <Dropdown
-                    trigger={["click"]}
-                    menu={{
-                      items: [
-                        ...(row.adapter === "casdoor" || row.adapter === "casdoor_unified"
-                          ? [
-                              {
-                                key: "sync",
-                                label: label("sync.title"),
-                                onClick: () => setSyncProvider(row),
-                              },
-                            ]
-                          : []),
-                        {
-                          key: "toggle",
-                          label: label(row.enabled ? "disable" : "enable"),
-                          onClick: () => toggle(row),
-                        },
-                        { type: "divider" },
-                        {
-                          key: "delete",
-                          label: label("delete"),
-                          danger: true,
-                          disabled: row.enabled || row.default_for_login,
-                          title:
-                            row.enabled || row.default_for_login
-                              ? label("deleteDisabledHint")
-                              : undefined,
-                          onClick: () => remove(row),
-                        },
-                      ],
-                    }}
-                  >
-                    <AppButton type="link" size="small" className={styles.actionLink}>
-                      {label("more")}
-                      <DownOutlined aria-hidden />
-                    </AppButton>
-                  </Dropdown>
-                </Space>
-              ),
             },
           ]}
         />
@@ -455,22 +454,24 @@ export function SSOManagementScene() {
       <div className={ssoStyles.pagination}>
         <span>{t("systemAdmin.sso.total", { count: page.total })}</span>
       </div>
-      <Modal
+      <Drawer
         rootClassName={styles.adminOverlay}
-        title={label(editing ? "edit" : "add")}
+        title={
+          editing
+            ? t("systemAdmin.sso.editTitle", { name: editing.display_name || editing.id })
+            : label("add")
+        }
         open={open}
-        width={760}
-        styles={{ body: { maxHeight: "min(68vh, 720px)", overflowY: "auto" } }}
+        width={680}
         destroyOnHidden
-        afterClose={() => form.resetFields()}
-        onCancel={() => {
+        closable={!busy}
+        keyboard={!busy}
+        maskClosable={!busy}
+        onClose={() => {
           if (!busy) setOpen(false);
         }}
         footer={
-          <Space>
-            <AppButton disabled={busy} onClick={() => setOpen(false)}>
-              {label("cancel")}
-            </AppButton>
+          <div className={styles.drawerFooter}>
             <AppButton
               title={label("testHint")}
               loading={busy}
@@ -480,13 +481,18 @@ export function SSOManagementScene() {
             >
               {label("test")}
             </AppButton>
+            <span style={{ flex: 1 }} />
+            <AppButton disabled={busy} onClick={() => setOpen(false)}>
+              {label("cancel")}
+            </AppButton>
             <AppButton loading={busy} type="primary" onClick={() => form.submit()}>
               {label("save")}
             </AppButton>
-          </Space>
+          </div>
         }
       >
         <Form
+          clearOnDestroy
           form={form}
           layout="vertical"
           disabled={busy}
@@ -529,20 +535,8 @@ export function SSOManagementScene() {
               {label("sections.provider")}
             </h3>
             <div className={ssoStyles.formGrid}>
-              {text("display_name", true, true)}
-              <Form.Item
-                className={ssoStyles.fullWidth}
-                name="id"
-                label={label("id")}
-                extra={label("idHint")}
-                rules={[
-                  { required: true, message: label("required") },
-                  { pattern: /^[a-z0-9-]{1,64}$/, message: label("idFormat") },
-                ]}
-              >
-                <Input disabled={!!editing || busy} />
-              </Form.Item>
-              <Form.Item className={ssoStyles.fullWidth} name="adapter" label={label("adapter")}>
+              {text("display_name", true)}
+              <Form.Item name="adapter" label={label("adapter")}>
                 <Select
                   options={[
                     { value: "casdoor", label: "Casdoor" },
@@ -551,9 +545,20 @@ export function SSOManagementScene() {
                   ]}
                 />
               </Form.Item>
+              <Form.Item
+                name="id"
+                label={label("id")}
+                tooltip={label("idHint")}
+                rules={[
+                  { required: true, message: label("required") },
+                  { pattern: /^[a-z0-9-]{1,64}$/, message: label("idFormat") },
+                ]}
+              >
+                <Input disabled={!!editing || busy} />
+              </Form.Item>
+              {text("client_id", true, false, label("clientIdHint"))}
               {text("issuer", true, true)}
               {text("discovery_url", true, true, label("discoveryHint"))}
-              {text("client_id", true, true, label("clientIdHint"))}
               <Form.Item
                 className={ssoStyles.fullWidth}
                 name="client_secret"
@@ -684,7 +689,7 @@ export function SSOManagementScene() {
             />
           )}
         </Form>
-      </Modal>
+      </Drawer>
     </section>
   );
 }

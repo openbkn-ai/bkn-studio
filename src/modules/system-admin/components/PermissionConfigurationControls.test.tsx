@@ -14,16 +14,24 @@ import {
   PermissionDirectoryPicker,
   PermissionExternalIdentityFields,
 } from "./PermissionConfigurationControls";
+import { PermissionSubjectPicker } from "./PermissionSubjectPicker";
 
-const { readDirectory } = vi.hoisted(() => ({ readDirectory: vi.fn() }));
+const { readDirectory, getDepartments, getGrantableDepartments } = vi.hoisted(() => ({
+  getGrantableDepartments: vi.fn(),
+  readDirectory: vi.fn(),
+  getDepartments: vi.fn(),
+}));
 vi.mock("../services/business-organization.service", () => ({
   readBusinessDirectory: readDirectory,
 }));
 vi.mock("../utils/audit-lookup-cache", () => ({
-  getCachedDepartments: vi.fn(),
+  getCachedDepartments: getDepartments,
   getCachedUser: vi.fn(),
 }));
 vi.mock("../services/admin.service", () => ({ getRole: vi.fn() }));
+vi.mock("../services/authz.service", () => ({
+  listGrantableDepartmentsForObject: getGrantableDepartments,
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -53,6 +61,7 @@ describe("automatic permission identity controls", () => {
       removeEventListener: vi.fn(),
       removeListener: vi.fn(),
     }));
+    getDepartments.mockResolvedValue([]);
     readDirectory.mockResolvedValue({
       providers: [provider],
       departments: [
@@ -107,6 +116,125 @@ describe("automatic permission identity controls", () => {
     );
     fireEvent.click(await screen.findByText("/ERP/Warehouse"));
     expect(onChange).toHaveBeenCalledWith("681");
+  });
+
+  it("uses the object-scoped department tree for base grants", async () => {
+    getGrantableDepartments.mockResolvedValue({
+      departments: [{ id: "warehouse", name: "Warehouse", type: "dept", parentId: null }],
+    });
+    const onChange = vi.fn();
+    render(
+      <PermissionDirectoryPicker
+        kind="department"
+        namespace={{ source: "local" }}
+        grantObjectTypeRef="kn/order"
+        departmentOnly
+        platformTree
+        value=""
+        onChange={onChange}
+      />,
+    );
+    const picker = screen.getByRole("combobox", {
+      name: "knowledgeNetwork.dataPermissionChooseDepartment",
+    });
+    await waitFor(() => expect(picker).toBeEnabled());
+    fireEvent.mouseDown(picker);
+    fireEvent.click(await screen.findByText("Warehouse"));
+    expect(onChange).toHaveBeenCalledWith("warehouse");
+    expect(getGrantableDepartments).toHaveBeenCalledWith("kn/order", expect.any(AbortSignal));
+    expect(getDepartments).not.toHaveBeenCalled();
+    expect(readDirectory).not.toHaveBeenCalled();
+  });
+
+  it("shows the platform hierarchy and synced departments without loading business directories", async () => {
+    getDepartments.mockResolvedValue([
+      { id: "root", name: "Head office", parentId: null, type: "org" },
+      { id: "child", name: "Warehouse", parentId: "root", type: "dept", source: "sso" },
+    ]);
+    const onChange = vi.fn();
+    render(
+      <PermissionDirectoryPicker
+        kind="department"
+        namespace={{ source: "local" }}
+        platformTree
+        departmentOnly
+        value=""
+        onChange={onChange}
+      />,
+    );
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.dataPermissionChooseDepartment" }),
+    );
+    const root = await screen.findByText("Head office · systemAdmin.users.deptDrawer.typeOrg");
+    fireEvent.click(root);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByText("knowledgeNetwork.dataPermissionSso")).not.toBeInTheDocument();
+    fireEvent.click(
+      root.closest(".ant-select-tree-treenode")!.querySelector(".ant-select-tree-switcher")!,
+    );
+    fireEvent.click(await screen.findByText("Warehouse · systemAdmin.users.identitySources.sso"));
+    expect(onChange).toHaveBeenCalledWith("child");
+    expect(readDirectory).not.toHaveBeenCalled();
+  });
+
+  it("loads external departments only when their system is expanded and returns the complete namespace", async () => {
+    const onChange = vi.fn();
+    render(
+      <PermissionSubjectPicker
+        kind="department"
+        namespace={{ source: "local" }}
+        value=""
+        onChange={onChange}
+      />,
+    );
+    await waitFor(() =>
+      expect(readDirectory).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        expect.objectContaining({ permission: true }),
+      ),
+    );
+    expect(readDirectory).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.dataPermissionChooseDepartment" }),
+    );
+    const system = await screen.findByText("ERP", { exact: true });
+    const switcher = system
+      .closest(".ant-select-tree-treenode")
+      ?.querySelector(".ant-select-tree-switcher");
+    expect(switcher).not.toBeNull();
+    fireEvent.click(switcher!);
+    fireEvent.click(await screen.findByText("Warehouse", { exact: true }));
+    expect(readDirectory).toHaveBeenCalledWith(
+      namespace.provider_id,
+      namespace.system_key,
+      expect.objectContaining({ permission: true }),
+    );
+    expect(onChange).toHaveBeenCalledWith({ namespace, id: "681" });
+  });
+
+  it("only offers organizations already mapped to the selected source", async () => {
+    getDepartments.mockResolvedValue([{ id: "root", name: "Warehouse", parentId: null }]);
+    const onChange = vi.fn();
+    render(
+      <PermissionSubjectPicker
+        kind="organization"
+        namespace={{ source: "local", organization_roots: { root: "org-1" } }}
+        value=""
+        onChange={onChange}
+      />,
+    );
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.dataPermissionChooseOrganization" }),
+    );
+    fireEvent.click(await screen.findByText("Warehouse (org-1)", { exact: true }));
+    expect(onChange).toHaveBeenCalledWith({ namespace: { source: "local" }, id: "org-1" });
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "knowledgeNetwork.dataPermissionChooseOrganization" }),
+    );
+    expect(screen.queryByText("ERP", { exact: true })).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(readDirectory).toHaveBeenCalledTimes(1);
   });
 
   it("selects synchronized positions by exact title", async () => {

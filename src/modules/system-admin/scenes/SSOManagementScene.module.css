@@ -19,12 +19,24 @@
 .providerName {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
 }
 
+.providerIdentity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.providerName > :global(.ant-tag) {
+  flex-shrink: 0;
+}
+
 .nameText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -38,7 +50,7 @@
 
 .providerForm {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .formSection {
@@ -46,16 +58,16 @@
 }
 
 .formSection + .formSection {
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--admin-color-border-soft);
 }
 
 .providerForm :global(.ant-form-item) {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .sectionTitle {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   color: var(--admin-color-heading);
   font-size: 14px;
   font-weight: var(--admin-font-weight-strong);
@@ -76,6 +88,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 16px;
+}
+
+.formGrid > :last-child {
+  margin-bottom: 0;
 }
 
 .fullWidth {

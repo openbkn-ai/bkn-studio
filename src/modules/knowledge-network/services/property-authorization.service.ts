@@ -20,6 +20,7 @@ const useMock = import.meta.env.VITE_USE_MOCK !== "false";
 const PROPERTY_GRANTS = "/safe/v1/admin/property-grants";
 
 type BackendGrantEntry = {
+  grant_id?: string;
   created_at?: string;
   created_by?: string;
   expires_at?: string;
@@ -31,6 +32,7 @@ type BackendGrantEntry = {
 };
 
 type BackendDecision = {
+  origins?: PropertyAccessDecision["origins"];
   display_name?: string;
   level: PropertyAccessLevel;
   name: string;
@@ -52,6 +54,7 @@ function snapshotKey(subject: PropertyGrantSubject, objectTypeRef: string) {
 
 function mapEntry(entry: BackendGrantEntry): PropertyGrantEntry {
   return {
+    grantId: entry.grant_id,
     createdAt: entry.created_at,
     createdBy: entry.created_by,
     expiresAt: entry.expires_at,
@@ -68,6 +71,7 @@ function mapDecision(decision: BackendDecision): PropertyAccessDecision {
     level: decision.level,
     name: decision.name,
     source: decision.source,
+    origins: decision.origins,
     displayName: decision.display_name,
   };
 }

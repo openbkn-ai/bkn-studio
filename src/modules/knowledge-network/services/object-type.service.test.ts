@@ -9,9 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
+const putMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/framework/request/http", () => ({
-  http: { get: getMock, post: postMock },
+  http: { get: getMock, post: postMock, put: putMock },
 }));
 
 // The version on screen; each ontology-query call must carry it.
@@ -35,6 +36,56 @@ describe("object-type.service · getObjectTypeSampleData", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("reads the single-property rule and sends only its mask and revision", async () => {
+    const { getObjectTypePropertyMask, updateObjectTypePropertyMask } =
+      await import("./object-type.service");
+    const path =
+      "/bkn-backend/v1/knowledge-networks/kn-1/object-types/contract/data_properties/code/mask-rule";
+    getMock.mockResolvedValueOnce({
+      data: {
+        type: "string",
+        revision: "r1",
+        mask_rule: { kind: "partial", keep_start: 1, keep_end: 2, replacement: "*" },
+      },
+    });
+    const target = await getObjectTypePropertyMask("kn-1", "contract", "code");
+    expect(getMock).toHaveBeenCalledWith(path, { skipErrorToast: true });
+    expect(target.maskRule).toEqual({
+      kind: "partial",
+      keepStart: 1,
+      keepEnd: 2,
+      replacement: "*",
+    });
+    const field = {
+      name: "code",
+      displayName: "Code",
+      type: target.type,
+      primaryKey: false,
+      displayKey: false,
+      incrementalKey: false,
+    };
+    await updateObjectTypePropertyMask(
+      "kn-1",
+      "contract",
+      { ...field, maskRule: target.maskRule },
+      target,
+    );
+    expect(putMock).toHaveBeenLastCalledWith(
+      path,
+      {
+        type: "string",
+        mask_rule: { kind: "partial", keep_start: 1, keep_end: 2, replacement: "*" },
+      },
+      { headers: { "If-Match": '"r1"' }, skipErrorToast: true },
+    );
+    await updateObjectTypePropertyMask("kn-1", "contract", field, target);
+    expect(putMock).toHaveBeenLastCalledWith(
+      path,
+      { type: "string", mask_rule: null },
+      expect.anything(),
+    );
   });
 
   it("queries object type sample data through the managed-proxy ontology-query API", async () => {

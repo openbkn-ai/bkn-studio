@@ -1009,6 +1009,7 @@ type BackendDept = {
 };
 
 type BackendRole = {
+  identity_source?: "local" | "sso";
   accessor_ids?: string[];
   built_in?: boolean;
   identity_managed?: boolean;
@@ -1114,6 +1115,7 @@ function mapDept(item: BackendDept): AdminDepartment {
 
 function mapRole(item: BackendRole): AdminRole {
   return {
+    identitySource: item.identity_source,
     id: item.id,
     name: item.name ?? item.id,
     description: item.description ?? "",

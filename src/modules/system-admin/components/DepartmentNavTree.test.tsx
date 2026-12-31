@@ -5,7 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,16 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/framework/context/use-app-services", () => ({
   useAppServices: () => ({
     message: { error: vi.fn() },
-    runtimeConfig: { currentUser: { permissions: [] } },
+    runtimeConfig: {
+      currentUser: {
+        permissions: [
+          "admin-dept:create",
+          "admin-dept:edit",
+          "admin-dept:members",
+          "admin-dept:delete",
+        ],
+      },
+    },
   }),
 }));
 
@@ -47,7 +56,40 @@ import styles from "./DepartmentNavTree.module.css";
 type TreeNode = { children?: TreeNode[]; key: string; title: ReactNode };
 
 describe("DepartmentNavTree", () => {
-  it("keeps a deep department's three-digit member count separate from its truncatable name", () => {
+  it("offers node actions only for local departments and targets the clicked node", async () => {
+    const onAddChild = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <DepartmentNavTree
+        departments={[
+          { id: "external", name: "External", parentId: null, type: "dept", source: "sso" },
+          { id: "local", name: "Local", parentId: null, type: "dept", source: "local" },
+        ]}
+        onAddChild={onAddChild}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onMembers={vi.fn()}
+        onReparent={vi.fn()}
+        onSelect={onSelect}
+        selectedDeptId="external"
+      />,
+    );
+    fireEvent.contextMenu(screen.getByText("External"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "systemAdmin.users.deptNode.actions" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "systemAdmin.users.actions.addChild",
+      "systemAdmin.users.actions.edit",
+      "systemAdmin.users.actions.members",
+      "systemAdmin.users.actions.delete",
+    ]);
+    fireEvent.click(items[0]);
+    expect(onAddChild).toHaveBeenCalledWith("local");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("displays long department names without member counts", () => {
     render(
       <DepartmentNavTree
         departments={[
@@ -76,13 +118,12 @@ describe("DepartmentNavTree", () => {
         onReparent={vi.fn()}
         onSelect={vi.fn()}
         selectedDeptId={null}
-        totalUserCount={153}
       />,
     );
 
-    const count = screen.getAllByText("153");
-    expect(count).toHaveLength(2);
-    expect(count.every((element) => element.classList.contains(styles.countBadge))).toBe(true);
+    expect(screen.queryByText("153")).toBeNull();
+    expect(screen.queryByText("12")).toBeNull();
+    expect(screen.queryByText("1")).toBeNull();
 
     const name = screen.getByText("TEST/500 B-业务组-1-小组-1-名称很长");
     expect(name.classList.contains(styles.nodeName)).toBe(true);

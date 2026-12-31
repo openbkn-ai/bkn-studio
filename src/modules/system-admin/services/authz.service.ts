@@ -12,8 +12,12 @@ import {
   listDomainObjectsPage,
   resolveGrantNames,
 } from "@/modules/system-admin/services/authz-objects.service";
-import { listRoles, listUsersPage } from "@/modules/system-admin/services/admin.service";
-import type { AdminUser } from "@/modules/system-admin/types/admin";
+import {
+  listDepartments,
+  listRoles,
+  listUsersPage,
+} from "@/modules/system-admin/services/admin.service";
+import type { AdminDepartment, AdminUser } from "@/modules/system-admin/types/admin";
 import type {
   AuthorizableObject,
   AuthzSummary,
@@ -30,7 +34,7 @@ import type {
  * Uses frontend mock data by default; `VITE_USE_MOCK=false` calls the real backend.
  * See bkn-foundry/bkn-safe/docs/frontend-object-grants-integration.md.
  *
- * - Grant model: {accessor_id, resource:{type,id}, operations[]}; grantees are users.
+ * - Grant model: {accessor_id, resource:{type,id}, operations[]}; object types also accept platform department scopes.
  * - POST replaces the whole operation set; operations must be non-empty and resource.id concrete.
  * - DELETE revokes one user's grant on one resource.
  * - bkn-safe does not store resource names; real mode resolves them from domain services.
@@ -118,9 +122,14 @@ let grants: ObjectGrant[] = [
 
 const sameTarget = (
   grant: ObjectGrant,
-  input: Pick<ObjectGrantInput, "accessorId" | "objType" | "objId">,
+  input: Pick<
+    ObjectGrantInput,
+    "accessorId" | "accessorType" | "includeDescendants" | "objType" | "objId"
+  >,
 ) =>
   grant.accessorId === input.accessorId &&
+  (grant.accessorType ?? "user") === (input.accessorType ?? "user") &&
+  !!grant.includeDescendants === !!input.includeDescendants &&
   grant.objType === input.objType &&
   grant.objId === input.objId;
 
@@ -146,6 +155,12 @@ function filterMockGrants(query: ObjectGrantQuery): ObjectGrant[] {
     if (query.accessorId && grant.accessorId !== query.accessorId) {
       return false;
     }
+    if (
+      query.accessorType &&
+      (grant.accessorType !== query.accessorType ||
+        !!grant.includeDescendants !== !!query.includeDescendants)
+    )
+      return false;
     if (query.resourceType && grant.objType !== query.resourceType) {
       return false;
     }
@@ -167,7 +182,7 @@ function filterMockGrants(query: ObjectGrantQuery): ObjectGrant[] {
 
 export async function listObjectGrantsPage(
   query: ObjectGrantQuery = {},
-  options: { resolveNames?: boolean } = {},
+  options: { resolveNames?: boolean; signal?: AbortSignal; skipErrorToast?: boolean } = {},
 ): Promise<ObjectGrantListResult> {
   if (useMock) {
     const filtered = filterMockGrants(query).map(clone);
@@ -187,6 +202,10 @@ export async function listObjectGrantsPage(
   const params = new URLSearchParams();
   if (query.accessorId) {
     params.set("accessor_id", query.accessorId);
+  }
+  if (query.accessorType === "department") {
+    params.set("accessor_type", query.accessorType);
+    params.set("include_descendants", String(!!query.includeDescendants));
   }
   if (query.resourceType) {
     params.set("resource_type", query.resourceType);
@@ -212,7 +231,10 @@ export async function listObjectGrantsPage(
     entries?: BackendEntry[];
     total?: number;
     summary?: AuthzSummary;
-  }>(`${ADMIN}/object-grants${suffix}`);
+  }>(`${ADMIN}/object-grants${suffix}`, {
+    signal: options.signal,
+    skipErrorToast: options.skipErrorToast,
+  });
   const mapped = (response.data.entries ?? []).map(mapObjectGrantEntry);
   // Resolve names by default for drawers. List pages can render ids first and hydrate names later.
   const grants = options.resolveNames === false ? mapped : await resolveGrantNames(mapped);
@@ -231,20 +253,28 @@ export async function listObjectGrants(query: ObjectGrantQuery = {}): Promise<Ob
 /** Project only the current domain resource page; never enumerate platform grants. */
 export async function projectNetworkPermissions(
   networkId: string,
-  subject: { id: string; type: "user" | "role" },
+  subject: { id: string; type: "user" | "role" | "department" },
   resources: Array<{ type: string; id: string }>,
   signal: AbortSignal,
+  includeConfiguration = false,
 ): Promise<ObjectGrant[]> {
-  const response = await http.post<{ entries?: BackendEntry[] }>(
+  const response = await http.post<{ entries?: BackendEntry[]; subjects?: Record<string, string> }>(
     `${ADMIN}/permission-projection`,
     {
       network_id: networkId,
       subject,
       resources,
+      ...(includeConfiguration && { include_configuration: true }),
     },
     { signal, skipErrorToast: true },
   );
-  return (response.data.entries ?? []).map(mapObjectGrantEntry);
+  return (response.data.entries ?? []).map((entry) => {
+    const grant = mapObjectGrantEntry(entry);
+    grant.configurationSummary?.automatic?.forEach((rule) => {
+      rule.subject_name = response.data.subjects?.[rule.subject_id];
+    });
+    return grant;
+  });
 }
 
 export type PermissionSourceDecision = {
@@ -264,6 +294,7 @@ export type PermissionSourceDecision = {
       };
       subject_id: string;
       subject_kind: string;
+      include_descendants?: boolean;
       subject_name?: string;
       effect: string;
       operation: string;
@@ -312,99 +343,6 @@ export async function getNetworkPermissionSources(
       })),
     })),
   }));
-}
-
-/** One grouped row: an object group or grantee group aggregate. */
-export type AuthzGroup = {
-  objType?: string;
-  objId?: string;
-  objName?: string;
-  /** Optional parent context resolved by the frontend, e.g. knowledge-network name. */
-  objSub?: string;
-  accessorId?: string;
-  /** Object mode counts grantees; grantee mode counts objects. */
-  count: number;
-  /** Merged operation set for this group. */
-  operations: string[];
-};
-
-/**
- * Data source for grouped views. The backend aggregates by object or grantee and
- * paginates results, so the frontend no longer loads all grants for client grouping.
- */
-export async function listObjectGroups(
-  groupBy: "object" | "grantee",
-  query: { offset?: number; limit?: number; search?: string; resourceType?: string } = {},
-): Promise<{ groups: AuthzGroup[]; total: number }> {
-  if (useMock) {
-    const filtered = filterMockGrants({ search: query.search, resourceType: query.resourceType });
-    const map = new Map<string, AuthzGroup>();
-    for (const grant of filtered) {
-      const key = groupBy === "object" ? `${grant.objType}::${grant.objId}` : grant.accessorId;
-      const row =
-        map.get(key) ??
-        (groupBy === "object"
-          ? {
-              objType: grant.objType,
-              objId: grant.objId,
-              objName: grant.objName,
-              count: 0,
-              operations: [],
-            }
-          : { accessorId: grant.accessorId, count: 0, operations: [] });
-      row.count += 1;
-      row.operations = [...new Set([...row.operations, ...grant.operations])];
-      map.set(key, row);
-    }
-    const all = [...map.values()];
-    const offset = query.offset ?? 0;
-    const limit = query.limit;
-    const page = limit === undefined ? all : all.slice(offset, offset + Math.max(limit, 0));
-    return wait({ groups: page, total: all.length });
-  }
-
-  const params = new URLSearchParams();
-  params.set("group_by", groupBy);
-  if (query.resourceType) {
-    params.set("resource_type", query.resourceType);
-  }
-  if (query.search) {
-    params.set("search", query.search);
-  }
-  if (query.offset !== undefined) {
-    params.set("offset", String(query.offset));
-  }
-  if (query.limit !== undefined) {
-    params.set("limit", String(query.limit));
-  }
-
-  const response = await http.get<{
-    groups?: {
-      object?: { type?: string; id?: string; name?: string };
-      accessor_id?: string;
-      grantee_count?: number;
-      object_count?: number;
-      operations?: string[];
-    }[];
-    total?: number;
-  }>(`${ADMIN}/object-grants?${params.toString()}`);
-
-  const groups: AuthzGroup[] = (response.data.groups ?? []).map((raw) =>
-    groupBy === "object"
-      ? {
-          objType: raw.object?.type ?? "",
-          objId: raw.object?.id ?? "",
-          objName: raw.object?.name || raw.object?.id || "",
-          count: raw.grantee_count ?? 0,
-          operations: raw.operations ?? [],
-        }
-      : {
-          accessorId: raw.accessor_id ?? "",
-          count: raw.object_count ?? 0,
-          operations: raw.operations ?? [],
-        },
-  );
-  return { groups, total: response.data.total ?? groups.length };
 }
 
 export async function listAuthorizableObjects(objType?: string): Promise<AuthorizableObject[]> {
@@ -486,6 +424,8 @@ export async function upsertObjectGrant(
     }
     const effect = input.effect ?? "allow";
     const target = existing ?? seed(input.objType, input.objId, input.accessorId, []);
+    target.accessorType = input.accessorType;
+    target.includeDescendants = input.includeDescendants;
     const preservedSources = (target.grants ?? []).filter(
       (record) =>
         record.inherited ||
@@ -499,6 +439,7 @@ export async function upsertObjectGrant(
       accessorId: input.accessorId,
       authoritySource: "admin_authz",
       createdBy: currentGrantorId(),
+      createdAt: new Date().toISOString(),
       effect,
       grantId: `mock-${Date.now()}-${index}`,
       inherited: false,
@@ -547,6 +488,9 @@ export async function upsertObjectGrant(
       : {
           accessor_id: input.accessorId,
           accessor_type: input.accessorType ?? "user",
+          ...(input.accessorType === "department" && {
+            include_descendants: !!input.includeDescendants,
+          }),
           effect: input.effect ?? "allow",
           operations: input.operations,
           resource: { type: input.objType, id: input.objId },
@@ -614,19 +558,16 @@ export async function revokeObjectGrant(grantId: string): Promise<void> {
   await revokeObjectGrants([grantId]);
 }
 
-/** Community bundle revocation also uses its server-issued grant id. */
-export async function revokeCommunityBundle(grantId: string): Promise<void> {
-  await revokeObjectGrant(grantId);
-}
-
 // ---- backend mapper (real path) --------------------------------------------
 
 type BackendEntry = {
   configuration_summary?: ObjectGrant["configurationSummary"];
+  department_grants?: ObjectGrant["departmentGrants"];
   accessor_id?: string;
   accessor_account?: string;
   accessor_name?: string;
   accessor_type?: ObjectGrant["accessorType"];
+  include_descendants?: boolean;
   bundle?: "full_business_access";
   denied_operations?: string[];
   effective_decisions?: BackendEffectiveDecision[];
@@ -640,6 +581,7 @@ type BackendGrantRecord = {
   accessor_id?: string;
   authority_source?: GrantRecord["authoritySource"];
   created_by?: string | null;
+  created_at?: string;
   created_by_name?: string;
   created_by_account?: string;
   effect?: GrantRecord["effect"];
@@ -665,6 +607,7 @@ function mapGrantRecord(item: BackendGrantRecord, accessorId: string): GrantReco
     accessorId: item.accessor_id ?? accessorId,
     authoritySource: item.authority_source ?? "system",
     createdBy: item.created_by ?? undefined,
+    createdAt: item.created_at,
     createdByName: item.created_by_name,
     createdByAccount: item.created_by_account,
     effect: item.effect ?? "allow",
@@ -701,10 +644,12 @@ export function mapObjectGrantEntry(item: BackendEntry): ObjectGrant {
   const accessorId = item.accessor_id ?? "";
   return {
     configurationSummary: item.configuration_summary,
+    departmentGrants: item.department_grants,
     accessorId,
     accessorAccount: item.accessor_account,
     accessorName: item.accessor_name,
     accessorType: item.accessor_type,
+    includeDescendants: item.include_descendants,
     bundle: item.bundle,
     deniedOperations: item.denied_operations ?? [],
     effectiveDecisions: (item.effective_decisions ?? []).map(mapEffectiveDecision),
@@ -803,11 +748,16 @@ export async function upsertObjectGrantForObject(input: ObjectGrantInput): Promi
       : {
           accessor_id: input.accessorId,
           accessor_type: input.accessorType ?? "user",
+          ...(input.accessorType === "department" && {
+            include_descendants: !!input.includeDescendants,
+          }),
           effect: input.effect ?? "allow",
           operations: input.operations,
           resource: { id: input.objId, type: input.objType },
         };
-  await http.post("/safe/v1/me/object-grants", payload);
+  await http.post("/safe/v1/me/object-grants", payload, {
+    skipErrorToast: input.accessorType === "department",
+  });
 }
 
 /** Revokes one source identified by its stable grant ID. */
@@ -856,25 +806,61 @@ export async function listGrantableUsersForObject(
     });
     return result.users.filter((user) => user.accountType !== "app");
   }
-  const response = await http.get<{ users?: { account?: string; id?: string; name?: string }[] }>(
-    "/safe/v1/me/grantable-users",
-    {
-      params: { resource_id: objId, resource_type: objType, search: normalizedSearch },
-      skipErrorToast: options.skipErrorToast,
-    },
-  );
-  return (response.data.users ?? [])
+  const response = await http.get<{
+    users?: { account?: string; account_type?: string; id?: string; name?: string }[];
+  }>("/safe/v1/me/grantable-users", {
+    params: { resource_id: objId, resource_type: objType, search: normalizedSearch },
+    skipErrorToast: options.skipErrorToast,
+  });
+  const candidates = response.data.users ?? [];
+  // Older servers return only id, account and name. Only directory readers can
+  // resolve their types. Keep the object-scoped result as the candidate set.
+  const types = new Map<string, string>();
+  if (
+    candidates.some((user) => !user.account_type) &&
+    getRuntimeConfig().currentUser.permissions.includes("admin-user:view")
+  ) {
+    const page = await listUsersPage(
+      { enabled: true, limit: 50, offset: 0, search: normalizedSearch },
+      { skipErrorToast: true },
+    ).catch(() => undefined);
+    for (const user of page?.users ?? []) types.set(user.id, user.accountType);
+  }
+  return candidates
     .filter((user) => user.id)
     .map((user) => ({
       account: user.account ?? "",
-      accountType: "",
+      accountType: user.account_type ?? types.get(user.id ?? "") ?? "",
       email: "",
       enabled: true,
       id: user.id ?? "",
       name: user.name || user.account || "",
       roleIds: [],
       telephone: "",
-    }));
+    }))
+    .filter((user) => user.accountType !== "app");
+}
+
+export async function listGrantableDepartmentsForObject(
+  objectTypeRef: string,
+  signal: AbortSignal,
+): Promise<{ departments: AdminDepartment[] }> {
+  if (useMock) return { departments: await listDepartments() };
+  const response = await http.get<{
+    departments: { id: string; name: string; parent_id: string; type: string }[];
+  }>("/safe/v1/me/grantable-departments", {
+    params: { resource_type: "object_type", resource_id: objectTypeRef },
+    signal,
+    skipErrorToast: true,
+  });
+  return {
+    departments: response.data.departments.map(({ id, name, type, parent_id }) => ({
+      id,
+      name,
+      type,
+      parentId: parent_id || null,
+    })),
+  };
 }
 
 export type GrantableRole = {
@@ -895,6 +881,7 @@ export async function listGrantableRolesForObject(
     const all = await listRoles();
     const keyword = normalizedSearch.toLowerCase();
     return all
+      .filter((role) => !role.builtin)
       .filter((role) =>
         keyword ? `${role.name} ${role.description}`.toLowerCase().includes(keyword) : true,
       )

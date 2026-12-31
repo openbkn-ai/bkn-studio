@@ -5,17 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { PlusOutlined, QuestionCircleOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Segmented, Space, Tabs, Tooltip } from "antd";
+import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Alert, Segmented } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
-import { useAppServices } from "@/framework/context/use-app-services";
-import { hasPermissions } from "@/framework/permission/has-permissions";
-import { PermissionTemplateManager } from "@/modules/system-admin/components/PermissionTemplateManager";
 import { PermissionGate } from "@/framework/permission/PermissionGate";
 import { extractRequestErrorMessage } from "@/framework/request/error-message";
 import { AppButton } from "@/framework/ui/common/AppButton";
@@ -29,7 +26,6 @@ import { getCachedDepartments } from "@/modules/system-admin/utils/audit-lookup-
 import styles from "./admin.module.css";
 
 type WorkspaceView = "resource" | "user";
-type ManagementTab = "configuration" | "templates";
 
 type DrawerTarget = {
   id: string;
@@ -41,25 +37,11 @@ type DrawerTarget = {
 export function ObjectAuthorizationScene() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const { runtimeConfig } = useAppServices();
-  const enterprise = useCapability(CAPABILITIES.PERM_OBJECT_LEVEL) === "available";
-  const permissions = runtimeConfig.currentUser.permissions;
-  const canReviewTemplates =
-    enterprise &&
-    hasPermissions({ currentPermissions: permissions, requiredPermissions: authzPoints.review });
-  const canWriteTemplates = hasPermissions({
-    currentPermissions: permissions,
-    requiredPermissions: [authzPoints.grant, authzPoints.revoke],
-  });
   const fineGrained = useCapability(CAPABILITIES.PERM_FINE_GRAINED) === "available";
   const [departments, setDepartments] = useState<AdminDepartment[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
-  const [activeTab, setActiveTab] = useState<ManagementTab>(
-    params.get("tab") === "templates" && canReviewTemplates ? "templates" : "configuration",
-  );
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("resource");
   const [visitedUserWorkspace, setVisitedUserWorkspace] = useState(false);
   const [drawer, setDrawer] = useState<{ open: boolean; target: DrawerTarget | null }>({
@@ -162,66 +144,20 @@ export function ObjectAuthorizationScene() {
   return (
     <>
       <section className={[styles.contentSurface, styles.contentSurfacePlain].join(" ")}>
-        <Tabs
-          activeKey={activeTab}
-          className={styles.authzWorkspaceTabs}
-          items={[
-            {
-              key: "configuration",
-              label: t("systemAdmin.objectGrants.tabConfiguration"),
-              children: (
-                <div className={styles.authzWorkspacePane}>
-                  <div hidden={workspaceView !== "resource"}>
-                    <div className={styles.objectWorkbenchSurface}>
-                      {renderWorkspace("resource")}
-                    </div>
-                  </div>
-                  {visitedUserWorkspace && (
-                    <div hidden={workspaceView !== "user"}>
-                      <div className={styles.authzWorkspaceToolbar}>
-                        {workspaceSwitcher}
-                        {globalActions}
-                      </div>
-                      <div className={`${styles.tableSurface} ${styles.authzMemberSurface}`}>
-                        {renderWorkspace("user")}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ),
-            },
-            ...(canReviewTemplates
-              ? [
-                  {
-                    key: "templates",
-                    label: (
-                      <Space size={4}>
-                        {t("knowledgeNetwork.dataPermissionGlobalTemplates")}
-                        <Tooltip
-                          title={t("knowledgeNetwork.dataPermissionGlobalHint")}
-                          trigger={["hover", "focus", "click"]}
-                        >
-                          <span
-                            aria-label={t("knowledgeNetwork.dataPermissionGlobalHelp")}
-                            tabIndex={0}
-                            style={{ cursor: "help", fontWeight: "normal" }}
-                          >
-                            <QuestionCircleOutlined aria-hidden="true" />
-                          </span>
-                        </Tooltip>
-                      </Space>
-                    ),
-                    children: (
-                      <div className={styles.authzTemplatePane}>
-                        <PermissionTemplateManager canWrite={canWriteTemplates} />
-                      </div>
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-          onChange={(key) => setActiveTab(key as ManagementTab)}
-        />
+        <div hidden={workspaceView !== "resource"}>
+          <div className={styles.objectWorkbenchSurface}>{renderWorkspace("resource")}</div>
+        </div>
+        {visitedUserWorkspace && (
+          <div hidden={workspaceView !== "user"}>
+            <div className={styles.authzWorkspaceToolbar}>
+              {workspaceSwitcher}
+              {globalActions}
+            </div>
+            <div className={`${styles.tableSurface} ${styles.authzMemberSurface}`}>
+              {renderWorkspace("user")}
+            </div>
+          </div>
+        )}
       </section>
 
       {drawer.target ? (

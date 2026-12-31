@@ -198,6 +198,26 @@ describe("DirectoryUserPicker", () => {
     expect(screen.getByText("systemAdmin.userPicker.resultCount:1")).not.toBeNull();
   });
 
+  it("shows already assigned users as disabled when a label is supplied", async () => {
+    const onChange = vi.fn();
+    render(
+      <DirectoryUserPicker
+        ariaLabel="添加成员"
+        disabledUserIds={["user-2"]}
+        disabledUserLabel="已在部门"
+        mode="multiple"
+        onChange={onChange}
+      />,
+    );
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "添加成员" }));
+    const existing = await screen.findByRole("option", { name: /Yanqiu Chen.*已在部门/ });
+    expect(existing).toBeDisabled();
+    fireEvent.click(existing);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option", { name: /Mubai Li/ }));
+    expect(onChange).toHaveBeenCalledWith(["user-1"]);
+  });
+
   it("shows the loaded range and an explicit fallback when more users are available", async () => {
     mocks.listUsersPage.mockResolvedValue({ total: 101, users });
     render(<DirectoryUserPicker ariaLabel="授权用户" onChange={vi.fn()} />);
@@ -239,6 +259,29 @@ describe("DirectoryUserPicker", () => {
         name: "systemAdmin.userPicker.loadMore",
       }),
     ).toBeNull();
+  });
+
+  it("renders a searchable organization tree and options directly in panel mode", async () => {
+    const onChange = vi.fn();
+    render(
+      <DirectoryUserPicker
+        ariaLabel="添加成员"
+        departments={departments}
+        mode="multiple"
+        onChange={onChange}
+        presentation="panel"
+        value={["user-1"]}
+      />,
+    );
+    expect(screen.getByRole("group", { name: "添加成员" })).toBeVisible();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("tree")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "systemAdmin.userPicker.searchAllUsers" }),
+    ).toBeVisible();
+    expect(await screen.findByRole("option", { selected: true })).toHaveTextContent("Mubai Li");
+    fireEvent.click(screen.getByRole("option", { name: /Yanqiu Chen/ }));
+    expect(onChange).toHaveBeenCalledWith(["user-1", "user-2"]);
   });
 
   it("renders compact organization and search controls above the inline user list", async () => {

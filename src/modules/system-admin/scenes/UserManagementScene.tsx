@@ -5,8 +5,14 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import { EllipsisOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Drawer, Dropdown, Form, Input, Modal, Select, Tag, Tooltip } from "antd";
+import {
+  LeftOutlined,
+  RightOutlined,
+  EllipsisOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
+import { Alert, Drawer, Dropdown, Input, Select, Tag, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
@@ -21,14 +27,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { CAPABILITIES } from "@/framework/entitlement/capabilities";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { UserBusinessOrganizations } from "../components/UserBusinessOrganizations";
-import {
-  PermissionDirectoryPicker,
-  PermissionExternalIdentityFields,
-} from "../components/PermissionConfigurationControls";
-import type { Namespace } from "../services/data-permission.service";
 import { useCapability } from "@/framework/entitlement/use-entitlement";
 import { useAppServices } from "@/framework/context/use-app-services";
 import { useDebouncedValue } from "@/framework/hooks/use-debounced-value";
@@ -40,7 +41,7 @@ import { AppTable } from "@/framework/ui/common/AppTable";
 import { TablePaginationBar } from "@/framework/ui/common/TablePaginationBar";
 import { DepartmentFormDrawer } from "@/modules/system-admin/components/DepartmentFormDrawer";
 import { DepartmentNavTree } from "@/modules/system-admin/components/DepartmentNavTree";
-import { DeptMembersModal } from "@/modules/system-admin/components/DeptMembersModal";
+import { DeptMembersDrawer } from "@/modules/system-admin/components/DeptMembersDrawer";
 import { ResetPasswordModal } from "@/modules/system-admin/components/ResetPasswordModal";
 import { extensionSlot } from "@/framework/extension/registry";
 import { UserFormDrawer } from "@/modules/system-admin/components/UserFormDrawer";
@@ -56,10 +57,6 @@ import {
 } from "@/modules/system-admin/services/admin.service";
 import type { AdminDepartment, AdminRole, AdminUser } from "@/modules/system-admin/types/admin";
 import { departmentInputFrom } from "@/modules/system-admin/utils/admin-helpers";
-import {
-  buildAuditLogHref,
-  buildUserManagementAuditHref,
-} from "@/modules/system-admin/utils/audit-log-url";
 import { extractSystemAdminErrorMessage } from "@/modules/system-admin/utils/system-admin-error-message";
 import {
   applyUserManagementFilters,
@@ -124,9 +121,6 @@ export function UserManagementScene() {
   const userPermissions = runtimeConfig.currentUser.permissions;
   const businessOrganizationsAvailable =
     useCapability(CAPABILITIES.SSO, "enterprise") === "available";
-  const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [directoryNamespace, setDirectoryNamespace] = useState<Namespace>({ source: "sso" });
-  const [directoryDepartment, setDirectoryDepartment] = useState("");
   const canViewBusinessOrganizations =
     businessOrganizationsAvailable &&
     hasPermissions({
@@ -154,11 +148,6 @@ export function UserManagementScene() {
     currentPermissions: userPermissions,
     requiredPermissions: authzPoints.roleMembers,
   });
-  const canViewAudit = hasPermissions({
-    currentPermissions: userPermissions,
-    requiredPermissions: "admin-audit:view",
-  });
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlFilters = useMemo(() => readUserManagementFilters(searchParams), [searchParams]);
   const selectedDeptId = urlFilters.deptId;
@@ -171,7 +160,7 @@ export function UserManagementScene() {
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
-  const [totalAllUsers, setTotalAllUsers] = useState(0);
+  const [scopeCount, setScopeCount] = useState<{ deptId: string | null; total: number }>();
   const [departments, setDepartments] = useState<AdminDepartment[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
   const [loading, setLoading] = useState(false);
@@ -181,11 +170,13 @@ export function UserManagementScene() {
   const [keywordDraft, setKeywordDraft] = useState(urlFilters.keyword);
   const debouncedKeyword = useDebouncedValue(keywordDraft.trim());
   const explorerRef = useRef<HTMLDivElement>(null);
+  const [deptPanelCollapsed, setDeptPanelCollapsed] = useState(false);
   const [deptPanelWidth, setDeptPanelWidth] = useState(DEPT_PANEL_DEFAULT_WIDTH);
   const resizeState = useRef<{ pointerId: number; startWidth: number; startX: number } | null>(
     null,
   );
   const usersRequestSeq = useRef(0);
+  const scopeRequestSeq = useRef(0);
 
   const [userDrawer, setUserDrawer] = useState<{ open: boolean; user: AdminUser | null }>({
     open: false,
@@ -199,12 +190,6 @@ export function UserManagementScene() {
   }>({ department: null, open: false });
   const [resetUser, setResetUser] = useState<AdminUser | null>(null);
   const [membersDept, setMembersDept] = useState<AdminDepartment | null>(null);
-
-  const selectedDepartment = useMemo(
-    () =>
-      selectedDeptId ? (departments.find((dept) => dept.id === selectedDeptId) ?? null) : null,
-    [departments, selectedDeptId],
-  );
 
   const updateUrlFilters = useCallback(
     (patch: Partial<typeof urlFilters>) => {
@@ -240,17 +225,46 @@ export function UserManagementScene() {
     ],
   );
 
+  const selectedDepartment = departments.find((dept) => dept.id === selectedDeptId);
+  const scopeName = selectedDeptId ? selectedDepartment?.name : t("systemAdmin.users.allUsersNode");
+  const hasFilters = Boolean(
+    listQuery.search || listQuery.roleId || listQuery.enabled !== undefined,
+  );
+  const subtreeTotal = selectedDepartment?.subtreeMemberCount;
+  const scopeTotal =
+    (hasFilters ? subtreeTotal : undefined) ??
+    (scopeCount?.deptId === selectedDeptId ? scopeCount.total : undefined);
+
+  const loadScopeCount = useCallback(async () => {
+    const requestSeq = ++scopeRequestSeq.current;
+    if (!hasFilters || subtreeTotal !== undefined || (selectedDeptId && !selectedDepartment)) {
+      return;
+    }
+    try {
+      const { total } = await listUsersPage(
+        {
+          departmentId: selectedDeptId ?? undefined,
+          includeSubtree: Boolean(selectedDeptId),
+          limit: 1,
+        },
+        { skipErrorToast: true },
+      );
+      if (requestSeq === scopeRequestSeq.current) {
+        setScopeCount({ deptId: selectedDeptId, total });
+      }
+    } catch {
+      if (requestSeq === scopeRequestSeq.current) {
+        setScopeCount(undefined);
+      }
+    }
+  }, [hasFilters, selectedDeptId, selectedDepartment, subtreeTotal]);
+
   const loadMeta = useCallback(async () => {
     setMetaLoading(true);
     try {
-      const [deptList, roleList, allUsersCount] = await Promise.all([
-        listDepartments(),
-        listRoles(),
-        listUsersPage({ offset: 0, limit: 1 }),
-      ]);
+      const [deptList, roleList] = await Promise.all([listDepartments(), listRoles()]);
       setDepartments(deptList);
       setRoles(roleList);
-      setTotalAllUsers(allUsersCount.total);
     } catch (error) {
       setLoadError(extractRequestErrorMessage(error));
     } finally {
@@ -269,6 +283,9 @@ export function UserManagementScene() {
       }
       setUsers(result.users);
       setTotalUsers(result.total);
+      if (!hasFilters) {
+        setScopeCount({ deptId: selectedDeptId, total: result.total });
+      }
     } catch (error) {
       if (requestSeq !== usersRequestSeq.current) {
         return;
@@ -281,15 +298,19 @@ export function UserManagementScene() {
         setLoading(false);
       }
     }
-  }, [listQuery]);
+  }, [hasFilters, listQuery, selectedDeptId]);
 
   const reloadUsers = useCallback(async () => {
     await loadUsersPage();
   }, [loadUsersPage]);
 
   const reloadAll = useCallback(async () => {
-    await Promise.all([loadMeta(), loadUsersPage()]);
-  }, [loadMeta, loadUsersPage]);
+    await Promise.all([loadMeta(), loadUsersPage(), loadScopeCount()]);
+  }, [loadMeta, loadScopeCount, loadUsersPage]);
+
+  useEffect(() => {
+    void loadScopeCount();
+  }, [loadScopeCount]);
 
   useEffect(() => {
     void loadMeta();
@@ -417,12 +438,6 @@ export function UserManagementScene() {
     (user: AdminUser): MenuProps => {
       const items: NonNullable<MenuProps["items"]> = [];
 
-      if (canViewBusinessOrganizations && user.source === "sso") {
-        items.push({
-          key: "businessOrganizations",
-          label: t("systemAdmin.businessOrganizations.title"),
-        });
-      }
       if (canEditUser) {
         items.push({
           key: "edit",
@@ -458,14 +473,10 @@ export function UserManagementScene() {
           label: t("systemAdmin.users.actions.delete"),
         });
       }
-      if (canViewAudit) {
+      if (canViewBusinessOrganizations && user.source === "sso") {
         items.push({
-          key: "managementAudit",
-          label: t("systemAdmin.users.actions.viewManagementAudit"),
-        });
-        items.push({
-          key: "auditLogs",
-          label: t("systemAdmin.users.actions.viewAuditLogs"),
+          key: "businessOrganizations",
+          label: t("systemAdmin.businessOrganizations.title"),
         });
       }
 
@@ -497,12 +508,6 @@ export function UserManagementScene() {
             handleDeleteUser(user);
             return;
           }
-          if (key === "auditLogs") {
-            void navigate(buildAuditLogHref(user.id));
-          }
-          if (key === "managementAudit") {
-            void navigate(buildUserManagementAuditHref(user.id));
-          }
         },
       };
     },
@@ -512,11 +517,9 @@ export function UserManagementScene() {
       canManageRoleMembers,
       canResetPassword,
       canToggleUser,
-      canViewAudit,
       canViewBusinessOrganizations,
       handleDeleteUser,
       handleToggle,
-      navigate,
       t,
     ],
   );
@@ -527,26 +530,60 @@ export function UserManagementScene() {
     {
       title: t("systemAdmin.users.columns.user"),
       key: "user",
-      width: 200,
+      width: 260,
       render: (_, user) => (
-        <div className={styles.nameCell}>
-          <span className={styles.nameTitle}>
-            {user.name}
-            {user.builtin ? `（${t("systemAdmin.users.builtin")}）` : ""}
+        <div className={layoutStyles.userIdentity}>
+          <div className={layoutStyles.userIdentityHeading}>
+            <span
+              className={layoutStyles.userDisplayName}
+              title={user.name + (user.builtin ? `（${t("systemAdmin.users.builtin")}）` : "")}
+            >
+              {user.name}
+              {user.builtin ? `（${t("systemAdmin.users.builtin")}）` : ""}
+            </span>
             {user.source && (
-              <Tag className={styles.roleTag}>
+              <Tag className={layoutStyles.userSourceTag}>
                 {t(
                   `systemAdmin.users.identitySources.${user.source === "local" || user.source === "ldap" || user.source === "sso" ? user.source : "external"}`,
                 )}
               </Tag>
             )}
-          </span>
-          <span className={styles.subText}>
+          </div>
+          <span
+            className={layoutStyles.userAccount}
+            title={[user.account, user.email].filter(Boolean).join(" · ")}
+          >
             {user.account}
             {user.email ? ` · ${user.email}` : ""}
           </span>
         </div>
       ),
+    },
+    {
+      title: t("systemAdmin.users.columns.actions"),
+      key: "actions",
+      align: "center",
+      width: 84,
+      render: (_, user) => {
+        const moreMenu = buildUserMoreMenu(user);
+        const hasMoreActions = Boolean(moreMenu.items?.length);
+
+        if (!hasMoreActions) {
+          return muted;
+        }
+
+        return (
+          <Dropdown menu={moreMenu} trigger={["click"]}>
+            <AppButton
+              aria-label={t("systemAdmin.users.columns.actions")}
+              className={styles.actionMore}
+              icon={<EllipsisOutlined />}
+              onClick={(event) => event.stopPropagation()}
+              type="text"
+            />
+          </Dropdown>
+        );
+      },
     },
     {
       title: t("systemAdmin.users.columns.telephone"),
@@ -604,44 +641,12 @@ export function UserManagementScene() {
         <span className={styles.subText}>{formatTime(value, i18n.language)}</span>
       ),
     },
-    {
-      title: t("systemAdmin.users.columns.actions"),
-      key: "actions",
-      align: "center",
-      fixed: "right",
-      width: 84,
-      render: (_, user) => {
-        const moreMenu = buildUserMoreMenu(user);
-        const hasMoreActions = Boolean(moreMenu.items?.length);
-
-        if (!hasMoreActions) {
-          return muted;
-        }
-
-        return (
-          <Dropdown menu={moreMenu} trigger={["click"]}>
-            <AppButton
-              aria-label={t("systemAdmin.users.columns.actions")}
-              className={styles.actionMore}
-              icon={<EllipsisOutlined />}
-              onClick={(event) => event.stopPropagation()}
-              type="text"
-            />
-          </Dropdown>
-        );
-      },
-    },
   ];
 
   const handleDeleteDept = (dept: AdminDepartment) => {
     void modal.confirm({
       title: t("systemAdmin.users.deleteDeptTitle"),
-      content: t(
-        dept.source === "sso"
-          ? "systemAdmin.users.deleteExternalDeptConfirm"
-          : "systemAdmin.users.deleteDeptConfirm",
-        { name: dept.name },
-      ),
+      content: t("systemAdmin.users.deleteDeptConfirm", { name: dept.name }),
       okText: t("common.delete"),
       cancelText: t("common.cancel"),
       okButtonProps: { danger: true },
@@ -726,108 +731,50 @@ export function UserManagementScene() {
 
   return (
     <>
-      <Modal
-        open={directoryOpen}
-        title={t("systemAdmin.businessOrganizations.directory")}
-        onCancel={() => setDirectoryOpen(false)}
-        footer={null}
-        destroyOnHidden
-        width={760}
-      >
-        {directoryOpen && (
-          <Form layout="vertical" colon={false}>
-            <PermissionExternalIdentityFields
-              permission={false}
-              namespace={directoryNamespace}
-              onChange={(value) => {
-                setDirectoryNamespace(value);
-                setDirectoryDepartment("");
-              }}
-            />
-            <Form.Item label={t("systemAdmin.businessOrganizations.directoryDepartments")}>
-              <PermissionDirectoryPicker
-                permission={false}
-                namespace={directoryNamespace}
-                kind="department"
-                value={directoryDepartment}
-                onChange={setDirectoryDepartment}
-              />
-            </Form.Item>
-            {directoryDepartment && (
-              <div>
-                {t("systemAdmin.businessOrganizations.directoryDepartmentId")} {directoryDepartment}
-              </div>
-            )}
-          </Form>
-        )}
-      </Modal>
       <section className={[styles.contentSurface, layoutStyles.pageSurface].join(" ")}>
         <div
-          className={layoutStyles.explorer}
+          className={[layoutStyles.explorer, deptPanelCollapsed && layoutStyles.explorerCollapsed]
+            .filter(Boolean)
+            .join(" ")}
           ref={explorerRef}
           style={{ "--dept-panel-width": `${deptPanelWidth}px` } as CSSProperties}
         >
-          <aside className={layoutStyles.deptPanel}>
+          <aside
+            id="user-department-panel"
+            className={layoutStyles.deptPanel}
+            hidden={deptPanelCollapsed}
+          >
             <div className={layoutStyles.deptTreeWrap}>
               <DepartmentNavTree
                 departments={departments}
                 headerPrimaryAction={
-                  <PermissionGate permissions="admin-dept:create">
-                    <AppButton
-                      icon={<PlusOutlined />}
-                      onClick={() =>
-                        setDeptDrawer({
-                          department: null,
-                          open: true,
-                          presetParentId: selectedDeptId ?? undefined,
-                        })
-                      }
-                      size="small"
-                      type="primary"
-                    >
-                      {selectedDepartment
-                        ? t("systemAdmin.users.actions.addChild")
-                        : t("systemAdmin.users.createDept")}
-                    </AppButton>
-                  </PermissionGate>
-                }
-                headerSecondaryActions={
-                  selectedDepartment ? (
-                    <div className={layoutStyles.deptActionRowSecondary}>
-                      <PermissionGate permissions="admin-dept:edit">
-                        <AppButton
-                          className={styles.actionLink}
-                          onClick={() =>
-                            setDeptDrawer({ department: selectedDepartment, open: true })
-                          }
-                          size="small"
-                          type="link"
-                        >
-                          {t("systemAdmin.users.actions.edit")}
-                        </AppButton>
-                      </PermissionGate>
-                      <PermissionGate permissions="admin-dept:members">
-                        <AppButton
-                          className={styles.actionLink}
-                          onClick={() => setMembersDept(selectedDepartment)}
-                          size="small"
-                          type="link"
-                        >
-                          {t("systemAdmin.users.actions.members")}
-                        </AppButton>
-                      </PermissionGate>
-                      <PermissionGate permissions="admin-dept:delete">
-                        <AppButton
-                          className={[styles.actionLink, styles.actionDanger].join(" ")}
-                          onClick={() => handleDeleteDept(selectedDepartment)}
-                          size="small"
-                          type="link"
-                        >
-                          {t("systemAdmin.users.actions.delete")}
-                        </AppButton>
-                      </PermissionGate>
-                    </div>
-                  ) : null
+                  <div className={layoutStyles.deptHeaderActions}>
+                    <PermissionGate permissions="admin-dept:create">
+                      <AppButton
+                        icon={<PlusOutlined />}
+                        onClick={() =>
+                          setDeptDrawer({
+                            department: null,
+                            open: true,
+                          })
+                        }
+                        size="small"
+                        type="primary"
+                      >
+                        {t("systemAdmin.users.createDept")}
+                      </AppButton>
+                    </PermissionGate>
+                    <Tooltip title={t("systemAdmin.users.collapseDeptTree")}>
+                      <AppButton
+                        className={layoutStyles.deptPanelCollapse}
+                        aria-label={t("systemAdmin.users.collapseDeptTree")}
+                        aria-expanded={true}
+                        aria-controls="user-department-panel"
+                        icon={<LeftOutlined />}
+                        onClick={() => setDeptPanelCollapsed(true)}
+                      />
+                    </Tooltip>
+                  </div>
                 }
                 onAddChild={(parentId) =>
                   setDeptDrawer({ department: null, open: true, presetParentId: parentId })
@@ -838,47 +785,55 @@ export function UserManagementScene() {
                 onReparent={handleReparent}
                 onSelect={handleSelectDept}
                 selectedDeptId={selectedDeptId}
-                totalUserCount={totalAllUsers}
               />
-              {canViewBusinessOrganizations && (
-                <AppButton type="link" onClick={() => setDirectoryOpen(true)}>
-                  {t("systemAdmin.businessOrganizations.directory")}
-                </AppButton>
-              )}
             </div>
           </aside>
 
-          <div
-            aria-label={t("systemAdmin.users.deptTreeTitle")}
-            aria-orientation="vertical"
-            aria-valuemax={DEPT_PANEL_MAX_WIDTH}
-            aria-valuemin={DEPT_PANEL_MIN_WIDTH}
-            aria-valuenow={Math.round(deptPanelWidth)}
-            className={layoutStyles.deptPanelSplitter}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") {
-                event.preventDefault();
-                setDeptPanelWidth((width) => clampDeptPanelWidth(width - 16));
-              }
-              if (event.key === "ArrowRight") {
-                event.preventDefault();
-                setDeptPanelWidth((width) => clampDeptPanelWidth(width + 16));
-              }
-            }}
-            onLostPointerCapture={stopSplitterResize}
-            onPointerCancel={stopSplitterResize}
-            onPointerDown={handleSplitterPointerDown}
-            onPointerMove={handleSplitterPointerMove}
-            onPointerUp={stopSplitterResize}
-            role="separator"
-            tabIndex={0}
-          />
+          <div className={layoutStyles.deptPanelDivider} hidden={deptPanelCollapsed}>
+            <div
+              hidden={deptPanelCollapsed}
+              aria-label={t("systemAdmin.users.deptTreeTitle")}
+              aria-orientation="vertical"
+              aria-valuemax={DEPT_PANEL_MAX_WIDTH}
+              aria-valuemin={DEPT_PANEL_MIN_WIDTH}
+              aria-valuenow={Math.round(deptPanelWidth)}
+              className={layoutStyles.deptPanelSplitter}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  setDeptPanelWidth((width) => clampDeptPanelWidth(width - 16));
+                }
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  setDeptPanelWidth((width) => clampDeptPanelWidth(width + 16));
+                }
+              }}
+              onLostPointerCapture={stopSplitterResize}
+              onPointerCancel={stopSplitterResize}
+              onPointerDown={handleSplitterPointerDown}
+              onPointerMove={handleSplitterPointerMove}
+              onPointerUp={stopSplitterResize}
+              role="separator"
+              tabIndex={deptPanelCollapsed ? -1 : 0}
+            />
+          </div>
 
           <div className={layoutStyles.userPanel}>
             <div className={layoutStyles.userPanelHead}>
               <div className={layoutStyles.userPanelToolbar}>
                 <div className={layoutStyles.userPanelLeading}>
                   <div className={styles.toolbarActions}>
+                    {deptPanelCollapsed && (
+                      <AppButton
+                        type="text"
+                        aria-expanded={false}
+                        aria-controls="user-department-panel"
+                        icon={<RightOutlined />}
+                        onClick={() => setDeptPanelCollapsed(false)}
+                      >
+                        {t("systemAdmin.users.expandDeptTree")}
+                      </AppButton>
+                    )}
                     <PermissionGate permissions="admin-user:create">
                       <Tooltip title={t("systemAdmin.users.userToolbarHint")}>
                         <AppButton
@@ -932,6 +887,24 @@ export function UserManagementScene() {
               </div>
             </div>
 
+            {scopeName && (
+              <div className={layoutStyles.userScopeLabel}>
+                <span className={layoutStyles.userScopeName} title={scopeName}>
+                  {scopeName}
+                </span>
+                {scopeTotal !== undefined && (
+                  <span
+                    className={layoutStyles.userScopeCount}
+                    title={
+                      selectedDeptId ? t("systemAdmin.users.scopeIncludesChildren") : undefined
+                    }
+                  >
+                    · {t("systemAdmin.users.scopeCount", { count: scopeTotal })}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div className={[layoutStyles.tableSection, layoutStyles.userTableSection].join(" ")}>
               {loadError ? (
                 <Alert
@@ -975,8 +948,10 @@ export function UserManagementScene() {
         open={!!businessUser}
         destroyOnHidden
         onClose={() => setBusinessUser(null)}
-        title={businessUser?.name}
-        width={640}
+        title={[businessUser?.name, t("systemAdmin.businessOrganizations.membershipTitle")]
+          .filter(Boolean)
+          .join(" · ")}
+        width={800}
       >
         {businessUser && (
           <UserBusinessOrganizations key={businessUser.id} userId={businessUser.id} />
@@ -1013,8 +988,8 @@ export function UserManagementScene() {
           user={resetUser}
         />
       ) : null}
-      {membersDept ? (
-        <DeptMembersModal
+      {membersDept && membersDept.source !== "sso" ? (
+        <DeptMembersDrawer
           department={membersDept}
           departments={departments}
           onChanged={() => void reloadAll()}
