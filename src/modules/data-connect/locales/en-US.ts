@@ -372,6 +372,8 @@ export const dataConnectEnUS = {
         httpResponseLimit:
           "Measured separately for login and business responses; platform limits apply.",
         timeZone:
+          "Omit this option to use the Vega service time zone. Enter a supported named zone such as Asia/Shanghai or a fixed offset in ±HH:MM format such as +08:00.",
+        postgresqlTimeZone:
           "Omitted: use the Vega service time zone. Empty: inherit the database session default. Other values use the database's native interpretation, including offset signs; the connection test validates them.",
         emptyString:
           "An empty value is submitted as an empty string. Remove this parameter to leave it unconfigured.",

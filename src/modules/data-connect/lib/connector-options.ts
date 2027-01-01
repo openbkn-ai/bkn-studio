@@ -28,7 +28,6 @@ const TIME_ZONE = {
   key: "time_zone",
   label: "timeZone",
   hint: "timeZone",
-  allowEmpty: true,
 } as const;
 const MYSQL_OPTIONS: readonly ConnectorOptionDefinition[] = [
   TIME_ZONE,
@@ -121,7 +120,7 @@ const OPTION_TEMPLATES: Record<string, readonly ConnectorOptionDefinition[]> = {
   mysql: MYSQL_OPTIONS,
   mariadb: MYSQL_OPTIONS,
   postgresql: [
-    { ...TIME_ZONE, key: "timezone" },
+    { ...TIME_ZONE, key: "timezone", hint: "postgresqlTimeZone", allowEmpty: true },
     {
       kind: "enum",
       key: "sslmode",

@@ -1026,7 +1026,7 @@ describe("DataConnectFormScene · connection preflight", () => {
 
   it.each([
     ["mysql", "time_zone", undefined],
-    ["mysql", "time_zone", ""],
+    ["mysql", "time_zone", "Asia/Shanghai"],
     ["mysql", "time_zone", "-08:00"],
     ["postgresql", "timezone", undefined],
     ["postgresql", "timezone", ""],
@@ -1077,6 +1077,36 @@ describe("DataConnectFormScene · connection preflight", () => {
       expect(saved.connectorConfig.options).toEqual(options);
     },
   );
+
+  it("blocks connection tests and saving when a MySQL time_zone is empty", async () => {
+    permissionState.values.add("catalog:create");
+    mockSQLServerEditCatalog({ time_zone: "" }, {}, "mysql");
+    getDataConnectConnectorTypeMock.mockResolvedValue({
+      available: true,
+      category: "table",
+      description: "",
+      enabled: true,
+      fieldConfig: {
+        host: connectorField("Host", "string", true),
+        options: connectorField("Options", "object", false),
+      },
+      mode: "local",
+      name: "mysql",
+      type: "mysql",
+    });
+
+    render(<DataConnectFormScene mode="edit" recordId="catalog-sqlserver" />);
+    fireEvent.change(await screen.findByDisplayValue("sqlserver.example.com"), {
+      target: { value: "mysql-updated.example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "common.testConnection" }));
+    await screen.findByText("dataConnect.optionEditor.errors.nonEmptyText");
+    expect(testDataConnectConfigMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() => expect(document.querySelector(".ant-form-item-has-error")).not.toBeNull());
+    expect(updateDataConnectRecordMock).not.toHaveBeenCalled();
+  });
 
   it("rejects invalid structured option values before testing the connection", async () => {
     permissionState.values.add("catalog:create");

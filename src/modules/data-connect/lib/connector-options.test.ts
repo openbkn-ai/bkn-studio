@@ -130,25 +130,39 @@ describe("validateConnectorOptions", () => {
     expect(JSON.stringify(options)).toBe(snapshot);
   });
 
-  it.each(["mysql", "mariadb", "doris", "postgresql"])(
-    "preserves %s native time zone strings including empty and offset signs",
+  it.each(["mysql", "mariadb", "doris", "starrocks"])(
+    "accepts an omitted or non-empty time_zone for %s",
     (type) => {
-      const key = type === "postgresql" ? "timezone" : "time_zone";
-      for (const value of [
-        "",
-        "   ",
-        "+08:00",
-        "-08:00",
-        "Asia/Shanghai",
-        "database-native-value",
-      ]) {
-        const options = { [key]: value };
-        expect(validateConnectorOptions(type, options)).toBeUndefined();
-        expect(options[key]).toBe(value);
+      expect(validateConnectorOptions(type, {})).toBeUndefined();
+      for (const value of ["", "   "]) {
+        expect(validateConnectorOptions(type, { time_zone: value })).toEqual({
+          key: "time_zone",
+          error: "nonEmptyText",
+        });
       }
-      expect(validateConnectorOptions(type, { [key]: false })).toEqual({ key, error: "text" });
+      for (const value of ["+08:00", "-08:00", "Asia/Shanghai"]) {
+        const options = { time_zone: value };
+        expect(validateConnectorOptions(type, options)).toBeUndefined();
+        expect(options.time_zone).toBe(value);
+      }
+      expect(validateConnectorOptions(type, { time_zone: false })).toEqual({
+        key: "time_zone",
+        error: "text",
+      });
     },
   );
+
+  it("preserves empty and native PostgreSQL timezone strings", () => {
+    for (const value of ["", "   ", "+08:00", "-08:00", "Asia/Shanghai", "database-native-value"]) {
+      const options = { timezone: value };
+      expect(validateConnectorOptions("postgresql", options)).toBeUndefined();
+      expect(options.timezone).toBe(value);
+    }
+    expect(validateConnectorOptions("postgresql", { timezone: false })).toEqual({
+      key: "timezone",
+      error: "text",
+    });
+  });
 
   it.each([
     ["sqlserver", { encrypt: "true" }, "boolean"],

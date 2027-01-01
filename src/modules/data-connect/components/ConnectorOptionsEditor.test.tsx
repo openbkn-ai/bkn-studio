@@ -289,7 +289,11 @@ describe("structured connector options in the configuration form", () => {
   });
 
   it("shows a validation error only in its parameter card and expands it on invalid submission", async () => {
-    const onFinish = renderForm("mysql", { time_zone: "", charset: "" }, { fullConfigForm: true });
+    const onFinish = renderForm(
+      "mysql",
+      { time_zone: "Asia/Shanghai", charset: "" },
+      { fullConfigForm: true },
+    );
     fireEvent.click(screen.getByText("Added options (2)"));
     expect(document.querySelector("details")).not.toHaveAttribute("open");
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
@@ -302,7 +306,7 @@ describe("structured connector options in the configuration form", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Character set (charset)" }), {
       target: { value: "utf8mb4" },
     });
-    await submit(onFinish, { time_zone: "", charset: "utf8mb4" });
+    await submit(onFinish, { time_zone: "Asia/Shanghai", charset: "utf8mb4" });
     expect(screen.queryByText(/Enter a non-empty string/)).toBeNull();
   });
 
@@ -352,22 +356,38 @@ describe("structured connector options in the configuration form", () => {
     await submit(onFinish, null);
   });
 
-  it.each(["mysql", "postgresql"])(
-    "distinguishes omitted, empty and native timezone values for %s",
-    async (type) => {
-      const key = type === "mysql" ? "time_zone" : "timezone";
-      const onFinish = renderForm(type);
-      fireEvent.click(screen.getByText("Added options (0)"));
-      await selectOption("Add parameter", `Session time zone (${key})`);
-      await submit(onFinish, { [key]: "" });
-      fireEvent.change(screen.getByRole("textbox", { name: `Session time zone (${key})` }), {
-        target: { value: "-08:00" },
-      });
-      await submit(onFinish, { [key]: "-08:00" });
-      fireEvent.click(screen.getByRole("button", { name: `Remove ${key}` }));
-      await submit(onFinish, null);
-    },
-  );
+  it("requires a value for an added MySQL session time zone and allows removing it", async () => {
+    const onFinish = renderForm("mysql");
+    await submit(onFinish, undefined, true);
+    fireEvent.click(screen.getByText("Added options (0)"));
+    await selectOption("Add parameter", "Session time zone (time_zone)");
+
+    const input = screen.getByRole("textbox", { name: "Session time zone (time_zone)" });
+    onFinish.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(input).toHaveAttribute("aria-invalid", "true"));
+    expect(onFinish).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "Asia/Shanghai" } });
+    await submit(onFinish, { time_zone: "Asia/Shanghai" });
+    fireEvent.change(input, { target: { value: "-08:00" } });
+    await submit(onFinish, { time_zone: "-08:00" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove time_zone" }));
+    await submit(onFinish, null);
+  });
+
+  it("distinguishes omitted, empty and native PostgreSQL timezone values", async () => {
+    const onFinish = renderForm("postgresql");
+    fireEvent.click(screen.getByText("Added options (0)"));
+    await selectOption("Add parameter", "Session time zone (timezone)");
+    await submit(onFinish, { timezone: "" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Session time zone (timezone)" }), {
+      target: { value: "-08:00" },
+    });
+    await submit(onFinish, { timezone: "-08:00" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove timezone" }));
+    await submit(onFinish, null);
+  });
 
   it("preserves legacy option keys, numeric strings, booleans, and future parameters on an untouched save", async () => {
     const options = {
