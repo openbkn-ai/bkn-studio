@@ -99,6 +99,27 @@ export function countValidResourceMappings(mappings: RelationTypeResourceRowMapp
   ).length;
 }
 
+/** Nothing of the mapping is filled in: the relation may be saved and mapped later. */
+export function isRelationTypeMappingEmpty(value: RelationTypeMappingFormValues): boolean {
+  const { mappingRules } = value;
+  if (value.mappingMode === "direct") {
+    return mappingRules.propertyMappings.every(
+      (item) => !item.sourcePropertyName && !item.targetPropertyName,
+    );
+  }
+  return (
+    !mappingRules.backingDataSourceId &&
+    !mappingRules.relationProperties?.length &&
+    mappingRules.resourceMappings.every(
+      (item) =>
+        !item.sourceObjectPropertyName &&
+        !item.resourceSourcePropertyName &&
+        !item.resourceTargetPropertyName &&
+        !item.targetObjectPropertyName,
+    )
+  );
+}
+
 function hasDuplicateValues(values: string[]): boolean {
   return new Set(values).size !== values.length;
 }
@@ -171,6 +192,10 @@ export function validateRelationTypeMappingValues(
 
   if (!mappingRules.targetObjectTypeId) {
     return t("knowledgeNetwork.relationTypeTargetObjectRequired");
+  }
+
+  if (isRelationTypeMappingEmpty(value)) {
+    return null;
   }
 
   if (value.mappingMode === "direct") {

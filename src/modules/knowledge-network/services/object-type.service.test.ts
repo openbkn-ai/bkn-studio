@@ -9,9 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
+const putMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/framework/request/http", () => ({
-  http: { get: getMock, post: postMock },
+  http: { get: getMock, post: postMock, put: putMock },
 }));
 
 // The version on screen; each ontology-query call must carry it.
@@ -348,5 +349,68 @@ describe("object-type.service · validateKnowledgeNetworkObjectType", () => {
       tool_id: "tool-1",
       type: "tool",
     });
+  });
+});
+
+describe("object-type.service · saving an object type without properties", () => {
+  const property = {
+    displayKey: true,
+    displayName: "ID",
+    incrementalKey: false,
+    name: "id",
+    primaryKey: true,
+    type: "string",
+  };
+  const saved = { data: { entries: [{ id: "ot-1", name: "Order" }] } };
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "false");
+    getMock.mockReset().mockResolvedValue({ data: { entries: [] } });
+    postMock.mockReset().mockResolvedValue(saved);
+    putMock.mockReset().mockResolvedValue(saved);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["leaves strict mode without properties", [], undefined, { strict_mode: false }],
+    ["keeps strict mode with properties", [property], undefined, undefined],
+    [
+      "keeps strict mode with a resource bound",
+      [],
+      { dataSource: { id: "res-1", name: "orders" } },
+      undefined,
+    ],
+    [
+      "keeps strict mode for a new Dataset",
+      [],
+      { newDataset: { catalogId: "cat-1", name: "orders" } },
+      undefined,
+    ],
+  ])("%s", async (_name, dataProperties, data, params) => {
+    const service = await import("@/modules/knowledge-network/services/object-type.service");
+    const input = {
+      color: "#1677ff",
+      conceptGroupIds: [],
+      dataProperties,
+      ...data,
+      description: "",
+      logicProperties: [],
+      name: "Order",
+      tags: [],
+    };
+
+    await service.validateKnowledgeNetworkObjectType("kn-1", input);
+    await service.createKnowledgeNetworkObjectType("kn-1", input);
+    await service.updateKnowledgeNetworkObjectType("kn-1", "ot-1", input);
+
+    const config = { params, skipErrorToast: true };
+    const path = "/bkn-backend/v1/knowledge-networks/kn-1/object-types";
+    expect(postMock).toHaveBeenCalledWith(`${path}/validation`, expect.any(Object), config);
+    expect(postMock).toHaveBeenCalledWith(path, expect.any(Object), config);
+    expect(putMock).toHaveBeenCalledWith(`${path}/ot-1`, expect.any(Object), config);
   });
 });

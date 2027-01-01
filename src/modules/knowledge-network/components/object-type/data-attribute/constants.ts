@@ -6,6 +6,7 @@
  */
 
 import type { ObjectTypeDataProperty } from "@/modules/knowledge-network/types/knowledge-network";
+import { isObjectTypeWithoutProperties } from "@/modules/knowledge-network/utils/object-type-without-properties";
 
 export const PRIMARY_KEY_TYPES = [
   "integer",
@@ -86,7 +87,13 @@ export type ObjectTypeDataPropertyValidationResult =
 
 export function validateObjectTypeDataProperties(
   properties: ObjectTypeDataProperty[],
+  /** What relies on the properties; an empty list passes only when this is given and holds nothing. */
+  uses?: { dataSource?: unknown; logicProperties?: unknown[]; newDataset?: unknown },
 ): ObjectTypeDataPropertyValidationResult {
+  if (uses && isObjectTypeWithoutProperties({ ...uses, dataProperties: properties })) {
+    return { valid: true, value: [] };
+  }
+
   const validProperties = properties.filter((item) => item.name.trim() && item.displayName.trim());
 
   if (validProperties.length === 0) {

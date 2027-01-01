@@ -65,6 +65,8 @@ import {
   type PropertyDeclarationRefusal,
 } from "./PropertyDeclarationIssues";
 import type { PropertyDeclarationContext } from "./PropertyDeclarationsSection";
+import { isObjectTypeWithoutProperties } from "@/modules/knowledge-network/utils/object-type-without-properties";
+
 import styles from "./ObjectTypeDataAttributeEditor.module.css";
 import { ObjectTypeDataAttributePickModal } from "./ObjectTypeDataAttributePickModal";
 import { ObjectTypeResourceDescriptionFillModal } from "./ObjectTypeResourceDescriptionFillModal";
@@ -807,7 +809,10 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
           setFieldSearch("");
           setPropertySearch("");
 
-          const result = validateObjectTypeDataProperties(dataProperties);
+          const result = validateObjectTypeDataProperties(dataProperties, {
+            dataSource,
+            logicProperties: logicPropertyNames,
+          });
           if (!result.valid) {
             setAlertMessage(t(`knowledgeNetwork.${result.messageKey}`));
             reject(new Error(result.messageKey));
@@ -828,7 +833,7 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
           });
         }),
     }),
-    [dataProperties, dataSource, declarations, t],
+    [dataProperties, dataSource, declarations, logicPropertyNames, t],
   );
 
   const handleSelectResource = async (view: ObjectTypeDataSource) => {
@@ -1411,6 +1416,14 @@ export const ObjectTypeDataAttributeEditor = forwardRef<
           }}
           type={alertMessage === t("knowledgeNetwork.objectTypeClickToConnect") ? "info" : "error"}
         />
+      ) : null}
+      {!alertMessage &&
+      isObjectTypeWithoutProperties({
+        dataProperties,
+        dataSource,
+        logicProperties: logicPropertyNames,
+      }) ? (
+        <Alert banner message={t("knowledgeNetwork.objectTypeNoDataPropertyHint")} type="info" />
       ) : null}
       {declarations ? (
         <PropertyDeclarationIssues
