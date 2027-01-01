@@ -454,7 +454,7 @@ export function SqlQueryViewEditor({
       const sourceIds = new Set(placement.sources.map(({ resourceId }) => resourceId));
       sourceIds.add(table.id);
       const sources = new Map(tables.map((source) => [source.id, source]));
-      const missing = [...sourceIds].filter((id) => !sources.get(id)?.schema.length);
+      const missing = [...sourceIds].filter((id) => !sources.has(id));
       if (missing.length) {
         const lookup = { offset, tableId: table.id, type };
         joinLookup.current = lookup;
@@ -479,7 +479,7 @@ export function SqlQueryViewEditor({
       const sourceNames = new Set<string>();
       for (const id of sourceIds) {
         const source = sources.get(id);
-        if (!source?.schema.length || !isQueryableTable(source, catalogId)) {
+        if (!source || !isQueryableTable(source, catalogId)) {
           setJoinSourceError({
             message: t("dataCatalog.viewEditor.invalidSqlSource"),
             resourceIds: [id],

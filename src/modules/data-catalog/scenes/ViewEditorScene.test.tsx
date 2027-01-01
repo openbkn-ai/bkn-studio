@@ -1653,8 +1653,50 @@ describe("ViewEditorScene", () => {
     );
   });
 
+  it.each(["source", "target"] as const)(
+    "inserts a JOIN when the selected %s table has an empty schema",
+    async (empty) => {
+      const orders = {
+        ...source,
+        schema: empty === "source" ? [] : [{ name: "embedding", type: "other" }],
+      };
+      const archive = {
+        ...source,
+        id: "archive",
+        name: "archive",
+        sourceIdentifier: "public.archive",
+        schema: empty === "target" ? [] : [{ name: "value", type: "integer" }],
+      };
+      const tables = [orders, archive];
+      listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(tables.find((table) => table.id === id)),
+      );
+      getResourcesMock.mockImplementation((ids: string[]) =>
+        Promise.resolve(tables.filter(({ id }) => ids.includes(id))),
+      );
+
+      renderEditor({ catalogId: "cat-1" });
+      fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+      fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+      await addSqlSourceTable("public.orders");
+      await addSqlSourceTable("public.archive");
+      const sql = screen.getByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" });
+      const alias = empty === "source" ? "value_2" : "value";
+      fireEvent.click(await screen.findByRole("button", { name: "LEFT JOIN archive" }));
+      await waitFor(() =>
+        expect(sql).toHaveValue(
+          `SELECT 1 AS ${alias}\nFROM {{source-1}} AS t1\nLEFT JOIN {{archive}} AS \`t2\`\n  ON <condition>`,
+        ),
+      );
+      expect(getResourcesMock).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     "loaded",
+    "loaded with an empty schema",
     "partially loaded",
     "from a different catalog",
     "failed",
@@ -1676,7 +1718,8 @@ describe("ViewEditorScene", () => {
         id: "history",
         name: "history",
         sourceIdentifier: "public.history",
-        schema: [{ name: "value_2", type: "integer" }],
+        schema:
+          outcome === "loaded with an empty schema" ? [] : [{ name: "value_2", type: "integer" }],
       };
       const tables = [vectors, archive, history];
       listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
@@ -1746,9 +1789,10 @@ describe("ViewEditorScene", () => {
         await lookup.catch(() => {});
       });
 
-      if (outcome === "loaded") {
+      if (outcome === "loaded" || outcome === "loaded with an empty schema") {
+        const alias = history.schema.length ? "value_3" : "value_2";
         expect(sql.value).toBe(
-          "SELECT 1 AS value_3\nFROM {{history}} AS t1\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>",
+          `SELECT 1 AS ${alias}\nFROM {{history}} AS t1\nLEFT JOIN {{archive}} AS \`t2\`\n  ON <condition>`,
         );
       } else {
         expect(sql.value).toBe(outcome === "edited" ? edited : draft);
