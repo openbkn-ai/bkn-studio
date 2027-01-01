@@ -2560,8 +2560,66 @@ describe("ResourcePreviewPanel", () => {
     expect(screen.queryByText("raw bytes")).toBeNull();
   });
 
+  it.each([
+    { label: "table", previewResource: resource, querySource: "source" },
+    {
+      label: "table via managed local index",
+      previewResource: {
+        ...resource,
+        localIndexName: "idx_orders",
+        localIndexStatus: "available",
+      },
+      querySource: "local_index",
+    },
+    { label: "derived view", previewResource: tableView, querySource: "source" },
+    {
+      label: "Index-backed derived view",
+      previewResource: { ...viewResource, sourceMetadata: { sourceCategory: "index" } },
+      querySource: "local_index",
+    },
+    {
+      label: "query view",
+      previewResource: { ...resource, category: "logical_view", logicalType: "query" },
+      querySource: "source",
+    },
+    {
+      label: "composite view",
+      previewResource: { ...resource, category: "logical_view", logicalType: "composite" },
+      querySource: "source",
+    },
+  ] as const)(
+    "omits Other columns from the default $label preview",
+    async ({ previewResource, querySource }) => {
+      previewCatalogResourceMock.mockResolvedValue({
+        querySource,
+        rows: [{ id: 42, note: null }],
+        total: 1,
+      });
+      render(
+        <ResourcePreviewPanel
+          active
+          resource={{
+            ...previewResource,
+            schema: [
+              { name: "id", type: "integer" },
+              { name: "embedding", type: "other", originalType: "vector(3)" },
+              { name: "location", type: "other", originalType: "point" },
+              { name: "note", type: "string" },
+            ],
+          }}
+        />,
+      );
+
+      expect(await screen.findByRole("cell", { name: "42" })).toBeVisible();
+      expect(screen.getByRole("cell", { name: "NULL" })).toBeVisible();
+      expect(screen.getAllByRole("columnheader")).toHaveLength(3);
+      expect(screen.queryByRole("columnheader", { name: /embedding|location/ })).toBeNull();
+      expect(screen.queryByText("dataCatalog.preview.fieldNotReturned")).toBeNull();
+    },
+  );
+
   it.each([{ data: "value" }, { mode: "unavailable" }, { mode: "content", data: [1, 2] }])(
-    "preserves source Other objects without interpreting wrapper keys: %j",
+    "preserves Dataset Other objects without interpreting wrapper keys: %j",
     async (value) => {
       previewCatalogResourceMock.mockResolvedValue({
         querySource: "source",
@@ -2571,7 +2629,11 @@ describe("ResourcePreviewPanel", () => {
       render(
         <ResourcePreviewPanel
           active
-          resource={{ ...resource, schema: [{ name: "value", type: "other" }] }}
+          resource={{
+            ...resource,
+            category: "dataset",
+            schema: [{ name: "value", type: "other" }],
+          }}
         />,
       );
       const text = JSON.stringify(value);
@@ -2599,7 +2661,11 @@ describe("ResourcePreviewPanel", () => {
       render(
         <ResourcePreviewPanel
           active
-          resource={{ ...resource, schema: [{ name: "value", type }] }}
+          resource={{
+            ...resource,
+            category: type === "other" ? "dataset" : "table",
+            schema: [{ name: "value", type }],
+          }}
         />,
       );
       expect(await screen.findByText("dataCatalog.preview.fieldNotReturned")).toBeTruthy();
@@ -2631,13 +2697,13 @@ describe("ResourcePreviewPanel", () => {
     ).toBeTruthy();
   });
 
-  it("preserves Other objects when the response does not identify its query source", async () => {
+  it("preserves native Index Other objects when the response omits the query source", async () => {
     const value = { mode: "unavailable", data: "source content" };
     previewCatalogResourceMock.mockResolvedValue({ rows: [{ value }], total: 1 });
     render(
       <ResourcePreviewPanel
         active
-        resource={{ ...resource, schema: [{ name: "value", type: "other" }] }}
+        resource={{ ...resource, category: "index", schema: [{ name: "value", type: "other" }] }}
       />,
     );
     const text = JSON.stringify(value);
@@ -2659,7 +2725,7 @@ describe("ResourcePreviewPanel", () => {
     expect(screen.queryByText("dataCatalog.preview.fieldContentUnavailable")).toBeNull();
   });
 
-  it("preserves Other arrays, empty arrays and actual NULL", async () => {
+  it("preserves Dataset Other arrays, empty arrays and actual NULL", async () => {
     previewCatalogResourceMock.mockResolvedValue({
       rows: [{ value: [1, 2] }, { value: [] }, { value: null }],
       total: 3,
@@ -2667,7 +2733,7 @@ describe("ResourcePreviewPanel", () => {
     render(
       <ResourcePreviewPanel
         active
-        resource={{ ...resource, schema: [{ name: "value", type: "other" }] }}
+        resource={{ ...resource, category: "dataset", schema: [{ name: "value", type: "other" }] }}
       />,
     );
     expect(await screen.findByText("[1,2]")).toBeTruthy();
@@ -2675,7 +2741,7 @@ describe("ResourcePreviewPanel", () => {
     expect(screen.getAllByText("NULL")).toHaveLength(1);
   });
 
-  it("renders unavailable Other values without exposing their response wrapper", async () => {
+  it("renders unavailable native Index Other values without exposing their wrapper", async () => {
     previewCatalogResourceMock.mockResolvedValue({
       querySource: "local_index",
       rows: [{ legacy_profile: { mode: "unavailable" } }],
@@ -2687,6 +2753,7 @@ describe("ResourcePreviewPanel", () => {
         active
         resource={{
           ...resource,
+          category: "index",
           columnCount: 1,
           schema: [{ name: "legacy_profile", type: "other" }],
         }}
@@ -2939,7 +3006,7 @@ describe("ResourcePreviewPanel", () => {
     });
   });
 
-  it("opens and copies serialized Other content when it is too long for the cell", async () => {
+  it("opens and copies serialized Dataset Other content that exceeds the cell length", async () => {
     const content = {
       geometry: "POLYGON((116.4 39.9,116.5 39.9,116.5 40.0,116.4 40.0,116.4 39.9))",
     };
@@ -2955,6 +3022,7 @@ describe("ResourcePreviewPanel", () => {
         active
         resource={{
           ...resource,
+          category: "dataset",
           columnCount: 1,
           schema: [{ name: "service_area", type: "other" }],
         }}

@@ -70,18 +70,37 @@ describe("SQL query editor context", () => {
 
   it("places a JOIN after any existing join condition and before later clauses in its own branch", () => {
     const condition = "ON COALESCE(t1.id, T2.id) = T2.id AND T2.status = 'paid'";
+    const fallback = "COALESCE(t1.id, 0) AS `fallback`";
     const sql =
-      "SELECT t1.id FROM {{orders}} t1 INNER JOIN {{lines}} AS `T2` " +
+      "SELECT t1.id, " +
+      fallback +
+      " FROM {{orders}} t1 INNER JOIN {{lines}} AS `T2` " +
       condition +
       " WHERE t1.id > 0\nUNION ALL SELECT id FROM {{archive}} ORDER BY id;";
     const context = analyzeSqlQuery(sql);
     expect(context.joinInsertionAt(0)).toEqual({
       offset: sql.indexOf(condition) + condition.length,
       alias: "t3",
+      projections: [
+        { start: sql.indexOf("t1.id"), end: sql.indexOf(","), name: "id" },
+        { start: sql.indexOf(fallback), end: sql.indexOf(" FROM"), name: "fallback" },
+      ],
+      sources: [
+        { resourceId: "orders", alias: "t1" },
+        { resourceId: "lines", alias: "T2" },
+      ],
     });
     expect(context.joinInsertionAt(sql.lastIndexOf("SELECT"))).toEqual({
       offset: sql.indexOf(" ORDER BY"),
       alias: "t1",
+      projections: [
+        {
+          start: sql.lastIndexOf("SELECT") + "SELECT ".length,
+          end: sql.lastIndexOf(" FROM"),
+          name: "id",
+        },
+      ],
+      sources: [{ resourceId: "archive" }],
     });
     expect(context.joinInsertionAt(sql.indexOf("UNION"))).toBeUndefined();
   });
@@ -93,10 +112,14 @@ describe("SQL query editor context", () => {
     expect(context.joinInsertionAt(0)).toEqual({
       offset: sql.lastIndexOf(" WHERE"),
       alias: "t2",
+      projections: [{ start: sql.indexOf("t1.id"), end: sql.indexOf(" FROM"), name: "id" }],
+      sources: [],
     });
     expect(context.joinInsertionAt(sql.lastIndexOf("SELECT"))).toEqual({
       offset: sql.indexOf(" WHERE"),
       alias: "t1",
+      projections: [{ start: sql.indexOf("t2.id"), end: sql.lastIndexOf(" FROM"), name: "id" }],
+      sources: [{ resourceId: "orders", alias: "t2" }],
     });
   });
 

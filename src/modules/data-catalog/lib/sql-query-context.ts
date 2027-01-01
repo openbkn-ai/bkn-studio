@@ -7,6 +7,7 @@
 
 type SqlSpan = { start: number; end: number };
 type SqlReference = SqlSpan & { resourceId: string };
+type SqlProjection = SqlSpan & { name?: string };
 export type SqlSourceBinding = { resourceId: string; alias?: string };
 type SelectBranch = SqlSpan & {
   tokenIndex: number;
@@ -80,7 +81,9 @@ function aliasAfter(tokens: SqlToken[], index: number): string | undefined {
 function joinPlacement(tokens: SqlToken[], branch: SelectBranch) {
   let depth = 0;
   let relation: SqlToken | undefined;
-  for (let index = branch.tokenIndex + 1; index < tokens.length; index++) {
+  const projections: SqlProjection[] = [];
+  let projectionStart = branch.tokenIndex + 1;
+  for (let index = projectionStart; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.start >= branch.end) break;
     if (token.text === "(") {
@@ -91,7 +94,18 @@ function joinPlacement(tokens: SqlToken[], branch: SelectBranch) {
     }
     if (depth > 0) continue;
     if (!relation) {
-      if (token.word !== "FROM") continue;
+      if (token.text !== "," && token.word !== "FROM") continue;
+      if (projectionStart < index) {
+        const last = tokens[index - 1];
+        projections.push({
+          start: tokens[projectionStart].start,
+          end: last.start + last.text.length,
+          name:
+            last.word || last.quoted ? readIdentifier(last.text, Boolean(last.quoted)) : undefined,
+        });
+      }
+      projectionStart = index + 1;
+      if (token.text === ",") continue;
       let first = index + 1;
       while (tokens[first]?.text === "(") first++;
       const subquery = first > index + 1 && tokens[first]?.word === "SELECT";
@@ -109,7 +123,12 @@ function joinPlacement(tokens: SqlToken[], branch: SelectBranch) {
   }
   let number = 1;
   while (aliases.has("t" + number)) number++;
-  return { offset: relation.start + relation.text.length, alias: "t" + number };
+  return {
+    offset: relation.start + relation.text.length,
+    alias: "t" + number,
+    projections,
+    sources: branch.bindings,
+  };
 }
 
 export function analyzeSqlQuery(sql: string) {
@@ -213,6 +232,21 @@ export function analyzeSqlQuery(sql: string) {
       const branch =
         branchAt(offset) ?? (offset <= (tokens[0]?.start ?? 0) ? branches.at(-1) : undefined);
       return branch && joinPlacement(tokens, branch);
+    },
+    hasUnqualifiedReferenceAfter(offset: number, name: string) {
+      const branch = branchAt(offset);
+      if (!branch) return false;
+      for (let index = branch.tokenIndex + 1; index < tokens.length; index++) {
+        const token = tokens[index];
+        if (token.start >= branch.end) break;
+        if (token.start < offset || (!token.word && !token.quoted)) continue;
+        const previous = tokens[index - 1];
+        const next = tokens[index + 1];
+        if (previous.text === "." || previous.word === "AS" || previous.reference) continue;
+        if (next?.text === "." || next?.text === "(") continue;
+        if (readIdentifier(token.text, Boolean(token.quoted)) === name) return true;
+      }
+      return false;
     },
     fieldCompletionAt(offset: number) {
       if (nonCode.some(({ start, end }) => start < offset && offset <= end)) return;

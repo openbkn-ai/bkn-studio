@@ -8,6 +8,7 @@
 import { Alert } from "antd";
 import {
   type Dispatch,
+  type RefObject,
   type SetStateAction,
   useEffect,
   useId,
@@ -22,6 +23,7 @@ import { LogicalViewPreviewRows } from "./LogicalViewPreviewRows";
 import { AppButton } from "@/framework/ui/common/AppButton";
 import {
   SqlQueryEditor,
+  type SqlQueryEdit,
   type SqlQueryEditorHandle,
 } from "@/modules/data-catalog/components/SqlQueryEditor";
 import { SqlQueryFieldPicker } from "@/modules/data-catalog/components/SqlQueryFieldPicker";
@@ -30,9 +32,13 @@ import { SqlQuerySourcePicker } from "@/modules/data-catalog/components/SqlQuery
 import { analyzeSqlQuery, quoteSqlIdentifier } from "@/modules/data-catalog/lib/sql-query-context";
 import {
   isQueryableTable,
+  isQueryableViewSourceField,
   sqlResourceReference,
 } from "@/modules/data-catalog/lib/view-query-source";
-import { getCatalogResource } from "@/modules/data-catalog/services/resource.service";
+import {
+  getCatalogResource,
+  getCatalogResources,
+} from "@/modules/data-catalog/services/resource.service";
 import type {
   CatalogResource,
   SqlViewPreview,
@@ -43,25 +49,116 @@ import styles from "../scenes/ViewEditorScene.module.css";
 
 const JOIN_TYPES = ["INNER JOIN", "LEFT JOIN"] as const;
 const JOIN_CONDITION = "<condition>";
+const SELECT_PREFIX = "SELECT ";
+const MAX_TEXTAREA_HISTORY_ENTRIES = 32;
+const MAX_TEXTAREA_HISTORY_CODE_UNITS = 256 * 1024;
 
-function firstProjection(table: CatalogResource, qualifier = "") {
-  const column = table.schema[0]?.name;
-  return column ? qualifier + quoteSqlIdentifier(column) : "1 AS value";
+type GeneratedProjection = { start: number; alias: string };
+export type GeneratedSqlProjections = { query: string; projections: GeneratedProjection[] };
+type TextareaHistory = {
+  composition?: symbol;
+  undo: GeneratedSqlProjections[];
+  redo: GeneratedSqlProjections[];
+};
+type JoinType = (typeof JOIN_TYPES)[number];
+type JoinLookup = { offset: number; tableId: string; type: JoinType };
+
+function constantAlias(sourceNames: Set<string>) {
+  let alias = "value";
+  for (let suffix = 2; sourceNames.has(alias); suffix++) {
+    alias = `value_${suffix}`;
+  }
+  return alias;
 }
 
-function starterQuery(table: CatalogResource) {
-  return (
-    "SELECT " +
-    firstProjection(table, "t1.") +
-    "\nFROM " +
-    sqlResourceReference(table.id) +
-    " AS t1"
-  );
+function constantProjection(alias: string) {
+  return `1 AS ${alias}`;
+}
+
+function firstProjection(table: CatalogResource, qualifier = "") {
+  const field = table.schema.find(isQueryableViewSourceField);
+  if (field) return { text: qualifier + quoteSqlIdentifier(field.name) };
+
+  const alias = constantAlias(new Set(table.schema.map(({ name }) => name)));
+  return { text: constantProjection(alias), alias };
+}
+
+function starterQuery(table: CatalogResource, projection = firstProjection(table, "t1.").text) {
+  return SELECT_PREFIX + projection + "\nFROM " + sqlResourceReference(table.id) + " AS t1";
+}
+
+function moveGeneratedProjections(
+  projections: GeneratedProjection[],
+  previous: string,
+  next: string,
+  changes: SqlQueryEdit["changes"],
+) {
+  if (!changes?.length) return previous === next ? projections : [];
+
+  const remaining: GeneratedProjection[] = [];
+  for (const projection of projections) {
+    const text = constantProjection(projection.alias);
+    const end = projection.start + text.length;
+    let start = projection.start;
+    let edited = false;
+    for (const change of changes) {
+      if (change.rangeOffset + change.rangeLength <= projection.start) {
+        start += change.text.length - change.rangeLength;
+      } else if (change.rangeOffset < end) {
+        edited = true;
+        break;
+      }
+    }
+    if (edited || !next.startsWith(text, start)) continue;
+    const aliasEnd = start + text.length;
+    // A following identifier character extends the alias. Include both code units of a surrogate pair.
+    if (/^[\p{L}\p{N}_$]/u.test(next.slice(aliasEnd, aliasEnd + 2))) continue;
+    remaining.push({ ...projection, start });
+  }
+  return remaining;
+}
+
+function trimTextareaHistory({ undo, redo }: TextareaHistory) {
+  let codeUnits = 0;
+  for (const entry of [...undo, ...redo]) codeUnits += entry.query.length;
+
+  while (
+    undo.length + redo.length > MAX_TEXTAREA_HISTORY_ENTRIES ||
+    codeUnits > MAX_TEXTAREA_HISTORY_CODE_UNITS
+  ) {
+    // Drop the entry farthest from the current edit. Both stacks count against the same budget.
+    const farthest = undo.length >= redo.length ? undo : redo;
+    const discarded = farthest.shift();
+    if (!discarded) break;
+    codeUnits -= discarded.query.length;
+  }
+}
+
+function restoreTextareaProjections(
+  history: TextareaHistory,
+  direction: "undo" | "redo",
+  next: string,
+  previous: GeneratedSqlProjections,
+) {
+  history.composition = undefined;
+  const source = history[direction];
+  for (let index = source.length - 1; index >= 0; index--) {
+    if (source[index].query !== next) continue;
+    const [restored, ...skipped] = source.splice(index);
+    // Native undo can combine several text changes into one step.
+    history[direction === "undo" ? "redo" : "undo"].push(previous, ...skipped.reverse());
+    trimTextareaHistory(history);
+    return restored.projections;
+  }
+  history.undo.length = 0;
+  history.redo.length = 0;
+  return [];
 }
 
 export function SqlQueryViewEditor({
   catalogId,
   query: draftQuery,
+  generatedProjections: generated,
   preview,
   previewError,
   previewLoading,
@@ -73,6 +170,7 @@ export function SqlQueryViewEditor({
 }: {
   catalogId: string;
   query: string;
+  generatedProjections: RefObject<GeneratedSqlProjections>;
   preview?: SqlViewPreview;
   previewError?: RequestErrorDetails;
   previewLoading?: boolean;
@@ -88,11 +186,34 @@ export function SqlQueryViewEditor({
   const joinHintId = sqlId + "-join-hint";
   const catalogHintId = sqlId + "-catalog-hint";
   const editorRef = useRef<SqlQueryEditorHandle>(null);
+  const pendingProjection = useRef<{ query: string; projection: GeneratedProjection } | undefined>(
+    undefined,
+  );
+  const versionProjections = useRef(new WeakMap<object, Map<number, GeneratedProjection[]>>());
+  const textareaHistory = useRef<TextareaHistory>({ undo: [], redo: [] });
   const fieldButtonRef = useRef<HTMLElement>(null);
+  const joinLookup = useRef<JoinLookup | undefined>(undefined);
+  const [checkingJoinSources, setCheckingJoinSources] = useState<JoinLookup>();
+  const [joinSourceError, setJoinSourceError] = useState<{
+    message: string;
+    resourceIds: string[];
+  }>();
   const [fieldTable, setFieldTable] = useState<CatalogResource>();
   const [cursorOffset, setCursorOffset] = useState(0);
   // Monaco and the textarea use LF offsets. Keep the saved draft text intact until it is edited.
   const query = draftQuery.replace(/\r\n|\r/gu, "\n");
+  useEffect(() => {
+    if (generated.current.query === query) return;
+    generated.current = { query, projections: [] };
+    pendingProjection.current = undefined;
+    versionProjections.current = new WeakMap();
+    textareaHistory.current = { undo: [], redo: [] };
+  }, [generated, query]);
+  useEffect(() => {
+    return () => {
+      joinLookup.current = undefined;
+    };
+  }, []);
   const starterProjection = fieldTable !== undefined && query === starterQuery(fieldTable);
   const queryContext = useMemo(() => analyzeSqlQuery(query), [query]);
   const end = queryContext.statementEnd;
@@ -164,6 +285,97 @@ export function SqlQueryViewEditor({
       ),
     ),
   ];
+
+  function cancelJoinLookup() {
+    if (!joinLookup.current) return;
+    joinLookup.current = undefined;
+    setCheckingJoinSources(undefined);
+  }
+
+  function changeSelection(start: number) {
+    setCursorOffset(start);
+    if (
+      joinLookup.current &&
+      queryContext.joinInsertionAt(Math.min(start, end))?.offset !== joinLookup.current.offset
+    ) {
+      cancelJoinLookup();
+    }
+  }
+
+  function restoreMonacoProjections(model: object, version: number) {
+    const projections = versionProjections.current.get(model)?.get(version) ?? [];
+    generated.current = { query: generated.current.query, projections };
+  }
+
+  function changeQuery(next: string, edit?: SqlQueryEdit) {
+    cancelJoinLookup();
+    setJoinSourceError(undefined);
+    const previous = generated.current;
+    const pending = pendingProjection.current;
+    pendingProjection.current = undefined;
+    let projections = moveGeneratedProjections(
+      previous.projections,
+      previous.query,
+      next,
+      edit?.changes,
+    );
+    const added = pending?.query === next ? pending.projection : undefined;
+    if (added) {
+      projections = [...projections.filter(({ start }) => start !== added.start), added];
+    }
+    if (edit?.revision) {
+      const { model, before, after } = edit.revision;
+      let versions = versionProjections.current.get(model);
+      if (!versions && (previous.projections.length || added)) {
+        versions = new Map();
+        versionProjections.current.set(model, versions);
+      }
+      if (versions) {
+        versions.set(before, previous.projections);
+        if (edit.direction) projections = versions.get(after) ?? [];
+        versions.set(after, projections);
+      }
+    } else if (edit?.direction) {
+      projections = restoreTextareaProjections(
+        textareaHistory.current,
+        edit.direction,
+        next,
+        previous,
+      );
+    } else if (
+      previous.query !== next ||
+      previous.projections.length !== projections.length ||
+      edit?.changes?.some(({ rangeLength, text }) => rangeLength > 0 || text.length > 0)
+    ) {
+      // The browser can undo a replacement even when the SQL and its markers are unchanged.
+      const history = textareaHistory.current;
+      const composition = edit?.composition;
+      const continuesComposition = composition !== undefined && history.composition === composition;
+      history.composition = composition;
+      history.redo.length = 0;
+      if (!continuesComposition && (history.undo.length || previous.projections.length || added)) {
+        history.undo.push(previous);
+        trimTextareaHistory(history);
+      }
+    }
+    generated.current = { query: next, projections };
+    onChange(next);
+  }
+
+  function addSource(table: CatalogResource) {
+    onTableAdded(table);
+    if (generated.current.query.trim()) return;
+    const projection = firstProjection(table, "t1.");
+    const next = starterQuery(table, projection.text);
+    if (projection.alias) {
+      pendingProjection.current = {
+        query: next,
+        projection: { start: SELECT_PREFIX.length, alias: projection.alias },
+      };
+    }
+    changeQuery(next);
+  }
+
   function insertSourceReference(table: CatalogResource) {
     const selection = editorRef.current?.selection();
     if (selection)
@@ -177,8 +389,8 @@ export function SqlQueryViewEditor({
     const qualifier = alias ? quoteSqlIdentifier(alias) + "." : "";
     const projection = fields.map((name) => qualifier + quoteSqlIdentifier(name)).join(", ");
     if (starterProjection) {
-      const start = "SELECT ".length;
-      editor.replace(projection, start, start + firstProjection(fieldTable, "t1.").length);
+      const start = SELECT_PREFIX.length;
+      editor.replace(projection, start, start + firstProjection(fieldTable, "t1.").text.length);
     } else {
       editor.replace(projection, selection.start, selection.end);
     }
@@ -187,18 +399,23 @@ export function SqlQueryViewEditor({
 
   function addUnion(table: CatalogResource, operator: "UNION" | "UNION ALL") {
     const projection = firstProjection(table);
-    editorRef.current?.replace(
-      "\n" + operator + "\nSELECT " + projection + "\nFROM " + sqlResourceReference(table.id),
-      end,
-      end,
-      projection,
-    );
+    const prefix = "\n" + operator + "\n" + SELECT_PREFIX;
+    const fragment = prefix + projection.text + "\nFROM " + sqlResourceReference(table.id);
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (projection.alias) {
+      pendingProjection.current = {
+        query: query.slice(0, end) + fragment + query.slice(end),
+        projection: { start: end + prefix.length, alias: projection.alias },
+      };
+    }
+    editor.replace(fragment, end, end, projection.text);
   }
 
-  function addJoin(table: CatalogResource, type: (typeof JOIN_TYPES)[number]) {
+  async function addJoin(table: CatalogResource, type: JoinType) {
     const editor = editorRef.current;
     const selection = editor?.selection();
-    if (!editor || !selection) return;
+    if (!editor || !selection || joinLookup.current) return;
     const placement = queryContext.joinInsertionAt(Math.min(selection.start, end));
     if (!placement) return;
     const { offset, alias } = placement;
@@ -215,7 +432,81 @@ export function SqlQueryViewEditor({
       JOIN_CONDITION +
       lineBreak;
     setFieldTable(undefined);
-    editor.replace(fragment, offset, offset, JOIN_CONDITION);
+    setJoinSourceError(undefined);
+
+    const draft = generated.current;
+    const projection = draft.projections.find(({ start, alias }) => {
+      const text = constantProjection(alias);
+      const end = start + text.length;
+      return (
+        query.startsWith(text, start) &&
+        placement.projections.some((item) => item.start === start && item.end === end)
+      );
+    });
+    // A user may already refer to the output alias in ORDER BY or HAVING.
+    if (
+      projection &&
+      !queryContext.hasUnqualifiedReferenceAfter(
+        projection.start + constantProjection(projection.alias).length,
+        projection.alias,
+      )
+    ) {
+      const sourceIds = new Set(placement.sources.map(({ resourceId }) => resourceId));
+      sourceIds.add(table.id);
+      const sources = new Map(tables.map((source) => [source.id, source]));
+      const missing = [...sourceIds].filter((id) => !sources.get(id)?.schema.length);
+      if (missing.length) {
+        const lookup = { offset, tableId: table.id, type };
+        joinLookup.current = lookup;
+        setCheckingJoinSources(lookup);
+        const fetched = await getCatalogResources(missing).catch(() => null);
+        if (joinLookup.current !== lookup) return;
+        cancelJoinLookup();
+        const currentSelection = editorRef.current?.selection();
+        if (
+          generated.current !== draft ||
+          !currentSelection ||
+          queryContext.joinInsertionAt(Math.min(currentSelection.start, end))?.offset !== offset
+        ) {
+          return;
+        }
+        if (!fetched) {
+          setJoinSourceError({ message: t("common.requestFailed"), resourceIds: missing });
+          return;
+        }
+        for (const source of fetched) sources.set(source.id, source);
+      }
+      const sourceNames = new Set<string>();
+      for (const id of sourceIds) {
+        const source = sources.get(id);
+        if (!source?.schema.length || !isQueryableTable(source, catalogId)) {
+          setJoinSourceError({
+            message: t("dataCatalog.viewEditor.invalidSqlSource"),
+            resourceIds: [id],
+          });
+          return;
+        }
+        for (const { name } of source.schema) sourceNames.add(name);
+      }
+      if (sourceNames.has(projection.alias)) {
+        const reservedNames = new Set(sourceNames);
+        for (const { name } of placement.projections) {
+          if (name) reservedNames.add(name);
+        }
+        const nextAlias = constantAlias(reservedNames);
+        const start = projection.start;
+        const previousEnd = start + constantProjection(projection.alias).length;
+        const prefix = constantProjection(nextAlias) + query.slice(previousEnd, offset);
+        const replacement = prefix + fragment;
+        pendingProjection.current = {
+          query: query.slice(0, start) + replacement + following,
+          projection: { start, alias: nextAlias },
+        };
+        editorRef.current?.replace(replacement, start, offset, JOIN_CONDITION);
+        return;
+      }
+    }
+    editorRef.current?.replace(fragment, offset, offset, JOIN_CONDITION);
   }
 
   return (
@@ -223,13 +514,10 @@ export function SqlQueryViewEditor({
       <SqlQuerySourcePicker
         catalogId={catalogId}
         tables={tables}
-        onTableAdded={(table) => {
-          onTableAdded(table);
-          onChange((query) => (query.trim() ? query : starterQuery(table)));
-        }}
+        onTableAdded={addSource}
         renderActions={(table) => (
           <div className={styles.sqlActions}>
-            {table.schema.length > 0 && (
+            {table.schema.some(isQueryableViewSourceField) && (
               <AppButton
                 aria-controls={fieldTable?.id === table.id ? fieldPickerId : undefined}
                 aria-expanded={fieldTable?.id === table.id}
@@ -256,9 +544,12 @@ export function SqlQueryViewEditor({
                 key={type}
                 aria-label={type + " " + table.name}
                 aria-describedby={canJoin && !catalogHint ? undefined : joinDescription}
-                disabled={!canJoin || Boolean(catalogHint)}
+                disabled={!canJoin || Boolean(catalogHint) || Boolean(checkingJoinSources)}
+                loading={
+                  checkingJoinSources?.tableId === table.id && checkingJoinSources.type === type
+                }
                 htmlType="button"
-                onClick={() => addJoin(table, type)}
+                onClick={() => void addJoin(table, type)}
               >
                 {type}
               </AppButton>
@@ -324,9 +615,18 @@ export function SqlQueryViewEditor({
           tables={tables}
           savedSources={savedSources}
           value={query}
-          onChange={onChange}
-          onSelectionChange={setCursorOffset}
+          onChange={changeQuery}
+          onMonacoVersionChange={restoreMonacoProjections}
+          onSelectionChange={changeSelection}
         />
+        {joinSourceError && (
+          <Alert
+            type="error"
+            showIcon
+            message={joinSourceError.message}
+            description={joinSourceError.resourceIds.map(sqlResourceReference).join(", ")}
+          />
+        )}
         {unavailableSources?.length ? (
           <details open>
             <summary>{t("dataCatalog.viewEditor.sqlSavedSources")}</summary>

@@ -5,11 +5,12 @@
  * Conditions. See LICENSE for the full text.
  */
 
-import type { OnMount } from "@monaco-editor/react";
-import { type RefObject, useEffect, useImperativeHandle, useRef } from "react";
+import type { OnChange, OnMount } from "@monaco-editor/react";
+import { type RefObject, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 
 import { MonacoEditor } from "@/framework/monaco/MonacoEditor";
 import { analyzeSqlQuery, quoteSqlIdentifier } from "@/modules/data-catalog/lib/sql-query-context";
+import { isQueryableViewSourceField } from "@/modules/data-catalog/lib/view-query-source";
 import { getCatalogResource } from "@/modules/data-catalog/services/resource.service";
 import type {
   CatalogResource,
@@ -20,6 +21,16 @@ import styles from "../scenes/ViewEditorScene.module.css";
 
 type MonacoCodeEditor = Parameters<OnMount>[0];
 type SelectionRange = { start: number; end: number };
+type TextareaSelection = SelectionRange & { value: string; inputType: string };
+type SqlQueryChange = { rangeOffset: number; rangeLength: number; text: string };
+type TextareaReplacement = { value: string; change: SqlQueryChange; reported: boolean };
+
+export type SqlQueryEdit = {
+  composition?: symbol;
+  direction?: "undo" | "redo";
+  revision?: { model: object; before: number; after: number };
+  changes?: readonly SqlQueryChange[];
+};
 
 export type SqlQueryEditorHandle = {
   selection: () => SelectionRange | undefined;
@@ -30,10 +41,35 @@ function escapeMarkdown(text: string) {
   return text.replace(/[\\`*_{}[\]()#+\-.!|>~]/g, "\\$&");
 }
 
+function textareaChange(
+  input: HTMLTextAreaElement,
+  before: TextareaSelection,
+): SqlQueryChange | undefined {
+  let { start, end } = before;
+  const next = input.value;
+  const lengthChange = next.length - before.value.length;
+  if (start === end && lengthChange < 0) {
+    // With no selection, Backspace and Delete remove text around the old caret.
+    start = input.selectionStart;
+    end = start - lengthChange;
+    if (before.start < start || before.start > end) return undefined;
+  }
+  const insertedEnd = end + lengthChange;
+  if (
+    insertedEnd < start ||
+    before.value.slice(0, start) !== next.slice(0, start) ||
+    before.value.slice(end) !== next.slice(insertedEnd)
+  ) {
+    return undefined;
+  }
+  return { rangeOffset: start, rangeLength: end - start, text: next.slice(start, insertedEnd) };
+}
+
 export function SqlQueryEditor({
   editorRef,
   value,
   onChange,
+  onMonacoVersionChange,
   onSelectionChange,
   tables,
   savedSources,
@@ -43,7 +79,8 @@ export function SqlQueryEditor({
 }: {
   editorRef: RefObject<SqlQueryEditorHandle | null>;
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, edit?: SqlQueryEdit) => void;
+  onMonacoVersionChange: (model: object, version: number) => void;
   onSelectionChange: (start: number) => void;
   tables: CatalogResource[];
   savedSources?: ViewSourceResource[];
@@ -52,11 +89,55 @@ export function SqlQueryEditor({
   description: string;
 }) {
   const editorInstance = useRef<MonacoCodeEditor>(null);
+  const monacoVersion = useRef<number>(undefined);
   const fallbackInput = useRef<HTMLTextAreaElement>(null);
-  const sourceInfo = useRef({ tables, savedSources, onSelectionChange });
+  const beforeInput = useRef<TextareaSelection>(undefined);
+  const composition = useRef<symbol>(undefined);
+  const textareaReplacement = useRef<TextareaReplacement>(undefined);
+  const attachFallbackInput = useCallback((input: HTMLTextAreaElement | null) => {
+    fallbackInput.current = input;
+    if (!input) return;
+
+    function captureSelection(event: InputEvent) {
+      if (!input) return;
+      beforeInput.current = {
+        value: input.value,
+        start: input.selectionStart,
+        end: input.selectionEnd,
+        inputType: event.inputType,
+      };
+    }
+
+    input.addEventListener("beforeinput", captureSelection);
+    return () => {
+      input.removeEventListener("beforeinput", captureSelection);
+      fallbackInput.current = null;
+      beforeInput.current = undefined;
+      composition.current = undefined;
+    };
+  }, []);
+  const lastMonacoChange = useRef<
+    | {
+        event: Parameters<OnChange>[1];
+        revision: SqlQueryEdit["revision"];
+      }
+    | undefined
+  >(undefined);
+  const currentProps = useRef({ tables, savedSources, onMonacoVersionChange, onSelectionChange });
   useEffect(() => {
-    sourceInfo.current = { tables, savedSources, onSelectionChange };
-  }, [tables, savedSources, onSelectionChange]);
+    currentProps.current = { tables, savedSources, onMonacoVersionChange, onSelectionChange };
+  }, [tables, savedSources, onMonacoVersionChange, onSelectionChange]);
+
+  const syncMonacoVersion = useCallback(function syncMonacoVersion() {
+    const model = editorInstance.current?.getModel();
+    const before = monacoVersion.current;
+    if (!model || before === undefined) return;
+    const after = model.getAlternativeVersionId();
+    if (after === before) return;
+    // Undo and redo can change the alternative version without changing any text.
+    monacoVersion.current = after;
+    currentProps.current.onMonacoVersionChange(model, after);
+  }, []);
 
   useImperativeHandle(
     editorRef,
@@ -66,6 +147,7 @@ export function SqlQueryEditor({
         const model = editor?.getModel();
         const selection = editor?.getSelection();
         if (model && selection) {
+          syncMonacoVersion();
           return {
             start: model.getOffsetAt(selection.getStartPosition()),
             end: model.getOffsetAt(selection.getEndPosition()),
@@ -81,10 +163,11 @@ export function SqlQueryEditor({
         // Monaco and the fallback normalize line endings before applying the edit.
         const inserted = text.replace(/\r\n|[\r\n]/gu, eol);
         const selected = selectText?.replace(/\r\n|[\r\n]/gu, eol);
-        const selectionIndex = selected === undefined ? -1 : inserted.indexOf(selected);
+        const selectionIndex = selected === undefined ? -1 : inserted.lastIndexOf(selected);
         const startOffset = start + (selectionIndex < 0 ? inserted.length : selectionIndex);
         const endOffset = startOffset + (selectionIndex < 0 ? 0 : (selected?.length ?? 0));
         if (editor && model) {
+          syncMonacoVersion();
           editor.pushUndoStop();
           editor.executeEdits("sql-view", [
             {
@@ -104,17 +187,34 @@ export function SqlQueryEditor({
         }
         const input = fallbackInput.current;
         if (input) {
-          onChange(input.value.slice(0, start) + inserted + input.value.slice(end));
+          const replacement = {
+            value: input.value.slice(0, start) + inserted + input.value.slice(end),
+            change: { rangeOffset: start, rangeLength: end - start, text: inserted },
+            reported: false,
+          };
+          input.focus();
+          input.setSelectionRange(start, end);
+          textareaReplacement.current = replacement;
+          try {
+            // Native text insertion records the replacement in the textarea's undo history.
+            input.ownerDocument.execCommand?.("insertText", false, inserted);
+          } catch {
+            // Keep controlled editing available if the browser rejects the command.
+          } finally {
+            textareaReplacement.current = undefined;
+          }
+          beforeInput.current = undefined;
+          if (!replacement.reported) onChange(replacement.value, { changes: [replacement.change] });
           requestAnimationFrame(() => {
             if (!input.isConnected) return;
             input.focus();
             input.setSelectionRange(startOffset, endOffset);
-            sourceInfo.current.onSelectionChange(startOffset);
+            currentProps.current.onSelectionChange(startOffset);
           });
         }
       },
     }),
-    [onChange],
+    [onChange, syncMonacoVersion],
   );
 
   const handleMount: OnMount = (editor, monaco) => {
@@ -122,6 +222,7 @@ export function SqlQueryEditor({
     const model = editor.getModel();
     if (!model) return;
     if (model.getEOL() !== "\n") model.setEOL(monaco.editor.EndOfLineSequence.LF);
+    monacoVersion.current = model.getAlternativeVersionId();
     let queryContext = analyzeSqlQuery(model.getValue());
     const savedTables = new Map<string, Promise<CatalogResource | null>>();
     const marks = editor.createDecorationsCollection();
@@ -139,9 +240,9 @@ export function SqlQueryEditor({
     updateMarks();
 
     function tableFor(id: string) {
-      const selected = sourceInfo.current.tables.find((table) => table.id === id);
+      const selected = currentProps.current.tables.find((table) => table.id === id);
       if (selected) return Promise.resolve(selected);
-      if (!sourceInfo.current.savedSources?.some((source) => source.id === id)) {
+      if (!currentProps.current.savedSources?.some((source) => source.id === id)) {
         return Promise.resolve(null);
       }
       if (!savedTables.has(id)) {
@@ -155,12 +256,18 @@ export function SqlQueryEditor({
     }
 
     const subscriptions = [
-      editor.onDidChangeModelContent(() => {
+      editor.onBeginUpdate(syncMonacoVersion),
+      editor.onDidChangeModelContent((event) => {
+        // Also observe controlled writes suppressed by MonacoEditor's onChange.
+        const after = model.getAlternativeVersionId();
+        const before = monacoVersion.current ?? after;
+        lastMonacoChange.current = { event, revision: { model, before, after } };
+        monacoVersion.current = after;
         queryContext = analyzeSqlQuery(model.getValue());
         updateMarks();
       }),
       editor.onDidChangeCursorSelection(({ selection }) => {
-        sourceInfo.current.onSelectionChange(model.getOffsetAt(selection.getStartPosition()));
+        currentProps.current.onSelectionChange(model.getOffsetAt(selection.getStartPosition()));
       }),
       // Monaco registers providers per language, so only answer for this editor's model.
       monaco.languages.registerCompletionItemProvider("sql", {
@@ -183,7 +290,7 @@ export function SqlQueryEditor({
             ? model.getOffsetAt({ ...position, column: word.endColumn })
             : model.getOffsetAt(position);
           return {
-            suggestions: table.schema.map((field) => ({
+            suggestions: table.schema.filter(isQueryableViewSourceField).map((field) => ({
               label: field.name,
               detail:
                 field.displayName && field.displayName !== field.name
@@ -215,7 +322,7 @@ export function SqlQueryEditor({
             return;
           const name =
             table?.name ??
-            sourceInfo.current.savedSources?.find((source) => source.id === resourceId)?.name;
+            currentProps.current.savedSources?.find((source) => source.id === resourceId)?.name;
           const lines = [
             ...new Set([name, table?.sourceIdentifier, "{{" + resourceId + "}}"].filter(Boolean)),
           ];
@@ -237,11 +344,44 @@ export function SqlQueryEditor({
       aria-labelledby={labelId}
       aria-describedby={description}
       className={styles.sqlEditorFallback}
-      ref={fallbackInput}
+      ref={attachFallbackInput}
       spellCheck={false}
       value={value}
-      onChange={(event) => {
-        onChange(event.currentTarget.value);
+      onCompositionStart={() => {
+        composition.current = Symbol();
+      }}
+      onInput={(event) => {
+        const replacement = textareaReplacement.current;
+        if (replacement) {
+          // A multiline insertion can emit several input events for the same replacement.
+          if (!replacement.reported && event.currentTarget.value === replacement.value) {
+            replacement.reported = true;
+            onChange(replacement.value, { changes: [replacement.change] });
+          }
+          return;
+        }
+        const input = event.nativeEvent;
+        const inputType = input instanceof InputEvent ? input.inputType : "";
+        const composing =
+          (input instanceof InputEvent && input.isComposing) ||
+          inputType === "insertCompositionText" ||
+          inputType === "deleteCompositionText" ||
+          inputType === "insertFromComposition";
+        // The final input can arrive after compositionend.
+        composition.current = composing ? (composition.current ?? Symbol()) : undefined;
+        const direction =
+          inputType === "historyUndo" ? "undo" : inputType === "historyRedo" ? "redo" : undefined;
+        const before = beforeInput.current;
+        beforeInput.current = undefined;
+        const change =
+          !direction && before?.value === value && before.inputType === inputType
+            ? textareaChange(event.currentTarget, before)
+            : undefined;
+        onChange(event.currentTarget.value, {
+          composition: composition.current,
+          direction,
+          changes: change && [change],
+        });
         onSelectionChange(event.currentTarget.selectionStart);
       }}
       onSelect={(event) => onSelectionChange(event.currentTarget.selectionStart)}
@@ -261,7 +401,16 @@ export function SqlQueryEditor({
         language="sql"
         height={245}
         value={value}
-        onChange={(next) => onChange(next ?? "")}
+        onChange={(next, event) => {
+          const change = lastMonacoChange.current;
+          const revision = change?.event === event ? change.revision : undefined;
+          const direction = event.isUndoing ? "undo" : event.isRedoing ? "redo" : undefined;
+          onChange(next ?? "", {
+            direction,
+            revision,
+            changes: event.isFlush || event.isEolChange ? undefined : event.changes,
+          });
+        }}
         onMount={handleMount}
         options={{
           ariaLabel: label,

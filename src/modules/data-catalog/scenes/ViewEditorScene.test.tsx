@@ -5,6 +5,7 @@
  * Conditions. See LICENSE for the full text.
  */
 
+import type { EditorProps, OnChange, OnMount } from "@monaco-editor/react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
@@ -17,6 +18,7 @@ import type { CatalogRecord } from "@/shared/catalog";
 
 const getCatalogMock = vi.hoisted(() => vi.fn());
 const getResourceMock = vi.hoisted(() => vi.fn());
+const getResourcesMock = vi.hoisted(() => vi.fn());
 const listResourcesMock = vi.hoisted(() => vi.fn());
 const previewSqlMock = vi.hoisted(() => vi.fn());
 const previewCompositeMock = vi.hoisted(() => vi.fn());
@@ -32,6 +34,7 @@ const showMessageWarningMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn(({ onOk }: { onOk: () => void }) => onOk()));
 const editionMock = vi.hoisted(() => ({ value: "professional" }));
 const sourceSearchTranslation = vi.hoisted(() => ({ value: "" }));
+const monacoPropsMock = vi.hoisted(() => vi.fn<(props: EditorProps) => void>());
 
 vi.mock("@/framework/entitlement/use-entitlement", () => ({
   useEntitlementContext: () => ({
@@ -72,7 +75,10 @@ vi.mock("@/framework/compat/clipboard", () => ({
 }));
 
 vi.mock("@/framework/monaco/MonacoEditor", () => ({
-  MonacoEditor: ({ fallback }: { fallback: ReactNode }) => fallback,
+  MonacoEditor: ({ fallback, ...props }: EditorProps & { fallback: ReactNode }) => {
+    monacoPropsMock(props);
+    return fallback;
+  },
 }));
 
 vi.mock("@/shared/catalog", () => ({
@@ -83,6 +89,7 @@ vi.mock("@/shared/catalog", () => ({
 
 vi.mock("@/modules/data-catalog/services/resource.service", () => ({
   getCatalogResource: getResourceMock,
+  getCatalogResources: getResourcesMock,
   listCatalogResourcePage: listResourcesMock,
   createDerivedView: createViewMock,
   previewQueryView: previewSqlMock,
@@ -143,6 +150,121 @@ async function addSqlSourceTable(name: string) {
     screen.getByLabelText("dataCatalog.viewEditor.sqlSourceSearch", { selector: "input" }),
   );
   fireEvent.click(await screen.findByText(name));
+}
+
+function replaceTextareaText(
+  input: HTMLTextAreaElement,
+  start: number,
+  end: number,
+  text: string,
+  inputType = "insertText",
+) {
+  input.setSelectionRange(start, end);
+  fireEvent(input, new InputEvent("beforeinput", { bubbles: true, inputType, data: text }));
+  const caret = start + text.length;
+  fireEvent.input(input, {
+    inputType,
+    target: {
+      value: input.value.slice(0, start) + text + input.value.slice(end),
+      selectionStart: caret,
+      selectionEnd: caret,
+    },
+  });
+}
+
+function mountMonacoModel() {
+  type ContentEvent = Parameters<OnChange>[1];
+  let value = monacoPropsMock.mock.lastCall?.[0].value ?? "";
+  let versionId = 1;
+  let alternativeVersionId = 1;
+  let onContentChanged: ((event: ContentEvent) => void) | undefined;
+
+  function change(
+    next: string,
+    options: {
+      alternative?: number;
+      undo?: boolean;
+      redo?: boolean;
+      controlled?: boolean;
+      changes?: ContentEvent["changes"];
+    } = {},
+  ) {
+    value = next;
+    versionId++;
+    alternativeVersionId = options.alternative ?? versionId;
+    const event: ContentEvent = {
+      changes: options.changes ?? [],
+      eol: "\n",
+      versionId,
+      isUndoing: options.undo === true,
+      isRedoing: options.redo === true,
+      isFlush: false,
+      isEolChange: false,
+    };
+    onContentChanged?.(event);
+    if (!options.controlled) monacoPropsMock.mock.lastCall?.[0].onChange?.(value, event);
+    return alternativeVersionId;
+  }
+
+  function replace(start: number, end: number, text: string) {
+    return change(value.slice(0, start) + text + value.slice(end), {
+      changes: [
+        {
+          range: {
+            startLineNumber: 1,
+            startColumn: start + 1,
+            endLineNumber: 1,
+            endColumn: end + 1,
+          },
+          rangeOffset: start,
+          rangeLength: end - start,
+          text,
+        },
+      ],
+    });
+  }
+
+  // The view editor only needs offsets and the model's content event for these edits.
+  const start = { lineNumber: 1, column: 1 };
+  const disposable = { dispose: vi.fn() };
+  const model = {
+    getValue: () => value,
+    getEOL: () => "\n",
+    getAlternativeVersionId: () => alternativeVersionId,
+    getOffsetAt: ({ column }: { column: number }) => column - 1,
+    getPositionAt: (offset: number) => ({ lineNumber: 1, column: offset + 1 }),
+  };
+  const editor = {
+    getModel: () => model,
+    getSelection: () => ({ getStartPosition: () => start, getEndPosition: () => start }),
+    createDecorationsCollection: () => ({ set: vi.fn() }),
+    onBeginUpdate: () => disposable,
+    onDidChangeModelContent: (callback: (event: ContentEvent) => void) => {
+      onContentChanged = callback;
+      return disposable;
+    },
+    onDidChangeCursorSelection: () => disposable,
+    onDidDispose: vi.fn(),
+    executeEdits: (
+      _: string,
+      [edit]: { range: { startColumn: number; endColumn: number }; text: string }[],
+    ) => replace(edit.range.startColumn - 1, edit.range.endColumn - 1, edit.text),
+    pushUndoStop: vi.fn(),
+    setSelection: vi.fn(),
+    revealRangeInCenterIfOutsideViewport: vi.fn(),
+    focus: vi.fn(),
+  };
+  const monaco = {
+    languages: {
+      registerCompletionItemProvider: () => disposable,
+      registerHoverProvider: () => disposable,
+    },
+  };
+  monacoPropsMock.mock.lastCall?.[0].onMount?.(
+    editor as unknown as Parameters<OnMount>[0],
+    monaco as unknown as Parameters<OnMount>[1],
+  );
+  return { change, replace, revision: () => alternativeVersionId };
 }
 
 async function openDerivedEditorWithTwoFields() {
@@ -486,6 +608,7 @@ describe("ViewEditorScene", () => {
         ...source.schema,
         { name: "amount", type: "decimal", displayName: "Order amount" },
         { name: "join_id", type: "integer" },
+        { name: "embedding", type: "other", displayName: "Embedding vector" },
       ],
     };
     const customers = {
@@ -546,7 +669,9 @@ describe("ViewEditorScene", () => {
       });
       await waitFor(() => expect(picker).toBeEnabled());
       fireEvent.mouseDown(picker);
-      fireEvent.click(await screen.findByText(field, { exact: true }));
+      const option = await screen.findByText(field, { exact: true });
+      expect(screen.queryByText("Embedding vector", { exact: true })).not.toBeInTheDocument();
+      fireEvent.click(option);
       fireEvent.click(
         within(card).getByRole("button", { name: "dataCatalog.viewEditor.addField" }),
       );
@@ -556,6 +681,13 @@ describe("ViewEditorScene", () => {
     const amount = within(left).getByRole("row", { name: /Order amount/ });
     fireEvent.click(within(amount).getByRole("button", { name: "dataCatalog.viewEditor.moveUp" }));
     await addField("right", "Customer ID");
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: `${config}.joinField left 1` }));
+    const joinDropdown = document.querySelector<HTMLElement>(
+      ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+    )!;
+    expect(within(joinDropdown).queryByText(/Embedding vector.*other/)).not.toBeInTheDocument();
+    fireEvent.click(within(joinDropdown).getByText("join_id (integer)"));
 
     const outputs = screen.getByRole("table", { name: "dataCatalog.viewEditor.fields" });
     const columnNames = within(outputs).getAllByRole<HTMLInputElement>("textbox");
@@ -772,8 +904,8 @@ describe("ViewEditorScene", () => {
         { name: `${longPrefix}_end`, displayName: "Existing long name" },
       ];
       const aliases = [
-        "address_city_code_3",
         "address_city_code_4",
+        "address_city_code_5",
         "address_city_code",
         "address_city_code_2",
         `${longPrefix}_e_2`,
@@ -787,12 +919,15 @@ describe("ViewEditorScene", () => {
         category: "dataset",
         localIndexStatus: "available",
         localIndexName: "events",
-        schema: schema.map((field) => ({
-          ...field,
-          originalName: field.name,
-          type: "integer",
-          filterable: false,
-        })),
+        schema: [
+          ...schema.map((field) => ({
+            ...field,
+            originalName: field.name,
+            type: "integer",
+            filterable: false,
+          })),
+          { name: "address_city_code_3", type: "other", filterable: false },
+        ],
       };
       const view: CatalogResource = {
         ...source,
@@ -803,7 +938,7 @@ describe("ViewEditorScene", () => {
         expectedUpdateTime: 42,
         logicalViewDefinition: { sourceResourceId: dataset.id },
         sourceMetadata: { sourceCategory: "dataset" },
-        schema: dataset.schema.map((field, index) => ({
+        schema: dataset.schema.slice(0, schema.length).map((field, index) => ({
           ...field,
           name: index === 0 ? "shipping_city_code" : aliases[index],
         })),
@@ -817,7 +952,7 @@ describe("ViewEditorScene", () => {
           category === "dataset" ? { items: [dataset], total: 1 } : { items: [], total: 0 },
         ),
       );
-      previewDerivedMock.mockResolvedValue({ schema: dataset.schema, rows: [] });
+      previewDerivedMock.mockResolvedValue({ schema: view.schema, rows: [] });
       renderEditor(mode === "create" ? { catalogId: dataset.catalogId } : { resourceId: view.id });
       if (mode === "create") {
         fireEvent.click(await screen.findByText("dataCatalog.viewEditor.derivedType"));
@@ -1076,7 +1211,7 @@ describe("ViewEditorScene", () => {
     expect(status).toBeDisabled();
     const sql =
       "SELECT orders.id AS region, orders.payload AS details FROM {{source-1}} AS orders JOIN {{source-2}} AS customers ON orders.id = customers.id";
-    fireEvent.change(editor, { target: { value: sql } });
+    fireEvent.input(editor, { target: { value: sql } });
     await act(async () => {
       complete({ schema: [{ name: "old", type: "int" }], rows: [{ old: 5 }] });
       await pending;
@@ -1150,6 +1285,7 @@ describe("ViewEditorScene", () => {
       id: "archive",
       name: "archive",
       sourceIdentifier: "public.archive",
+      schema: [{ name: "embedding", type: "other" }, ...source.schema],
     };
     listResourcesMock.mockResolvedValue({
       items: [
@@ -1203,10 +1339,12 @@ describe("ViewEditorScene", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN orders" }));
     expect(sql.value).toBe(firstStatement + "\nLEFT JOIN {{source-1}} AS `t2`\n  ON <condition>");
-    await waitFor(() => expect(sql).toHaveFocus());
-    expect(sql.value.slice(sql.selectionStart, sql.selectionEnd)).toBe("<condition>");
+    await waitFor(() => {
+      expect(sql).toHaveFocus();
+      expect(sql.value.slice(sql.selectionStart, sql.selectionEnd)).toBe("<condition>");
+    });
 
-    fireEvent.change(sql, {
+    fireEvent.input(sql, {
       target: { value: sql.value.replace("<condition>", "t1.id = t2.id") + "; -- keep this ;" },
     });
     fireEvent.click(screen.getByRole("button", { name: "UNION archive" }));
@@ -1256,7 +1394,7 @@ describe("ViewEditorScene", () => {
     ).toBeEnabled();
     const union = screen.getByRole("button", { name: "UNION orders" });
     expect(union).toBeDisabled();
-    fireEvent.change(editor, { target: { value: "SELECT id FROM {{source-1}}" } });
+    fireEvent.input(editor, { target: { value: "SELECT id FROM {{source-1}}" } });
     expect(union).toBeEnabled();
   });
 
@@ -1323,7 +1461,7 @@ describe("ViewEditorScene", () => {
     const firstBranch = "SELECT t1.id FROM {{source-1}} t1";
     const suffix = "\nWHERE t1.id > 0\nUNION ALL\n" + secondBranch;
     const query = firstBranch + suffix;
-    fireEvent.change(sql, { target: { value: query } });
+    fireEvent.input(sql, { target: { value: query } });
     const second = query.indexOf(secondBranch);
     sql.focus();
     sql.setSelectionRange(second, second);
@@ -1371,7 +1509,11 @@ describe("ViewEditorScene", () => {
   it("searches and inserts SQL fields in selection order and preserves custom SQL around the cursor", async () => {
     getResourceMock.mockResolvedValue({
       ...source,
-      schema: [...source.schema, { name: "net`amount", displayName: "Net total", type: "decimal" }],
+      schema: [
+        { name: "embedding", displayName: "Embedding vector", type: "other" },
+        ...source.schema,
+        { name: "net`amount", displayName: "Net total", type: "decimal" },
+      ],
     });
     renderEditor({ catalogId: "cat-1" });
     fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
@@ -1381,7 +1523,11 @@ describe("ViewEditorScene", () => {
     const fieldsButton = await screen.findByRole("button", {
       name: "dataCatalog.viewEditor.sqlFieldPicker orders",
     });
+    expect(screen.getByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" })).toHaveValue(
+      "SELECT t1.`id`\nFROM {{source-1}} AS t1",
+    );
     fireEvent.click(fieldsButton);
+    expect(screen.queryByRole("checkbox", { name: /Embedding vector/ })).not.toBeInTheDocument();
     const search = screen.getByLabelText("dataCatalog.viewEditor.sqlSearchFields");
     fireEvent.change(search, { target: { value: "net total" } });
     expect(screen.queryByRole("checkbox", { name: /Order ID/ })).toBeNull();
@@ -1395,7 +1541,7 @@ describe("ViewEditorScene", () => {
     });
     expect(sql.value).toBe("SELECT `t1`.`net``amount`, `t1`.`id`\nFROM {{source-1}} AS t1");
     const template = "SELECT <field> FROM {{source-1}} AS totals WHERE totals.id > 2";
-    fireEvent.change(sql, { target: { value: template } });
+    fireEvent.input(sql, { target: { value: template } });
     sql.setSelectionRange(
       template.indexOf("<field>"),
       template.indexOf("<field>") + "<field>".length,
@@ -1405,6 +1551,445 @@ describe("ViewEditorScene", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.sqlInsertFields" }));
     expect(sql.value).toBe("SELECT `totals`.`id` FROM {{source-1}} AS totals WHERE totals.id > 2");
+  });
+
+  it("uses an available constant alias when a SQL source has only Other fields", async () => {
+    getResourceMock.mockResolvedValue({
+      ...source,
+      schema: [
+        { name: "value", type: "other" },
+        { name: "value_2", type: "other" },
+      ],
+    });
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    const sql = screen.getByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" });
+    await waitFor(() => expect(sql).toHaveValue("SELECT 1 AS value_3\nFROM {{source-1}} AS t1"));
+    expect(
+      screen.queryByRole("button", { name: "dataCatalog.viewEditor.sqlFieldPicker orders" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("retains generated constant aliases across wizard steps and avoids JOIN conflicts", async () => {
+    const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+    const archive = {
+      ...source,
+      id: "archive",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+      schema: [
+        { name: "value", type: "other" },
+        { name: "value_2", type: "integer" },
+      ],
+    };
+    const history = {
+      ...source,
+      id: "history",
+      name: "history",
+      sourceIdentifier: "public.history",
+      schema: [{ name: "value_3", type: "integer" }],
+    };
+    const tables = [vectors, archive, history];
+    listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(tables.find((table) => table.id === id)),
+    );
+
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    await addSqlSourceTable("public.archive");
+    await addSqlSourceTable("public.history");
+    fireEvent.click(screen.getByRole("button", { name: "common.previous" }));
+    expect(screen.queryByRole("textbox", { name: "dataCatalog.viewEditor.sqlMode" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+
+    const initialQuery = sql.value;
+    const firstJoin =
+      "SELECT 1 AS value_3\nFROM {{source-1}} AS t1\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>";
+    const joinArchive = await screen.findByRole("button", { name: "LEFT JOIN archive" });
+    fireEvent.click(joinArchive);
+    expect(sql.value).toBe(firstJoin);
+    fireEvent.input(sql, { inputType: "historyUndo", target: { value: initialQuery } });
+    fireEvent.click(joinArchive);
+    expect(sql.value).toBe(firstJoin);
+    fireEvent.input(sql, { inputType: "historyUndo", target: { value: initialQuery } });
+    fireEvent.input(sql, { inputType: "historyRedo", target: { value: firstJoin } });
+    fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN history" }));
+    const firstBranch =
+      "SELECT 1 AS value_4\nFROM {{source-1}} AS t1\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>" +
+      "\nLEFT JOIN {{history}} AS `t3`\n  ON <condition>";
+    expect(sql.value).toBe(firstBranch);
+    await waitFor(() => expect(sql.selectionStart).toBe(firstBranch.lastIndexOf("<condition>")));
+    expect(sql.value.slice(sql.selectionStart, sql.selectionEnd)).toBe("<condition>");
+
+    fireEvent.click(screen.getByRole("button", { name: "UNION ALL orders" }));
+    await waitFor(() => expect(sql.selectionStart).toBe(sql.value.lastIndexOf("1 AS value")));
+    fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN archive" }));
+    const unionQuery =
+      firstBranch +
+      "\nUNION ALL\nSELECT 1 AS value_3\nFROM {{source-1}}" +
+      "\nLEFT JOIN {{archive}} AS `t1`\n  ON <condition>";
+    expect(sql.value).toBe(unionQuery);
+
+    const orderBy = "\nORDER BY `value_3`";
+    replaceTextareaText(sql, unionQuery.length, unionQuery.length, orderBy);
+    sql.setSelectionRange(
+      firstBranch.length + "\nUNION ALL\n".length,
+      firstBranch.length + "\nUNION ALL\n".length,
+    );
+    fireEvent.keyUp(sql, { key: "ArrowLeft" });
+    fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN history" }));
+    expect(sql.value).toBe(
+      unionQuery + "\nLEFT JOIN {{history}} AS `t2`\n  ON <condition>" + orderBy,
+    );
+  });
+
+  it.each([
+    "loaded",
+    "partially loaded",
+    "from a different catalog",
+    "failed",
+    "edited",
+    "switched branches",
+  ] as const)(
+    "handles manually referenced JOIN sources that are %s during lookup",
+    async (outcome) => {
+      const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+      const archive = {
+        ...source,
+        id: "archive",
+        name: "archive",
+        sourceIdentifier: "public.archive",
+        schema: [{ name: "value", type: "integer" }],
+      };
+      const history = {
+        ...source,
+        id: "history",
+        name: "history",
+        sourceIdentifier: "public.history",
+        schema: [{ name: "value_2", type: "integer" }],
+      };
+      const tables = [vectors, archive, history];
+      listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(tables.find((table) => table.id === id)),
+      );
+      let finishLookup!: (value: CatalogResource[]) => void;
+      let failLookup!: (reason: Error) => void;
+      const lookup = new Promise<CatalogResource[]>((resolve, reject) => {
+        finishLookup = resolve;
+        failLookup = reject;
+      });
+      getResourcesMock.mockReturnValueOnce(lookup);
+
+      renderEditor({ catalogId: "cat-1" });
+      fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+      fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+      await addSqlSourceTable("public.orders");
+      await addSqlSourceTable("public.archive");
+      const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "dataCatalog.viewEditor.sqlMode",
+      });
+      const sourceReference = "{{source-1}}";
+      const sourceStart = sql.value.indexOf(sourceReference);
+      replaceTextareaText(sql, sourceStart, sourceStart + sourceReference.length, "{{history}}");
+      const manuallyReferenced = sql.value;
+      const otherBranch = "\nUNION ALL\nSELECT value FROM {{archive}}";
+      const missingJoin = "\nINNER JOIN {{missing}} ON 1 = 1";
+      if (outcome === "switched branches") {
+        replaceTextareaText(sql, sql.value.length, sql.value.length, otherBranch);
+      } else if (outcome === "partially loaded") {
+        replaceTextareaText(sql, sql.value.length, sql.value.length, missingJoin);
+      }
+      const draft = sql.value;
+      sql.focus();
+      sql.setSelectionRange(0, 0);
+      fireEvent.keyUp(sql, { key: "ArrowLeft" });
+      expect(getResourceMock).not.toHaveBeenCalledWith("history");
+      const join = await screen.findByRole("button", { name: "LEFT JOIN archive" });
+      fireEvent.click(join);
+      expect(getResourcesMock).toHaveBeenCalledExactlyOnceWith(
+        outcome === "partially loaded" ? ["history", "missing"] : ["history"],
+      );
+      expect(sql.value).toBe(draft);
+      expect(join).toBeDisabled();
+
+      const edited = manuallyReferenced + "\n-- preserve the user's edit";
+      if (outcome === "edited") {
+        replaceTextareaText(sql, draft.length, draft.length, edited.slice(draft.length));
+        expect(join).toBeEnabled();
+      } else if (outcome === "switched branches") {
+        fireEvent.mouseDown(sql);
+        sql.focus();
+        sql.setSelectionRange(draft.lastIndexOf("SELECT"), draft.lastIndexOf("SELECT"));
+        fireEvent.mouseUp(sql);
+        await waitFor(() => expect(join).toBeEnabled());
+      }
+      await act(async () => {
+        if (outcome === "failed") failLookup(new Error("lookup failed"));
+        else
+          finishLookup(
+            outcome === "from a different catalog"
+              ? [{ ...history, catalogId: "cat-2" }]
+              : [history],
+          );
+        await lookup.catch(() => {});
+      });
+
+      if (outcome === "loaded") {
+        expect(sql.value).toBe(
+          "SELECT 1 AS value_3\nFROM {{history}} AS t1\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>",
+        );
+      } else {
+        expect(sql.value).toBe(outcome === "edited" ? edited : draft);
+        expect(join).toBeEnabled();
+        if (
+          outcome === "partially loaded" ||
+          outcome === "from a different catalog" ||
+          outcome === "failed"
+        ) {
+          const alert = screen.getByRole("alert");
+          expect(alert).toHaveTextContent(
+            outcome === "failed"
+              ? "common.requestFailed"
+              : "dataCatalog.viewEditor.invalidSqlSource",
+          );
+          expect(alert).toHaveTextContent(
+            outcome === "partially loaded" ? "{{missing}}" : "{{history}}",
+          );
+        }
+      }
+    },
+  );
+
+  it.each([
+    { limit: "number of edits", edits: 40, padding: "" },
+    { limit: "total SQL text", edits: 8, padding: "x".repeat(64 * 1024) },
+  ])(
+    "drops older generated aliases when textarea history exceeds the $limit",
+    async ({ edits, padding }) => {
+      const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+      const archive = {
+        ...source,
+        id: "archive",
+        name: "archive",
+        sourceIdentifier: "public.archive",
+        schema: [{ name: "value", type: "integer" }],
+      };
+      const tables = [vectors, archive];
+      listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(tables.find((table) => table.id === id)),
+      );
+
+      renderEditor({ catalogId: "cat-1" });
+      fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+      fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+      await addSqlSourceTable("public.orders");
+      await addSqlSourceTable("public.archive");
+      const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "dataCatalog.viewEditor.sqlMode",
+      });
+      const initial = sql.value;
+
+      for (let index = 0; index < edits; index++) {
+        replaceTextareaText(sql, initial.length, sql.value.length, "\n-- " + padding + index);
+      }
+      const recent = initial + "\n-- " + padding + (edits - 2);
+      const join = await screen.findByRole("button", { name: "LEFT JOIN archive" });
+      fireEvent.input(sql, { inputType: "historyUndo", target: { value: recent } });
+      fireEvent.click(join);
+      expect(sql.value).toContain("SELECT 1 AS value_2");
+
+      fireEvent.input(sql, { inputType: "historyUndo", target: { value: initial } });
+      expect(sql.value).toBe(initial);
+      fireEvent.click(join);
+      expect(sql.value).toBe(initial + "\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>");
+    },
+  );
+
+  it("restores generated aliases by Monaco version after reversing a JOIN", async () => {
+    const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+    const archive = {
+      ...source,
+      id: "archive",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+      schema: [{ name: "value", type: "integer" }],
+    };
+    const history = {
+      ...source,
+      id: "history",
+      name: "history",
+      sourceIdentifier: "public.history",
+      schema: [{ name: "value_2", type: "integer" }],
+    };
+    const tables = [vectors, archive, history];
+    listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(tables.find((table) => table.id === id)),
+    );
+
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+    const model = mountMonacoModel();
+    await addSqlSourceTable("public.orders");
+    await addSqlSourceTable("public.archive");
+    await addSqlSourceTable("public.history");
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    const starter = sql.value;
+    const starterRevision = model.change(starter, { controlled: true });
+
+    const archiveJoin = await screen.findByRole("button", { name: "LEFT JOIN archive" });
+    fireEvent.click(archiveJoin);
+    const joined = sql.value;
+    expect(joined).toContain("SELECT 1 AS value_2");
+    const joinedRevision = model.revision();
+
+    act(() => {
+      model.change(starter, { alternative: starterRevision, undo: true });
+    });
+    fireEvent.click(archiveJoin);
+    expect(sql.value).toBe(joined);
+    const repeatedRevision = model.revision();
+    expect(repeatedRevision).not.toBe(joinedRevision);
+
+    act(() => {
+      model.change(starter, { alternative: starterRevision, undo: true });
+    });
+    act(() => {
+      model.change(joined, { alternative: repeatedRevision, redo: true });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN history" }));
+    expect(sql.value).toContain("SELECT 1 AS value_3");
+  });
+
+  it.each([
+    { editor: "textarea", position: "after", manual: "2 AS two", alias: "value_2" },
+    {
+      editor: "textarea",
+      position: "before",
+      manual: "COALESCE(2, 3) AS `value_2`",
+      alias: "value_3",
+    },
+    { editor: "textarea", position: "before", manual: "1 AS `value_2`", alias: "value_3" },
+    { editor: "Monaco", position: "before", manual: "1 AS `value_2`", alias: "value_3" },
+  ])(
+    "renames the generated JOIN alias in $editor with $manual inserted $position it",
+    async ({ editor, position, manual, alias }) => {
+      const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+      const archive = {
+        ...source,
+        id: "archive",
+        name: "archive",
+        sourceIdentifier: "public.archive",
+        schema: [{ name: "value", type: "integer" }],
+      };
+      const tables = [vectors, archive];
+      listResourcesMock.mockResolvedValue({ items: tables, total: tables.length });
+      getResourceMock.mockImplementation((id: string) =>
+        Promise.resolve(tables.find((table) => table.id === id)),
+      );
+
+      renderEditor({ catalogId: "cat-1" });
+      fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+      fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+      fireEvent.click(screen.getByRole("button", { name: "common.next" }));
+      const model = editor === "Monaco" ? mountMonacoModel() : undefined;
+      await addSqlSourceTable("public.orders");
+      await addSqlSourceTable("public.archive");
+      const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "dataCatalog.viewEditor.sqlMode",
+      });
+      const from = "\nFROM {{source-1}} AS t1";
+      const generated = "1 AS value";
+      expect(sql.value).toBe("SELECT " + generated + from);
+      const outputs = position === "before" ? [manual, generated] : [generated, manual];
+      const start = position === "before" ? "SELECT ".length : sql.value.indexOf("\nFROM");
+      const text = position === "before" ? manual + ", " : ", " + manual;
+      if (model) {
+        act(() => {
+          model.change(sql.value, { controlled: true });
+          model.replace(start, start, text);
+        });
+      } else {
+        replaceTextareaText(sql, start, start, text);
+      }
+      fireEvent.click(screen.getByRole("button", { name: "LEFT JOIN archive" }));
+      const renamed = outputs.map((output) => (output === generated ? "1 AS " + alias : output));
+      expect(sql.value).toBe(
+        "SELECT " + renamed.join(", ") + from + "\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>",
+      );
+    },
+  );
+
+  it.each([
+    "clearing the generated SQL",
+    "pasting an identical projection",
+    "replacing the generated projection with identical text",
+  ])("preserves a manual alias after %s", async (edit) => {
+    const vectors = { ...source, schema: [{ name: "embedding", type: "other" }] };
+    const archive = {
+      ...source,
+      id: "archive",
+      name: "archive",
+      sourceIdentifier: "public.archive",
+      schema: [{ name: "value", type: "integer" }],
+    };
+    listResourcesMock.mockResolvedValue({ items: [vectors, archive], total: 2 });
+    getResourceMock.mockImplementation((id: string) =>
+      Promise.resolve(id === archive.id ? archive : vectors),
+    );
+
+    renderEditor({ catalogId: "cat-1" });
+    fireEvent.click(await screen.findByText("dataCatalog.viewEditor.queryType"));
+    fireEvent.click(screen.getByRole("radio", { name: "SQL" }));
+    fireEvent.click(screen.getByText("common.next"));
+    await addSqlSourceTable("public.orders");
+    await addSqlSourceTable("public.archive");
+    const join = await screen.findByRole("button", { name: "LEFT JOIN archive" });
+    const sql = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "dataCatalog.viewEditor.sqlMode",
+    });
+    const manualSql = "SELECT 1 AS value\nFROM {{source-1}} AS t1";
+    expect(sql.value).toBe(manualSql);
+    let expected = manualSql;
+    if (edit === "pasting an identical projection") {
+      const start = "SELECT ".length;
+      replaceTextareaText(sql, start, start, "1 AS value, ", "insertFromPaste");
+      const originalAlias = sql.value.lastIndexOf("value");
+      replaceTextareaText(sql, originalAlias, originalAlias + "value".length, "summary");
+      expected = manualSql.replace(" AS value", " AS value, 1 AS summary");
+    } else if (edit === "replacing the generated projection with identical text") {
+      const start = "SELECT ".length;
+      const projection = "1 AS value";
+      replaceTextareaText(sql, start, start + projection.length, projection);
+    } else {
+      fireEvent.input(sql, { target: { value: "" } });
+      fireEvent.input(sql, { target: { value: manualSql } });
+      fireEvent.input(sql, {
+        inputType: "insertText",
+        target: { value: manualSql + "\n-- manual" },
+      });
+      fireEvent.input(sql, { inputType: "historyUndo", target: { value: manualSql } });
+    }
+    fireEvent.click(join);
+    expect(sql.value).toBe(expected + "\nLEFT JOIN {{archive}} AS `t2`\n  ON <condition>");
   });
 
   it("uses the current SELECT branch's table aliases and requires a choice for a self-join", async () => {
@@ -1423,7 +2008,7 @@ describe("ViewEditorScene", () => {
       "SELECT <first> FROM {{source-1}} t1 JOIN {{source-1}} AS t2 ON t1.id = t2.id\n" +
       "UNION ALL SELECT <second> FROM {{source-1}} AS archive";
 
-    fireEvent.change(sql, { target: { value: draft } });
+    fireEvent.input(sql, { target: { value: draft } });
     sql.setSelectionRange(draft.indexOf("<first>"), draft.indexOf("<first>") + "<first>".length);
     fireEvent.click(fieldsButton);
     fireEvent.click(screen.getByRole("checkbox", { name: /Order ID/ }));
@@ -1492,13 +2077,13 @@ describe("ViewEditorScene", () => {
     expect(screen.getByRole("button", { name: "UNION ALL customers" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "LEFT JOIN customers" })).toBeEnabled();
     expect(insertSource).toBeEnabled();
-    fireEvent.change(editor, { target: { value: sql + " JOIN " } });
+    fireEvent.input(editor, { target: { value: sql + " JOIN " } });
     editor.setSelectionRange(editor.value.length, editor.value.length);
     fireEvent.click(insertSource);
     expect(editor.value).toBe(sql + " JOIN {{source-2}}");
     const invalidSql = "SELECT COUNT(*) FROM {{source-2}}";
     const newSql = "SELECT id AS region FROM {{source-2}}";
-    fireEvent.change(editor, { target: { value: invalidSql } });
+    fireEvent.input(editor, { target: { value: invalidSql } });
     previewSqlMock.mockRejectedValueOnce(new Error("Preview requires scalar expressions"));
     fireEvent.click(screen.getByRole("button", { name: "dataCatalog.viewEditor.runSqlPreview" }));
     expect(await screen.findByText("Preview requires scalar expressions")).toBeTruthy();
@@ -1508,7 +2093,7 @@ describe("ViewEditorScene", () => {
     );
     fireEvent.click(screen.getByText("dataCatalog.viewEditor.save"));
     expect(updateQueryViewMock).not.toHaveBeenCalled();
-    fireEvent.change(editor, { target: { value: newSql } });
+    fireEvent.input(editor, { target: { value: newSql } });
     const confirmedPreview = {
       schema: [{ name: "region", type: "integer", filterable: true }],
       rows: [],
@@ -1882,7 +2467,7 @@ describe("ViewEditorScene", () => {
     expect(createPayload.schema[0]).not.toHaveProperty("features");
   }, 20_000);
 
-  it("adds every source field in order and offers only unbound fields for re-adding", async () => {
+  it("adds supported source fields in order and offers only supported unbound fields", async () => {
     const sourceSchema = (names: string[]) =>
       names.map((name) => ({
         ...source.schema[0],
@@ -1890,24 +2475,43 @@ describe("ViewEditorScene", () => {
         originalName: `physical_${name}`,
         displayName: name,
       }));
+    const embedding = {
+      name: "embedding",
+      type: "other",
+      originalType: "vector(3)",
+      filterable: false,
+    };
     const orders = {
       ...source,
-      schema: sourceSchema(["id", "order_no", "amount", "currency"]),
+      schema: [
+        ...sourceSchema(["id"]),
+        embedding,
+        ...sourceSchema(["order_no", "amount", "currency"]),
+      ],
     };
+    const archiveFields = ["id", "order_no", "amount", "currency", "archived_at"];
     const archive = {
       ...source,
       id: "archive",
       name: "archive",
       sourceIdentifier: "public.archive",
-      schema: sourceSchema(["id", "order_no", "amount", "currency", "archived_at"]),
+      schema: [...sourceSchema(archiveFields), embedding],
     };
+    const vectors = {
+      ...source,
+      id: "vectors",
+      name: "vectors",
+      sourceIdentifier: "public.vectors",
+      schema: [embedding],
+    };
+    const sources = [orders, archive, vectors];
     getResourceMock.mockImplementation((id: string) =>
-      Promise.resolve(id === archive.id ? archive : orders),
+      Promise.resolve(sources.find((candidate) => candidate.id === id) ?? null),
     );
     listResourcesMock.mockImplementation(({ category }: { category: string }) =>
       Promise.resolve({
-        items: category === "table" ? [orders, archive] : [],
-        total: category === "table" ? 2 : 0,
+        items: category === "table" ? sources : [],
+        total: category === "table" ? sources.length : 0,
       }),
     );
     renderEditor({ catalogId: "cat-1" });
@@ -1942,6 +2546,7 @@ describe("ViewEditorScene", () => {
       ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
     )!;
     expect(within(dropdown).queryByText("physical_id")).not.toBeInTheDocument();
+    expect(within(dropdown).queryByText("embedding")).not.toBeInTheDocument();
     fireEvent.click(await within(dropdown).findByText("currency", { selector: "span" }));
     const addField = screen.getByRole("button", { name: "dataCatalog.viewEditor.addField" });
     fireEvent.click(addField);
@@ -1950,7 +2555,14 @@ describe("ViewEditorScene", () => {
 
     fireEvent.mouseDown(sourcePicker);
     fireEvent.click(await screen.findByText("public.archive"));
-    await waitFor(() => expect(outputNames()).toEqual(archive.schema.map(({ name }) => name)));
+    await waitFor(() => expect(outputNames()).toEqual(archiveFields));
+
+    fireEvent.mouseDown(sourcePicker);
+    fireEvent.click(await screen.findByText("public.vectors"));
+    expect(
+      await screen.findByText("dataCatalog.viewEditor.noSelectableSourceFields"),
+    ).toBeVisible();
+    expect(outputNames()).toEqual(archiveFields);
   });
 
   it("retains previously saved mappings of the same source field when editing", async () => {

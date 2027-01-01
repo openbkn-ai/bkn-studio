@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { isQueryableViewSourceField } from "../lib/view-query-source";
 import type { ResourceSchemaField } from "../types/data-catalog";
 import { FieldIdentity } from "./FieldIdentity";
 import { OutputFieldActions } from "./OutputFieldActions";
@@ -38,7 +39,8 @@ export function CompositeSourceFields({
 }) {
   const { t } = useTranslation();
   const [toAdd, setToAdd] = useState<string>();
-  const selected = fields.find(({ name }) => name === toAdd);
+  const selectableFields = fields.filter(isQueryableViewSourceField);
+  const selected = selectableFields.find(({ name }) => name === toAdd);
   return (
     <section className={styles.fieldMappings}>
       <h3>{t("dataCatalog.viewEditor.composite.sourceColumns")}</h3>
@@ -108,7 +110,7 @@ export function CompositeSourceFields({
         </div>
       )}
       <SourceFieldAdder
-        fields={fields}
+        fields={selectableFields}
         label={t("dataCatalog.viewEditor.composite.chooseSourceField", { source: label })}
         value={selected?.name}
         onChange={setToAdd}
