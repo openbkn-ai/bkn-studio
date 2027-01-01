@@ -801,7 +801,10 @@ function ResourcePreviewContent({
     : rows.length === pageSize && !nextPageExceedsIndexWindow;
   const showTotal = (count: number) =>
     t("common.total", { total: usesApiPaging ? backendTotal : count });
-  const columns = resource.schema;
+  const columns =
+    resource.category === "table" || resource.category === "logical_view"
+      ? resource.schema.filter((field) => field.type.trim().toLowerCase() !== "other")
+      : resource.schema;
 
   const handlePaginationChange = (nextPage: number, nextPageSize: number) => {
     const resolvedPageSize = nextPageSize || pageSize;

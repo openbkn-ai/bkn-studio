@@ -35,7 +35,7 @@ import {
   type CompositeDraftInput,
 } from "../lib/composite-view";
 import { emptyFilterGroup } from "../lib/filter-tree";
-import { isQueryableTable } from "../lib/view-query-source";
+import { isQueryableTable, isQueryableViewSourceField } from "../lib/view-query-source";
 import { getCatalogResource } from "../services/resource.service";
 import type {
   CatalogResource,
@@ -71,13 +71,14 @@ function FieldSelect({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const selectableFields = fields.filter(isQueryableViewSourceField);
   return (
     <Select
       aria-label={label}
       className={styles.fieldSelect}
-      disabled={!fields.length}
+      disabled={!selectableFields.length}
       optionFilterProp="label"
-      options={fields.map(({ name, displayName, type }) => ({
+      options={selectableFields.map(({ name, displayName, type }) => ({
         value: name,
         label:
           displayName && displayName !== name

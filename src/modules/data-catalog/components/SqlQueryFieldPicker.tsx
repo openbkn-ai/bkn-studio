@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppButton } from "@/framework/ui/common/AppButton";
 import { FieldIdentity } from "@/modules/data-catalog/components/FieldIdentity";
+import { isQueryableViewSourceField } from "@/modules/data-catalog/lib/view-query-source";
 import type { CatalogResource } from "@/modules/data-catalog/types/data-catalog";
 
 import styles from "../scenes/ViewEditorScene.module.css";
@@ -48,10 +49,12 @@ export function SqlQueryFieldPicker({
       ? "dataCatalog.viewEditor.sqlJoinAlias"
       : "dataCatalog.viewEditor.sqlFieldAlias";
   const normalized = keyword.trim().toLocaleLowerCase();
-  const fields = table.schema.filter((field) =>
-    [field.name, field.displayName, field.originalName].some((name) =>
-      name?.toLocaleLowerCase().includes(normalized),
-    ),
+  const fields = table.schema.filter(
+    (field) =>
+      isQueryableViewSourceField(field) &&
+      [field.name, field.displayName, field.originalName].some((name) =>
+        name?.toLocaleLowerCase().includes(normalized),
+      ),
   );
   const selectionOrder = new Map(selected.map((name, index) => [name, index + 1]));
 

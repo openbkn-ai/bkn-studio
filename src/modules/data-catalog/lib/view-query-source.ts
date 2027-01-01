@@ -8,6 +8,7 @@
 import type {
   CatalogResource,
   DerivedViewSourceCategory,
+  ResourceSchemaField,
 } from "@/modules/data-catalog/types/data-catalog";
 import { hasCatalogResourceOperation } from "@/modules/data-catalog/utils/resource-operations";
 import type { FilterQueryPath } from "./filter-tree";
@@ -39,6 +40,10 @@ export function isUsableSource(resource: CatalogResource) {
 
 export function isQueryableTable(table: CatalogResource, catalogId: string) {
   return table.catalogId === catalogId && table.category === "table" && isUsableSource(table);
+}
+
+export function isQueryableViewSourceField(field: ResourceSchemaField) {
+  return field.type.trim().toLowerCase() !== "other";
 }
 
 export function sqlResourceReference(id: string): string {

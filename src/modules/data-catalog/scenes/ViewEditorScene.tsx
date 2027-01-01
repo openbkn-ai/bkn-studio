@@ -35,7 +35,10 @@ import { LogicalViewPreviewRows } from "@/modules/data-catalog/components/Logica
 import { compositeDraftFromDefinition } from "@/modules/data-catalog/lib/composite-view";
 import { SourceFieldAdder } from "@/modules/data-catalog/components/SourceFieldAdder";
 import { SqlQueryOutputFields } from "@/modules/data-catalog/components/SqlQueryOutputFields";
-import { SqlQueryViewEditor } from "@/modules/data-catalog/components/SqlQueryViewEditor";
+import {
+  SqlQueryViewEditor,
+  type GeneratedSqlProjections,
+} from "@/modules/data-catalog/components/SqlQueryViewEditor";
 import {
   ViewSourceIdentity,
   ViewSourceOption,
@@ -88,6 +91,7 @@ import {
 } from "@/modules/data-catalog/lib/view-field-names";
 import {
   DERIVED_VIEW_SOURCE_CATEGORIES,
+  isQueryableViewSourceField,
   isUsableSource,
   sourceFilterQueryPath,
 } from "@/modules/data-catalog/lib/view-query-source";
@@ -179,7 +183,7 @@ function datasetOutputName(
 function draftDatasetFields(fields: ResourceSchemaField[]) {
   const sourceNames = new Set(fields.map(({ name }) => name));
   const assignedNames = new Set<string>();
-  return fields.map((field) => {
+  return fields.filter(isQueryableViewSourceField).map((field) => {
     const name = datasetOutputName(field.name, assignedNames, sourceNames);
     assignedNames.add(name);
     return { ...draftField(field), name };
@@ -221,6 +225,8 @@ export function ViewEditorScene({
   const [fields, setFields] = useState<ResourceSchemaField[]>([]);
   const [sqlFieldEdits, setSqlFieldEdits] = useState<QueryViewSchemaField[]>([]);
   const [sql, setSql] = useState("");
+  // The wizard can unmount the editor while keeping its SQL draft.
+  const generatedSqlProjections = useRef<GeneratedSqlProjections>({ query: "", projections: [] });
   const [selectedQueryFormat, setSelectedQueryFormat] =
     useState<QueryViewDraftInput["queryFormat"]>();
   const [sqlTables, setSqlTables] = useState<CatalogResource[]>([]);
@@ -327,7 +333,9 @@ export function ViewEditorScene({
   const sourceFields = useMemo(() => source?.schema ?? [], [source]);
   const availableSourceFields = useMemo(() => {
     const boundFields = new Set(fields.map(sourceFieldName));
-    return sourceFields.filter((field) => !boundFields.has(sourceFieldName(field)));
+    return sourceFields.filter(
+      (field) => isQueryableViewSourceField(field) && !boundFields.has(sourceFieldName(field)),
+    );
   }, [fields, sourceFields]);
   const selectedFieldToAdd = availableSourceFields.find(
     (field) => sourceFieldName(field) === fieldToAdd,
@@ -438,6 +446,7 @@ export function ViewEditorScene({
             : undefined;
         setSelectedQueryFormat(undefined);
         setSqlTables([]);
+        generatedSqlProjections.current = { query: "", projections: [] };
         setSql(existingSql ?? "");
         const existingFilter = currentView?.logicalViewDefinition?.filterCondition;
         const parsed = parseFilterTree(existingFilter, sourceFilterQueryPath(currentSource));
@@ -553,15 +562,19 @@ export function ViewEditorScene({
           setError(t("dataCatalog.viewEditor.invalidSource"));
           return;
         }
+        const defaultFields =
+          detail.category === "dataset"
+            ? draftDatasetFields(detail.schema)
+            : detail.schema.filter(isQueryableViewSourceField).map(draftField);
+        if (!defaultFields.length) {
+          setError(t("dataCatalog.viewEditor.noSelectableSourceFields"));
+          return;
+        }
         const apply = () => {
           if (generation !== sourceGeneration.current) return;
           setSource(detail);
           setError(null);
-          setFields(
-            detail.category === "dataset"
-              ? draftDatasetFields(detail.schema)
-              : detail.schema.map(draftField),
-          );
+          setFields(defaultFields);
           setFilter(emptyFilterGroup());
           setFilterNeedsReview(false);
           setFieldToAdd("");
@@ -1401,6 +1414,7 @@ export function ViewEditorScene({
                           key={catalog.id + "/" + (resourceId ?? "")}
                           catalogId={catalog.id}
                           query={sqlDraft.query}
+                          generatedProjections={generatedSqlProjections}
                           preview={currentSqlPreview?.preview}
                           previewError={currentSqlPreview?.error}
                           previewLoading={currentSqlPreview?.loading}
