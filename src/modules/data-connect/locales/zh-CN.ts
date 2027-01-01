@@ -350,6 +350,8 @@ export const dataConnectZhCN = {
         httpTimeout: "登录、业务请求与响应处理共用此预算。",
         httpResponseLimit: "登录与业务响应分别计量，受平台上限约束。",
         timeZone:
+          "未配置时使用 Vega 服务时区。配置时请输入受支持的命名时区（如 Asia/Shanghai）或 ±HH:MM 格式的固定偏移（如 +08:00）。",
+        postgresqlTimeZone:
           "未配置时使用 Vega 服务时区；显式空值继承数据库会话默认时区。其他值按数据库原生规则解释，包括偏移符号，并由连接测试验证。",
         emptyString: "留空会提交空字符串；移除此参数才表示未配置。",
         seconds: "整数秒，范围 0–9223372036；0 保留该驱动的超时语义。",
