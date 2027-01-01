@@ -22,6 +22,10 @@ import type {
   RelationTypeDetail,
 } from "@/modules/knowledge-network/types/knowledge-network";
 
+import {
+  buildRelationTypeMappingRulesFromDetail,
+  isRelationTypeMappingEmpty,
+} from "./mapping-utils";
 import styles from "./RelationTypeMappingConfigTable.module.css";
 
 type DirectConfigRow = {
@@ -190,6 +194,12 @@ export function RelationTypeMappingConfigTable({
   );
 
   const emptyLabel = t("knowledgeNetwork.relationTypeEmptyValue");
+  const footer = isRelationTypeMappingEmpty({
+    mappingMode: detail.mappingMode,
+    mappingRules: buildRelationTypeMappingRulesFromDetail(detail),
+  })
+    ? () => t("knowledgeNetwork.relationTypeMappingNotConfigured")
+    : undefined;
 
   const directRows = useMemo<DirectConfigRow[]>(() => {
     const rows: DirectConfigRow[] = [
@@ -295,6 +305,7 @@ export function RelationTypeMappingConfigTable({
         className={styles.mappingTable}
         columns={columns}
         dataSource={directRows}
+        footer={footer}
         locale={{ emptyText: t("knowledgeNetwork.relationTypePropertyMappingEmpty") }}
         pagination={false}
         rowKey="key"
@@ -386,6 +397,7 @@ export function RelationTypeMappingConfigTable({
       className={styles.mappingTable}
       columns={resourceColumns}
       dataSource={resourceRows}
+      footer={footer}
       locale={{ emptyText: t("knowledgeNetwork.relationTypePropertyMappingEmpty") }}
       pagination={false}
       rowKey="key"

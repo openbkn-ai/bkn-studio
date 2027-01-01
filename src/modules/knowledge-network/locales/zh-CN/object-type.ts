@@ -70,6 +70,7 @@ export const objecttypePart = {
   objectTypeDataPropertyCount_other: "{{count}} 个数据属性",
   objectTypeDataPropertyHint: "配置对象类的数据属性，并至少设置一个主键。",
   objectTypeDataPropertyNamePattern: "属性名须以字母或数字开头，可包含字母、数字、下划线和连字符。",
+  objectTypeNoDataPropertyHint: "还没有数据属性，可以先保存，之后再补充。",
   objectTypeDataPropertyRequired: "请至少添加一个有效的数据属性。",
   objectTypeDataQueryDescription: "预览对象类样例数据，并支持按关键字过滤。",
   objectTypeDataQueryMetaSummary: "{{name}} · {{count}} 条样本 · 支持关键字过滤",

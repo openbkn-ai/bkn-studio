@@ -7,7 +7,9 @@
 
 /* eslint-disable react-refresh/only-export-components */
 
+import { Alert } from "antd";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
 import { listObjectTypeResourceFields } from "@/modules/knowledge-network/services/knowledge-network.service";
 import type {
@@ -19,6 +21,7 @@ import type {
 import { RelationTypeResourceMappingRules } from "./RelationTypeResourceMappingRules";
 import { RelationTypeDirectMappingRules } from "./RelationTypeDirectMappingRules";
 import {
+  isRelationTypeMappingEmpty,
   resetMappingRulesForMode,
   type RelationTypeMappingFormValues,
   type RelationTypeMappingReaders,
@@ -76,6 +79,7 @@ export function RelationTypeMappingEditor({
   value,
   onChange,
 }: RelationTypeMappingEditorProps) {
+  const { t } = useTranslation();
   const effectiveProperties = value.mappingRules.relationProperties ?? relationProperties;
   const guarded = confirmRelationPropertyChange && effectiveProperties.length > 0;
 
@@ -179,6 +183,14 @@ export function RelationTypeMappingEditor({
       sourceObjectTypeId={value.mappingRules.sourceObjectTypeId}
       targetObjectTypeId={value.mappingRules.targetObjectTypeId}
     >
+      {isRelationTypeMappingEmpty(value) ? (
+        <Alert
+          message={t("knowledgeNetwork.relationTypeMappingEmptyHint")}
+          showIcon
+          style={{ marginBottom: 12 }}
+          type="info"
+        />
+      ) : null}
       {value.mappingMode === "direct" ? (
         <RelationTypeDirectMappingRules
           networkId={networkId}

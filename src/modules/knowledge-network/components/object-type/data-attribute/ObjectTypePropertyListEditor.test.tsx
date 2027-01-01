@@ -71,9 +71,11 @@ let current: ObjectTypeDataProperty[] = [];
 function Editor({
   forDataset,
   initial,
+  logicPropertyNames,
 }: {
   forDataset: boolean;
   initial: ObjectTypeDataProperty[];
+  logicPropertyNames: string[];
 }) {
   const [properties, setProperties] = useState(initial);
   current = properties;
@@ -88,14 +90,21 @@ function Editor({
         valueTypesFailed: false,
       }}
       forDataset={forDataset}
+      logicPropertyNames={logicPropertyNames}
       onChange={(value) => setProperties(value.dataProperties)}
       ref={ref}
     />
   );
 }
 
-const renderEditor = (initial: ObjectTypeDataProperty[], forDataset = true) =>
-  renderWithoutAntdStyles(<Editor forDataset={forDataset} initial={initial} />);
+const renderEditor = (
+  initial: ObjectTypeDataProperty[],
+  forDataset = true,
+  logicPropertyNames: string[] = [],
+) =>
+  renderWithoutAntdStyles(
+    <Editor forDataset={forDataset} initial={initial} logicPropertyNames={logicPropertyNames} />,
+  );
 
 const validate = async () => {
   let result:
@@ -154,6 +163,22 @@ describe("ObjectTypePropertyListEditor", () => {
     renderEditor([orderNo, property("total-amount"), property("photo", { type: "binary" })], false);
 
     expect(await validate()).toMatchObject({ dataProperties: [{}, {}, {}] });
+  });
+
+  it("lets the properties follow later when no Dataset is made", async () => {
+    renderEditor([property("")], false);
+
+    expect(await validate()).toMatchObject({ dataProperties: [] });
+  });
+
+  it.each([
+    ["a Dataset is made", true, []],
+    ["a logic property is there", false, ["total"]],
+  ])("asks for a property when %s", async (_case, forDataset, logicPropertyNames) => {
+    renderEditor([], forDataset, logicPropertyNames);
+
+    expect(await validate()).toBe("refused");
+    expect(screen.getByText("knowledgeNetwork.objectTypeDataPropertyRequired")).toBeInTheDocument();
   });
 
   it("asks for a primary key and a display key", async () => {

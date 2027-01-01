@@ -18,6 +18,7 @@ import {
   type ObjectTypeDataAttributeEditorHandle,
   type ObjectTypeDeclarationEditing,
 } from "@/modules/knowledge-network/components/object-type/data-attribute/ObjectTypeDataAttributeEditor";
+import { validateObjectTypeDataProperties } from "@/modules/knowledge-network/components/object-type/data-attribute/constants";
 import {
   areDataPropertiesEqual,
   areDataSourcesEqual,
@@ -515,6 +516,18 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
       }));
     }
 
+    // The data step let an empty list pass while no logic property needed it.
+    const dataResult = validateObjectTypeDataProperties(normalizedDataProperties, {
+      dataSource: normalizedDataSource,
+      logicProperties: normalizedLogicProperties,
+      newDataset,
+    });
+    if (!dataResult.valid) {
+      void message.error(t(`knowledgeNetwork.${dataResult.messageKey}`));
+      setCurrentStep(1);
+      return;
+    }
+
     const payload: KnowledgeNetworkObjectTypeMutationPayload = {
       color: normalizedBasicValue.color,
       conceptGroupIds: normalizedBasicValue.conceptGroupIds,
@@ -774,6 +787,7 @@ export function ObjectTypeFormScene({ mode }: ObjectTypeFormSceneProps) {
               dataSource={dataSource}
               declarations={declarationEditing}
               forDataset={basicValue.dataOrigin === "dataset"}
+              logicPropertyNames={logicPropertyNames}
               onChange={handleDataAttributeChange}
               ref={dataAttributeRef}
             />

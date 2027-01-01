@@ -315,6 +315,14 @@ export async function getKnowledgeNetworkRelationTypeDetail(
     : null;
 }
 
+/** The backend's strict mode refuses a relation without a mapping, which may be saved to map later. */
+function relationTypeSaveParams(
+  input: KnowledgeNetworkRelationTypeMutationPayload,
+  entry: { mapping_rules?: unknown },
+) {
+  return input.mappingRules && !entry.mapping_rules ? { strict_mode: false } : undefined;
+}
+
 export async function createKnowledgeNetworkRelationType(
   networkId: string,
   input: KnowledgeNetworkRelationTypeMutationPayload,
@@ -349,13 +357,14 @@ export async function createKnowledgeNetworkRelationType(
     return nextItem;
   }
 
+  const entry = toBackendRelationTypeCreateEntry(input);
   const response = await http.post<
     SingleEntryResponse<BackendRelationType> | Array<{ id?: string }>
   >(
     `/bkn-backend/v1/knowledge-networks/${networkId}/relation-types`,
-    { entries: [toBackendRelationTypeCreateEntry(input)] },
+    { entries: [entry] },
     // The callers say why a save failed, a refusal of its declarations in place.
-    { skipErrorToast: true },
+    { params: relationTypeSaveParams(input, entry), skipErrorToast: true },
   );
 
   const record = unwrapSingleEntryResponse(response.data);
@@ -406,11 +415,12 @@ export async function updateKnowledgeNetworkRelationType(
     return (mockRelationTypes[networkId] ?? []).find((item) => item.id === relationTypeId) ?? null;
   }
 
+  const entry = toBackendRelationTypeUpdatePayload(input);
   const response = await http.put<SingleEntryResponse<BackendRelationType>>(
     `/bkn-backend/v1/knowledge-networks/${networkId}/relation-types/${relationTypeId}`,
-    toBackendRelationTypeUpdatePayload(input),
+    entry,
     // The callers say why a save failed, a refusal of its declarations in place.
-    { skipErrorToast: true },
+    { params: relationTypeSaveParams(input, entry), skipErrorToast: true },
   );
 
   const record = unwrapSingleEntryResponse(response.data);

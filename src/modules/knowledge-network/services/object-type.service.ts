@@ -52,6 +52,7 @@ import {
 import { listKnowledgeNetworkConceptGroups } from "@/modules/knowledge-network/services/concept-group.service";
 import { resolveKnReadParams } from "@/modules/knowledge-network/services/shared/kn-version-context";
 import { randomUUID } from "@/framework/compat/random-uuid";
+import { isObjectTypeWithoutProperties } from "@/modules/knowledge-network/utils/object-type-without-properties";
 
 function resolveObjectTypeMutationResultId(value: unknown, fallbackId?: string): string | null {
   if (typeof fallbackId === "string" && fallbackId.trim()) {
@@ -485,6 +486,11 @@ function mockBoundResource({
   return newDataset ? { id: randomUUID(), name: newDataset.name, type: "resource" } : dataSource;
 }
 
+/** The backend's strict mode refuses an object type without keys, which may be saved to fill later. */
+function objectTypeSaveParams(input: KnowledgeNetworkObjectTypeMutationPayload) {
+  return isObjectTypeWithoutProperties(input) ? { strict_mode: false } : undefined;
+}
+
 export async function createKnowledgeNetworkObjectType(
   networkId: string,
   input: KnowledgeNetworkObjectTypeMutationPayload,
@@ -548,7 +554,7 @@ export async function createKnowledgeNetworkObjectType(
       entries: [payload],
     },
     // The form shows the refusal itself, next to the property a declaration refusal names.
-    { skipErrorToast: true },
+    { params: objectTypeSaveParams(input), skipErrorToast: true },
   );
 
   const record = unwrapSingleEntryResponse(response.data);
@@ -622,7 +628,7 @@ export async function updateKnowledgeNetworkObjectType(
   const response = await http.put<SingleEntryResponse<BackendObjectType>>(
     `/bkn-backend/v1/knowledge-networks/${networkId}/object-types/${objectTypeId}`,
     payload,
-    { skipErrorToast: true },
+    { params: objectTypeSaveParams(input), skipErrorToast: true },
   );
 
   const record = unwrapSingleEntryResponse(response.data);
@@ -646,7 +652,7 @@ export async function validateKnowledgeNetworkObjectType(
   await http.post(
     `/bkn-backend/v1/knowledge-networks/${networkId}/object-types/validation`,
     { entries: [payload] },
-    { skipErrorToast: true },
+    { params: objectTypeSaveParams(input), skipErrorToast: true },
   );
 }
 

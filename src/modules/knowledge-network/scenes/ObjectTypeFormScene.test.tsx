@@ -254,6 +254,22 @@ describe("ObjectTypeFormScene data origin", () => {
     });
   });
 
+  it("saves an object type that has no properties and no data yet", async () => {
+    renderScene("create");
+    fireEvent.change(await screen.findByLabelText(NAME), { target: { value: "Order" } });
+    fireEvent.click(origin("originNone"));
+    next();
+    await screen.findByText(`${PREFIX}.hintNone`);
+    await save();
+
+    await waitFor(() => expect(mocks.createObjectType).toHaveBeenCalledOnce());
+    expect(mocks.createObjectType.mock.calls[0][1]).toMatchObject({
+      dataProperties: [],
+      dataSource: undefined,
+      newDataset: undefined,
+    });
+  });
+
   it("checks the properties for a Dataset whichever way the last step is reached", async () => {
     mocks.params = { networkId: "network-1", objectTypeId: "order" };
     mocks.getDetail.mockResolvedValue(

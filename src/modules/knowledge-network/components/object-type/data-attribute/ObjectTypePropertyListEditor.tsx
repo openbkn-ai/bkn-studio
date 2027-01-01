@@ -33,6 +33,7 @@ import {
   DATA_PROPERTY_TYPES,
   DATASET_FIELD_NAME_PATTERN,
   DATASET_FIELD_TYPES,
+  type ObjectTypeDataPropertyValidationResult,
   validateObjectTypeDataProperties,
 } from "./constants";
 import type {
@@ -52,6 +53,7 @@ type ObjectTypePropertyListEditorProps = {
   declarations: ObjectTypeDeclarationEditing;
   /** The save makes a Dataset: every property has to fit one of its fields. */
   forDataset: boolean;
+  logicPropertyNames: string[];
   onChange: (value: {
     dataProperties: ObjectTypeDataProperty[];
     dataSource?: ObjectTypeDataSource;
@@ -74,6 +76,7 @@ const hasDuplicates = (values: string[]) => new Set(values).size < values.length
 function propertyProblems(
   properties: ObjectTypeDataProperty[],
   forDataset: boolean,
+  result: ObjectTypeDataPropertyValidationResult,
   t: TFunction,
 ): string[] {
   const problems: string[] = [];
@@ -101,7 +104,6 @@ function propertyProblems(
       );
     }
   }
-  const result = validateObjectTypeDataProperties(properties);
   if (!result.valid && !(forDataset && result.messageKey === "objectTypeIdPattern")) {
     problems.push(t(`knowledgeNetwork.${result.messageKey}`));
   }
@@ -114,6 +116,7 @@ export function ObjectTypePropertyListEditor({
   dataSource,
   declarations,
   forDataset,
+  logicPropertyNames,
   onChange,
   ref,
 }: ObjectTypePropertyListEditorProps) {
@@ -125,16 +128,20 @@ export function ObjectTypePropertyListEditor({
   const editing = editingIndex === null ? undefined : dataProperties[editingIndex];
 
   const filled = filledProperties(dataProperties);
-  const problems = checked ? propertyProblems(filled, forDataset, t) : [];
+  // Without data to bind or make, the properties may follow later.
+  const result = validateObjectTypeDataProperties(
+    filled,
+    forDataset ? undefined : { logicProperties: logicPropertyNames },
+  );
+  const problems = checked ? propertyProblems(filled, forDataset, result, t) : [];
   const issues = checked ? checkPropertyDeclarations(filled) : [];
 
   useImperativeHandle(ref, () => ({
     getDataProperties: () => Promise.resolve({ dataProperties, dataSource }),
     validateFields: () => {
-      const result = validateObjectTypeDataProperties(filled);
       if (
         !result.valid ||
-        propertyProblems(filled, forDataset, t).length ||
+        propertyProblems(filled, forDataset, result, t).length ||
         checkPropertyDeclarations(filled).length
       ) {
         setChecked(true);

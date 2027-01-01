@@ -8,9 +8,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getMock = vi.hoisted(() => vi.fn());
+const postMock = vi.hoisted(() => vi.fn());
+const putMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/framework/request/http", () => ({
-  http: { get: getMock },
+  http: { get: getMock, post: postMock, put: putMock },
 }));
 
 describe("relation-type.service · listKnowledgeNetworkRelationTypePage", () => {
@@ -78,5 +80,58 @@ describe("relation-type.service · listKnowledgeNetworkRelationTypePage", () => 
       ],
       totalCount: 137,
     });
+  });
+});
+
+describe("relation-type.service · saving", () => {
+  const mapped = [{ sourcePropertyName: "customer_id", targetPropertyName: "id" }];
+  const blank = [{ sourcePropertyName: "", targetPropertyName: "" }];
+  const saved = { data: { entries: [{ id: "rt-1", name: "Ordered by" }] } };
+
+  function input(propertyMappings: typeof mapped) {
+    return {
+      color: "#1677ff",
+      description: "",
+      mappingMode: "direct" as const,
+      mappingRules: {
+        backingDataSourceId: "",
+        propertyMappings,
+        resourceMappings: [],
+        sourceObjectTypeId: "order",
+        targetObjectTypeId: "customer",
+      },
+      name: "Ordered by",
+      sourceObjectTypeId: "order",
+      tags: [],
+      targetObjectTypeId: "customer",
+    };
+  }
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_USE_MOCK", "false");
+    getMock.mockReset().mockResolvedValue(saved);
+    postMock.mockReset().mockResolvedValue(saved);
+    putMock.mockReset().mockResolvedValue(saved);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["leaves strict mode only without a mapping", blank, { strict_mode: false }],
+    ["keeps strict mode with a mapping", mapped, undefined],
+  ])("%s", async (_name, propertyMappings, params) => {
+    const { createKnowledgeNetworkRelationType, updateKnowledgeNetworkRelationType } =
+      await import("@/modules/knowledge-network/services/relation-type.service");
+
+    await createKnowledgeNetworkRelationType("kn-1", input(propertyMappings));
+    await updateKnowledgeNetworkRelationType("kn-1", "rt-1", input(propertyMappings));
+
+    const config = { params, skipErrorToast: true };
+    const path = "/bkn-backend/v1/knowledge-networks/kn-1/relation-types";
+    expect(postMock).toHaveBeenCalledWith(path, expect.any(Object), config);
+    expect(putMock).toHaveBeenCalledWith(`${path}/rt-1`, expect.any(Object), config);
   });
 });

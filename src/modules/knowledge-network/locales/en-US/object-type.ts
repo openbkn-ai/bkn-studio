@@ -79,6 +79,7 @@ export const objecttypePart = {
   objectTypeDataPropertyHint: "Configure data properties and set at least one primary key.",
   objectTypeDataPropertyNamePattern:
     "Name must start with a letter or number and may contain letters, numbers, underscores, and hyphens.",
+  objectTypeNoDataPropertyHint: "No data properties yet. You can save now and add them later.",
   objectTypeDataPropertyRequired: "Add at least one valid data property.",
   objectTypeDataQueryDescription:
     "Preview sample rows for this object type and filter them by keyword.",

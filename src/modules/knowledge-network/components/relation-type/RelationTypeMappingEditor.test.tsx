@@ -127,6 +127,22 @@ describe("RelationTypeMappingEditor with readers", () => {
   });
 });
 
+describe("RelationTypeMappingEditor without a mapping", () => {
+  it("says the relation can be saved, until a mapping is begun", () => {
+    mocks.getDetail.mockResolvedValue({ dataProperties: [] });
+    const value = values("direct");
+    const editor = (next: typeof value) => (
+      <RelationTypeMappingEditor networkId="n1" objectTypes={[]} onChange={vi.fn()} value={next} />
+    );
+    const { rerender } = renderWithoutAntdStyles(editor(value));
+    expect(screen.getByText("knowledgeNetwork.relationTypeMappingEmptyHint")).toBeTruthy();
+
+    const propertyMappings = [{ sourcePropertyName: "id", targetPropertyName: "" }];
+    rerender(editor({ ...value, mappingRules: { ...value.mappingRules, propertyMappings } }));
+    expect(screen.queryByText("knowledgeNetwork.relationTypeMappingEmptyHint")).toBeNull();
+  });
+});
+
 describe("RelationTypeMappingEditor with stored relation properties", () => {
   const relationProperties = [
     { displayName: "职务", mappedField: "title", name: "title" },

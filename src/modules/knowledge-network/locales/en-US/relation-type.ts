@@ -98,6 +98,10 @@ export const relationtypePart = {
   relationTypeConfigRules: "Mapping rules",
   relationTypeConfigSemantics: "Relation semantics",
   relationTypeMappingStep: "Relation settings",
+  relationTypeMappingEmptyHint:
+    "No mapping yet. You can save now; data can be queried along this relation once it is mapped.",
+  relationTypeMappingNotConfigured:
+    "No mapping configured: no data can be queried along this relation.",
   relationTypeMappingSubtitle: "Maintain source/target object types and property mapping rules.",
   relationTypeMappingTargetPoint: "Target",
   relationTypeMappingTargetPropertyPlaceholder: "Select a target property",
@@ -109,7 +113,8 @@ export const relationtypePart = {
   relationTypePropertyMappingCount_one: "{{count}} property mapping",
   relationTypePropertyMappingCount_other: "{{count}} property mappings",
   relationTypePropertyMappingEmpty: "No property mappings yet.",
-  relationTypePropertyMappingRequired: "Configure at least one valid property mapping.",
+  relationTypePropertyMappingRequired:
+    "A property mapping is incomplete. Complete or clear it before saving.",
   relationTypes: "Relation types",
   relationTypeSaveAndExit: "Save and exit",
   relationTypesDescription:
