@@ -220,6 +220,7 @@
 
 .lines dt {
   color: var(--color-text-tertiary);
+  overflow-wrap: anywhere;
 }
 
 .lines dd {

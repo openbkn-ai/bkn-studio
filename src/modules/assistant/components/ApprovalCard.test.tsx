@@ -312,6 +312,8 @@ describe("ApprovalCard", () => {
               kn_id: "kn-77",
               name: "Suppliers",
               limit: 5,
+              idempotency_key: "key-1",
+              response_format: "json",
               mappings: [{ from: "a" }],
               options: { deep: true },
             },
@@ -327,7 +329,7 @@ describe("ApprovalCard", () => {
       .join();
     expect(shown).toContain("Suppliers");
     expect(shown).toContain("5");
-    expect(shown).not.toMatch(/kn-77|from|deep/);
+    expect(shown).not.toMatch(/kn-77|from|deep|key-1|json/);
   });
 
   it("tells a change of the network in the server's words", () => {

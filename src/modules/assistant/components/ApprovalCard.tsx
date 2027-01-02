@@ -49,8 +49,8 @@ import { TimeField } from "./TimeField";
 import { UndoButton } from "./UndoButton";
 import { Values } from "./Values";
 
-/** What the picker or the server's own words say already. */
-const SAID = new Set(["recipient_hint", "to", RECIPIENTS]);
+/** What the picker or the server's own words say already, and what only the platform reads. */
+const SAID = new Set(["recipient_hint", "to", RECIPIENTS, "idempotency_key", "response_format"]);
 /** What these do is all in the server's words; their parameters are only there to check. */
 const TOLD = new Set([
   "start_task",
